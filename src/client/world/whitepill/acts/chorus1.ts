@@ -196,6 +196,8 @@ export const chorus1: MakeAct = (kit) => {
   const feet: Solid = { x: 0, z: 0, radius: 8, top: 46 };
   const pillars: Solid[] = [-CAPSULES, CAPSULES].map((x) => ({ x, z: -12, radius: CAPSULE, top: 6 * CAPSULE }));
   const standing = [...pillars, feet];
+  /** How far over the grass somebody is who has hands under them, and not a dip in the ground. */
+  const borne = (hands: number) => Math.max(0.25, hands * 0.45);
   const venue: Venue = {
     footing: 'grass',
     // Hands only hold somebody who came down on them. Whoever is walking has the crowd step aside.
@@ -203,7 +205,7 @@ export const chorus1: MakeAct = (kit) => {
       // The face of the blocks is felt a little before it is reached, or eyes would be in it.
       const base = heaveAt(land, x, z > BROW && z < BROW + 0.5 ? BROW : z);
       const hands = handsAt(x, z) * (z < BROW + 1 ? held : 1);
-      const on = hands > 0.3 && (grounded ? y > base + hands * 0.45 : y >= base + hands - 0.1);
+      const on = hands > 0.3 && (grounded ? y > base + borne(hands) : y >= base + hands - 0.1);
       return on ? base + hands : base;
     },
     solids: standing,
@@ -215,7 +217,7 @@ export const chorus1: MakeAct = (kit) => {
   /** Whether they are on the crowd's hands, or in the air over them. */
   const carried = ({ at }: Owner) => {
     const hands = handsAt(at.x, at.z) * (at.z < BROW + 1 ? held : 1);
-    return hands > 0.3 && at.y > heaveAt(land, at.x, at.z) + hands * 0.45;
+    return hands > 0.3 && at.y > heaveAt(land, at.x, at.z) + borne(hands);
   };
 
   const door = { at: new THREE.Vector3(), normal: new THREE.Vector3(), open: 0, size: 0 };

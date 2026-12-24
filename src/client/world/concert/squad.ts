@@ -3,7 +3,7 @@ import type { Act, Host, Spot } from './act';
 import { bearing, footprint, lately, since, wrap, type Footprint, type Friend, type Owner } from './owner';
 import { ramp, type Cue, type Score } from './score';
 import type { Figure } from './squad/figures';
-import { BONES, bones, hold, ROWS, Stance, type Mood } from './squad/moves';
+import { BONES, bones, CLING, hold, pin, ROWS, Stance, type Mood } from './squad/moves';
 import { clear, distance, overhead, under, type Solid, type Venue } from './venue';
 
 const MOST = 4;
@@ -62,7 +62,7 @@ const TRIES = [
   [2, 0.45],
 ] as const;
 /** What they are fastened to stays where it is, whoever looks at them. */
-const FASTENED: ReadonlySet<Spot['pose']> = new Set(['sit', 'hang', 'hold']);
+const FASTENED: ReadonlySet<Spot['pose']> = new Set(['sit', 'hang', 'hold', 'cling']);
 const { lerp, clamp } = THREE.MathUtils;
 
 const hash = (text: string) => {
@@ -292,13 +292,16 @@ export class Squad {
     let settled = 0;
     if (spot) {
       settled = spot.settled ?? 1;
-      at.lerp(spot.at, settled);
+      const tall = spot.pose === 'cling' ? (spot.size ?? owner.size) : 0;
+      at.lerp(pointed.set(spot.at.x + Math.sin(spot.yaw) * CLING.on * tall, spot.at.y - CLING.up * tall, spot.at.z + Math.cos(spot.yaw) * CLING.on * tall), settled);
       if (settled < 1) this.goRound(side, spot.at, settled, at);
       friend.yaw += wrap(spot.yaw - friend.yaw) * settled;
       friend.size = lerp(size, spot.size ?? owner.size, settled);
       friend.present = Math.max(friend.present, settled);
       if (settled > 0) this.stepBack(friend, side, FASTENED.has(spot.pose) ? 1 - settled : 1);
     }
+    // At the edge of things there may be no way back and none to the side either, so they duck out until there is.
+    if (!(settled > 0 && FASTENED.has(spot?.pose))) friend.present *= 1 - ramp(this.crowds(friend), 0.05, 0.4);
 
     const looked = this.lookedAt(cue.time, owner, at);
     const attention = Math.max(looked, chatty * (1 - 0.7 * moving));
@@ -326,6 +329,7 @@ export class Squad {
       ...this.answers(i, cue, owner),
       pose: spot?.pose ?? 'stand',
       posed: settled,
+      tip: spot?.tip,
     };
     hold(this.stance, mood);
     this.stance.add({ dip: sunk });
@@ -334,6 +338,7 @@ export class Squad {
     // They spring up out of the ground rather than appear.
     const risen = friend.present;
     bones(this.stance, at, friend.yaw, friend.size * risen, blink, -cue.beat * 0.8 - dice * 6, this.bones, i);
+    if (spot?.pose === 'cling' && settled > 0) at.add(pin(this.bones, i, spot.at, settled, pointed));
     const figure = this.figures[i];
     figure.floor = settled > 0.5 ? spot!.at.y : floor;
     figure.crown = at.y + (TALL + this.stance.get('hop') - this.stance.get('dip')) * friend.size;
@@ -458,12 +463,17 @@ export class Squad {
     return true;
   }
 
+  /** How much further off somebody close up in the view ought to be, in owner sizes. */
+  private crowds(friend: Friend): number {
+    const { far, off } = inView(this.gaze, friend);
+    return (LENS.near + 0.12) * (1 - ramp(off, LENS.wide + 0.04, LENS.wide + 0.4)) - far;
+  }
+
   /** Whoever is close up in the view backs off until they are not, by this much of the way. Going round would mean jumping from one side to the other. */
   private stepBack(friend: Friend, side: number, much: number): boolean {
     const { gaze } = this;
     const { at } = friend;
-    const { far, off } = inView(gaze, friend);
-    const room = (LENS.near + 0.12) * (1 - ramp(off, LENS.wide + 0.04, LENS.wide + 0.4)) - far;
+    const room = this.crowds(friend);
     if (room <= 0 || much <= 0) return false;
     const [dx, dz] = [at.x - gaze.eye.x, at.z - gaze.eye.z];
     const flat = Math.hypot(dx, dz);

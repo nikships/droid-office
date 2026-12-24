@@ -8,7 +8,7 @@ import { buildHung, SINK } from '../desk/copies';
 import { costar, ELBOW, faceAt, LEAN, PERCH, pulled, struck, taken, THROWN, tread } from '../desk/costar';
 import { buildLitter } from '../desk/litter';
 import { boxed, haulFrom, told } from '../desk/drag';
-import { BED, BOTTOM, cornered, flatAt, lidAt, MARK, paperAt, PEN_IN, SCREEN, SOLIDS, STALL, STUCK } from '../desk/ground';
+import { BED, BOTTOM, cornered, flatAt, lidAt, MARK, markAt, paperAt, PEN_IN, SCREEN, SOLIDS, STALL, STUCK } from '../desk/ground';
 import { BIN, BOARD, capAt, CAPS, KEY_SINK, KEY_TOP, LAMP, MONITOR, SPACE, toOffice, TURNED } from '../desk/place';
 import { amid, ASLEEP, gait, GONE, headFor, onMouse, reins, RIDEABLE, ridden, rider, skier, swept, trodden, TURNS } from '../desk/ride';
 import { buildPane, type Held, paneAt, SENT } from '../desk/pane';
@@ -235,7 +235,7 @@ export const desktop: MakeAct = async (kit) => {
       venue.footing = deep && stood < 0 ? 'soft' : 'floor';
       venue.bounds = deep && !story.undoing ? PEN_IN : undefined;
       const { at } = owner;
-      const watching = !story.undone && story.t > T.roof && story.t < T.drags && upstairs(at) && at.y < lidAt(at.x, at.z) + 0.5;
+      const watching = (story.undone ? cue.time > SENT.opens : story.t > T.roof && story.t < T.drags) && upstairs(at) && at.y < lidAt(at.x, at.z) + 0.5;
       if (watching) venue.bounds = kerb;
       venue.jump = 1;
       if (!deep && at.y < KEY_TOP + 0.1 && capAt(at.x, at.z) === SPACE) {
@@ -322,12 +322,13 @@ export const desktop: MakeAct = async (kit) => {
       }
       if (time > T.draws && time < T.drags && once(owner, 'boxed', time)) host.sound('click', 0.8);
 
-      if (time < T.lands + SET_DOWN && at.distanceTo(MARK) < 1) {
-        if (once(owner, 'set', time)) {
+      const mark = time < T.lands + SET_DOWN && markAt(at);
+      if (mark) {
+        if (once(owner, 'set', time, mark.at)) {
           host.sound('land', 1);
           body.shake(0.3);
         }
-        body.hold(MARK);
+        body.hold(mark.at);
         return;
       }
 
@@ -494,6 +495,15 @@ export const desktop: MakeAct = async (kit) => {
         return spots;
       }
       return along();
+    },
+    leaves({ time }, { at, velocity, grounded }) {
+      // Somebody in the air is on their way down from the monitor, and the next floor is level with what they land on.
+      const out = velocity
+        .clone()
+        .multiplyScalar(0.8 * Math.max(0, SENT.over - time))
+        .add(at);
+      out.y = grounded ? at.y : Math.max(0, onDesk(out.x, out.z, at.y));
+      return out;
     },
     gate({ time }, owner, _, gate) {
       paneAt(time, owner, held);
@@ -694,9 +704,9 @@ export const desktop: MakeAct = async (kit) => {
         ex.group.scale.setScalar(4);
         ex.update(cue, { mood: 'dance', energy: 1 });
       } else if (t < T.lands + 1.2) {
-        const from = owner.trail.when(HEADED, print)?.at ?? MARK;
+        const from = owner.trail.when(HEADED, print)?.at;
         const gone = t - T.lands;
-        grab.show(cue, { at: owner.at, size: 1, toward: from === MARK ? 0 : bearing(from, MARK), drawn: 1, held: 1, away: 0, light: 1 - ramp(gone, 0, 0.22), gone: 26 * Math.max(0, gone - 0.04) ** 1.5 });
+        grab.show(cue, { at: owner.at, size: 1, toward: from ? bearing(from, owner.deeds.last('set')?.at ?? owner.at) : 0, drawn: 1, held: 1, away: 0, light: 1 - ramp(gone, 0, 0.22), gone: 26 * Math.max(0, gone - 0.04) ** 1.5 });
         ex.group.visible = gone < 1;
       } else if (t > T.roof + 0.2 && t < T.boards + 0.2) {
         const come = ramp(t, T.roof + 0.2, T.roof + 0.75);

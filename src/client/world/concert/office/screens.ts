@@ -59,6 +59,7 @@ const lidPlane = new THREE.Matrix4()
   .multiply(new THREE.Matrix4().makeScale(SCREEN_W, SCREEN_H, 1));
 
 const carried = new THREE.Matrix4();
+/** `desk` counts through the desks, and is -1 for a panel on a wall and -2 for one that was asked for by name. */
 export type Screen = { matrix: THREE.Matrix4; at: THREE.Vector3; facing: THREE.Vector3; width: number; height: number; desk: number };
 
 /** Every panel in the room: laptops, live or lent, then whatever hangs on the walls. */
@@ -70,11 +71,12 @@ export class Screens {
   private readonly panels: THREE.InstancedMesh;
   private readonly state: THREE.InstancedBufferAttribute;
 
-  /** `ink` paints every panel. It draws with `PANEL_VERTEX` and is told the `time` and `power`. `loft` adds the owner's own laptop, last of the desks. */
+  /** `ink` paints every panel. It draws with `PANEL_VERTEX` and is told the `time` and `power`. `loft` adds the owner's own laptop, last of the desks, and `also` panels too small to be found. */
   constructor(
     set: OfficeSet,
     private readonly ink: THREE.ShaderMaterial,
     loft = false,
+    also: readonly THREE.Mesh<THREE.PlaneGeometry>[] = [],
   ) {
     set.scene.updateMatrixWorld(true);
     const desks = set.desks.map((d) => d.laptop);
@@ -85,15 +87,13 @@ export class Screens {
       if (!(node instanceof THREE.Mesh) || !(node.geometry instanceof THREE.PlaneGeometry) || !(node.material instanceof THREE.MeshBasicMaterial) || node.material.toneMapped) return;
       if (node.material.transparent || node.material.blending !== THREE.NormalBlending) return;
       for (let up: THREE.Object3D | null = node; up; up = up.parent) if (desks.includes(up)) return;
-      const { width, height } = node.geometry.parameters;
-      const matrix = new THREE.Matrix4().multiplyMatrices(node.matrixWorld, new THREE.Matrix4().makeScale(width, height, 1));
-      const screen = this.panel(matrix, -1);
+      const screen = this.hung(node as THREE.Mesh<THREE.PlaneGeometry>, -1);
       const { x, y, z } = screen.at;
       // The ticker is a sign, not a screen.
       if (screen.width * screen.height < 1.4 || screen.width > screen.height * 4 || y < 0 || y > WALL_HEIGHT || x < FLOOR.minX || x > FLOOR.maxX || z < FLOOR.minZ || z > FLOOR.maxZ) return;
-      screen.matrix.premultiply(new THREE.Matrix4().makeTranslation(screen.facing.clone().multiplyScalar(0.014)));
       this.list.push(screen);
     });
+    for (const node of also) this.list.push(this.hung(node, -2));
     const shell = toonUnique('#ffffff');
     shell.vertexColors = true;
     this.shells = new THREE.InstancedMesh(laptopShell(), shell, desks.length);
@@ -105,6 +105,14 @@ export class Screens {
     this.panels.frustumCulled = false;
     for (const [i, screen] of this.list.entries()) this.panels.setMatrixAt(i, screen.matrix);
     this.group.add(this.shells, this.panels);
+  }
+
+  /** A panel just in front of one that is there already. */
+  private hung(node: THREE.Mesh<THREE.PlaneGeometry>, desk: number): Screen {
+    const { width, height } = node.geometry.parameters;
+    const screen = this.panel(new THREE.Matrix4().multiplyMatrices(node.matrixWorld, new THREE.Matrix4().makeScale(width, height, 1)), desk);
+    screen.matrix.premultiply(new THREE.Matrix4().makeTranslation(screen.facing.clone().multiplyScalar(0.014)));
+    return screen;
   }
 
   private panel(matrix: THREE.Matrix4, desk: number): Screen {

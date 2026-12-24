@@ -12,12 +12,17 @@ export type HandsOn = {
   grip: Grip;
   /** Something real in the place that they are on: midway between the hands from the eyes, right, up and back, on the level. */
   handle: {
-    at: THREE.Vector3 /** Turned from where the owner looks. */;
+    at: THREE.Vector3;
+    /** Turned from where the owner looks. */
     yaw: number;
     roll: number;
-    apart: number /** A rope for each hand, not a rail across, and the way up it when it leans. */;
-    upright?: boolean | THREE.Vector3 /** A click moves the thing, and the hands with it. */;
+    apart: number;
+    /** A rope for each hand, not a rail across, and the way up it when it leans. */
+    upright?: boolean | THREE.Vector3;
+    /** A click moves the thing, and the hands with it. */
     works?: boolean;
+    /** The one hand that is on it, or 0 for both. */
+    only?: 1 | -1 | 0;
   } | null;
   /** What a click just did, and with which hand. */
   did: { kind: 'press' | 'throw'; side: 1 | -1 } | null;
@@ -105,8 +110,16 @@ export function bend(wrist: THREE.Vector3, shoulder: THREE.Vector3, pole: THREE.
 const limb = new THREE.Vector3();
 
 /** A hand's own pose and how much of it there is. */
-type Held = Pose & { shape: ReturnType<typeof newShape>; weight: number; shoulder: THREE.Vector3; pole: THREE.Vector3; throwing: number };
-const newHeld = (): Held => ({ at: new THREE.Vector3(), turn: new THREE.Quaternion(), shape: newShape(), weight: 0, shoulder: SHOULDER.clone(), pole: DOWN.clone(), throwing: -1 });
+type Held = Pose & {
+  shape: ReturnType<typeof newShape>;
+  weight: number;
+  /** How much the other hand has the thing alone. */
+  spared: number;
+  shoulder: THREE.Vector3;
+  pole: THREE.Vector3;
+  throwing: number;
+};
+const newHeld = (): Held => ({ at: new THREE.Vector3(), turn: new THREE.Quaternion(), shape: newShape(), weight: 0, spared: 0, shoulder: SHOULDER.clone(), pole: DOWN.clone(), throwing: -1 });
 
 const pose: Pose = { at: new THREE.Vector3(), turn: new THREE.Quaternion() };
 const level = new THREE.Quaternion();
@@ -140,7 +153,7 @@ export class HandGrips {
   private beat = 0;
   /** How much of them is in the air, on nothing. */
   private airy = 0;
-  private near = { at: new THREE.Vector3(), yaw: 0, roll: 0, apart: 0.36, upright: false, up: new THREE.Vector3(0, 1, 0), known: 0 };
+  private near = { at: new THREE.Vector3(), yaw: 0, roll: 0, apart: 0.36, upright: false, up: new THREE.Vector3(0, 1, 0), known: 0, only: 0 };
   private showing = false;
 
   /** Whether any of it shows, so an office with no show in it pays nothing. */
@@ -150,10 +163,11 @@ export class HandGrips {
 
   update(dt: number, t: number, on: HandsOn | null, still: boolean, stride: number, walking: boolean, life: { right: HandOffset; left: HandOffset }) {
     if (!on && !this.showing) return;
+    const held = this.firmness();
     let sum = 0;
     for (const grip of GRIPS) sum += Math.abs(this.weights[grip].step(on?.grip === grip ? 1 : 0, dt));
     this.showing = !!on || sum > 1e-3 || this.right.throwing >= 0 || this.left.throwing >= 0;
-    const firm = clamp(this.weights.hang.value + this.weights.hold.value + this.weights.steer.value + this.weights.push.value, 0, 1);
+    const firm = this.firmness();
     this.feel(dt, on, still, firm);
     this.airy = clamp(this.weights.fly.value + this.weights.fall.value, 0, 1);
     // Air opens a hand: loose while they hang in it, spread flat out only by the wind.
@@ -164,10 +178,17 @@ export class HandGrips {
       [this.right, 1],
       [this.left, -1],
     ] as const) {
+      const spared = this.near.only === -side ? 1 : 0;
+      hand.spared = held < 0.02 ? spared : hand.spared + (spared - hand.spared) * (1 - Math.exp(-12 * dt));
       this.settle(hand, side, t, on?.pitch ?? 0, on?.lens ?? HANDS_LENS, firm, stride, walking);
       this.flutter(side === 1 ? life.right : life.left, side, t, still ? 0 : 1 - firm);
       this.toss(hand, side === 1 ? life.right : life.left, dt);
     }
+  }
+
+  private firmness() {
+    const { hang, hold, steer, push } = this.weights;
+    return clamp(hang.value + hold.value + steer.value + push.value, 0, 1);
   }
 
   /** What the air and the ground do to a pair of arms. */
@@ -179,11 +200,14 @@ export class HandGrips {
     this.lean = near(this.lean, clamp((speed?.x ?? 0) / 10, -1, 1), 5);
     this.climb = near(this.climb, clamp((speed?.y ?? 0) / 14, -1, 1), 5);
     if (on?.handle) {
-      const { at, yaw, roll, apart, upright = false } = on.handle;
+      const { at, yaw, roll, apart, upright = false, only = 0 } = on.handle;
       this.near.at.copy(at);
-      Object.assign(this.near, { yaw, roll, apart, upright: !!upright, known: near(this.near.known, 1, 14) });
+      Object.assign(this.near, { yaw, roll, apart: only ? 0 : apart, upright: !!upright, only, known: near(this.near.known, 1, 14) });
       this.near.up.copy(upright instanceof THREE.Vector3 ? upright : Y);
-    } else if (on && FIRM.has(on.grip)) this.near.known = near(this.near.known, 0, 9);
+    } else if (on && FIRM.has(on.grip)) {
+      this.near.known = near(this.near.known, 0, 9);
+      this.near.only = 0;
+    }
     this.strain = near(this.strain, walking(on), 5);
     this.haste = near(this.haste, still ? 0 : smoothstep(Math.hypot(speed?.x ?? 0, speed?.z ?? 0), 5.5, 7.5), 5);
     this.groove = near(this.groove, still ? 0 : (on?.kick ?? 0) * (1 - 0.8 * this.strain), 1.1);
@@ -226,7 +250,7 @@ export class HandGrips {
         blend(hand.shape, shape, share, hand.shape);
       }
     };
-    // What a hand lets go of, because it is out of reach, it doesn't hold at all.
+    // What a hand lets go of, because it is out of reach or the other hand has it, it doesn't hold at all.
     let spare = 0;
     for (const grip of HELD) {
       let weight = clamp(this.weights[grip].value, 0, 1);
@@ -234,7 +258,7 @@ export class HandGrips {
       this.strike(grip, side, t, stride, walking);
       this.place(grip, side, pitch, lens);
       if (FIRM.has(grip)) {
-        const kept = weight * (1 - smoothstep(pose.at.length(), ARM, ARM + 0.25));
+        const kept = weight * (1 - hand.spared) * (1 - smoothstep(pose.at.length(), ARM, ARM + 0.25));
         spare += weight - kept;
         weight = kept;
       }

@@ -8,6 +8,7 @@
 //   node tools/concert/stage.mjs trace --act verse1 --from 30 --to 61 --count 20   where the owner is, without drawing
 //   node tools/concert/stage.mjs bench --act verse1 --from 30 --to 61 --size 1440x900 --dpr 2
 //   node tools/concert/stage.mjs check --act verse1 --from 30 --to 61              thirteen kinds of owner at once: nobody falls out, jumps or breaks it
+//   node tools/concert/stage.mjs links --show bliss --from 0 --to 175              every shader linked in the middle of it, where a frame is dropped
 //   node tools/concert/stage.mjs play  --act verse1 --t 30                         a URL to walk through it yourself
 //
 // The owner is a bot: --bot follow (default), stand, roam, spin, jump, or keys and seconds such as "W@0-2.5,Space@1,Click@2,dance@3".
@@ -89,6 +90,11 @@ try {
     const found = await page.evaluate(([a, b]) => window.stage.check(a, b), [from, to]);
     for (const { bot, time, what } of found) console.log(`${time}s  ${bot}  ${what}`);
     console.log(found.length ? `${found.length} problems` : 'nobody fell out, jumped or broke it');
+    code = found.length ? 1 : 0;
+  } else if (command === 'links') {
+    const found = await page.evaluate(([a, b]) => window.stage.links(a, b), [from, to]);
+    for (const { time, place, what } of found) console.log(`${time}s  ${place}  ${what}`);
+    console.log(`${found.length} shaders linked live`);
     code = found.length ? 1 : 0;
   } else if (command === 'trace') {
     const count = Number(opts.count ?? 20);

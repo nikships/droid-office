@@ -52,10 +52,35 @@ const glide = (time: number, from: number, to: number) => {
 /** It climbs out of its own building, clears the clouds, drops for the lake, skims it, and settles into the wheat. */
 const SKIM = 1.1;
 const CLIMB = 26;
+/** It slaps down on the lake and is thrown off again like a flat stone, in time with the drums: how high, and how hard. */
+export const SKIPS = [
+  { time: timeOfBar(14), high: 3.4, hard: 1 },
+  { time: timeOfBar(14.5), high: 1.5, hard: 0.75 },
+  { time: timeOfBar(14.75), high: 0.9, hard: 0.5 },
+  { time: timeOfBar(15), high: 0.5, hard: 0.85 },
+] as const;
+const ASHORE_FROM = timeOfBar(15.4);
+/** The last time it touched, and how long ago. */
+export function touched(time: number): { since: number; hard: number; i: number } {
+  const i = SKIPS.findLastIndex((skip) => time >= skip.time);
+  return i < 0 ? { since: 99, hard: 0, i } : { since: time - SKIPS[i].time, hard: SKIPS[i].hard, i };
+}
+/** Metres up between two touches, falling as a thrown stone does. */
+function skipped(time: number): number {
+  const { i, since } = touched(time);
+  if (i < 0) return 0;
+  const k = Math.min(1, since / ((SKIPS[i + 1]?.time ?? ASHORE_FROM) - SKIPS[i].time));
+  return 4 * SKIPS[i].high * k * (1 - k);
+}
+const DIVE = { from: 12.2, to: 14.3 } as const;
+const TOP = HIGH + CLIMB - 4;
+/** It would level out below the water, so it meets it still on its way down. */
+const UNDER = TOP - (TOP - SKIM) / glide(SKIPS[0].time, DIVE.from, DIVE.to);
 /** Metres from the deck to the valley floor. */
-export const heightAt = (time: number) => {
+export const heightAt = (time: number, soft = false) => {
   const high = HIGH + CLIMB * glide(time, 9.2, 11) - 4 * glide(time, 11, 12.2);
-  return mix(mix(high, SKIM, glide(time, 12.2, 14)), ASHORE.y, ramp(time, timeOfBar(15.4), timeOfBar(15.75)));
+  const y = time < SKIPS[0].time ? mix(high, UNDER, glide(time, DIVE.from, DIVE.to)) : SKIM + skipped(time) * (soft ? 0.25 : 1);
+  return mix(y, ASHORE.y, ramp(time, ASHORE_FROM, timeOfBar(15.75)));
 };
 /** Metres to the right of the middle of the valley: out round one tower, back round the other, and home. */
 export const across = (time: number) => 10 * glide(time, 9.5, 10.9) - 21 * glide(time, 10.9, 12.15) + 11 * glide(time, 12.15, 13.5);
@@ -78,15 +103,17 @@ const ONE = new THREE.Vector3(1, 1, 1);
 /** From metres on the deck, which are the office's own, to metres in the colony. */
 export function aboard(time: number, soft: boolean, out: THREE.Matrix4): THREE.Matrix4 {
   const { gone, speed } = sailed(time);
-  const y = heightAt(time);
+  const y = heightAt(time, soft);
   const riding = soft ? 0 : ramp(time, timeOfBar(9), timeOfBar(10)) * (1 - ramp(time, timeOfBar(15.4), timeOfBar(15.75)));
   const climb = (heightAt(time + D) - heightAt(time - D)) / (2 * D);
   const slip = (across(time + D) - across(time - D)) / (2 * D);
   const { side } = swung(time, soft);
+  const { since, hard } = touched(time);
+  const shudder = hard * Math.exp(-6 * since) * Math.sin(since * 34);
   // Its bow is the office's west, so it pitches about z and rolls about x. It leans into a bend like a boat on rails.
   lean.y = RAFT.yaw - riding * 0.85 * Math.atan2(slip, Math.max(14, speed));
-  lean.z = riding * (0.42 * Math.atan2(-climb, Math.max(8, speed)) + 0.012 * Math.sin(gone * 0.062));
-  lean.x = riding * (0.018 * Math.sin(gone * 0.047) + 0.5 * Math.tanh(side / 16));
+  lean.z = riding * (0.42 * Math.atan2(-climb, Math.max(8, speed)) + 0.012 * Math.sin(gone * 0.062) + 0.012 * shudder);
+  lean.x = riding * (0.018 * Math.sin(gone * 0.047) + 0.5 * Math.tanh(side / 16) + 0.016 * shudder);
   place.set(RAFT.x + across(time) * (soft ? 0.4 : 1), y + riding * 0.5 * Math.sin(gone * 0.053) * ramp(y, SKIM, 12), RAFT.z - gone);
   return out.compose(place, turn.setFromEuler(lean), ONE);
 }
@@ -102,7 +129,13 @@ export function ploughed(time: number) {
   return { x: RAFT.x, half: FLOOR.maxZ + 0.2, from: bow - 0.3, to: time < TOUCHES ? stern + 0.3 : RAFT.z - sailed(TOUCHES).gone + FLOOR.maxX };
 }
 /** How hard it hits the water, 0 to 1. */
-export const skims = (time: number) => ramp(time, timeOfBar(13.85), timeOfBar(14.05)) * (1 - ramp(time, timeOfBar(14.75), timeOfBar(14.95)));
+export function skims(time: number) {
+  const { since, hard } = touched(time);
+  return (0.35 * ramp(time, timeOfBar(13.85), SKIPS[0].time) + hard * ramp(since, 0, 0.07) * Math.exp(-2.4 * since)) * (1 - ramp(time, timeOfBar(15.1), timeOfBar(15.35)));
+}
+
+/** How wet the deck is, 0 to 1. The first wave comes down on it a little after it is thrown. */
+export const drenched = (time: number) => ramp(time, SKIPS[0].time + 0.35, SKIPS[0].time + 1.1) * (1 - 0.95 * ramp(time, timeOfBar(15), timeOfBar(15.6)));
 
 /** How hard it is digging into the field. */
 export const digs = (time: number) => ramp(time, timeOfBar(15.45), timeOfBar(15.7)) * (1 - ramp(time, timeOfBar(15.95), timeOfBar(16.15)));
@@ -124,7 +157,7 @@ export function wave(time: number, soft: boolean): Heave | undefined {
 }
 /** Light that runs out over the lake where the deck first touches it, and over the wheat where it stops. */
 export function shine(time: number): ColonyLight['ripple'] {
-  const [lit, from, pace, strength] = time < timeOfBar(15) ? ([timeOfBar(14), 24, 46, 1.6] as const) : ([STOPPED, CLEAR, 34, 1.2] as const);
+  const [lit, from, pace, strength] = time < SKIPS[1].time ? ([SKIPS[0].time, 24, 46, 1.6] as const) : time < timeOfBar(15.4) ? ([SKIPS[1].time, 24, 46, 1.4] as const) : ([STOPPED, CLEAR, 34, 1.2] as const);
   const since = time - lit;
   if (since < 0 || since > 2) return undefined;
   return { x: RAFT.x, z: RAFT.z - sailed(time).gone, radius: from + pace * since, strength: strength * Math.min(1, since * 8) * (1 - since / 2) ** 1.5 };

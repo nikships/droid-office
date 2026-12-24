@@ -83,6 +83,31 @@ test('hands stay on the thing they hold wherever the owner looks, and let go of 
   assert.ok(hands.right.group.position.distanceTo(resting.right.group.position) < 0.01, 'nobody has arms that long');
 });
 
+test('one hand reaches for a thing alone, and the other joins it or stays out of it without a jump', () => {
+  const at = new THREE.Vector3(0.1, -0.1, -0.5);
+  const on = (hand?: 'left' | 'right') => calm({ grip: 'push', handle: { at, yaw: 0, roll: 0, apart: 0.36, only: hand ? (hand === 'right' ? 1 : -1) : 0 } });
+  const resting = rig();
+  resting.settle(calm());
+  const hands = rig();
+  hands.settle(calm());
+  let strayed = 0;
+  for (let i = 0; i < 90; i++) {
+    hands.frame(on('right'));
+    strayed = Math.max(strayed, hands.left.group.position.distanceTo(resting.left.group.position));
+  }
+  assert.ok(hands.right.group.position.distanceTo(at) < 0.07, 'the palm is on the thing itself');
+  assert.ok(strayed < 0.03, `the other hand went ${strayed.toFixed(3)} m`);
+
+  const was = new THREE.Vector3();
+  for (let i = 0; i < 60; i++) {
+    was.copy(hands.left.group.position);
+    hands.frame(on());
+    const moved = hands.left.group.position.distanceTo(was);
+    assert.ok(moved < 0.08, `joining moved ${moved.toFixed(3)} m in frame ${i}`);
+  }
+  assert.ok(Math.abs(hands.right.group.position.x - hands.left.group.position.x - 0.36) < 0.03, 'then both are on it');
+});
+
 test('each hand goes round its own rope, and stays there however hard the swing pulls', () => {
   const ropes = new THREE.Vector3(0, -0.2, -0.42);
   const on = (speed: number) => calm({ grip: 'hold', speed: new THREE.Vector3(speed, 0, 0), handle: { at: ropes, yaw: 0, roll: 0, apart: 0.74, upright: true } });
