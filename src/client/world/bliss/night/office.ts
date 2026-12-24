@@ -115,8 +115,7 @@ export function furniture(envMap: THREE.Texture) {
 /** The long windows, the pavement outside them, and a city all round with somebody still up in it. */
 export function outside(envMap: THREE.Texture) {
   const group = new THREE.Group();
-  const { glass, near, pitch, rows } = OFFICE;
-  const far = near - pitch * rows;
+  const { glass, far, back } = OFFICE;
   const uniforms = { shown: { value: 1 }, bright: { value: 1 } };
   const city = new THREE.Mesh(
     new THREE.CylinderGeometry(90, 90, 440, 96, 1, true).translate(0, 205, 0),
@@ -135,7 +134,7 @@ export function outside(envMap: THREE.Texture) {
           vec3 c = dusk(y) * shown * bright;
           vec2 s = vec2(a, y) * 0.55;
           float star = h(dot(floor(s), vec2(1.0, 57.0)));
-          c += vec3(0.8, 0.9, 1.0) * step(0.965, star) * smoothstep(0.16, 0.0, length(fract(s) - 0.5)) * mix(1.0, smoothstep(18.0, 36.0, y), shown * bright) * 0.9;
+          c += vec3(0.8, 0.9, 1.0) * step(0.965, star) * smoothstep(0.16, 0.0, length(fract(s) - 0.5)) * mix(1.0, smoothstep(18.0, 36.0, y), shown * bright) * mix(1.0, mix(0.3, 0.9, bright), shown);
           for (int k = 0; k < 3; k++) {
             float f = float(k), wide = 9.0 - f * 1.8, column = a / wide + f * 7.3, id = floor(column);
             float top = (6.0 + h(id + f * 31.0) * (12.0 - f * 3.4) - f) * shown;
@@ -143,7 +142,7 @@ export function outside(envMap: THREE.Texture) {
             vec2 q = abs(fract(cell) - 0.5);
             float lit = step(0.72, h(dot(floor(cell), vec2(1.0, 17.0)) + id * 3.0)) * step(q.x, 0.24) * step(q.y, 0.3);
             vec3 house = mix(vec3(0.12, 0.17, 0.42), vec3(0.03, 0.045, 0.14), f / 2.0) + lit * vec3(1.0, 0.82, 0.5) * (0.35 + 0.18 * f);
-            c = mix(c, house * shown * mix(0.12, 1.0, bright), step(y, top));
+            c = mix(c, house * shown * mix(0.02, 1.0, bright), step(y, top));
           }
           gl_FragColor = vec4(c, 1.0);
         }`,
@@ -152,13 +151,13 @@ export function outside(envMap: THREE.Texture) {
   city.position.z = -14;
   city.renderOrder = -1;
   const room = new THREE.Group();
-  const long = 16 - far;
-  const middle = (16 + far) / 2;
+  const long = back - far;
+  const middle = (back + far) / 2;
   const pavement = new THREE.Mesh(new THREE.PlaneGeometry(6, long).rotateX(-Math.PI / 2).translate(glass + 3.1, KERB, middle), new THREE.MeshStandardMaterial({ color: '#5a6684', roughness: 0.6 }));
   const frame = new THREE.MeshStandardMaterial({ color: '#3b4660', roughness: 0.4, metalness: 0.6, envMap, envMapIntensity: 0.5 });
   const bays = Math.ceil(long / 3.2) + 1;
   const posts = new THREE.InstancedMesh(roundedBox(0.16, 6.4, 0.12, 0.03).translate(0, 3.2, 0), frame, bays * 2);
-  for (let i = 0; i < bays * 2; i++) posts.setMatrixAt(i, new THREE.Matrix4().makeTranslation(i % 2 ? glass : -glass, 0, 16 - (i >> 1) * 3.2));
+  for (let i = 0; i < bays * 2; i++) posts.setMatrixAt(i, new THREE.Matrix4().makeTranslation(i % 2 ? glass : -glass, 0, back - (i >> 1) * 3.2));
   const rails = [0.1, 3.4, 6.4].flatMap((y) => [-glass, glass].map((x) => new THREE.Mesh(roundedBox(0.2, 0.14, long, 0.04).translate(x, y, middle), frame)));
   room.add(pavement, posts, ...rails);
   group.add(city, room);

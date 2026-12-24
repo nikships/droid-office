@@ -6,9 +6,10 @@ import type { Solid, Venue } from '../../concert/venue';
 import { mix, reflections } from '../../whitepill/stage/kit';
 import { look, release, type MakeAct } from '../act';
 import { doorway } from '../night/doorway';
+import { Blanket, type Held } from '../night/blanket';
 import { furniture, KERB, outside, roots } from '../night/office';
 import { Strokes } from '../night/strokes';
-import { BED, blanket, CAUGHT, caught, comesOn, dancer, darkness, DESKS, DOOR, door, KEEPER, LETS_GO, lifted, OFFICE, PULL, rootsAt, SET_DOWN, SLAB, swept, switches, T, takes } from '../night/way';
+import { BED, beside, blanket, CAUGHT, caught, comesOn, dancer, darkness, DESKS, door, DOOR, hemAt, KEEPER, LETS_GO, lifted, OFFICE, PULL, rootsAt, SET_DOWN, SLAB, swept, switches, T, takes } from '../night/way';
 import { Bedding, hardHat } from '../office/bedding';
 import { Homeward } from '../office/homeward';
 import { Macrohard } from '../office/macrohard';
@@ -23,6 +24,8 @@ const FAVOURITE = 6;
 /** The desks go down through the floor, and take this long about it. */
 const SINKS = [T.mirror - 0.35, T.mirror + 0.2] as const;
 const DEEP = 2.4;
+/** Metres from the owner's eyes that their hands can hold something. */
+const ARM = 0.66;
 /** From here on the two of them are dancing, and no longer in the office. */
 const DANCING = T.mirror - 0.3;
 const MACHINE = { half: [3.95, 2.8], z: -2.8, high: 33 } as const;
@@ -44,16 +47,20 @@ export const night: MakeAct = async (kit) => {
   const bed = new Bedding();
   const slab = new THREE.Mesh(new THREE.BoxGeometry(SLAB[0] * 2, BED.y, SLAB[1] * 2).translate(0, BED.y / 2, 0), new THREE.MeshStandardMaterial({ color: '#4c515c', roughness: 0.92 }));
   slab.receiveShadow = slab.castShadow = true;
+  const quilt = new Blanket();
+  quilt.mesh.position.y = BED.y;
+  const near: Held = { at: new THREE.Vector3(), firm: 0 };
+  const far: Held = { at: new THREE.Vector3(), firm: 0 };
   const bedside = new THREE.Group();
   bedside.position.set(BED.x, 0, BED.z);
   bed.group.position.y = BED.y;
-  bedside.add(slab, bed.group);
+  bedside.add(slab, bed.group, quilt.mesh);
   const hat = hardHat();
   const floor = polished(studio.texture);
   const desks = furniture(studio.texture);
   const world = outside(studio.texture);
   const colors = host.workers.length > 3 ? host.workers.map((w) => w.color) : ['#2f7fd0', '#f0b429', '#3aa676', '#d64a8a', '#7b5fd6', '#d8dee8'];
-  const home = new Homeward(15, colors, OFFICE.glass + 1.1, [OFFICE.near - OFFICE.rows * OFFICE.pitch, 6]);
+  const home = new Homeward(15, colors, OFFICE.glass + 1.1, [OFFICE.far + 2, 14]);
   home.group.position.y = KERB;
   world.room.add(home.group);
   const copies = await buildCopies(DESKS.length, ['type', 'sit']);
@@ -107,20 +114,30 @@ export const night: MakeAct = async (kit) => {
   const print = footprint();
   const drawn = new THREE.Color();
 
-  /** The edge of the blanket: up off the knees, high enough to be held by somebody on their feet, and down under the chin. */
-  const edge = (k: number, out: THREE.Vector3) => out.set(BED.x + mix(-0.03, 0.32, ramp(k, 0, 0.85)), BED.y + 0.4 + 0.52 * Math.sin(Math.PI * Math.min(1, k * 1.05)), BED.z);
+  /** The corner of the hem that is towards the owner, brought up to where they can have hold of it. */
+  const corner = (k: number, owner: Owner, out: THREE.Vector3) => {
+    hemAt(k, out).z += 0.4;
+    const reach = spot.subVectors(out, owner.eye);
+    return reach.length() < ARM ? out : out.copy(owner.eye).add(reach.setLength(ARM));
+  };
+  /** How firmly the owner has it. */
+  const firm = (time: number, owner: Owner) => {
+    const { from, shared } = blanket(time, owner);
+    return shared && owner.eye.distanceTo(BED) < 2.3 ? ramp(time, from - 0.02, from + 0.12) * (1 - ramp(time, from + LETS_GO, from + LETS_GO + 0.14)) : 0;
+  };
   /** They came through the pinball's drain, and are still falling when they get here. */
   const fell = (owner: Owner) => (owner.trail.when(T.in, print)?.at.y ?? 0) > 4;
 
-  const handle: Handle = { grip: 'hold', at: new THREE.Vector3(), yaw: 0, apart: 0.5 };
-  const wall = (x: number): Solid => ({ x, z: -14, half: [0.2, 40], top: 9 });
-  const walls = [wall(-OFFICE.glass - 0.1), wall(OFFICE.glass + 0.1), { x: 0, z: 17, half: [12, 0.2], top: 9 } as Solid];
+  const handle: Handle = { grip: 'hold', at: new THREE.Vector3(), yaw: 0, apart: 0.2 };
+  const wall = (x: number): Solid => ({ x, z: (OFFICE.far + OFFICE.back) / 2, half: [0.2, 40], top: 9 });
+  const walls = [wall(-OFFICE.glass - 0.1), wall(OFFICE.glass + 0.1), ...[OFFICE.far, OFFICE.back].map((z): Solid => ({ x: 0, z, half: [12, 0.2], top: 9 }))];
   const machine: Solid = { x: 0, z: MACHINE.z, half: MACHINE.half, top: MACHINE.high };
   const asleep: Solid[] = [
     { x: BED.x, z: BED.z, half: SLAB, top: BED.y },
     { x: BED.x + 0.1, z: BED.z, half: [1.05, 0.42], top: 2.4 },
     { x: KEEPER.x, z: KEEPER.z, radius: 0.3, top: 2 },
   ];
+  const cells = DESKS.map(({ cell }) => cell);
   const places: Solid[] = DESKS.map(({ at: { x, z } }) => ({ x, z: z + 0.35, half: [0.72, 0.62], top: 0.78 }));
   const venue: Venue = { ground: () => 0 };
 
@@ -142,7 +159,6 @@ export const night: MakeAct = async (kit) => {
       return Object.assign<Venue, Venue>(venue, {
         ground: time < T.lift + 0.08 ? rootsAt : () => 0,
         solids,
-        bounds: dark ? undefined : { x: 0, z: -14, radius: 33 },
         gravity: dark ? 0.62 : 1,
         lens: mix(60, 68, ramp(time, T.glow, T.mine)),
         footing: dark ? 'glass' : 'floor',
@@ -166,6 +182,8 @@ export const night: MakeAct = async (kit) => {
         owner.deeds.note('hem', time, BED);
         host.sound('rustle', 1);
       }
+      const { from, shared, k } = blanket(time, owner);
+      if (shared && time < from + LETS_GO) owner.body.hold(beside(k, spot), 0.5);
       if (passed(T.lift)) {
         host.sound('thud', 0.8);
         owner.body.shake(0.5);
@@ -208,12 +226,9 @@ export const night: MakeAct = async (kit) => {
     },
     grip({ time }, owner) {
       if (time >= T.go) return 'fly';
-      const { from, shared, k } = blanket(time, owner);
-      if (!shared || time < from || time > from + LETS_GO || owner.eye.distanceTo(BED) > 2.9) return null;
-      // They hold the side of it that is towards them.
-      edge(k, handle.at);
-      handle.at.lerp(owner.eye, 0.42).setY(edge(k, spot).y + 0.05);
-      handle.yaw = Math.atan2(owner.eye.x - BED.x, owner.eye.z - BED.z);
+      if (firm(time, owner) < 0.3) return null;
+      // Both fists are on the cloth, and not one of them past its edge.
+      corner(blanket(time, owner).k, owner, handle.at).x -= 0.13;
       return handle;
     },
     squad({ time }, owner) {
@@ -243,7 +258,6 @@ export const night: MakeAct = async (kit) => {
       const wound = ramp(t, T.until + 0.15, T.mine + 0.3);
       const rush = Math.max(0, t - T.go) / (T.end - T.go);
 
-      bed.show({ tuck: ramp(tuck, 0, 1), lamp: 1 - dim * 0.94, time: t });
       lamp.intensity = mix(27, 5, dim) * (1 - black);
       lamp.color.setRGB(1, mix(0.62, 0.5, dim), mix(0.3, 0.2, dim));
       lamp.shadow.autoUpdate = t < T.shift;
@@ -266,7 +280,7 @@ export const night: MakeAct = async (kit) => {
       const dark = darkness(owner);
       const levels = DESKS.map(({ row }, i) => ramp(t, comesOn(row), comesOn(row) + 0.14) * (1 - ramp(t, dark[i], dark[i] + 0.09)));
       desks.light(levels);
-      floor.light(levels);
+      floor.light(levels, cells);
       desks.group.visible &&= t > T.lift;
       let n = 0;
       for (const [i, desk] of DESKS.entries())
@@ -276,8 +290,15 @@ export const night: MakeAct = async (kit) => {
       if (t < DANCING) {
         performer.group.position.copy(KEEPER);
         performer.group.rotation.set(0, 0, 0);
-        edge(tuck, hem).add(spot.set(0.02, 0, -0.3));
+        hemAt(tuck, hem).z -= 0.4;
         const holding = ramp(t, T.in, T.macrohard) * (1 - ramp(t, settled - 0.2, settled));
+        far.firm = holding;
+        far.at.copy(hem).sub(bedside.position).y -= BED.y;
+        near.firm = firm(t, owner);
+        corner(tuck, owner, near.at).sub(bedside.position).y -= BED.y;
+        const breath = Math.sin(t * 1.05);
+        bed.show(1 - dim * 0.94, breath);
+        quilt.show(tuck, near, far, breath);
         bed.brow.decompose(worn.at, worn.q, worn.size);
         worn.at.add(BED);
         const taking = ramp(t, hatted - 0.35, hatted) * (1 - ramp(t, hatted + 0.55, hatted + 0.8));

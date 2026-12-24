@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { footprint, wrap, type Owner } from '../../concert/owner';
-import { DESK_LAMP, GRID } from '../office/nightfloor';
+import { cellOf, DESK_LAMP, GRID } from '../office/nightfloor';
 import { ramp, sung, timeOfBar } from '../score';
+import { hemOf } from './blanket';
 
 const BUILT = 'Somebody built a Macrohard';
 const SHIFT = "I'll take the night shift";
@@ -126,7 +127,7 @@ export const LETS_GO = 0.68;
 const OFFERED = T.macrohard + 0.3;
 const ALONE = T.floor - 0.08;
 const BESIDE = 1.9;
-const CALLED = 5;
+const CALLED = 3.4;
 /** Whether the owner takes the other end of the blanket right now. */
 export function takes(time: number, owner: Owner, clicked = false): boolean {
   if (time < OFFERED || time > ALONE || owner.deeds.last('hem')) return false;
@@ -139,17 +140,31 @@ export function blanket(time: number, owner: Owner) {
   return { from, shared: !!deed, k: clamp((time - from) / PULL, 0, 1) };
 }
 
-/** Two files of desks either side of the aisle. Row 0 is the first the owner comes to. */
-export const OFFICE = { ...GRID, files: [-GRID.files[1], -GRID.files[0], ...GRID.files], glass: 7.9 } as const;
-export const DESKS: readonly { at: THREE.Vector3; row: number; lamp: THREE.Vector3 }[] = Array.from({ length: OFFICE.rows }, (_, row) =>
-  OFFICE.files.map((x) => {
-    const at = new THREE.Vector3(x, 0, OFFICE.near - row * OFFICE.pitch);
-    return { at, row, lamp: at.clone().add(DESK_LAMP) };
+/** The middle of the blanket's hem, in the place's own metres. */
+export function hemAt(k: number, out: THREE.Vector3): THREE.Vector3 {
+  const { x, y } = hemOf(k);
+  return out.set(BED.x + x, BED.y + y, BED.z);
+}
+/** Where the owner stands to pull it: beside the hem, with the bed between them and the headliner. */
+export const beside = (k: number, out: THREE.Vector3) =>
+  hemAt(k, out)
+    .setY(BED.y)
+    .setZ(BED.z + 0.78);
+
+/** Two files of desks either side of the aisle, ahead of the owner and behind them. */
+export const OFFICE = { ...GRID, files: [-GRID.files[1], -GRID.files[0], ...GRID.files], glass: 7.9, far: -41, back: 31 } as const;
+const ROWS = Array.from({ length: GRID.rows * 2 + 1 }, (_, i) => (i <= GRID.rows ? i : GRID.rows - i)).filter((row) => row >= 0 || row <= GRID.behind);
+export const DESKS: readonly { at: THREE.Vector3; row: number; lamp: THREE.Vector3; cell: number }[] = ROWS.flatMap((row) =>
+  OFFICE.files.map((x, file) => {
+    const at = new THREE.Vector3(x, 0, GRID.near - row * GRID.pitch);
+    return { at, row, lamp: at.clone().add(DESK_LAMP), cell: cellOf(row, file) };
   }),
-).flat();
+);
+/** How many rows from the middle of the room, where the owner comes from. */
+const deep = (row: number) => (row >= 0 ? row : GRID.behind - row);
 /** The light goes away from the owner down the room, and comes back out of it to them. */
-export const comesOn = (row: number) => T.lift + 0.25 + row * 0.075;
-const goesOut = (row: number) => lerp(T.anymore, T.mirror - 0.3, 1 - row / (OFFICE.rows - 1));
+export const comesOn = (row: number) => T.lift + 0.25 + deep(row) * 0.08;
+const goesOut = (row: number) => lerp(T.anymore, T.mirror - 0.3, 1 - deep(row) / GRID.rows);
 const PASSED = 2.5;
 const AIMED = Math.cos(0.3);
 const FAR = 16;

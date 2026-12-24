@@ -3,8 +3,13 @@ import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { DESK } from '../performer';
 import { patch } from '../../whitepill/stage/kit';
 
-/** Where the desks stand: files either side of the aisle, and rows going away from the nearest. */
-export const GRID = { files: [2.2, 5.2], near: -5, pitch: 2.7, rows: 13 } as const;
+/**
+ * Where the desks stand: files either side of the aisle, and rows at one pitch, counted away from the owner. Row 0 is at
+ * `near`. There is open floor behind them where the machine stood, and then the rows from `behind` back to -`rows`.
+ */
+export const GRID = { files: [2.2, 5.2], near: -5, pitch: 2.7, rows: 12, behind: -8 } as const;
+/** The place of a desk's lamp in the table the floor reads. */
+export const cellOf = (row: number, file: number) => (row + GRID.rows) * GRID.files.length * 2 + file;
 /** The lamp on every desk, from the middle of the seat. */
 export const DESK_LAMP = new THREE.Vector3(-0.56, DESK.keys.y - 0.03, DESK.keys.z + 0.3);
 
@@ -17,6 +22,7 @@ vec3 dusk(float y) {
 
 const { files, near, pitch, rows } = GRID;
 const WIDE = files.length * 2;
+const LONG = rows * 2 + 1;
 
 /** A waxed office floor that turns, on the bar, into a black mirror. It reflects whatever is really there. */
 export function polished(envMap: THREE.Texture) {
@@ -27,7 +33,7 @@ export function polished(envMap: THREE.Texture) {
   // The wax is not quite flat, so what it mirrors is soft: read from a smaller copy.
   seen.generateMipmaps = true;
   seen.minFilter = THREE.LinearMipmapLinearFilter;
-  const lamps = new THREE.DataTexture(new Float32Array(WIDE * rows), WIDE, rows, THREE.RedFormat, THREE.FloatType);
+  const lamps = new THREE.DataTexture(new Float32Array(WIDE * LONG), WIDE, LONG, THREE.RedFormat, THREE.FloatType);
   lamps.needsUpdate = true;
   const uniforms = {
     tSeen: { value: seen },
@@ -67,19 +73,19 @@ export function polished(envMap: THREE.Texture) {
         vec3 glow = mirrored * shine * (1.0 - 0.6 * joint);
 
         // Lamplight falls past the edge of each desk.
-        float row = clamp(floor((${near.toFixed(2)} - vFloor.z) / ${pitch.toFixed(2)} + 0.7), 0.0, ${(rows - 1).toFixed(1)});
+        float row = clamp(floor((${near.toFixed(2)} - vFloor.z) / ${pitch.toFixed(2)} + 0.7), ${(-rows).toFixed(1)}, ${rows.toFixed(1)});
         float side = step(0.0, vFloor.x);
         float outer = step(${((files[0] + files[1]) / 2).toFixed(2)}, abs(vFloor.x));
         int file = side > 0.5 ? 2 + int(outer) : 1 - int(outer);
-        float on = texelFetch(tLamps, ivec2(file, int(row)), 0).r;
+        float on = texelFetch(tLamps, ivec2(file, int(row) + ${rows}), 0).r;
         vec2 seat = vec2(vFloor.x - (side * 2.0 - 1.0) * mix(${files[0].toFixed(2)}, ${files[1].toFixed(2)}, outer), vFloor.z - (${near.toFixed(2)} - row * ${pitch.toFixed(2)}));
         vec2 fall = seat - vec2(${DESK_LAMP.x.toFixed(2)}, 1.25);
         glow += on * vec3(1.0, 0.7, 0.36) * 0.24 * exp(-dot(fall * vec2(1.0, 1.25), fall * vec2(1.0, 1.25)) * 1.7) * (1.0 - 0.5 * joint);
         vec2 below = vFloor.xz + vec2(0.0, 2.8);
         glow += uUnder * vec3(0.24, 0.55, 1.0) * exp(-dot(below, below) * 0.022) * (1.0 - 0.5 * joint);
         totalEmissiveRadiance += glow;`,
-      // Black glass has no light of its own on it, only what it mirrors.
-      lights_fragment_end: 'reflectedLight.directDiffuse *= 1.0 - uBlack;\nreflectedLight.indirectDiffuse *= 1.0 - uBlack;\nreflectedLight.directSpecular *= 1.0 - uBlack;\nreflectedLight.indirectSpecular *= 1.0 - uBlack;',
+      // What it mirrors is really there, so no light may shine in it a second time, and black glass has none of its own on it.
+      lights_fragment_end: 'reflectedLight.directDiffuse *= 1.0 - uBlack;\nreflectedLight.indirectDiffuse *= 1.0 - uBlack;\nreflectedLight.directSpecular = vec3(0.0);\nreflectedLight.indirectSpecular *= 1.0 - uBlack;',
     },
   });
   mirror.material = material;
@@ -87,9 +93,10 @@ export function polished(envMap: THREE.Texture) {
   return {
     mesh: mirror,
     uniforms,
-    /** How bright each lamp is, in the order of the desks. */
-    light(levels: readonly number[]) {
-      (lamps.image.data as unknown as Float32Array).set(levels);
+    /** How bright each lamp is, by its cell. */
+    light(levels: readonly number[], cells: readonly number[]) {
+      const data = lamps.image.data as unknown as Float32Array;
+      for (const [i, cell] of cells.entries()) data[cell] = levels[i];
       lamps.needsUpdate = true;
     },
     dispose() {
