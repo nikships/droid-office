@@ -14,6 +14,18 @@ export type { FilmedAct, Standing } from './filmed';
 export type Sound = 'step' | 'jump' | 'land' | 'bounce' | 'launch' | 'bump' | 'click' | 'press' | 'pop' | 'shatter' | 'chime' | 'whoosh' | 'splash' | 'rustle' | 'thud' | 'coin' | 'spark' | 'squeak';
 /** What the owner's hands are doing. 'free' is walking about, as in the office. */
 export type Grip = 'free' | 'fly' | 'fall' | 'hang' | 'hold' | 'steer' | 'push';
+/** Something real for the hands to be on. They stay on it wherever the owner looks, and let go when it is out of reach. */
+export type Handle = {
+  grip: Extract<Grip, 'hang' | 'hold' | 'steer' | 'push'>;
+  /** Midway between the hands, in the place's own metres. The hub, for a wheel. */
+  at: THREE.Vector3;
+  /** The way somebody faces who has hold of it, as the owner's yaw is. */
+  yaw: number;
+  /** Between the hands, in the owner's sizes: 0.36 unless given. */
+  apart?: number;
+  /** How far a wheel is turned, in radians, clockwise. */
+  roll?: number;
+};
 
 /** A place kept for one of the owner's friends: a seat on a ride, a spot on a stage. */
 export type Spot = {
@@ -38,6 +50,8 @@ export type Host = {
   workers: readonly { name: string; color: string }[];
   /** Plays a sound for something the owner just did. Call it from `play` and `press` only: `update` also runs in rehearsal. */
   sound(kind: Sound, strength?: number): void;
+  /** Set while the show is rehearsed and a draw may leave things out. A picture painted once and kept has to be painted again after it. */
+  readonly rehearsing?: boolean;
 };
 
 /** How the finished frame is graded. Acts may change it per frame. */
@@ -86,15 +100,18 @@ export type Act = {
   /** What the owner can stand on, swim through and bump into right now. Must not need `update` to have run. */
   venue(cue: Cue, owner: Owner): Venue;
   /** The thing worth looking at right now. Seams bring it to wherever the owner is looking. */
-  focus(cue: Cue, out: THREE.Vector3): THREE.Vector3;
+  focus(cue: Cue, out: THREE.Vector3, owner: Owner): THREE.Vector3;
   /** Runs once a frame while the owner is here, before their body moves: carry them, throw them, note what they set off. */
   play?(cue: Cue, owner: Owner, dt: number): void;
   /** A click. Return false to let them throw something instead. */
   press?(cue: Cue, owner: Owner): boolean;
   /** A few words on what a key or a click would do right now, or null. */
   prompt?(cue: Cue, owner: Owner): string | null;
-  /** What their hands hold or do. Left out, they follow the body: 'free' on foot, 'fly' and 'fall' in the air. */
-  grip?(cue: Cue, owner: Owner): Grip;
+  /**
+   * What their hands hold or do. Left out or null, they follow the body: 'free' on foot, 'fly' and 'fall' in the air.
+   * Say where the thing is with a `Handle`, and the hands are on it.
+   */
+  grip?(cue: Cue, owner: Owner): Grip | Handle | null;
   /**
    * Where the owner's friends are, when running along with them won't do: a spot each, in their order, null for whoever
    * still runs along, or 'away' while nobody can come. Left out, they find their own way on the ground of `venue`.

@@ -6,6 +6,7 @@ import { cardMaterial } from './card';
 import { chairFor, droidLods } from './droid';
 import type { Ground } from './ground';
 import { poseGlsl, ROW } from './pose';
+import { newRegard, regard, regardUniforms, stepAside } from './regard';
 import { sea, seat, seeded, type Knot, type Shape } from './seating';
 
 export type Assembly = {
@@ -31,8 +32,8 @@ export type Assembly = {
   glowColor?: THREE.ColorRepresentation;
   /** Needs a `lawn` ground: light off sunlit grass from below and a rim of open sky, 0 to 1. For daylight only; 0 unless given. */
   daylight?: number;
-  /** Nobody comes within `radius` metres of the line from the camera to `to`. `wide` is the radius at the far end, the same unless given. */
-  lane?: { to: THREE.Vector3; radius: number; wide?: number };
+  /** Nobody comes within `radius` metres of the line from the camera to `to`. `wide` is the radius at the far end, the same unless given. `level` for a crowd on its feet, which steps aside instead of down; a `lawn` always does. */
+  lane?: { to: THREE.Vector3; radius: number; wide?: number; level?: boolean };
   /** 'float' only: a tube this many metres long down z instead of a ball, repeating for as far as the camera flies. */
   tube?: number;
   /** With `tube`: how many of them drift close in along the flight, hugging, waving, tumbling, upside down in chairs. 120 unless given. */
@@ -200,6 +201,7 @@ export function gather({ workers, strangers, glow, kicks, ground, lamp: held, bu
     return found;
   };
   let seats = plan('ring', 9);
+  const known = newRegard();
   const uniforms = {
     uPeople: { value: faces },
     uSeats: { value: seats.texture },
@@ -220,6 +222,7 @@ export function gather({ workers, strangers, glow, kicks, ground, lamp: held, bu
     /** Where the lane ends, and its radius at the camera. */
     uLane: { value: new THREE.Vector4() },
     uLaneWide: { value: 0 },
+    uLaneLevel: { value: ground.lawn ? 1 : 0 },
     uTube: { value: 0 },
     uHeads: { value: HEADCOUNT },
     uEscort: { value: 0 },
@@ -238,6 +241,7 @@ export function gather({ workers, strangers, glow, kicks, ground, lamp: held, bu
     uFront: { value: new THREE.Vector3(1e4, 1, 0) },
     uKerb: { value: 1e4 },
     uTrim: { value: new THREE.Color(trim) },
+    ...regardUniforms(known),
     ...ground.uniforms,
   };
 
@@ -437,6 +441,18 @@ void main() {
     if (holds[who]) count(holders, who);
   };
   const line = new THREE.Vector3();
+  const moved = { x: 0, z: 0 };
+  /** Undoes the ground: where a point of the place would be over a level floor at height 0. */
+  const flat = (point: THREE.Vector3) => {
+    if (!uniforms.uLand.value) return point.setY(point.y - uniforms.uCenter.value.y);
+    const { x, y, z } = point;
+    point.y = 0;
+    for (let i = 0; i < 4; i++) {
+      const [sx, sy, sz] = ground.stand(point.x, point.y, point.z);
+      point.set(point.x + x - sx, point.y + y - sy, point.z + z - sz);
+    }
+    return point.setY(point.y - (ground.lifted?.(point.x, point.z) ?? 0) - uniforms.uCenter.value.y);
+  };
   usher.usher = (camera) => {
     matrix.copy(group.matrixWorld).invert();
     eye.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(matrix);
@@ -451,7 +467,8 @@ void main() {
     const escort = uniforms.uEscort.value;
     const lane = uniforms.uLane.value;
     line.set(lane.x, lane.y, lane.z).sub(eye);
-    if (ground.lawn) line.y = 0;
+    const level = uniforms.uLaneLevel.value > 0;
+    if (level) line.y = 0;
     const reach = Math.max(line.length(), 0.001);
     line.divideScalar(reach);
     const dice = faces.image.data as Float32Array;
@@ -486,7 +503,7 @@ void main() {
       }
       if (lane.w > 0) {
         off.subVectors(ball.center, eye);
-        if (ground.lawn) off.y = 0;
+        if (level) off.y = 0;
         const along = off.dot(line);
         const wide = uniforms.uLaneWide.value;
         if (along > -20 && along < reach * 1.2) {
@@ -494,6 +511,17 @@ void main() {
           const d = off.length();
           const r = lane.w + (wide - lane.w) * THREE.MathUtils.clamp(along / reach, 0, 1);
           if (d > 0) ball.center.addScaledVector(off, (Math.hypot(d, r) - d) / d);
+        }
+      }
+      if (known.me.w > 0 && !floating) {
+        const { me } = known;
+        const beside = Math.hypot(at[i * 4] + center.x - me.x, at[i * 4 + 2] + center.z - me.z);
+        if (beside < 5 * me.w) {
+          moved.x = at[i * 4] + center.x;
+          moved.z = at[i * 4 + 2] + center.z;
+          stepAside(known, moved);
+          ball.center.x += moved.x - at[i * 4] - center.x;
+          ball.center.z += moved.z - at[i * 4 + 2] - center.z;
         }
       }
       if (!frustum.intersectsSphere(ball)) return;
@@ -581,6 +609,7 @@ void main() {
       if (lane) uniforms.uLane.value.set(lane.to.x, lane.to.y, lane.to.z, lane.radius);
       else if (friends) uniforms.uLane.value.set(uniforms.uCenter.value.x, uniforms.uCenter.value.y, uniforms.uCenter.value.z - 1000, ESCORT_ROOM);
       else uniforms.uLane.value.set(0, 0, 0, 0);
+      uniforms.uLaneLevel.value = ground.lawn || lane?.level ? 1 : 0;
       uniforms.uLaneWide.value = lane?.wide ?? uniforms.uLane.value.w;
       uniforms.uHeads.value = seats.count;
       uniforms.uEscort.value = friends;
@@ -614,6 +643,7 @@ void main() {
       uniforms.uFront.value.set(front?.radius ?? 1e4, front?.width ?? 1, front?.glow ?? 0);
       uniforms.uKerb.value = kerb;
       uniforms.uGlow.value.set(gathering.glowColor ?? glow).multiplyScalar((gathering.glow ?? hype * 0.42) * (0.45 + 0.8 * cue.kick + 0.25 * cue.mid));
+      regard(known, cue, gathering.owner, flat, calm);
       group.visible = present > 0;
       shadows.visible = shape !== 'float';
       lamps.visible = lights > 0.01;

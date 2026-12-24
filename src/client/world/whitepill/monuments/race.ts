@@ -1,22 +1,22 @@
 import * as THREE from 'three';
 import { PALETTE } from '../act';
-import { sung, type Cue } from '../score';
-import { pop, seeded, thud } from '../stage/kit';
+import type { Cue } from '../score';
+import { seeded, thud } from '../stage/kit';
 import type { Assets } from './assets';
 import { cloth } from './cloth';
 import { flurry } from './flurry';
 import { newTurn } from './materials';
-import { after, ease, exp, max, sin } from './motion';
+import { exp, max, sin } from './motion';
 import type { Monument } from './monument';
-import { cheer, jog, Troupe } from './troupe';
+import { cheer, Troupe, type Place, type Pose } from './troupe';
 
 const RUNNERS = 15;
 const COATS = ['#ee6018', '#35c6e6', '#a673ff', '#ff6399', '#9fd65a', '#ffc861', '#e8e4da', '#4d7cff'];
 const TAPE = { z: 7.5, y: 2.1, half: 7.2 };
 const STRIDE = 7.4;
 
-/** 'I'll end the human race': the gate at the end of days is a finish line. */
-export function buildRace({ quarry, prints, droid, model }: Assets): Monument {
+/** The gate at the end of days, which is a finish line. */
+export function buildGate({ quarry, prints, model }: Assets) {
   const group = new THREE.Group();
   group.name = 'race';
   const turn = newTurn(34);
@@ -43,22 +43,69 @@ export function buildRace({ quarry, prints, droid, model }: Assets): Monument {
   poles.castShadow = true;
   group.add(poles);
 
-  const troupe = new Troupe(RUNNERS, droid, quarry);
-  const bibs = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.36, 0.25, 6, 1), quarry.paint({ map: prints.bibs, roughness: 0.8, baked: false }), RUNNERS);
+  const confetti = flurry(quarry, { shape: 'paper', count: 620, colors: [PALETTE.red, PALETTE.blue, PALETTE.white, PALETTE.gold, PALETTE.white], box: [30, 1, 3], size: 0.3, throw: [9, 6], fall: 2.6, over: 0.5, seed: 4 });
+  confetti.mesh.position.set(0, 9, 9);
+  const embers = flurry(quarry, { shape: 'spark', count: 160, colors: ['#ff3a12', '#ff7a2a'], box: [30, 2, 14], size: 0.11, throw: [1.2, 3], fall: -2.4, over: 6, loop: 6, seed: 8 });
+  embers.mesh.position.set(0, 0, 6);
+  group.add(confetti.mesh, embers.mesh);
+
+  return {
+    group,
+    /** `turned` is stone to finish line, `out` the banner and flags unrolled, `since` seconds since the tape broke. */
+    show(cue: Cue, turned: number, out: number, since: number) {
+      turn.turn.value = turned;
+      turn.ember.value = 0.65 + 0.5 * cue.bass + 0.35 * sin(cue.time * 3.1);
+      banner.set(out, cue.time);
+      for (const flag of flags) flag.set(out, cue.time);
+      embers.set(cue.time, 1 - turned);
+      confetti.set(since, 1);
+    },
+    /** Moves the burst to whoever broke the tape, in the gate's own metres. */
+    burst: (x: number, y: number, z: number) => void confetti.mesh.position.set(x, y, z),
+  };
+}
+
+/** Droids in numbered bibs. */
+export function buildRunners({ quarry, prints, droid }: Assets, count: number) {
+  const troupe = new Troupe(count, droid, quarry);
+  const bibs = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.36, 0.25, 6, 1), quarry.paint({ map: prints.bibs, roughness: 0.8, baked: false }), count);
   const uv = bibs.geometry.getAttribute('uv');
   const bow = bibs.geometry.getAttribute('position');
   for (let i = 0; i < bow.count; i++) bow.setZ(i, -1.1 * bow.getX(i) ** 2);
   bibs.geometry.computeVertexNormals();
   for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 4, uv.getY(i) / 3);
-  const cell = new Float32Array(RUNNERS * 2);
-  for (let i = 0; i < RUNNERS; i++) cell.set([(i % 4) / 4, 1 - (Math.floor(i / 4) % 3) / 3 - 1 / 3], i * 2);
+  const cell = new Float32Array(count * 2);
+  for (let i = 0; i < count; i++) cell.set([(i % 4) / 4, 1 - (Math.floor(i / 4) % 3) / 3 - 1 / 3], i * 2);
   bibs.geometry.setAttribute('aCell', new THREE.InstancedBufferAttribute(cell, 2));
   (bibs.material as THREE.Material).onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aCell;').replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv += aCell;');
   };
   (bibs.material as THREE.Material).customProgramCacheKey = () => 'whitepill-bibs';
   bibs.frustumCulled = false;
-  group.add(troupe.mesh, bibs);
+  const worn = new THREE.Matrix4();
+  const pinned = new THREE.Matrix4().makeTranslation(0, 0.79, 0.215);
+
+  return {
+    meshes: [troupe.mesh, bibs],
+    set(i: number, place: Omit<Place, 'color'>, pose: Pose) {
+      troupe.set(i, { ...place, color: COATS[i % COATS.length] }, pose);
+      bibs.setMatrixAt(i, troupe.joint(i, 'body', worn).multiply(pinned));
+    },
+    commit() {
+      troupe.commit();
+      bibs.instanceMatrix.needsUpdate = true;
+    },
+    dispose: () => troupe.dispose(),
+  };
+}
+
+/** The whole race over and won, for the finale. */
+export function buildRace(assets: Assets): Monument {
+  const { quarry } = assets;
+  const gate = buildGate(assets);
+  const { group } = gate;
+  const runners = buildRunners(assets, RUNNERS);
+  group.add(...runners.meshes);
 
   const tapes = [-1, 1].map((side) => {
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(TAPE.half, 0.26, 40, 1), quarry.paint({ color: PALETTE.red, roughness: 0.4, side: THREE.DoubleSide, baked: false }));
@@ -70,12 +117,6 @@ export function buildRace({ quarry, prints, droid, model }: Assets): Monument {
   for (const side of [0, 1]) posts.setMatrixAt(side, new THREE.Matrix4().makeTranslation((side * 2 - 1) * TAPE.half, 0, TAPE.z));
   group.add(posts);
 
-  const confetti = flurry(quarry, { shape: 'paper', count: 620, colors: [PALETTE.red, PALETTE.blue, PALETTE.white, PALETTE.gold, PALETTE.white], box: [30, 1, 3], size: 0.3, throw: [9, 6], fall: 2.6, over: 0.5, seed: 4 });
-  confetti.mesh.position.set(0, 9, 9);
-  const embers = flurry(quarry, { shape: 'spark', count: 160, colors: ['#ff3a12', '#ff7a2a'], box: [30, 2, 14], size: 0.11, throw: [1.2, 3], fall: -2.4, over: 6, loop: 6, seed: 8 });
-  embers.mesh.position.set(0, 0, 6);
-  group.add(confetti.mesh, embers.mesh);
-
   const random = seeded(12);
   // An arrowhead: the leader in the middle, everyone else a stride or two behind.
   const field = Array.from({ length: RUNNERS }, (_, i) => {
@@ -83,35 +124,10 @@ export function buildRace({ quarry, prints, droid, model }: Assets): Monument {
     const side = i === 0 ? 0 : i % 2 ? -1 : 1;
     return { x: side * (1.3 + ((rank * 1.9) % 6.4)) + (random() - 0.5) * 0.5, back: rank * 1.35 + random() * 0.8, step: Math.floor(random() * 2) + random() * 0.18, size: 2.05 + random() * 0.15 };
   });
-  const race = sung('Half of you fear', 'race');
-  // FINISH drops on "end" and stays up for a bar; the ribbon goes on "race".
-  const end = sung('Half of you fear', 'end');
-  const worn = new THREE.Matrix4();
-  const pinned = new THREE.Matrix4().makeTranslation(0, 0.79, 0.215);
 
-  function show(cue: Cue, turned: number, out: number, sinceTape: number, party: boolean) {
-    turn.turn.value = turned;
-    turn.ember.value = 0.65 + 0.5 * cue.bass + 0.35 * sin(cue.time * 3.1);
-    banner.set(out, cue.time);
-    for (const flag of flags) flag.set(out, cue.time);
-    embers.set(cue.time - race + 12, 1 - turned);
-    confetti.set(sinceTape, 1);
-    for (const [i, runner] of field.entries()) {
-      const z = TAPE.z + (party ? 3 + runner.back * 1.2 : sinceTape * STRIDE - runner.back);
-      const joy = i === 0 ? ease(sinceTape, -0.05, 0.25) : ease(sinceTape, runner.back / STRIDE, 0.4) * (i % 3 ? 0.4 : 1);
-      const pose = party ? cheer(cue.beat + runner.step, 1) : jog(cue.beat * 1.5 + runner.step);
-      if (!party) {
-        const up = cheer(cue.beat, joy);
-        for (const joint of ['armL', 'armR', 'forearmL', 'forearmR'] as const) {
-          const [a, b] = [pose[joint]!, up[joint]!];
-          pose[joint] = [a[0] + (b[0] - a[0]) * joy, a[1], a[2] + (b[2] - a[2]) * joy];
-        }
-      }
-      troupe.set(i, { x: runner.x, y: 0, z, size: runner.size, color: COATS[i % COATS.length] }, pose);
-      bibs.setMatrixAt(i, troupe.joint(i, 'body', worn).multiply(pinned));
-    }
-    troupe.commit();
-    bibs.instanceMatrix.needsUpdate = true;
+  function show(cue: Cue, sinceTape: number) {
+    for (const [i, runner] of field.entries()) runners.set(i, { x: runner.x, y: 0, z: TAPE.z + 3 + runner.back * 1.2, size: runner.size }, cheer(cue.beat + runner.step, 1));
+    runners.commit();
     const broken = max(0, sinceTape);
     for (const { side, mesh } of tapes) {
       const p = mesh.geometry.getAttribute('position');
@@ -132,15 +148,11 @@ export function buildRace({ quarry, prints, droid, model }: Assets): Monument {
 
   return {
     group,
-    play(cue) {
-      const since = cue.time - race;
-      show(cue, ease(cue.time, end - 0.26, 0.6), pop(after(cue.time, end - 0.26, 0.42)), since, false);
-    },
     pose(k, cue) {
-      show(cue, k, thud(k), k > 0 ? (cue.time % 8) + 0.3 : -1, true);
+      const since = k > 0 ? (cue.time % 8) + 0.3 : -1;
+      gate.show(cue, k, thud(k), since);
+      show(cue, since);
     },
-    dispose() {
-      troupe.dispose();
-    },
+    dispose: () => runners.dispose(),
   };
 }

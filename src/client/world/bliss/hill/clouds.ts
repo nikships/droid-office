@@ -152,13 +152,11 @@ export function cloudAtlas() {
   let made = false;
   return {
     textures: target.textures as [THREE.Texture, THREE.Texture],
-    /** Marched on the first draw, which is the rehearsal, because that is the first time there is a renderer. */
-    make(renderer: THREE.WebGLRenderer) {
+    /** Marches every cloud, once. Stops after each, because together they keep the card busy for half a second. */
+    *make(renderer: THREE.WebGLRenderer): Generator<void> {
       if (made) return;
       made = true;
       const random = seeded(130);
-      const before = { target: renderer.getRenderTarget(), face: renderer.getActiveCubeFace(), level: renderer.getActiveMipmapLevel(), autoClear: renderer.autoClear };
-      renderer.autoClear = false;
       const voxels = new THREE.WebGL3DRenderTarget(...VOXELS, { format: THREE.RedFormat, type: THREE.UnsignedByteType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
       const shared = { puffs: { value: [] as THREE.Vector4[] }, seed: { value: 0 } };
       const fill = new THREE.ShaderMaterial({ vertexShader: vertex, fragmentShader: voxelFragment, uniforms: { ...shared, slice: { value: 0 } }, depthTest: false, depthWrite: false });
@@ -171,7 +169,9 @@ export function cloudAtlas() {
         depthWrite: false,
       });
       const quad = new FullScreenQuad();
-      BUILDS.forEach((build, i) => {
+      const paint = (build: (typeof BUILDS)[number], i: number) => {
+        const before = { target: renderer.getRenderTarget(), face: renderer.getActiveCubeFace(), level: renderer.getActiveMipmapLevel(), autoClear: renderer.autoClear };
+        renderer.autoClear = false;
         shared.puffs.value = heap(build, random);
         shared.seed.value = i * 7.3 + 1;
         quad.material = fill;
@@ -185,13 +185,20 @@ export function cloudAtlas() {
         target.viewport.set((i % GRID[0]) * TILE[0], Math.floor(i / GRID[0]) * TILE[1], TILE[0], TILE[1]);
         renderer.setRenderTarget(target);
         quad.render(renderer);
-      });
-      renderer.autoClear = before.autoClear;
-      renderer.setRenderTarget(before.target, before.face, before.level);
-      quad.dispose();
-      fill.dispose();
-      march.dispose();
-      voxels.dispose();
+        renderer.autoClear = before.autoClear;
+        renderer.setRenderTarget(before.target, before.face, before.level);
+      };
+      try {
+        for (const [i, build] of BUILDS.entries()) {
+          paint(build, i);
+          yield;
+        }
+      } finally {
+        quad.dispose();
+        fill.dispose();
+        march.dispose();
+        voxels.dispose();
+      }
     },
     dispose: () => target.dispose(),
   };

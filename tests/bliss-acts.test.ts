@@ -15,7 +15,7 @@ const { buildHill } = await import('../src/client/world/bliss/hill.js');
 const { buildPerformer } = await import('../src/client/world/bliss/performer.js');
 
 async function buildKit(soft: boolean) {
-  const hill = buildHill(soft);
+  const hill = await buildHill(soft);
   const [performer, double, ex] = await Promise.all([buildPerformer(soft), buildPerformer(soft), buildEx(soft)]);
   return { host, soft, hill, performer, double, ex, crowd: buildCrowd(workers, hill.heightAt, soft) };
 }

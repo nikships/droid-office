@@ -1,12 +1,14 @@
+import * as THREE from 'three';
 import type { Host } from '../concert/act';
 import { direct, type Production, type ShowOptions, type Slot } from '../concert/director';
+import { atOnce } from '../concert/turns';
+import { readyGrain } from '../whitepill/monuments/materials';
+import { PALETTE, type Kit } from './act';
 import { accept } from './acts/accept';
-import { bin } from './acts/bin';
 import { bliss } from './acts/bliss';
 import { city } from './acts/city';
 import { closing } from './acts/closing';
 import { desktop } from './acts/desktop';
-import { ex } from './acts/ex';
 import { glow } from './acts/glow';
 import { happy } from './acts/happy';
 import { help } from './acts/help';
@@ -17,19 +19,21 @@ import { saver } from './acts/saver';
 import { shutdown } from './acts/shutdown';
 import { windows } from './acts/windows';
 import { yellowstone } from './acts/yellowstone';
-import { PALETTE, type Kit } from './act';
+import { buildHeavens } from './city/heavens';
 import { buildCrowd, unorange } from './crowd';
+import { buildSpring } from './desk/spring';
 import { buildEx } from './ex';
 import { buildHill } from './hill';
+import { cloudAtlas } from './hill/clouds';
+import { bakeClouds } from './office/clouds';
 import { buildPerformer } from './performer';
+import { cloudscape } from './saver/gloss';
 import { beatAt, cueAt, timeOfBar, timeOfBeat } from './score';
 import { buildThrown } from './throw';
 
 export const RUNNING_ORDER: readonly Slot<Kit>[] = [
   { id: 'logon', title: 'Welcome back', from: 1, make: logon, seam: 'cut', lead: 0, tail: 0 },
-  { id: 'desktop', title: 'Dancing on your desktop', from: 5, make: desktop, seam: 'mix', lead: 2, tail: 1 },
-  { id: 'ex', title: 'Cursor was my ex', from: 9, make: ex, seam: 'mix', lead: 2, tail: 0.5 },
-  { id: 'bin', title: 'Now he’s an arrow', from: 12.5, make: bin, seam: 'mix', lead: 0.75, tail: 0.5 },
+  { id: 'desktop', title: 'Dancing on your desktop', from: 5, make: desktop, seam: 'cut', lead: 0, tail: 0 },
   { id: 'help', title: 'It looks like you’re trying to go outside', from: 17, make: help, seam: 'door', lead: 3, tail: 1 },
   { id: 'windows', title: 'Close all your windows', from: 21, make: windows, seam: 'level', lead: 2, tail: 2 },
   { id: 'saver', title: 'Screen saver', from: 29, make: saver, seam: 'mix', lead: 2, tail: 0.5 },
@@ -52,7 +56,7 @@ const PRODUCTION: Production<Kit> = {
   throwable: buildThrown,
   squad: { tint: unorange, trim: PALETTE.silver },
   async kit(host, soft) {
-    const hill = buildHill(soft);
+    const hill = await buildHill(soft);
     const [performer, double, ex] = await Promise.all([buildPerformer(soft), buildPerformer(soft), buildEx(soft)]);
     const kit: Kit = { host, soft, hill, performer, double, ex, crowd: buildCrowd(host.workers, hill.heightAt, soft) };
     return {
@@ -61,6 +65,21 @@ const PRODUCTION: Production<Kit> = {
         for (const part of [hill, performer, double, ex, kit.crowd]) part.dispose();
       },
     };
+  },
+  async paints({ host: { renderer }, hill, soft }, paint) {
+    await readyGrain();
+    await paint(() => {
+      // An atlas marches itself once only, so the hill's own can't be the one that practises.
+      const atlas = cloudAtlas();
+      atOnce(atlas.make(renderer));
+      atlas.dispose();
+      bakeClouds(renderer).dispose();
+      cloudscape(renderer).dispose();
+      buildHeavens(renderer, {}).dispose();
+      buildSpring(renderer, new THREE.Texture()).dispose();
+    });
+    await hill.bake(renderer);
+    await paint(() => hill.reflections(renderer, cueAt(0, soft), { hour: 1 }, new THREE.Vector3(0, 12, 0)).dispose());
   },
   reset({ performer, double, ex, hill, crowd }) {
     for (const { group } of [performer, double, ex, hill, crowd]) {

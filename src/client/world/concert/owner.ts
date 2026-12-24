@@ -13,6 +13,7 @@ export type Deed = {
   at: THREE.Vector3;
   /** The way they were looking. */
   toward: THREE.Vector3;
+  /** Landings and launches: how fast, in the owner's sizes a second. */
   strength: number;
   /** Which one, for an emote. */
   what?: string;
