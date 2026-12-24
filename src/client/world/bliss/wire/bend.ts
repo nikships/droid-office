@@ -1,9 +1,9 @@
 /** The one length of wire, in metres. Every drawing is made of all of it. */
-export const LENGTH = 80;
-export const POINTS = 7200;
+export const LENGTH = 160;
+export const POINTS = 12800;
 export const STEP = LENGTH / (POINTS - 1);
 /** Half the wire's thickness. A line along the floor has its centre this high. */
-export const GAUGE = 0.047;
+export const GAUGE = 0.036;
 
 /** A shape the wire can take: which way it heads at every point along it, and where that leaves it. */
 export type Drawing = {

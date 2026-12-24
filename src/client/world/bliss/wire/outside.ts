@@ -7,9 +7,18 @@ import { FLOOR as F, Pen, type Spot } from './pen';
 export const FALL = { x: 0.34, z: 0.72 } as const;
 export const BUTTONS = { width: 2.62, height: 3.0, apart: 3.05, face: -0.1, depth: 0.62, travel: 1.15 } as const;
 
-const ROOM = { left: -2.75, right: 2.55, top: 2.75, front: 0.95, back: -1.7 } as const;
-const DOOR = { left: 0.98, right: 1.98, top: 2.12 } as const;
-const SUN = { x: 1.08, y: 1.36, z: -5.6, r: 0.46 } as const;
+/** The room is drawn round whoever is standing at (0, 1.4), at their own scale. */
+export const ROOM = { left: -2.9, right: 2.7, top: 2.75, front: 3.5, back: -1.7 } as const;
+export const DOOR = { left: 0.95, right: 2.05, top: 2.2 } as const;
+export const SUN = { x: 1.5, y: 2.75, z: -7.5, r: 1.15 } as const;
+
+/** A neck of wire, up off the floor and bent over to see who came in. */
+function peek(pen: Pen) {
+  pen.curve([-0.5, 0.06, 0], [-0.2, 0.3, 0], [-0.12, 0.8, -0.05], [-0.1, 1.22, 0], [-0.02, 1.46, 0.22]);
+  pen.curve([0.12, 1.5, 0.42], [0.2, 1.36, 0.52], [0.12, 1.24, 0.5], [0.0, 1.32, 0.36], [0.06, 1.42, 0.16]);
+  pen.curve([0.12, 1.16, -0.02], [0.1, 0.8, -0.05], [0.2, 0.3, 0], [0.5, 0.06, 0]);
+  return pen;
+}
 
 /** Somebody at a desk, in profile, starting at the chair's back foot and ending at its front one. */
 function working(pen: Pen) {
@@ -25,12 +34,15 @@ function working(pen: Pen) {
   return pen;
 }
 
+/** Every edge of a room, some of them twice, because the wire is never lifted. */
 function room(pen: Pen) {
   const { left, right, top, front, back } = ROOM;
-  pen.line([left, F, front], [left, top, front], [right, top, front], [right, F, front], [right, F, back], [right, top, back], [left, top, back], [left, F, back]);
+  const by = 2.2 * F;
+  pen.line([left, F, front], [left, top, front], [right, top, front], [right, F, front], [right, F, back], [right, top, back]);
+  pen.line([right, top, front - by], [right - by, top, front - by], [right - by, top, back], [left, top, back]);
+  pen.line([left, top, front - by], [left + by, top, front - by], [left + by, top, back + by], [left, top, back + by], [left, F, back]);
   return pen;
 }
-const enter = () => new Pen([ROOM.left - 0.5, F, ROOM.front]);
 
 function doorway(pen: Pen) {
   pen.line([DOOR.left, F, ROOM.back], [DOOR.left, DOOR.top, ROOM.back], [DOOR.right, DOOR.top, ROOM.back], [DOOR.right, F, ROOM.back]);
@@ -39,42 +51,81 @@ function doorway(pen: Pen) {
 
 function sun(pen: Pen) {
   const { x, y, z, r } = SUN;
-  const spokes = 11;
+  const spokes = 9;
   const at = (a: number, d: number): Spot => [x + Math.cos(a) * d, y + Math.sin(a) * d, z];
   const from = -Math.PI / 2;
-  pen.curve([x - 1.6, F, z], [x - 0.5, F + 0.05, z], at(from, r * 1.05));
+  pen.curve([x - 0.9, 0.5, z], at(from, r * 1.02)).mark();
   pen.round([x, y, z], r, -90, 270);
   for (let i = 0; i < spokes; i++) {
     const a = from + ((i + 0.5) / spokes) * Math.PI * 2;
     const b = from + ((i + 1) / spokes) * Math.PI * 2;
-    pen.curve(at(a, r * 1.28), at((a + b) / 2, r * 1.95), at(b, r * 1.28));
+    pen.curve(at(a, r * 1.2), at((a + b) / 2, r * 1.72), at(b, r * 1.2));
   }
-  pen.curve([x + 0.5, F + 0.05, z], [x + 1.6, F, z]);
-  return pen;
+  return pen.mark().curve([x + 0.9, 0.5, z]);
 }
 
-/** Up from the desk, one hand out to the door. Starts at the back foot. */
+/** Up from the desk and off, one hand out to the door. Starts at the back foot. */
 function leaving(pen: Pen) {
   pen.curve([-0.28, F, -0.6], [-0.12, 0.05, -0.6]);
   pen.curve([-0.2, 0.14, -0.6], [0.0, 0.52, -0.62], [0.16, 0.92, -0.65], [0.13, 1.2, -0.65], [0.2, 1.46, -0.65], [0.27, 1.54, -0.65]);
   pen.round([0.36, 1.76, -0.65], [0.18, 0.215], 238, -92);
-  pen.curve([0.33, 1.48, -0.63], [0.32, 1.4, -0.6], [0.52, 1.22, -0.8], [0.78, 1.2, -1.1], [0.96, 1.3, -1.4], [0.8, 1.16, -1.1], [0.5, 1.13, -0.8], [0.37, 1.16, -0.62]);
+  pen.curve([0.33, 1.48, -0.63], [0.32, 1.4, -0.6], [0.52, 1.22, -0.8], [0.7, 1.2, -1.1], [0.84, 1.3, -1.4], [0.72, 1.16, -1.1], [0.5, 1.13, -0.8], [0.37, 1.16, -0.62]);
   pen.curve([0.33, 0.94, -0.62], [0.52, 0.52, -0.6], [0.5, 0.12, -0.6], [0.54, F, -0.6], [0.74, F, -0.62]);
   return pen;
 }
 
-/** The desk with nobody at it, as they left it. */
-function empty(pen: Pen) {
-  pen.line([-1.66, F, -0.24], [-1.52, 0.47, -0.24]);
-  pen.curve([-1.57, 0.75, -0.24], [-1.68, 1.02, -0.2], [-1.7, 1.1, -0.08], [-1.67, 1.0, 0.06], [-1.56, 0.72, 0.1], [-1.5, 0.48, 0.1]);
-  pen.line([-1.04, 0.47, 0.2], [-0.98, F, 0.2], [-0.5, F, 0.1], [-0.52, 0.76, 0.1], [-0.52, 0.82, 0.08], [-0.3, 0.83, 0.05], [-0.09, 1.22, 0], [-0.3, 0.82, -0.1], [0.62, 0.8, -0.16], [0.62, F, -0.16]);
+/*
+ * Out of doors is drawn on a long strip, and the strip is bent into a ring: whatever is further than STRAIGHT to either
+ * side of the drawing's middle ends up behind whoever is looking at it.
+ */
+function tree(pen: Pen, x: number, high: number) {
+  pen.curve([x - 0.1, high * 0.2], [x - 0.08, high * 0.55]);
+  const r = high * 0.3;
+  const y = high * 0.72;
+  for (let i = 0; i <= 5; i++) {
+    const a = -Math.PI * 0.62 - (i / 5) * Math.PI * 1.76;
+    pen.round([x + Math.cos(a) * r * 0.7, y + Math.sin(a) * r * 0.72], r * 0.5, (a * 180) / Math.PI + 80, (a * 180) / Math.PI - 80);
+  }
+  return pen.curve([x + 0.08, high * 0.5], [x + 0.12, high * 0.2]);
+}
+function flower(pen: Pen, x: number, high: number) {
+  pen.curve([x - 0.05, high * 0.5], [x, high - 0.2]);
+  for (let i = 0; i <= 6; i++) {
+    const a = (-90 - i * 60) * (Math.PI / 180);
+    const b = a - Math.PI / 6;
+    pen.curve([x + Math.cos(b) * 0.3, high + Math.sin(b) * 0.3], [x + Math.cos(b - 0.5) * 0.12, high + Math.sin(b - 0.5) * 0.12]);
+  }
+  return pen.curve([x + 0.06, high * 0.5]);
+}
+function kite(pen: Pen, x: number, high: number) {
+  pen.curve([x + 0.5, high * 0.4], [x + 0.2, high * 0.75], [x, high - 0.75]);
+  pen.line([x - 0.5, high], [x, high + 0.55], [x + 0.5, high], [x, high - 0.72], [x, high + 0.5], [x - 0.42, high], [x + 0.42, high], [x + 0.04, high - 0.74]);
+  return pen.curve([x + 0.26, high * 0.74], [x + 0.58, high * 0.4]);
+}
+
+function hillsLeft() {
+  const pen = new Pen([-30.5, F, 0]);
+  pen.curve([-29, 0.7], [-27.4, 1.25], [-26, 0.95], [-24.9, 0.55]);
+  tree(pen, -24.2, 2.6).curve([-23.4, 0.35], [-22, 0.2]);
+  pen.curve([-20.4, 0.9], [-19, 1.5], [-17.6, 1.1], [-16.6, 0.5]);
+  flower(pen, -16, 1.35).curve([-15.6, 0.14], [-15.2, 0.12]);
+  pen.curve([-14.2, 0.1], [-13, 0.4], [-11.6, 0.95], [-10.4, 0.7], [-9.7, 0.4]);
+  tree(pen, -9.1, 2.2).curve([-8.2, 0.12], [-7, F], [-3.4, F, -1.2]);
+  return pen;
+}
+function hillsRight(pen: Pen) {
+  pen.curve([6.2, F, -3], [7.4, 0.5, 0], [8.8, 0.95], [10.2, 0.6], [11, 0.3]);
+  flower(pen, 11.5, 1.25).curve([12, 0.12], [13, 0.3], [14.4, 0.8], [15.4, 0.5]);
+  kite(pen, 16.6, 3.9).curve([17.4, 0.4], [18.4, 0.7], [20, 1.45], [21.6, 1.1], [22.6, 0.6]);
+  tree(pen, 23.4, 2.4).curve([24.2, 0.3], [25, 0.14]);
+  pen.curve([26.2, 0.2], [27.6, 0.9], [29, 1.2], [30.4, F]);
   return pen;
 }
 
 /** A question mark on the floor, as the camera sees it, and any height you like above it: along the light everything casts the same shadow. */
 function thinking() {
   const mark: Spot[] = [];
-  const size = 1.02;
+  const size = 1.25;
   const put = (x: number, y: number) => mark.push([x * size, y * size]);
   for (let i = 0; i <= 40; i++) {
     const a = ((165 - (255 * i) / 40) * Math.PI) / 180;
@@ -101,16 +152,15 @@ function thinking() {
   // Loops wander back and forth along the mark while they climb and fall, and lengthen until the wire runs out.
   const spots = (size: number) => {
     const list: Spot[] = [];
-    const steps = 2600;
+    const steps = 4200;
     for (let i = 0; i <= steps; i++) {
       const k = i / steps;
       const hold = Math.min(1, k * 14, (1 - k) * 14);
       const swing = k * Math.PI * 2;
-      const [u, v] = along(total * k + hold * size * (0.62 * Math.sin(swing * 13) + 0.3 * Math.sin(swing * 5 + 1.3)));
-      const high = 1.72 + hold * size * (0.74 * Math.cos(swing * 13 + 0.4) + 0.34 * Math.sin(swing * 7.5));
-      const y = Math.max(0.5, high);
+      const [u, v] = along(total * k + hold * size * (0.62 * Math.sin(swing * 19) + 0.3 * Math.sin(swing * 7 + 1.3)));
+      const high = 3.15 + hold * size * (0.62 * Math.cos(swing * 19 + 0.4) + 0.3 * Math.sin(swing * 10.5));
       // The floor is seen at a slant, so the mark is drawn longer than it is wide.
-      list.push([u - FALL.x * y + 0.62, y, -v * 1.75 + 1.25 - FALL.z * y]);
+      list.push([u - FALL.x * high + 0.62, high, -v * 1.9 - 0.1 - FALL.z * high]);
     }
     return list;
   };
@@ -131,25 +181,37 @@ function fitted(make: (size: number) => Spot[], length: number): Spot[] {
   return make(low);
 }
 
-export type Outside = Record<'line' | 'working' | 'room' | 'outside' | 'knot' | 'answers' | 'pressed', Drawing>;
+export type Outside = Record<'line' | 'peek' | 'working' | 'room' | 'outside' | 'knot' | 'answers' | 'leaning', Drawing & { marks?: number[] }>;
 
-/** "Yes", then "Also yes", in one hand, each on the face of its own button. `down` is how far the first is pushed in. */
-function answers(down = 0) {
+/**
+ * "Yes", then "Also yes", in one hand, each on the face of its own button. What is left between them is wound into a
+ * spring of a given size, or, without one, reaches out in front of the first button to press it.
+ */
+function written(spring: number | null) {
   const z = BUTTONS.face + F;
-  const deep = z - down * BUTTONS.travel;
   const [a, b] = [-BUTTONS.apart / 2, BUTTONS.apart / 2];
   const at =
     (x: number, y: number, size: number, face = z) =>
     (...spots: (readonly [number, number])[]): Spot[] =>
       spots.map(([u, v]) => [x + u * size, y + v * size, face]);
   const pen = new Pen([a - 1.9, F, 0.3]);
-  pen.curve([a - 1.42, F, 0.12], [a - 1.16, 0.4, deep]);
-  const yes = at(a - 0.02, 1.52, 1.06, deep);
+  pen.curve([a - 1.42, F, 0.12], [a - 1.16, 0.4, z]);
+  const yes = at(a - 0.02, 1.52, 1.06, z);
   pen.curve(...yes([-0.98, 0.1], [-0.93, 0.62], [-0.78, 0.7], [-0.7, 0.42], [-0.56, 0.2], [-0.36, 0.34], [-0.2, 0.72]));
   pen.curve(...yes([-0.28, 0.3], [-0.42, -0.22], [-0.62, -0.5], [-0.72, -0.34], [-0.46, -0.08], [-0.1, 0.08]));
   pen.curve(...yes([0.12, 0.2], [0.16, 0.36], [0.02, 0.4], [-0.06, 0.2], [0.04, 0.02], [0.26, 0.06], [0.5, 0.3]));
   pen.curve(...yes([0.58, 0.42], [0.6, 0.28], [0.72, 0.12], [0.62, 0.0], [0.46, 0.05], [0.72, 0.0], [0.98, 0.1]));
-  pen.curve([a + 1.42, 1.1, z + 0.06], [0, 0.62, z + 0.12], [b - 1.4, 1.3, z + 0.03], [b - 1.1, 1.9, z]);
+  if (spring === null) pen.curve([a + 1.45, 1.55, 0.7], [a + 1.1, 1.75, 1.35], [a + 0.5, 1.7, 1.4], [a + 0.12, 1.62, 1.0], [a, 1.42, 0.62], [a + 0.2, 1.24, 0.66], [a + 0.7, 1.2, 1.2], [a + 1.3, 1.1, 1.1], [0.1, 1.2, 0.4]);
+  else {
+    const turns = 4;
+    const loops: Spot[] = [];
+    for (let i = 0; i <= turns * 12; i++) {
+      const turn = (i / 12) * Math.PI * 2;
+      loops.push([-0.15 + (0.3 * i) / (turns * 12), 0.95 - Math.cos(turn) * spring, 0.3 + Math.sin(turn) * spring]);
+    }
+    pen.curve([a + 1.42, 1.1, z + 0.2], ...loops);
+  }
+  pen.curve([b - 1.4, 1.3, z + 0.03], [b - 1.1, 1.9, z]);
   const also = at(b - 0.02, 1.96, 0.8);
   pen.curve(...also([-1.12, 0.04], [-0.86, 0.42], [-0.72, 0.72], [-0.68, 0.4], [-0.62, 0.02], [-0.74, 0.24], [-0.98, 0.26], [-0.7, 0.2], [-0.46, 0.1]));
   pen.curve(...also([-0.24, 0.46], [-0.24, 0.74], [-0.36, 0.7], [-0.36, 0.3], [-0.26, 0.02], [-0.08, 0.1], [0.12, 0.36]));
@@ -162,7 +224,19 @@ function answers(down = 0) {
   pen.curve(...last([-0.2, 0.26], [-0.18, 0.4], [-0.32, 0.42], [-0.38, 0.2], [-0.26, 0.02], [-0.06, 0.06], [0.16, 0.3]));
   pen.curve(...last([0.26, 0.44], [0.3, 0.28], [0.42, 0.12], [0.32, 0.0], [0.16, 0.05], [0.42, 0.0], [0.7, 0.04], [1.02, 0.06]));
   pen.curve([b + 1.12, 0.5, z], [b + 1.42, F, 0.12], [b + 1.9, F, 0.3]);
-  return pen.done({ radius: 0.022 });
+  return pen;
+}
+/** Wound up, and leaning on the button. Both take the same length of wire, so not a letter moves between them. */
+function answers() {
+  const leaning = written(null);
+  let low = 0.05;
+  let high = 1;
+  for (let i = 0; i < 24; i++) {
+    const middle = (low + high) / 2;
+    if (written(middle).length < leaning.length) low = middle;
+    else high = middle;
+  }
+  return { answers: written(low).done({ radius: 0.022 }), leaning: leaning.done({ radius: 0.022 }) };
 }
 
 export function outside(): Outside {
@@ -171,15 +245,18 @@ export function outside(): Outside {
   const spots = fitted(knot.spots, LENGTH - 0.1);
   const wound = new Pen(spots[0]);
   wound.line(...spots.slice(1));
+  const entering = () => new Pen([ROOM.left - 0.5, F, ROOM.front]);
   return {
     line: new Pen([-1, F, 0]).line([1, F, 0]).done(),
+    peek: peek(new Pen([-1.2, F, 0]))
+      .line([1.2, F, 0])
+      .done(),
     working: working(start()).line([0.4, F, 0.3]).done(),
-    room: doorway(working(room(enter())).line([0.6, F, -0.4]))
+    room: doorway(working(room(entering())).line([0.6, F, -0.4]))
       .line([ROOM.right + 0.6, F, ROOM.back])
-      .done({ left: 0.3 }),
-    outside: sun(doorway(leaving(empty(room(enter())))).line([DOOR.right + 0.2, F, ROOM.back - 0.4])).done({ left: 0.3 }),
+      .done(),
+    outside: hillsRight(sun(doorway(leaving(hillsLeft())).line([DOOR.right + 0.2, F, ROOM.back - 0.4]))).done(),
     knot: wound.done({ radius: 0.05 }),
-    answers: answers(),
-    pressed: answers(1),
+    ...answers(),
   };
 }
