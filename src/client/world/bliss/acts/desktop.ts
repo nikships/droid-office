@@ -22,7 +22,7 @@ import { buildBasket } from '../ex/basket';
 import { buildKey } from '../ex/keys';
 import { buildNight } from '../ex/night';
 import { buildRocket } from '../ex/rocket';
-import { buildRoof } from '../ex/roof';
+import { buildRoof, LEDGE } from '../ex/roof';
 import { buildSmoke } from '../ex/smoke';
 import { inTheShade, shadeOf } from '../ex/wire';
 import { ALONE, buildGrab, hanging } from '../office/arrow';
@@ -431,22 +431,39 @@ export const desktop: MakeAct = async (kit) => {
       const { t } = story;
       if (story.undone || t < T.rides) return null;
       const spots: (Spot | null)[] = [];
-      if (t > T.drags - 0.1) {
+      const above = upstairs(was(owner, Math.min(t, T.back), spot));
+      const flies = above ? T.back : T.drags - 0.1;
+      if (t > flies) {
         // Whatever has hold of the owner has hold of them too, one behind the other, there and back.
         const lands = ramp(t, T.binned, T.binned + 0.35);
+        const haul = haulFrom(taken(owner));
         for (let i = 0; i < 4; i++) {
           const late = Math.max(T.drags - 0.1, t - 0.06 - 0.15 * (i + 1));
-          const at = (late < T.drags ? was(owner, late, v(0, 0, 0)) : haulFrom(taken(owner)).at(Math.min(late, T.binned), v(0, 0, 0))).clone();
+          const at = (late < T.drags ? was(owner, Math.min(t, late), v(0, 0, 0)) : haul.at(Math.min(late, T.binned), v(0, 0, 0))).clone();
           const round = [2.5, 3.9, 0.6, 5.6][i];
-          haulFrom(taken(owner)).along(t, away);
+          haul.along(t, away);
           bed.set(BIN.x + Math.sin(round) * 3.3, 0, BIN.z + Math.cos(round) * 3.3).setY(0);
           bed.y = paperAt(bed.x, bed.z);
           // Behind them, by turns on either side, where they are not in the way of what there is to see.
           const [side, back] = [i % 2 ? 1.25 : -1.25, 1.1 + 0.5 * i];
           at.x += -away.z * side - away.x * back;
           at.z += away.x * side - away.z * back;
+          if (above && t < T.drags) {
+            // Off the tank as it folds up, and round the back of whoever is about to have a box drawn in front of them.
+            const k = ramp(t, T.back + 0.05 * i, T.drags - 0.25 + 0.05 * i);
+            const wide = Math.sin(Math.PI * k);
+            roof.group.localToWorld(p.copy(LEDGE[i].at));
+            at.lerp(p, 1 - k).y += 2.2 * wide;
+            at.x += 2.5 * wide;
+            at.z -= 4 * wide;
+          }
           at.lerp(bed, lands);
-          spots.push({ at, yaw: lands > 0.5 ? bearing(at, owner.at) : bearing(at, haulFrom(taken(owner)).at(T.drops, spot)), settled: ramp(t, T.drags - 0.1, T.drags + 0.25), pose: lands > 0.9 ? 'stand' : 'fly' });
+          spots.push({
+            at,
+            yaw: lands > 0.5 ? bearing(at, owner.at) : bearing(at, haul.at(T.drops, spot)),
+            settled: above ? 1 : ramp(t, T.drags - 0.1, T.drags + 0.25),
+            pose: lands > 0.9 ? 'stand' : 'fly',
+          });
         }
         return spots;
       }
@@ -455,6 +472,14 @@ export const desktop: MakeAct = async (kit) => {
         for (let i = 0; i < 4; i++) {
           const at = v(0, 0, 0);
           spots.push({ yaw: skier(i, t, cue.soft, at) + Math.PI, at, settled: ramp(t, T.rides + 0.15 + 0.08 * i, T.rides + 0.6 + 0.08 * i), pose: 'hold' });
+        }
+        return spots;
+      }
+      if (t > T.roof && above) {
+        // There is hardly room for two on top of the monitor. They sit along the edge of the water tank and watch from there.
+        for (const [i, { at, faces }] of LEDGE.entries()) {
+          const climbs = T.roof + 0.25 + 0.12 * i;
+          spots.push({ at: roof.group.localToWorld(at.clone()), yaw: roof.group.rotation.y + faces + Math.PI, settled: ramp(t, climbs, climbs + 0.6), pose: 'sit' });
         }
         return spots;
       }
