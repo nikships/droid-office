@@ -61,7 +61,9 @@ export const verse2: MakeAct = async (kit) => {
     clock.yaw = old + wrap(yaw - old) * round;
     // Near their eye line, and most of the way to where they look if that is up or down.
     const tilt = mix((before ?? last)?.toward.y ?? 0, last?.toward.y ?? 0, round);
-    clock.at.set(at.x - sin(clock.yaw) * FROM_CLOCK, at.y - 0.5 + FROM_CLOCK * THREE.MathUtils.clamp(0.7 * tilt, -0.4, 0.3), at.z - Math.cos(clock.yaw) * FROM_CLOCK);
+    const down = THREE.MathUtils.clamp(0.8 * Math.asin(clampTo(tilt, 1)), -1.05, 0.3);
+    const away = FROM_CLOCK * Math.cos(down);
+    clock.at.set(at.x - sin(clock.yaw) * away, at.y - 0.5 + FROM_CLOCK * sin(down), at.z - Math.cos(clock.yaw) * away);
     return clock;
   };
 
@@ -207,7 +209,7 @@ export const verse2: MakeAct = async (kit) => {
       }
       if (time < ON.off) return;
       const facing = deeds.last('clock');
-      if (time > CLOCK && time < ON.cord && (!facing || (time - facing.time > 0.8 && (Math.abs(wrap(owner.yaw - facing.strength)) > 0.55 || Math.abs(owner.ahead.y - facing.toward.y) > 0.5))))
+      if (time > CLOCK && time < ON.cord && (!facing || (time - facing.time > 0.8 && (Math.abs(wrap(owner.yaw - facing.strength)) > 0.55 || Math.abs(owner.ahead.y - facing.toward.y) > 0.3))))
         deeds.note('clock', time, at, owner.ahead, owner.yaw);
       const sink = caught(owner, time);
       const landed = body.cues.find(({ kind }) => kind === 'land');
