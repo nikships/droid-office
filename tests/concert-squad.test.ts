@@ -162,6 +162,22 @@ test('with a wall behind them they slip out of the view to one side', () => {
   }
 });
 
+test('on something too small to step back on they slip out of the view to one side as well', () => {
+  const dt = 1 / 30;
+  let since = 0;
+  outing(
+    { ground: () => -Infinity, solids: [{ x: 0, z: 0, half: [2.1, 2.1], top: 0, bottom: -0.7 }] },
+    16,
+    (time) => ({ yaw: time * 0.9 }),
+    ({ time, owner, squad }) => {
+      const near = squad.friends.filter((friend) => friend.present > 0.1).map((friend) => inView(owner, friend));
+      since = near.some(({ far, off }) => far < LENS.near && off < LENS.wide) ? since + dt : 0;
+      assert.ok(since < 0.35, `${time.toFixed(2)} s: ${near.map(({ far, off }) => `${far.toFixed(1)} at ${off.toFixed(2)}`)}`);
+    },
+    { dt },
+  );
+});
+
 test('on the way to a seat they go round the view, all of them there the whole way', () => {
   const { squad, owner, place, focus, time } = outing({ ground: () => 0 }, 2, () => ({}));
   const seats = squad.friends.map((_, i) => ({ at: new THREE.Vector3((i - 1.5) * -1.5, 3, -14), yaw: 0, settled: 0, pose: 'sit' as const }));

@@ -265,9 +265,15 @@ export class Squad {
       settle();
       if (this.slip(friend)) settle();
       rest();
-      if (aloft < 0.5 && Math.abs(floor - level) > 1.2 * size) {
-        [at.x, at.z] = [x, z];
-        rest();
+      const off = () => aloft < 0.5 && Math.abs(floor - level) > 1.2 * size;
+      if (off()) {
+        // Nowhere to step back to on something this small, but there may be beside the view, or beside it and nearer.
+        for (const share of [1, 0.75, 0]) {
+          [at.x, at.z] = [x, z];
+          if (share && this.slip(friend, share)) settle();
+          rest();
+          if (!off()) break;
+        }
       }
     }
     if (Math.hypot(at.x - owner.at.x, at.z - owner.at.z) < 0.6 * owner.size && Math.abs(at.y - owner.at.y) < 1.5 * owner.size) friend.present = 0;
@@ -468,19 +474,19 @@ export class Squad {
   }
 
   /** With something at their back that they can't step through, they go off to the side they are nearer to. */
-  private slip({ at, size }: Friend): boolean {
+  private slip({ at, size }: Friend, share = 1): boolean {
     const { eye, yaw, ahead: gaze, size: own } = this.gaze;
     const { far } = inView(this.gaze, { at, size });
     const tight = ramp(LENS.near + 0.1 - far, 0, 0.25);
     const [dx, dz] = [at.x - eye.x, at.z - eye.z];
     const flat = Math.max(0.3 * own, Math.hypot(dx, dz));
     const from = wrap(Math.atan2(-dx, -dz) - yaw);
-    // Quick through the middle, so that a slow turn of the owner's head can't leave anybody there.
-    const to = ((LENS.wide + 0.1) / Math.max(0.6, Math.hypot(gaze.x, gaze.z))) * Math.tanh(from / 0.08);
+    // Quick through the middle, so that a slow turn of the head leaves nobody there. The gaze here trails a turning head by a little, hence the room at the sides.
+    const to = ((LENS.wide + 0.22) / Math.max(0.6, Math.hypot(gaze.x, gaze.z))) * Math.tanh(from / 0.08);
     if (tight <= 0 || Math.abs(to) <= Math.abs(from)) return false;
     const way = yaw + lerp(from, to, tight);
-    at.x = eye.x - Math.sin(way) * flat;
-    at.z = eye.z - Math.cos(way) * flat;
+    at.x = eye.x - Math.sin(way) * flat * share;
+    at.z = eye.z - Math.cos(way) * flat * share;
     return true;
   }
 
