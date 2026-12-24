@@ -47,6 +47,7 @@ Polish means: contact shadows under everything that touches the ground, secondar
 - `squad(cue, owner)`: only when the owner's friends can't find their own way. See below.
 - `update(cue, owner)`: pose everything. **A pure function of the cue and the owner**: `cue.time`, `owner.at`, `owner.deeds`, `owner.trail`. No velocity kept between frames, no `Math.random()`, no `dt`. The owner can seek anywhere, two places are drawn at once in a seam, and rehearsal calls it before they ever arrive. Derive an effect from a deed and the clock: `since(deed, cue)`.
 - `gate(cue, owner, progress, gate)`: reshapes the seam out of this place.
+- `leaves(cue, owner)`: where a ride will have the owner's feet at the moment they cross into the next place. Needed only by a ride that does not go straight on to the end; without it the next place is laid out in the wrong spot and they cross with a jump.
 - `drawn()`: gives back what was borrowed from the live office. `dispose()`: frees everything.
 
 ### Moving
