@@ -7,6 +7,7 @@ import { OFFICE_SHELL_ID } from '../shared/office-shell';
 import { orchestratorAwake } from './mission-office';
 import type { CarriedIssue } from '../shared/protocol';
 import { Net } from './net';
+import { waitingInOrder } from './nextup';
 import { floorShortcut } from './floor-shortcuts';
 import { nextTerminal, terminalShortcut } from './terminal-cycle';
 import { guardLeaving } from './leave';
@@ -49,6 +50,7 @@ import { preparePicking } from './world/picking';
 import { warmOfficeShaders } from './shader-warmup';
 import { mountWallBoards } from './runtime/wall-boards';
 import { DYNAMIC_WARMUP_PROPS, loadOfficeModels } from './runtime/prop-models';
+import { checkIn } from './runtime/cloakroom';
 import { createConcert } from './runtime/concert';
 import { createSidearm } from './runtime/sidearm';
 import { createWorkerScene } from './runtime/worker-scene';
@@ -395,15 +397,14 @@ const concert = createConcert({
   player,
   camera,
   free: () => !modalOpen() && !floorTravel.trip && !navigation.upTop && !climber.active && !hanger.active,
-  standUp() {
-    holsterGun(true);
-    navigation.stopWalking();
-    if (player.seat) world.standUp();
-  },
+  checkIn: () => checkIn({ player, sidearm, world, me, stopWalking: navigation.stopWalking }),
   setAudio: (audio) => sound.setConcert(audio),
   keepsake: (id) => (id === 'whitepill' ? leavePill : leaveGrass)(office.jukebox.group),
   renderWake,
   changed: syncJukebox,
+  waiting: () => waitingInOrder(store.workers.values()).filter((w) => w.status === 'needs_input'),
+  answer: openWorkerTerminal,
+  gpuMs: () => frames.gpuMs,
 });
 const DESK_KEYS = { KeyE: 'E', KeyP: 'P', KeyR: 'R', KeyX: 'X', KeyB: 'B', KeyC: 'C', KeyO: 'O' } as const;
 // These two shortcuts stop immediate propagation before the optional capture listener.
@@ -530,6 +531,7 @@ const frames = createFrameLoop({
     return remasterPipeline;
   },
   getSceneMotion,
+  timed: () => concert.live,
   fidgeting: () => !modalOpen() && (!!hands.fidgeting || workerScene.fidgeting()),
   drawFrame,
 });
@@ -657,7 +659,7 @@ function drawFrame(dt: number, t: number, frame: { at: number; paced: boolean })
   void (hanger.update(), sky.update(dt, t, camera));
   if (navigation.upTop) navigation.roof?.update(t, dt, { dark: sky.lampsOn });
   if (!concert.live) world.updateTarget();
-  const timing = settings.graphics.stats;
+  const timing = settings.graphics.stats || concert.live;
   if (timing) gpuScene.begin();
   renderer.info.reset();
   const drawStart = performance.now();
