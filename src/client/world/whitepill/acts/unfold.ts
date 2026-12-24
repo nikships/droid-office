@@ -80,8 +80,9 @@ export const unfold: MakeAct = async (kit) => {
   const sail = (time: number) => {
     if (time === sailing) return;
     sailing = time;
-    islands.sail(time, soft, BOW, swung(time, soft));
+    islands.sail(time, soft, BOW, swung);
   };
+  const wind = new THREE.Vector3();
   const adrift: Venue = { ...raft, ground: () => -Infinity };
   const weight = (time: number) => mix(ADRIFT, 1, ramp(time, BAR.ploughs, STOPPED)) * mix(1, 0.45, ramp(time, BAR.dive, BAR.dive + 0.8) * (1 - ramp(time, BAR.skims - 0.5, BAR.skims)));
 
@@ -93,11 +94,12 @@ export const unfold: MakeAct = async (kit) => {
     arrive: (_cue, owner) => ({ at: owner.at.clone(), yaw: owner.yaw, from: { at: owner.at.clone(), yaw: owner.yaw } }),
     focus: ({ time }, out) => (time < BAR.quiet - 0.3 ? out.copy(BOW).setY(1.6) : out.set(0, PILL.y, PILL.z).applyMatrix4(afloat.copy(aboard(time, soft, ship)).invert())),
     wide: ({ time }) => (time < BAR.quiet - 0.3 ? 2 : PILL.length),
-    venue({ time }, { at }) {
+    venue({ time }, { at, body }) {
       const gravity = weight(time);
       if (!broken(time)) return { ...raft, solids: [...solids, ...cargo.solids(time)], ground: time < STOPPED ? deck : landed, gravity };
       sail(time);
-      return { ...adrift, solids: islands.solids(at, 16), gravity };
+      const under = islands.solids(at, 16);
+      return { ...adrift, solids: under, gravity, drift: body.grounded ? undefined : islands.draught(at, wind) };
     },
     play({ time }, { at, body, deeds }) {
       const parted = broken(time);

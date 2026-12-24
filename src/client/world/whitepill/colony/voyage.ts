@@ -61,10 +61,12 @@ export const across = (time: number) => 10 * glide(time, 9.5, 10.9) - 21 * glide
 export const passing = (bar: number) => ({ x: across(timeOfBar(bar)), y: heightAt(timeOfBar(bar)), z: RAFT.z - sailed(timeOfBar(bar)).gone });
 
 const D = 0.05;
+/** The pace changes at the bar, and what is loose on deck takes this long to feel it. */
+const EASE = 0.45;
 /** Metres a second a second, for whatever is loose on board: to its own left, and astern. */
 export const swung = (time: number, soft: boolean) => ({
   side: soft ? 0 : -(across(time + D) + across(time - D) - 2 * across(time)) / D ** 2,
-  ahead: soft ? 0 : -(sailed(time + D).speed - sailed(time - D).speed) / (2 * D),
+  ahead: soft ? 0 : -(sailed(time + EASE).speed - sailed(time - EASE).speed) / (2 * EASE),
 });
 
 const place = new THREE.Vector3();

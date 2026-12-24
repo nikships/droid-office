@@ -244,7 +244,11 @@ export class Islands {
         transparent: true,
         depthWrite: false,
         side: THREE.DoubleSide,
-        blending: THREE.AdditiveBlending,
+        // The brightest curtain wins. Added up, a floor's worth of them would be white, and only the pill is white.
+        blending: THREE.CustomBlending,
+        blendEquation: THREE.MaxEquation,
+        blendSrc: THREE.OneFactor,
+        blendDst: THREE.OneFactor,
         vertexShader: /* glsl */ `
           uniform sampler2D noiseMap;
           uniform vec2 from;
@@ -263,7 +267,7 @@ export class Islands {
           varying float vUp, vHot;
           void main() {
             float k = 1.0 - vUp;
-            gl_FragColor = vec4(mix(vec3(1.0, 0.52, 0.16), vec3(1.0, 0.86, 0.6), k * k) * (k * k * k * power * vHot), 1.0);
+            gl_FragColor = vec4(mix(vec3(1.0, 0.36, 0.07), vec3(1.0, 0.62, 0.22), k * k) * (k * k * k * power * min(vHot, 2.2)), 1.0);
           }`,
       }),
     );
@@ -394,11 +398,15 @@ export class Islands {
     }
   }
 
-  /** Works out where every piece is. Everything else here goes by the last time this was called. */
-  sail(time: number, soft: boolean, cracked: Rest, swing: Swing) {
+  /**
+   * Works out where every piece is. Everything else here goes by the last time this was called. The swing is asked for
+   * twice, because feet are carried at the speed between the two.
+   */
+  sail(time: number, soft: boolean, cracked: Rest, swung: (time: number, soft: boolean) => Swing) {
+    const [swing, next] = [swung(time, soft), swung(time + NEXT, soft)];
     for (const [i, island] of ISLANDS.entries()) {
       moved(island, time, soft, this.matrices[i], cracked, swing);
-      moved(island, time + NEXT, soft, this.later[i], cracked, swing);
+      moved(island, time + NEXT, soft, this.later[i], cracked, next);
     }
   }
 
@@ -429,6 +437,26 @@ export class Islands {
     return out;
   }
 
+  /** Which way the nearest landing is for somebody over a gap, in metres a second. Nothing for anybody already above one. */
+  draught(near: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+    out.set(0, 0, 0);
+    let best = 3.2;
+    for (const { block, out: solid } of this.blocks) {
+      if (block.top || solid.top > near.y + 0.3 || !solid.yaw) continue;
+      const [s, c] = [Math.sin(solid.yaw), Math.cos(solid.yaw)];
+      const [dx, dz] = [near.x - solid.x, near.z - solid.z];
+      const [x, z] = [dx * c - dz * s, dx * s + dz * c];
+      const [ox, oz] = [Math.max(0, Math.abs(x) - block.half[0] + 0.3) * -Math.sign(x), Math.max(0, Math.abs(z) - block.half[1] + 0.3) * -Math.sign(z)];
+      const away = Math.hypot(ox, oz);
+      if (away >= best) continue;
+      best = away;
+      out.set(ox * c + oz * s, 0, -ox * s + oz * c);
+      if (!away) return out;
+    }
+    const length = out.length();
+    return length > 0 ? out.multiplyScalar(Math.min(2.6, length * 3) / length) : out;
+  }
+
   /** Shows the pieces instead of the floor. Call after `sail`, inside the set's guard. */
   show(time: number, cracked: Rest) {
     const { set, light, sheen } = this;
@@ -440,8 +468,8 @@ export class Islands {
     const { smoothstep } = THREE.MathUtils;
     const burst = Math.exp(-Math.max(0, time - BREAK.parts) * 0.9);
     const click = Math.exp(-(((time - BREAK.whole) / 0.16) ** 2));
-    light.uniforms.power.value = since < 0 ? 0 : 2.6 * smoothstep(since, 0, 0.35) * burst + 0.16 * (1 - burst) + 2.2 * click;
-    light.uniforms.high.value = 0.35 + 1.9 * Math.exp(-(((time - BREAK.parts) / 0.55) ** 2)) + 0.5 * burst + 0.7 * click;
+    light.uniforms.power.value = since < 0 ? 0 : 1.15 * smoothstep(since, 0, 0.35) * burst + 0.12 * (1 - burst) + 0.8 * click;
+    light.uniforms.high.value = 0.2 + 0.9 * Math.exp(-(((time - BREAK.parts) / 0.55) ** 2)) + 0.3 * burst + 0.4 * click;
     sheen.uniforms.power.value = smoothstep(time, BREAK.cracks - 0.9, BREAK.cracks);
     if (!apart && (since < -0.9 || time > BREAK.whole + 0.5)) return false;
     for (const node of this.whole) set.lease.hide(node);
