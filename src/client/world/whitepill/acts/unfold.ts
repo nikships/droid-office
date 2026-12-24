@@ -7,7 +7,7 @@ import { Shift } from '../../concert/office/shift';
 import { footprint } from '../../concert/owner';
 import { breathe } from '../../concert/turns';
 import type { Venue } from '../../concert/venue';
-import { look, type MakeAct, release } from '../act';
+import { look, type MakeAct, release, unculled } from '../act';
 import { buildFlotilla, FLEET_CREW } from '../colony/flotilla';
 import { buildPlough } from '../colony/plough';
 import { buildRush } from '../colony/rush';
@@ -74,6 +74,7 @@ export const unfold: MakeAct = async (kit) => {
   ashore.matrixAutoUpdate = false;
   ashore.add(pill.mesh, shade, wonders.group, plough.group, splash.foam);
   guests.add(shift.droids.group, spray.group, splash.aboard, soil.group, fleet.group, islands.group, crew.mesh, rush.group, ashore);
+  const seen = unculled(host, guests, cargo.group);
   // The office has its own lights, and a different number of them would mean compiling every one of its materials again.
   const lamps: THREE.Object3D[] = [];
   colony.group.traverse((node) => {
@@ -265,6 +266,7 @@ export const unfold: MakeAct = async (kit) => {
       const clear = ramp(time, BAR.sets, timeOfBar(11));
       grade.tint.lerpColors(settled, plain, clear);
       grade.hands.setRGB(1, 0.86, 0.72).lerp(plain, clear * 0.6);
+      seen();
       set.begin();
       set.guard(() => {
         const { lease } = set;

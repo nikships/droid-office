@@ -156,6 +156,22 @@ export function lens(camera: THREE.PerspectiveCamera, fov: number) {
   camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(half));
 }
 
+/**
+ * For a place in the live office, whose scene the rehearsal shares with the office itself: while the show is rehearsed,
+ * nothing under `roots` is left out for being behind the camera, or it would be compiled in the middle of the song. Call
+ * the answer from `update`.
+ */
+export function unculled(host: Host, ...roots: readonly THREE.Object3D[]): () => void {
+  const culled: THREE.Object3D[] = [];
+  for (const root of roots) root.traverse((node) => void (node.frustumCulled && culled.push(node)));
+  let whole = false;
+  return () => {
+    if (whole === !!host.rehearsing) return;
+    whole = !!host.rehearsing;
+    for (const node of culled) node.frustumCulled = !whole;
+  };
+}
+
 /** Release every geometry, material and texture under a root, except shared ones. */
 export function release(root: THREE.Object3D, keep: ReadonlySet<unknown> = new Set()) {
   const found = new Set<{ dispose(): void }>();
