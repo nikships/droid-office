@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { FLOOR, JUKEBOX, LOFT } from '../../../../shared/layout';
 import type { Spot as Berth } from '../../concert/act';
+import type { Owner } from '../../concert/owner';
 import { borrowSet, type Lamp, type Spot } from '../../concert/office/set';
 import { Shift } from '../../concert/office/shift';
 import { footprint } from '../../concert/owner';
@@ -13,8 +14,8 @@ import { buildRush } from '../colony/rush';
 import { buildSplash } from '../colony/splash';
 import { buildSpray, SOIL } from '../colony/spray';
 import { TITLE_SHOWS, titleAt, titlePill, titleShade } from '../colony/title';
-import { aboard, ADRIFT, daylight, digs, drenched, LAKE, ploughed, ROAD, sailed, shine, skims, SKIPS, STOPPED, swung, touched, wave } from '../colony/voyage';
-import { buildWonders, FALLS, WHALE_SHOWS, WHALE_SIZE, whaleAt } from '../colony/wonders';
+import { aboard, ADRIFT, daylight, digs, drenched, heightAt, LAKE, ploughed, ROAD, sailed, shine, skims, SKIPS, STOPPED, swung, touched, wave } from '../colony/voyage';
+import { buildWonders, FALLS, WHALE_SHOWS, WHALE_SIZE, whaleAt, whaleEye } from '../colony/wonders';
 import { borrowCargo } from '../office/cargo';
 import { Islands } from '../office/islands';
 import { BREAK, broken, ISLANDS } from '../office/plan';
@@ -25,6 +26,8 @@ import { clamp01, mix } from '../stage/kit';
 
 const BAR = { sets: timeOfBar(9), clear: timeOfBar(11), dive: timeOfBar(12), skims: timeOfBar(14), quiet: timeOfBar(15), ploughs: timeOfBar(15.75) } as const;
 
+/** When there is something new to look at. */
+const SIGHTS = { river: timeOfBar(10.15), whale: timeOfBar(10.9), through: timeOfBar(12.6), lake: timeOfBar(13.1) } as const;
 const PILL = { radius: 33, length: 206 } as const;
 /** Where the headliner stands: right up in the bow, their back to the way they are going. */
 const BOW = new THREE.Vector3(-15.6, 0, 0);
@@ -81,6 +84,7 @@ export const unfold: MakeAct = async (kit) => {
   /** From the deck's metres to the whale's own. */
   const whale = new THREE.Matrix4();
   const palm = new THREE.Vector3();
+  const touch = new THREE.Matrix4();
   const onWhale = (time: number) => whale.copy(whaleAt(time, whale).invert()).multiply(aboard(time, soft, ship));
   const swims = (time: number) => time > WHALE_SHOWS.from && time < WHALE_SHOWS.to;
   const afloat = new THREE.Matrix4();
@@ -94,8 +98,11 @@ export const unfold: MakeAct = async (kit) => {
   const plain = new THREE.Color(1, 1, 1);
   const grade = look({ film: 0, bloom: 0.42, grain: 0.02, vignette: 0.25 });
 
-  const solids = (set.venue.solids ?? []).filter((solid) => solid.top < 2.9 && Math.abs(solid.x) < FLOOR.maxX && Math.abs(solid.z) < FLOOR.maxZ && !(solid.x > LOFT.minX - 6 && solid.z > LOFT.minZ));
-  const onDeck = (beside: number) => (x: number, z: number) => (x > FLOOR.minX && x < FLOOR.maxX && z > FLOOR.minZ && z < FLOOR.maxZ ? 0 : beside);
+  // Not the yard round the office either, or the bow would be a step down to it.
+  const solids = (set.venue.solids ?? []).filter((solid) => solid.top > 0.05 && solid.top < 2.9 && Math.abs(solid.x) < FLOOR.maxX && Math.abs(solid.z) < FLOOR.maxZ && !(solid.x > LOFT.minX - 6 && solid.z > LOFT.minZ));
+  // The slab comes out from under the walls that stood on it.
+  const SILL = 0.3;
+  const onDeck = (beside: number) => (x: number, z: number) => (x > FLOOR.minX - SILL && x < FLOOR.maxX + SILL && z > FLOOR.minZ - SILL && z < FLOOR.maxZ + SILL ? 0 : beside);
   const deck = onDeck(-Infinity);
   const landed = onDeck(ROAD);
   const raft: Venue = { ...set.venue, ground: deck, solids, near: 0.06, far: 3600 };
@@ -117,6 +124,40 @@ export const unfold: MakeAct = async (kit) => {
   const adrift: Venue = { ...raft, ground: () => -Infinity };
   const weight = (time: number) => mix(ADRIFT, 1, ramp(time, BAR.ploughs, STOPPED)) * mix(1, 0.45, ramp(time, BAR.dive, BAR.dive + 0.8) * (1 - ramp(time, BAR.skims - 0.5, BAR.skims)));
 
+  /** The fall they are being brought back from. */
+  const lifted = (time: number, deeds: Owner['deeds']) => {
+    const lost = deeds.last('overboard');
+    return lost && time - lost.time < lost.strength ? lost : null;
+  };
+  const [seenFrom, sight, facing] = [new THREE.Vector3(), new THREE.Vector3(), [new THREE.Spherical(), new THREE.Spherical()] as const];
+  /** Turns from one thing to another the way a head does, and not along the line between them, which may go through the owner. */
+  const turnTo = (out: THREE.Vector3, next: THREE.Vector3, k: number, eye: THREE.Vector3) => {
+    if (k <= 0) return out;
+    const [a, b] = facing;
+    a.setFromVector3(seenFrom.subVectors(out, eye));
+    b.setFromVector3(seenFrom.subVectors(next, eye));
+    a.theta += Math.atan2(Math.sin(b.theta - a.theta), Math.cos(b.theta - a.theta)) * k;
+    a.phi = mix(a.phi, b.phi, k);
+    a.radius = mix(a.radius, b.radius, k);
+    return out.setFromSpherical(a).add(eye);
+  };
+  /** What there is to see on the way: the headliner, the river that goes up, the whale's eye as it comes alongside, the river as they go through it, and the lake. */
+  const sights = (time: number, at: THREE.Vector3, eye: THREE.Vector3, out: THREE.Vector3) => {
+    const deck = afloat.copy(aboard(time, soft, ship)).invert();
+    out.copy(BOW).setY(1.6);
+    // Right up beside them there is more to see over the bow.
+    turnTo(out, sight.set(-90, 4, 0), 1 - ramp(Math.hypot(at.x - BOW.x, at.z - BOW.z), 2.5, 6), eye);
+    const river = (up: number) => sight.set(FALLS.x, heightAt(time) + up, FALLS.z).applyMatrix4(deck);
+    turnTo(out, river(-6), ramp(time, SIGHTS.river, SIGHTS.river + 0.8), eye);
+    if (time > SIGHTS.whale && time < SIGHTS.through + 1) {
+      whale.copy(whaleAt(time, whale)).premultiply(deck);
+      const side = Math.sign(seenFrom.copy(eye).applyMatrix4(touch.copy(whale).invert()).x) || 1;
+      turnTo(out, whaleEye(side, sight).applyMatrix4(whale), ramp(time, SIGHTS.whale, SIGHTS.whale + 0.7), eye);
+      turnTo(out, river(-10), ramp(time, SIGHTS.through, SIGHTS.through + 0.6), eye);
+    }
+    return turnTo(out, sight.set(-70, -6, 0), ramp(time, SIGHTS.lake, SIGHTS.lake + 0.6), eye);
+  };
+
   return {
     id: 'unfold',
     scene,
@@ -124,18 +165,30 @@ export const unfold: MakeAct = async (kit) => {
     spawn: () => ({ at: new THREE.Vector3(JUKEBOX.x - 1.3, 0, JUKEBOX.z), yaw: Math.PI / 2 }),
     arrive: (_cue, owner) => ({ at: owner.at.clone(), yaw: owner.yaw, from: { at: owner.at.clone(), yaw: owner.yaw } }),
     // Not the title once it is on its way over, or everybody would spin round after it.
-    focus({ time }, out) {
-      if (time < BAR.quiet - 0.3) return out.copy(BOW).setY(1.6);
-      const { ahead, y } = titleAt(time, title);
-      return out.set(-Math.max(150, ahead), y - 4, 0).lerp(to.set(-60, 6, 0), ramp(time, timeOfBar(15.5), timeOfBar(16)));
+    focus({ time }, out, { at, eye, deeds }) {
+      if (time < BAR.quiet - 0.3) sights(time, at, eye, out);
+      else {
+        const { ahead, y } = titleAt(time, title);
+        out.set(-Math.max(150, ahead), y - 4, 0).lerp(to.set(-60, 6, 0), ramp(time, timeOfBar(15.5), timeOfBar(16)));
+      }
+      // Whoever fell in glances at where they will come down, and has the rest of the way up for the view.
+      const lost = lifted(time, deeds);
+      if (!lost) return out;
+      const k = (time - lost.time) / lost.strength;
+      sight.copy(lost.toward);
+      if (broken(time)) sight.applyMatrix4(islands.under(sight.x, sight.z));
+      return turnTo(out, sight, 0.45 * ramp(k, 0.35, 0.6) * (1 - ramp(k, 0.75, 1)), eye);
     },
-    wide: ({ time }) => (time < BAR.quiet - 0.3 ? 2 : mix(PILL.length, 8, ramp(time, timeOfBar(15.5), timeOfBar(16)))),
-    venue({ time }, { at, body }) {
+    wide: ({ time }) => (time < BAR.quiet - 0.3 ? (time > SIGHTS.river && time < SIGHTS.lake ? 14 : 2) : mix(PILL.length, 8, ramp(time, timeOfBar(15.5), timeOfBar(16)))),
+    venue({ time }, { at, body, deeds }) {
       const gravity = weight(time);
-      if (!broken(time)) return { ...raft, solids: [...solids, ...cargo.solids(time)], ground: time < STOPPED ? deck : landed, gravity };
+      // Feet stop at an edge, and a jump goes over it. Once the ship dives it is the deck that throws them, and nobody goes over for that.
+      const dives = time > BREAK.closes;
+      const edge = body.grounded ? 'stop' : 'fall';
+      if (!broken(time)) return { ...raft, edge: dives ? 'stop' : edge, solids: [...solids, ...cargo.solids(time)], ground: time < STOPPED ? deck : landed, gravity };
       sail(time);
       const under = islands.solids(at, 11);
-      return { ...adrift, solids: under, gravity, drift: body.grounded ? undefined : islands.draught(at, wind) };
+      return { ...adrift, edge, keep: dives && !body.grounded && !lifted(time, deeds) ? islands.over : undefined, solids: under, gravity, drift: body.grounded ? undefined : islands.draught(at, wind) };
     },
     // It drops from under them, and they grab whatever is nearest and stream out behind it until it is on land.
     squad({ time }, owner) {
@@ -202,7 +255,7 @@ export const unfold: MakeAct = async (kit) => {
       }
       // Close to the end nobody may be below the road when it arrives.
       if (time > STOPPED) return;
-      if (parted ? at.y > sunk(time) : over(at) < 0 || (at.y > (time < BAR.ploughs ? -1 : ROAD) && over(at) < 12)) return;
+      if (parted ? body.grounded || at.y > sunk(time) : over(at) < 0 || (at.y > (time < BAR.ploughs ? -1 : ROAD) && over(at) < 12)) return;
       sail(time);
       deeds.note('overboard', time, at, islands.haven(at, to), THREE.MathUtils.clamp(STOPPED + 0.3 - time, 0.6, CAUGHT));
       host.sound('whoosh', 0.9);
