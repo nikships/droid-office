@@ -1,6 +1,7 @@
 import type * as THREE from 'three';
 import type { Owner } from '../../../concert/owner';
 import { footprint } from '../../../concert/owner';
+import { inFlight } from '../../../concert/thrown';
 import type { Solid } from '../../../concert/venue';
 import { ease } from '../../monuments/motion';
 import { clamp01, seeded } from '../../stage/kit';
@@ -129,6 +130,15 @@ export function stands(at: { x: number; z: number; radius: number }, time: numbe
 
 /** How high a tower or an arch has been stacked, over the floor. */
 export const stacked = (since: number, high: number, time: number) => high * clamp01((time - since) / 0.62);
+
+/** A roof comes down on its tower this long after the first course does, and is this long in the air whenever the owner hits its tower. */
+export const ROOF = { lands: 0.94, off: 0.92 };
+/** Every tower the owner has hit with something lately, and when. */
+export function knocks({ deeds }: Owner, time: number) {
+  const all: { x: number; z: number; time: number }[] = [];
+  for (const { at, hits } of inFlight(deeds, { time })) for (const { on, after } of hits) if (on?.radius && at + after <= time) all.push({ x: on.x, z: on.z, time: at + after });
+  return all;
+}
 
 const solids: Solid[] = [];
 /** Everything inside the wall that can be walked into, stood on or hit. */
