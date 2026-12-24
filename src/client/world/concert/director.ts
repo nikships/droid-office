@@ -89,8 +89,9 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
   const { order, end } = production;
   const { cueAt, timeOfBar, timeOfBeat } = production.score;
   const { soft, signal } = options;
-  const host = { ...given, rehearsing: true };
-  const { renderer, remaster } = host;
+  const { renderer, remaster } = given;
+  const practice = rehearsal(renderer, signal);
+  const host = { ...given, rehearsing: true, picture: practice.pose };
   const slots = order.filter((slot) => !options.only || options.only.includes(slot.id));
   const steps = slots.length * 2 + 1;
   let done = 0;
@@ -107,7 +108,6 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
   const hands = new THREE.Color();
   const places: Place<K>[] = [];
   const kit = await production.kit(host, soft);
-  const practice = rehearsal(renderer, signal);
   const squad = new Squad(company(host.workers, production.squad), production.score, soft);
   const figures = buildFigures(squad.friends, squad.bones, production.squad?.trim ?? '#ee6018');
   /** When the lights go down, before the recording starts. */
