@@ -106,11 +106,13 @@ export const timeline: MakeAct = (kit) => {
     squad(cue, owner) {
       const s = metres(cue.time, soft);
       return seats.map((seat, i) => {
-        const on = Math.max(0.5, s + PLACES[i]);
-        frameAt(Math.min(on, LENGTH), g);
+        const on = s + PLACES[i];
+        frameAt(THREE.MathUtils.clamp(on, 0.5, LENGTH), g);
         const sway = 0.5 * Math.sin(cue.beat * Math.PI * 0.5 + i * 1.9);
         const u = GAPS.map((gap) => Math.abs(on - gap) / (GAP + 5)).find((away) => away < 1);
         seat.at.copy(g.at).addScaledVector(g.side, 0.3 * sway);
+        // There is no line yet behind where the owner sets off, and in front of them is no place to wait.
+        seat.at.addScaledVector(g.ahead, Math.min(0, on - 0.5));
         seat.at.y += u === undefined ? 0 : (soft ? 0.7 : 1.9) * (1 - u * u);
         // Off the end before the owner is, and out of the way: one to each side.
         const off = Math.max(0, on - LENGTH);

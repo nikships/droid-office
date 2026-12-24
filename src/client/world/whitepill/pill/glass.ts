@@ -140,7 +140,7 @@ vec3 holder(vec3 ro, vec3 rd) {
     c += step(1.0 - 0.62 * crowded, dice) * smoothstep(size, size * 0.84, far) * (0.75 + 0.5 * smoothstep(size * 0.6, size * 0.95, far)) * tone * (0.55 + 0.28 * sin(drift * 2.0 + dice * 60.0));
   }
   const vec3 KEY = vec3(-0.42, 0.66, 0.62);
-  const vec3 HEAD = vec3(0.3, 1.8, -8.2);
+  const vec3 HEAD = vec3(0.3, 3.3, -8.2);
   const float BIG = 1.5;
   float nearest = 1e3, part = 0.0;
   vec3 n = vec3(0.0);
