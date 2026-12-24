@@ -83,6 +83,22 @@ test('hands stay on the thing they hold wherever the owner looks, and let go of 
   assert.ok(hands.right.group.position.distanceTo(resting.right.group.position) < 0.01, 'nobody has arms that long');
 });
 
+test('each hand goes round its own rope, and stays there however hard the swing pulls', () => {
+  const ropes = new THREE.Vector3(0, -0.2, -0.42);
+  const on = (speed: number) => calm({ grip: 'hold', speed: new THREE.Vector3(speed, 0, 0), handle: { at: ropes, yaw: 0, roll: 0, apart: 0.74, upright: true } });
+  const hands = rig();
+  hands.settle(on(0));
+  for (const { side, group } of [hands.right, hands.left]) {
+    assert.ok(Math.abs(group.position.x - side * 0.37) < 0.06, `${group.position.x.toFixed(2)} across`);
+    assert.ok(Math.abs(X.clone().applyQuaternion(group.quaternion).y) > 0.85, 'the fist closes round something upright');
+  }
+  const was = hands.right.group.position.clone();
+  for (let speed = 0; speed < 80; speed += 1.4) {
+    hands.frame(on(speed));
+    assert.ok(hands.right.group.position.distanceTo(was) < 0.01, `at ${speed.toFixed(0)} m/s`);
+  }
+});
+
 test('hands nobody needs rest low, and come up for the song, a jump or something to press', () => {
   const height = (over: Partial<HandsOn>, still = false) => {
     const hands = rig();
