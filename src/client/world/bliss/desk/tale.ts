@@ -1,0 +1,81 @@
+import * as THREE from 'three';
+import { type Deed, footprint, type Owner } from '../../concert/owner';
+import { type Cue, ramp } from '../score';
+import { told } from './drag';
+import { T } from './times';
+
+/** How far back Ctrl+Z reaches: to just before the rocket was seen. */
+const FLOOR = T.looks - 0.2;
+/** A second of standing still runs back this many times as fast, and nobody is ever moved quicker than this, in metres a second. */
+const HASTE = 14;
+const FASTEST = 68;
+const GRAIN = 1 / 60;
+/** Speeding up and slowing down take this much of the way back. */
+const [IN, OUT] = [0.1, 0.26];
+const LEVEL = 1 / (1 - (IN + OUT) / 2);
+const eased = (u: number) => (u < IN ? (LEVEL * u * u) / (2 * IN) : u < 1 - OUT ? LEVEL * (u - IN / 2) : 1 - (LEVEL * (1 - u) ** 2) / (2 * OUT));
+
+const print = footprint();
+/** Where the owner was at a moment. A stretch they were not here for, after a jump in the song, is taken as told. */
+export function was(owner: Owner, time: number, out: THREE.Vector3): THREE.Vector3 {
+  return owner.trail.when(time, print) ? out.copy(print.at) : told(time, out);
+}
+
+type Way = { key: string /** The moment of the story after each `GRAIN` of effort. */; moments: number[]; until: number };
+const ways = new WeakMap<object, Way>();
+const [here, next] = [new THREE.Vector3(), new THREE.Vector3()];
+/** The way back, worked out once from the way they came: still moments are skipped through and long ones are run. */
+function wayBack(owner: Owner): Way {
+  const key = [0, 1.1, 2.3, 3.4, 5.9].map((ago) => was(owner, T.undo - ago, here).toArray()).join();
+  const known = ways.get(owner.trail);
+  if (known?.key === key) return known;
+  const budget = T.home - T.undo;
+  const spent = [0];
+  const at = [T.undo];
+  was(owner, T.undo, here);
+  while (at.at(-1)! > FLOOR && spent.at(-1)! < budget) {
+    const time = Math.max(FLOOR, at.at(-1)! - GRAIN);
+    was(owner, time, next);
+    spent.push(spent.at(-1)! + (at.at(-1)! - time) / HASTE + next.distanceTo(here) / FASTEST);
+    at.push(time);
+    here.copy(next);
+  }
+  const whole = spent.at(-1)!;
+  const moments: number[] = [];
+  for (let i = 0, n = 0; i <= 240; i++) {
+    const want = (i / 240) * whole;
+    while (n < spent.length - 2 && spent[n + 1] < want) n++;
+    const k = spent[n + 1] > spent[n] ? (want - spent[n]) / (spent[n + 1] - spent[n]) : 1;
+    moments.push(THREE.MathUtils.lerp(at[n], at[n + 1], Math.min(1, k)));
+  }
+  const way = { key, moments, until: at.at(-1)! };
+  ways.set(owner.trail, way);
+  return way;
+}
+
+/** The song's time, and the story's. They part on "Z": the story runs back while the song goes on. */
+export type Tale = {
+  time: number;
+  /** The moment being shown. */
+  t: number;
+  undoing: boolean;
+  /** Everything after `kept` never happened. */
+  undone: boolean;
+  kept: number;
+  /** Seconds since a deed as the story has it, below 0 if it has not happened, or not any more. */
+  age(deed: Pick<Deed, 'time'>): number;
+};
+export function tale({ time }: Pick<Cue, 'time'>, owner: Owner): Tale {
+  if (time < T.undo) return { time, t: time, undoing: false, undone: false, kept: Infinity, age: (deed) => time - deed.time };
+  const { moments, until } = wayBack(owner);
+  if (time < T.home) {
+    const n = eased((time - T.undo) / (T.home - T.undo)) * (moments.length - 1);
+    const i = Math.min(moments.length - 2, Math.floor(n));
+    const t = THREE.MathUtils.lerp(moments[i], moments[i + 1], n - i);
+    return { time, t, undoing: true, undone: false, kept: Infinity, age: (deed) => t - deed.time };
+  }
+  return { time, t: time, undoing: false, undone: true, kept: until, age: (deed) => (deed.time >= T.home ? time - deed.time : deed.time <= until ? until - deed.time + time - T.home : -1) };
+}
+
+/** 0 by day and 1 at three in the morning. The sun comes back up as they come back in. */
+export const nightAt = ({ time, t, undone }: Tale) => (undone ? 0 : ramp(t, T.dark - 0.03, T.dark + 0.1) * (1 - ramp(time, T.home - 0.62, T.home - 0.04)));

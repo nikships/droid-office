@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { Quarry } from './materials';
+import type { Quarry } from '../monuments/materials';
 
 const RIBS = 10;
 

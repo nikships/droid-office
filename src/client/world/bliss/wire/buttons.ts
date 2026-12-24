@@ -1,15 +1,18 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { BUTTONS } from './outside';
+import { matrixOf, type Stand } from './stand';
 import { type Studio, studioChunk } from './studio';
 
 export type Press = {
   /** 0 under the floor, 1 standing. */
   up: number;
-  /** 0 out, 1 pushed all the way in. */
+  /** 0 out, 1 pushed all the way in. A spring may take it a little past either. */
   down: number;
   /** Light inside the plastic. */
   lit: number;
+  /** Metres it has dropped since the floor went. */
+  fallen?: number;
 };
 
 /** Two buttons of clear candy plastic, each as big as a door, standing on the studio's floor. */
@@ -30,23 +33,26 @@ export function buildButtons(studio: Studio, colors: { top: string; bottom: stri
         uGlow: { value: new THREE.Color(colors.glow) },
         uLit: { value: 0 },
         uTime: { value: 0 },
+        uFallen: { value: 0 },
         uMirror: { value: mirror },
       },
       vertexShader: /* glsl */ `
 uniform float uMirror;
-varying vec3 vPlace, vNormal, vLocal;
+varying vec3 vPlace, vNormal, vLocal, vOwn;
 void main() {
   vLocal = position;
-  vNormal = normal * vec3(1.0, uMirror, 1.0);
+  vOwn = normal;
+  vNormal = mat3(modelMatrix) * normal * vec3(1.0, uMirror, 1.0);
   vec4 place = modelMatrix * vec4(position, 1.0);
   place.y *= uMirror;
   vPlace = place.xyz;
   gl_Position = projectionMatrix * viewMatrix * place;
 }`,
       fragmentShader: /* glsl */ `
-varying vec3 vPlace, vNormal, vLocal;
+varying vec3 vPlace, vNormal, vLocal, vOwn;
+uniform mat4 modelMatrix;
 uniform vec3 uTop, uBottom, uGlow;
-uniform float uLit, uMirror, uTime;
+uniform float uLit, uMirror, uTime, uFallen;
 ${studioChunk}
 float chance(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
 // Bubbles rising inside, further in than the face, so they slide behind it as the camera moves.
@@ -62,7 +68,7 @@ float bubbles(vec2 at, float size, float speed) {
 }
 void main() {
   vec3 place = vec3(vPlace.x, vPlace.y * uMirror, vPlace.z);
-  if (place.y < 0.0) discard;
+  if (place.y < 0.0 && uFallen < 0.001) discard;
   vec3 eye = normalize(vPlace - cameraPosition);
   vec3 n = normalize(vNormal);
   eye.y *= uMirror;
@@ -72,15 +78,16 @@ void main() {
   // Light comes in at the top, crosses the plastic and pools at the bottom edge.
   vec3 c = mix(uBottom, uTop, smoothstep(0.0, 1.0, up));
   c += uGlow * 0.55 * exp(-up * 5.0) * (1.0 - 0.5 * q.x * q.x);
-  vec3 inward = refract(eye, n, 0.72);
+  vec3 inward = refract(eye, n, 0.72) * mat3(modelMatrix);
   vec2 slip = inward.xy / max(-inward.z, 0.3);
-  if (n.z > 0.5) c += uGlow * (0.5 * bubbles(vLocal.xy + slip * 0.18, 0.30, 0.10) + 0.28 * bubbles(vLocal.xy + slip * 0.42 + 5.0, 0.17, 0.06)) * (1.0 - 0.55 * up);
+  if (vOwn.z > 0.5) c += uGlow * (0.5 * bubbles(vLocal.xy + slip * 0.18, 0.30, 0.10) + 0.28 * bubbles(vLocal.xy + slip * 0.42 + 5.0, 0.17, 0.06)) * (1.0 - 0.55 * up);
   float rim = smoothstep(0.72, 1.0, max(abs(q.x), abs(q.y)));
   c *= mix(1.0, 0.62, rim);
-  c += uGlow * uLit * (1.1 * exp(-dot(q, q) * 2.2) + 0.22);
+  // Lit from behind the face: a hot middle, and the light running out along every edge.
+  c += uGlow * uLit * (1.1 * exp(-dot(q, q) * 2.2) + 0.22 + 0.9 * rim * step(0.5, vOwn.z));
   vec2 d = abs(vLocal.xy - vec2(0.0, ${(height * 0.27).toFixed(3)})) - vec2(${(width / 2 - 0.4).toFixed(3)}, ${(height * 0.17 - 0.24).toFixed(3)});
   float gel = 1.0 - smoothstep(0.20, 0.25, length(max(d, 0.0)));
-  c = mix(c, vec3(1.0), gel * step(0.5, n.z) * mix(0.04, 0.42, smoothstep(0.5, 1.0, up)));
+  c = mix(c, vec3(1.0), gel * step(0.5, vOwn.z) * mix(0.04, 0.42, smoothstep(0.5, 1.0, up)));
   float facing = max(-dot(eye, n), 0.0);
   c = mix(c, around(place, reflect(eye, n)), 0.10 + 0.8 * pow(1.0 - facing, 3.0));
   if (uMirror < 0.0) c = mix(c, uPaper, smoothstep(0.0, 2.4, place.y) * 0.6);
@@ -107,17 +114,23 @@ void main() {
     studio.casters.add(shadow);
     return { side, all, materials: [front.material, mirrored.material] };
   });
+  const ground = new THREE.Matrix4();
+  const quaternion = new THREE.Quaternion();
   return {
     group,
-    update(presses: readonly [Press, Press], time: number) {
+    update(presses: readonly [Press, Press], time: number, stand: Stand = { x: 0, z: 0, yaw: 0 }) {
+      matrixOf(stand, ground);
+      quaternion.setFromRotationMatrix(ground);
       for (const [i, { side, all, materials }] of buttons.entries()) {
-        const { up, down, lit } = presses[i];
+        const { up, down, lit, fallen = 0 } = presses[i];
         for (const mesh of all) {
           mesh.visible = up > 0.001;
-          mesh.position.set((side * apart) / 2, (height / 2 + 0.02) * up - (height / 2 + 0.3) * (1 - up), face - depth / 2 - down * BUTTONS.travel);
+          mesh.position.set((side * apart) / 2, (height / 2 + 0.02) * up - (height / 2 + 0.3) * (1 - up) - fallen, face - depth / 2 - down * BUTTONS.travel).applyMatrix4(ground);
+          mesh.quaternion.copy(quaternion);
         }
         for (const material of materials) {
           material.uniforms.uLit.value = lit;
+          material.uniforms.uFallen.value = fallen;
           material.uniforms.uTime.value = time + side * 7;
         }
       }

@@ -60,6 +60,8 @@ export type Venue = {
   size?: number;
   /** The last word on where the body is, for a shape no circle fits: a pipe, a track, the inside of a ball. */
   keep?(at: THREE.Vector3): void;
+  /** Radians the view tips as the owner leans left or right. A little in the air and nothing on foot, unless given. */
+  tip?: number;
   /** Vertical field of view in degrees at 16:10. */
   lens?: number;
   /** Nearest and furthest the camera draws, in metres. */

@@ -1,159 +1,276 @@
 import * as THREE from 'three';
-import type { Flight } from './flight';
-import { instanced, material, solid, type Atmosphere } from './gloss';
+import { instanced, linear, material, solid, type Atmosphere } from './gloss';
 import { turned } from './pipes';
+import { TURNS, type Way } from './way';
 
-export const BORE = 4.6;
+/** Inside width of the flume, from the middle to the wall. */
+export const BORE = 5;
+/** From the soles to the middle of somebody. The middle of the flume is this far over the way. */
+export const WAIST = 0.9;
+/** The metres over which its mouth and its end open out. */
+const BELL = 4;
+const RINGS = 190;
+const AROUND = 56;
 
-/** The one pipe wide enough to fly through, laid along the camera's own path between two beats. */
-export function tunnel(route: Flight, from: number, until: number, air: Atmosphere) {
-  const clock = { uBeat: { value: 0 }, uKick: { value: 0 }, uShown: { value: 0 } };
-  const rings = 150;
-  const around = 48;
+type Frame = { at: THREE.Vector3; dir: THREE.Vector3; up: THREE.Vector3; side: THREE.Vector3 };
+/** The flume's middle on a beat, and the way it runs there. */
+export function bore(way: Way, beat: number, out: Frame): Frame {
+  way.at(beat, out.at).y += WAIST;
+  way.speed(beat, out.dir).normalize();
+  out.side.crossVectors(out.dir, UP).normalize();
+  out.up.crossVectors(out.side, out.dir);
+  return out;
+}
+const UP = new THREE.Vector3(0, 1, 0);
+export const newFrame = (): Frame => ({ at: new THREE.Vector3(), dir: new THREE.Vector3(), up: new THREE.Vector3(), side: new THREE.Vector3() });
+
+/** Sweets floating in the flume: where they hang, and on which beat somebody riding it goes by. */
+export type Sweet = { beat: number; at: THREE.Vector3; color: string };
+const SWEETS = ['#ff5f8f', '#fff04a', '#7fe3f5', '#b4e33f', '#fbfdff'];
+export function sweets(way: Way): Sweet[] {
+  const frame = newFrame();
+  return Array.from({ length: 22 }, (_, i) => {
+    const beat = TURNS.swallowed + 0.7 + i * 0.17;
+    const { at, side, up } = bore(way, beat, frame);
+    // They wind up one wall and then the other, so following them is a slalom.
+    const a = -Math.PI / 2 + 1.15 * Math.sin((beat - TURNS.swallowed) * 1.9);
+    return {
+      beat,
+      at: at
+        .clone()
+        .addScaledVector(side, Math.cos(a) * (BORE - 1.5))
+        .addScaledVector(up, Math.sin(a) * (BORE - 1.5)),
+      color: SWEETS[Math.floor(i / 3) % SWEETS.length],
+    };
+  });
+}
+/** How near somebody has to pass to take one. */
+export const REACH = 2;
+
+/** The one pipe wide enough to ride: sugar stripes wound round clear walls, laid along the way itself. */
+export function tunnel(way: Way, air: Atmosphere) {
+  const clock = { uBeat: { value: 0 }, uKick: { value: 0 }, uShut: { value: 1 }, uMouth: { value: 1 } };
   const at: number[] = [];
   const normal: number[] = [];
   const along: number[] = [];
   const index: number[] = [];
-  const here = new THREE.Vector3();
-  const ahead = new THREE.Vector3();
-  const side = new THREE.Vector3();
-  const up = new THREE.Vector3();
-  const frames: { at: THREE.Vector3; dir: THREE.Vector3; up: THREE.Vector3; side: THREE.Vector3 }[] = [];
-  let metres = 0;
-  for (let i = 0; i <= rings; i++) {
-    const beat = from + ((until - from) * i) / rings;
-    route.at(beat, here);
-    route
-      .at(beat + 0.02, ahead)
-      .sub(route.at(beat - 0.02, side))
-      .normalize();
-    if (frames.length) metres += here.distanceTo(frames[i - 1].at);
-    side.crossVectors(ahead, up.set(0, 1, 0)).normalize();
-    up.crossVectors(side, ahead);
-    frames.push({ at: here.clone(), dir: ahead.clone(), up: up.clone(), side: side.clone() });
-    for (let k = 0; k <= around; k++) {
-      const a = (k / around) * Math.PI * 2;
+  const frames: Frame[] = [];
+  const metres: number[] = [];
+  for (let i = 0; i <= RINGS; i++) {
+    frames.push(bore(way, THREE.MathUtils.lerp(TURNS.swallowed, TURNS.out, i / RINGS), newFrame()));
+    metres.push(i ? metres[i - 1] + frames[i].at.distanceTo(frames[i - 1].at) : 0);
+  }
+  const whole = metres[RINGS];
+  const wide = (m: number) => BORE * (1 + 0.42 * Math.exp(-m / BELL) + 0.3 * Math.exp(-(whole - m) / BELL));
+  frames.forEach(({ at: here, side, up }, i) => {
+    for (let k = 0; k <= AROUND; k++) {
+      const a = (k / AROUND) * Math.PI * 2;
       const n = side.clone().multiplyScalar(Math.cos(a)).addScaledVector(up, Math.sin(a));
-      at.push(here.x + n.x * BORE, here.y + n.y * BORE, here.z + n.z * BORE);
+      at.push(...here.clone().addScaledVector(n, wide(metres[i])).toArray());
       normal.push(n.x, n.y, n.z);
-      along.push(metres, k / around, i / rings);
-      if (i < rings && k < around) {
-        const v = i * (around + 1) + k;
-        index.push(v, v + around + 1, v + 1, v + 1, v + around + 1, v + around + 2);
+      along.push(metres[i], k / AROUND, i / RINGS);
+      if (i < RINGS && k < AROUND) {
+        const v = i * (AROUND + 1) + k;
+        index.push(v, v + AROUND + 1, v + 1, v + 1, v + AROUND + 1, v + AROUND + 2);
       }
     }
-  }
+  });
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
   geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
   geometry.setAttribute('aAlong', new THREE.Float32BufferAttribute(along, 3));
   geometry.setIndex(index);
-  const wall = solid(
+
+  const vertex = /* glsl */ `attribute vec3 aAlong; varying vec3 vN, vP, vAlong;
+void main() { vN = normal; vP = position; vAlong = aAlong; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`;
+  const WALL = /* glsl */ `varying vec3 vN, vP, vAlong; uniform float uBeat, uKick, uShut;
+// Three sweet stripes wound round the bore. x is how much of the wall here is sugar and not glass.
+float band(float at, float from, float until, float w) { return smoothstep(from - w, from + w, at) * smoothstep(until + w, until - w, at); }
+vec4 rock() {
+  float wound = fract(vAlong.y * 3.0 + vAlong.x / 38.0);
+  float w = max(fwidth(vAlong.y * 3.0 + vAlong.x / 38.0), 1e-4) * 0.8;
+  float a = band(wound, 0.04, 0.25, w), b = band(wound, 0.3, 0.38, w), c = band(wound, 0.43, 0.47, w);
+  vec3 base = vec3(0.9, 0.95, 1.0);
+  base = mix(base, vec3(1.0, 0.07, 0.34), a);
+  base = mix(base, vec3(0.02, 0.45, 1.0), b);
+  base = mix(base, vec3(0.45, 0.85, 0.05), c);
+  return vec4(base, max(a, max(b, c)));
+}
+// Hoops of light run ahead of whoever is in it, one to a half beat, and flare on the kick.
+vec3 hoops(vec3 base, float away) {
+  float hoop = fract(vAlong.x / 17.0 - uBeat * 2.0);
+  // It dims as it passes the lens, or it would fill the frame with white.
+  float passing = smoothstep(5.0, 26.0, away);
+  float lamp = passing * smoothstep(0.86, 0.97, hoop) * smoothstep(1.0, 0.985, hoop);
+  float spread = exp(-abs(hoop - 0.95) * 9.0);
+  return base * spread * (0.2 + (0.35 + 0.7 * uKick) * passing) + vec3(0.75, 0.94, 1.0) * lamp * 2.4;
+}
+// Water runs down the bottom of it, faster than the rider.
+float water() {
+  float low = vN.y;
+  float edge = -0.62 + 0.1 * sin(vAlong.x * 0.4 - uBeat * 6.0) + 0.05 * sin(vAlong.x * 1.1 + uBeat * 5.0);
+  return smoothstep(edge + 0.05, edge - 0.05, low);
+}
+float streaks() {
+  float lane = floor(vAlong.y * 150.0);
+  float r = fract(sin(lane * 91.7) * 4375.5);
+  float s = fract(vAlong.x / (9.0 + 9.0 * r) - uBeat * (1.6 + r) + r * 7.0);
+  float across = abs(fract(vAlong.y * 150.0) - 0.5) * 2.0;
+  return smoothstep(0.55, 1.0, s) * smoothstep(1.0, 0.98, s) * smoothstep(1.0, 0.3, across);
+}`;
+  const group = new THREE.Group();
+  const sugar = solid(
     geometry,
     material(
       air,
-      { ...clock, uMetres: { value: metres } },
-      /* glsl */ `attribute vec3 aAlong; varying vec3 vN, vP, vAlong;
-void main() { vN = normal; vP = position; vAlong = aAlong; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`,
-      /* glsl */ `varying vec3 vN, vP, vAlong; uniform float uBeat, uKick, uMetres;
+      clock,
+      vertex,
+      /* glsl */ `${WALL}
 void main() {
+  vec4 wall = rock();
+  if (wall.w < 0.5) discard;
   vec3 toEye = cameraPosition - vP;
   vec3 v = normalize(toEye);
   bool inside = dot(vN, v) < 0.0;
   vec3 n = normalize(inside ? -vN : vN);
-  if (!inside) { gl_FragColor = vec4(distant(candy(vec3(0.9, 0.95, 1.0), n, v, 0.0), toEye), 1.0); return; }
-  // A stick of rock seen from the inside: three sweet stripes wound round the bore.
-  float wound = fract(vAlong.y * 3.0 + vAlong.x / 34.0);
-  float w = fwidth(wound) * 1.2;
-  float a = smoothstep(0.0, w, wound) * smoothstep(0.34 + w, 0.34, wound);
-  float b = smoothstep(0.5, 0.5 + w, wound) * smoothstep(0.62 + w, 0.62, wound);
-  float bd = smoothstep(0.72, 0.72 + w, wound) * smoothstep(0.78 + w, 0.78, wound);
-  vec3 base = mix(vec3(0.86, 0.93, 1.0), vec3(0.02, 0.13, 0.75), a);
-  base = mix(base, vec3(0.1, 0.72, 0.9), b);
-  base = mix(base, vec3(0.42, 0.78, 0.05), bd);
-  float rib = abs(fract(vAlong.x / 4.5) - 0.5) * 2.0;
-  n = normalize(n + v * 0.0 + (rib > 0.86 ? 0.55 : 0.0) * normalize(cross(n, vec3(1.0, 0.0, 0.0)).yzx));
-  vec3 c = base * (0.34 + 0.4 * smoothstep(-0.4, 1.0, n.y));
+  if (!inside) { gl_FragColor = vec4(distant(candy(wall.rgb, n, v, 0.0), toEye), 1.0); return; }
+  vec3 c = wall.rgb * (0.4 + 0.42 * smoothstep(-0.5, 1.0, n.y));
   vec3 r = reflect(-v, n);
-  float f = 0.07 + 0.93 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
-  // Hoops of light run ahead of the camera, one to a half beat, and flare on the kick.
-  float hoop = fract(vAlong.x / 17.0 - uBeat * 2.0);
-  // It dims as it passes the lens, or it would fill the frame with white.
-  float passing = smoothstep(4.0, 26.0, length(toEye));
-  float lamp = passing * smoothstep(0.86, 0.97, hoop) * smoothstep(1.0, 0.985, hoop);
-  float spread = exp(-abs(hoop - 0.95) * 9.0);
-  c += base * spread * (0.25 + (0.4 + 0.7 * uKick) * passing) + vec3(0.75, 0.94, 1.0) * lamp * 2.6;
-  float mouth = exp(-(uMetres - vAlong.x) / 26.0);
-  c += (uAzure * 0.35 + base * 0.3) * mouth;
-  c += studio(vec3(r.x, abs(r.y), r.z)) * f * 0.55;
+  float f = 0.06 + 0.94 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
+  c += hoops(wall.rgb, length(toEye)) + studio(vec3(r.x, abs(r.y), r.z)) * f * 0.55;
+  float wet = water();
+  c = mix(c, c * vec3(0.72, 0.86, 1.0) + vec3(0.6, 0.85, 1.0) * streaks() * 0.8, wet);
   gl_FragColor = vec4(c, 1.0);
 }`,
       { side: THREE.DoubleSide },
     ),
   );
-  const group = new THREE.Group();
+  const pane = solid(
+    geometry,
+    material(
+      air,
+      clock,
+      vertex,
+      /* glsl */ `${WALL}
+void main() {
+  vec4 wall = rock();
+  if (wall.w >= 0.5) discard;
+  vec3 toEye = cameraPosition - vP;
+  vec3 v = normalize(toEye);
+  bool inside = dot(vN, v) < 0.0;
+  vec3 n = normalize(inside ? -vN : vN);
+  vec3 r = reflect(-v, n);
+  float nv = max(dot(n, v), 0.0);
+  float f = 0.05 + 0.95 * pow(1.0 - nv, 4.0);
+  vec3 tint = mix(vec3(0.55, 0.85, 1.0), vec3(1.0, 0.72, 0.86), 0.5 + 0.5 * sin(vAlong.x * 0.09));
+  vec3 milk = tint * (0.5 + 0.35 * n.y);
+  vec3 c = mix(tint * 0.55, milk, uShut) + studio(inside ? vec3(r.x, abs(r.y), r.z) : r) * f * 0.7;
+  float thick = mix(0.16, 1.0, uShut);
+  if (inside) {
+    c += hoops(tint, length(toEye)) * 0.8;
+    float wet = water();
+    c = mix(c, vec3(0.25, 0.62, 0.95) + vec3(0.7, 0.92, 1.0) * streaks() * 1.1 + studio(vec3(r.x, abs(r.y), r.z)) * f * 0.4, wet * 0.85);
+    thick = mix(thick, 0.8, wet);
+  } else thick = max(thick, 0.45);
+  gl_FragColor = vec4(c, clamp(thick + f * 0.5, 0.0, 1.0));
+}`,
+      { side: THREE.DoubleSide, transparent: true, depthWrite: false },
+    ),
+  );
+  pane.renderOrder = 5;
+  group.add(sugar, pane);
+
+  // Chrome, where it starts, at every joint, and where it lets go.
   const rim = turned(
     [
-      [0, 1],
-      [-0.1, 1.02],
-      [-0.1, 1.2],
-      [-0.05, 1.25],
-      [0.28, 1.25],
-      [0.33, 1.2],
-      [0.33, 1],
+      [-0.24, 1],
+      [-0.24, 1.07],
+      [-0.16, 1.13],
+      [0.16, 1.13],
+      [0.24, 1.07],
+      [0.24, 1],
+      [-0.24, 1],
     ],
-    72,
+    64,
   );
-  const bolts = turned(
-    [
-      [-0.045, 0],
-      [-0.045, 0.036],
-      [-0.03, 0.046],
-      [0.02, 0.05],
-    ],
-    6,
-  );
-  const ends = [frames[0], frames[rings]].map(({ at, dir, up, side }, i) => {
-    const sign = i ? -1 : 1;
+  const joints = Array.from({ length: 9 }, (_, i) => (i / 8) * RINGS).map((ring) => {
+    const i = Math.round(ring);
+    const { at: here, dir, up, side } = frames[i];
+    const r = wide(metres[i]) * 1.002;
     return new THREE.Matrix4()
-      .makeBasis(dir.clone().multiplyScalar(sign), up, side.clone().multiplyScalar(-sign))
-      .scale(new THREE.Vector3(BORE, BORE, BORE))
-      .setPosition(at);
+      .makeBasis(dir.clone(), up, side.clone())
+      .scale(new THREE.Vector3(r * 0.7, r, r))
+      .setPosition(here);
   });
-  const chrome = material(
-    air,
-    clock,
-    /* glsl */ `attribute vec4 aX, aY, aZ; varying vec3 vN, vP;
+  const rows = [0, 1, 2].map((r) => new Float32Array(joints.flatMap(({ elements: e }) => [e[r], e[r + 4], e[r + 8], e[r + 12]])));
+  group.add(
+    solid(
+      instanced(rim, joints.length, { aX: [rows[0], 4], aY: [rows[1], 4], aZ: [rows[2], 4] }),
+      material(
+        air,
+        clock,
+        /* glsl */ `attribute vec4 aX, aY, aZ; varying vec3 vN, vP;
 void main() {
   vec4 p = vec4(position, 1.0);
   vP = vec3(dot(aX, p), dot(aY, p), dot(aZ, p));
   vN = normalize(vec3(dot(aX.xyz, normal), dot(aY.xyz, normal), dot(aZ.xyz, normal)));
   gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.0);
 }`,
-    /* glsl */ `varying vec3 vN, vP;
+        /* glsl */ `varying vec3 vN, vP;
 void main() {
   vec3 toEye = cameraPosition - vP;
-  gl_FragColor = vec4(distant(candy(vec3(0.86, 0.9, 0.96), normalize(vN), normalize(toEye), 1.0), toEye), 1.0);
+  vec3 v = normalize(toEye), n = normalize(vN);
+  gl_FragColor = vec4(distant(candy(vec3(0.86, 0.9, 0.96), dot(n, v) < 0.0 ? -n : n, v, 1.0), toEye), 1.0);
 }`,
-  );
-  const placed = (list: readonly THREE.Matrix4[]) => {
-    const rows = [0, 1, 2].map((r) => new Float32Array(list.flatMap(({ elements: e }) => [e[r], e[r + 4], e[r + 8], e[r + 12]])));
-    return { aX: [rows[0], 4], aY: [rows[1], 4], aZ: [rows[2], 4] } as const;
-  };
-  const studs = ends.flatMap((end) =>
-    Array.from({ length: 16 }, (_, i) =>
-      end
-        .clone()
-        .multiply(new THREE.Matrix4().makeRotationX((i / 16) * Math.PI * 2))
-        .multiply(new THREE.Matrix4().makeTranslation(-0.1, 1.11, 0)),
+        { side: THREE.DoubleSide },
+      ),
     ),
   );
-  group.add(wall, solid(instanced(rim, 2, placed(ends)), chrome), solid(instanced(bolts, studs.length, placed(studs)), chrome));
+
+  const candies = sweets(way);
+  const taken = new THREE.InstancedBufferAttribute(new Float32Array(candies.length).fill(99), 1);
+  const beads = instanced(new THREE.IcosahedronGeometry(1, 3), candies.length, {
+    aAt: [new Float32Array(candies.flatMap(({ at: here, beat }) => [...here.toArray(), beat])), 4],
+    aColor: [new Float32Array(candies.flatMap(({ color }) => linear(color))), 3],
+  });
+  beads.setAttribute('aTaken', taken);
+  group.add(
+    solid(
+      beads,
+      material(
+        air,
+        clock,
+        /* glsl */ `attribute vec4 aAt; attribute vec3 aColor; attribute float aTaken; uniform float uBeat, uKick;
+varying vec3 vN, vP, vColor; varying float vGone;
+void main() {
+  vGone = aTaken < 0.0 ? 0.0 : clamp(aTaken * 2.6, 0.0, 1.0);
+  float pulse = 1.0 + 0.16 * uKick;
+  vN = position; vColor = aColor;
+  // Taken, it bursts into a shell that is thinner the wider it gets.
+  vP = aAt.xyz + position * mix(0.46 * pulse, 2.6, vGone);
+  gl_Position = vGone >= 1.0 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(vP, 1.0);
+}`,
+        /* glsl */ `varying vec3 vN, vP, vColor; varying float vGone;
+void main() {
+  vec3 toEye = cameraPosition - vP, v = normalize(toEye), n = normalize(vN);
+  float edge = 1.0 - max(dot(n, v), 0.0);
+  if (vGone > 0.0 && fract(sin(dot(floor(n * 9.0), vec3(12.99, 78.23, 37.7))) * 43758.5) < vGone * 1.1) discard;
+  vec3 c = candy(vColor, n, v, 0.0) + vColor * (0.35 + 0.5 * edge) + vGone * vColor * 1.6;
+  gl_FragColor = vec4(c, 1.0);
+}`,
+      ),
+    ),
+  );
   return {
     group,
-    update(beat: number, kick: number) {
+    sweets: candies,
+    /** `shut` is how milky its glass is: 1 hides everything outside. `taken` gives the seconds since a sweet was caught, or -1. */
+    update(beat: number, kick: number, shut: number, when: (sweet: Sweet) => number) {
       clock.uBeat.value = beat;
       clock.uKick.value = kick;
+      clock.uShut.value = shut;
+      candies.forEach((sweet, i) => taken.setX(i, when(sweet)));
+      taken.needsUpdate = true;
     },
   };
 }

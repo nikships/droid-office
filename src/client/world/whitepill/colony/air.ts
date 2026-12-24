@@ -50,6 +50,8 @@ export function airUniforms(noise: THREE.Texture, land: THREE.Texture, data: THR
     shadowOn: { value: 0 },
     shadowMap: { value: null as THREE.Texture | null },
     shadowMatrix: { value: new THREE.Matrix4() },
+    /** Where the camera is in the colony's own metres, which are not the scene's while a place sails through it. */
+    landEye: { value: new THREE.Vector3() },
   };
 }
 
@@ -84,7 +86,7 @@ export function setAir(u: AirUniforms, day: number, gold: number) {
 export const AIR_GLSL = /* glsl */ `
 #define MAX_CLEARINGS ${MAX_CLEARINGS}
 uniform sampler2D noiseMap, landMap, dataMap, mownMap;
-uniform vec3 hazeColor, blazeColor, paneColor, keyColor, shadeColor, axisColor, keyDir;
+uniform vec3 hazeColor, blazeColor, paneColor, keyColor, shadeColor, axisColor, keyDir, landEye;
 uniform float lineLevel, night, clock, wind, haze, cloudiness, pathHalf, mownReveal;
 uniform vec3 clearings[MAX_CLEARINGS];
 uniform vec4 ripple, mownRect;
@@ -99,7 +101,7 @@ vec3 airColor(vec3 dir) {
   return mix(hazeColor, blazeColor, clamp(glow + back, 0.0, 1.0));
 }
 vec3 throughAir(vec3 c, vec3 p) {
-  vec3 away = p - cameraPosition;
+  vec3 away = p - landEye;
   float d = length(away);
   float k = hazeAt(d);
   // Air greys what is behind it. Give the far fields their colour back, or the land overhead is a dusty map.

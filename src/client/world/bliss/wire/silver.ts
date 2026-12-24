@@ -38,14 +38,14 @@ function tube(every: number, sides: number) {
  * and `vec3 finish(vec3 color, vec3 place, float facing, float mirrored)`.
  * `every` skips points along the wire, for one that is only seen from a distance.
  */
-export function buildSilver(around: string, uniforms: Record<string, THREE.IUniform>, { every = 1, sides = 12 } = {}) {
+export function buildSilver(around: string, uniforms: Record<string, THREE.IUniform>, { every = 1, sides = 16 } = {}) {
   const places = new Float32Array(POINTS * 3);
   const data = new Float32Array(POINTS * 2 * 4);
   const across = data.subarray(POINTS * 4);
   const texture = new THREE.DataTexture(data, POINTS, 2, THREE.RGBAFormat, THREE.FloatType);
   texture.minFilter = texture.magFilter = THREE.NearestFilter;
   const geometry = tube(every, sides);
-  const all = { ...uniforms, tWire: { value: texture }, uGlint: { value: new THREE.Vector2() } };
+  const all = { ...uniforms, tWire: { value: texture }, uGlint: { value: new THREE.Vector3(0, 0, 0.5) }, uHot: { value: new THREE.Vector3() }, uHeat: { value: new THREE.Color('#ffb43c') } };
   const cast = (mirrored: boolean) => {
     const mesh = new THREE.Mesh(
       geometry,
@@ -77,7 +77,7 @@ void main() {
 varying vec3 vPlace, vNormal;
 varying float vAlong;
 uniform float uMirror;
-uniform vec2 uGlint;
+uniform vec3 uGlint, uHot, uHeat;
 ${around}
 void main() {
   vec3 place = vec3(vPlace.x, vPlace.y * uMirror, vPlace.z);
@@ -87,8 +87,9 @@ void main() {
   n.y *= uMirror;
   float facing = max(-dot(eye, n), 0.0);
   vec3 c = finish(around(place, reflect(eye, n)), place, facing, uMirror);
-  float run = (abs(vAlong - 0.5) - uGlint.x) / 0.0035;
+  float run = (abs(vAlong - uGlint.z) - uGlint.x) / 0.0035;
   c += vec3(2.0, 2.2, 2.5) * uGlint.y * exp(-run * run) * smoothstep(0.55, 0.95, facing);
+  c = mix(c, uHeat * (1.5 + 1.1 * facing), uHot.z * smoothstep(uHot.x - 0.002, uHot.x + 0.002, vAlong) * smoothstep(uHot.y + 0.002, uHot.y - 0.002, vAlong));
   gl_FragColor = vec4(c, 1.0);
 }`,
       }),
@@ -118,8 +119,10 @@ void main() {
     mirrored: () => cast(true),
     /** Write the shape here, then `send` it. */
     places,
-    /** A highlight running outwards: how far from the middle (0 to 0.5) and how bright. */
+    /** A highlight running both ways: how far it has got along the wire (0 to 1), how bright it is, and where it set out. */
     glint: all.uGlint.value,
+    /** A stretch of the wire that is alight: from, to (0 to 1) and how strongly. */
+    hot: all.uHot.value,
     texture,
     send() {
       for (let i = 0; i < POINTS; i++) {

@@ -40,7 +40,7 @@ Polish means: contact shadows under everything that touches the ground, secondar
 
 - `spawn(cue)` and `arrive(cue, owner)`: where somebody comes in. `spawn` must work for any moment of the place, because the set list and a seek use it. Leave `yaw` out and the place turns so that its `focus` is where the owner already looks.
 - `venue(cue, owner)`: ground height, solids to stand on and bump into, `mode` (`walk`, `fly`, `fall`), gravity, drift, bounds, size, lens, near and far, and what the ground is made of (`footing`). It must not depend on `update` having run. Build the object once and change its fields; it is asked for several times a frame.
-- `focus(cue)`: the thing worth looking at now.
+- `focus(cue, out, owner)`: the thing worth looking at now. A place that builds itself around the owner reads from them where that is.
 - `play(cue, owner, dt)`: once a frame before the body moves, only while the owner is here. This is where a place carries them (`body.hold` every frame of a ride), throws them (`body.launch`), shoves or shakes them, notes what they set off (`owner.deeds.note('lit', …)`) and makes sounds (`host.sound`).
 - `press(cue, owner)`: a click. Return false and they throw something instead. `prompt(cue, owner)`: three to five words, only when it is true right now.
 - `grip(cue, owner)`: what their hands do, when it is not what the body says. See [Hands](#hands).

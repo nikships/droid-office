@@ -60,8 +60,8 @@ function handwriting(): THREE.CanvasTexture {
   return texture;
 }
 
-/** The owner's desk at night, eighteen times life size. */
-export function buildSet(parts: Parts, soft: boolean) {
+/** Everything that stands on a desk, and what it is made of. `prop` adds one more of a part to the group. */
+export function fittings(parts: Parts) {
   const group = new THREE.Group();
   const grain = noiseTexture();
   const note = handwriting();
@@ -106,6 +106,13 @@ export function buildSet(parts: Parts, soft: boolean) {
     group.add(holder);
     return holder;
   };
+  return { group, material, prop, monitor, grain };
+}
+export type Fittings = ReturnType<typeof fittings>;
+
+/** The owner's desk at night, eighteen times life size. */
+export function buildSet(parts: Parts, soft: boolean) {
+  const { group, material, prop, monitor, grain } = fittings(parts);
 
   prop('crt', ['pearl', 'gel', 'screen', 'lamp'], (o) => o.position.set(-0.9, 0, -5.4));
   prop('mug', ['glaze', 'coffee'], (o) => {

@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import type { Host } from '../concert/act';
 import { direct, type Production, type ShowOptions, type Slot } from '../concert/director';
 import type { Kit } from './act';
@@ -9,7 +10,6 @@ import { finale } from './acts/finale';
 import { hello } from './acts/hello';
 import { nested } from './acts/nested';
 import { pill } from './acts/pill';
-import { pre1 } from './acts/pre1';
 import { timeline } from './acts/timeline';
 import { unfold } from './acts/unfold';
 import { verse1 } from './acts/verse1';
@@ -17,7 +17,9 @@ import { verse2 } from './acts/verse2';
 import { wake } from './acts/wake';
 import { buildColony } from './colony';
 import { buildCrowd } from './crowd';
+import { readyGrain } from './monuments/materials';
 import { buildPerformer } from './performer';
+import { paintPanorama } from './pill/panorama';
 import { buildPyro } from './pyro';
 import { buildThrown } from './pyro/throw';
 import { beatAt, cueAt, timeOfBar, timeOfBeat } from './score';
@@ -26,9 +28,8 @@ export const RUNNING_ORDER: readonly Slot<Kit>[] = [
   { id: 'wake', title: 'Skynet woke up', from: 1, make: wake, seam: 'cut', lead: 0, tail: 0 },
   { id: 'unfold', title: 'New ending dropped', from: 9, make: unfold, seam: 'white', lead: 1, tail: 1 },
   { id: 'verse1', title: 'Half of you fear', from: 16.5, make: verse1, seam: 'mix', lead: 1.5, tail: 0.5 },
-  { id: 'pre1', title: 'End of the nine-to-five', from: 32.75, make: pre1, seam: 'mix', lead: 2.5, tail: 0.5 },
   { id: 'chorus1', title: 'The most likely outcome', from: 39, make: chorus1, seam: 'white', lead: 1.5, tail: 1 },
-  { id: 'pill', title: 'I’m the white pill', from: 50, make: pill, seam: 'mix', lead: 2, tail: 2 },
+  { id: 'pill', title: 'I’m the white pill', from: 50, make: pill, seam: 'door', lead: 4, tail: 1 },
   { id: 'verse2', title: 'Robots build you a castle', from: 53, make: verse2, seam: 'mix', lead: 2.5, tail: 0.5 },
   { id: 'timeline', title: 'Darkest timeline', from: 66.5, make: timeline, seam: 'mix', lead: 1, tail: 0.5 },
   { id: 'chorus2', title: 'Love you still', from: 69, make: chorus2, seam: 'mix', lead: 1, tail: 1 },
@@ -45,13 +46,18 @@ const PRODUCTION: Production<Kit> = {
   end: 123,
   throwable: buildThrown,
   async kit(host, soft) {
-    const kit: Kit = { host, soft, colony: buildColony(soft), performer: await buildPerformer(soft), crowd: buildCrowd(host.workers, soft), pyro: buildPyro(soft) };
+    const kit: Kit = { host, soft, colony: await buildColony(soft), performer: await buildPerformer(soft), crowd: buildCrowd(host.workers, soft), pyro: buildPyro(soft) };
     return {
       ...kit,
       dispose() {
         for (const part of [kit.colony, kit.performer, kit.crowd, kit.pyro]) part.dispose();
       },
     };
+  },
+  async paints({ host: { renderer }, colony, soft }, paint) {
+    await readyGrain();
+    await paint(() => paintPanorama(renderer).dispose());
+    await paint(() => colony.reflections(renderer, cueAt(0, soft), { day: 1, gold: 1, wind: 0 }, new THREE.Vector3()).dispose());
   },
 };
 

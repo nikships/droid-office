@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { glyphFlat } from '../../glyph3d';
 import { seeded } from '../../concert/crowd/seating';
-import { copies, glowing, piece, strip, type RigUniforms } from './rig';
+import { ANSWERS, copies, glowing, piece, strip, type RigUniforms } from './rig';
 
 const NOZZLES = 24;
 const SPARKS = 54;
@@ -176,20 +176,37 @@ vec3 shellSpot(float slot, float seed) {
   vec3 r = hash3(seed);
   float side = mod(slot, 2.0) < 1.0 ? -1.0 : 1.0;
   return uSky + uSkySpan * vec3(side * (0.35 + 0.95 * r.x), 0.8 + 0.7 * r.y, -0.5 - 0.9 * r.z);
-}`;
-  const stars = copies(shape, SHELLS * STARS, 23);
-  const repeat = (one: Float32Array) => {
-    const all = new Float32Array(one.length * SHELLS);
-    for (let i = 0; i < SHELLS; i++) all.set(one, i * one.length);
-    return new THREE.InstancedBufferAttribute(all, 3);
-  };
-  stars.setAttribute('aGlyph', repeat(glyphOutline(STARS)));
-  stars.setAttribute('aPill', repeat(capsuleShell(STARS)));
-  const fireworks = piece(
-    stars,
-    glowing(
-      uniforms,
-      /* glsl */ `${SHELL}
+}
+vec3 shellFoot(float slot, vec3 spot) { return vec3(spot.x * 0.8, uSky.y, spot.z); }
+const float SHELL_SIZE = 1.0;`;
+  // A thrown pill's burst sends one up that opens on the very next beat.
+  const ANSWER = /* glsl */ `
+float shellAt(float slot, out float number, out float seed) {
+  int i = int(slot + 0.5);
+  number = 0.0;
+  seed = uAnswer[i].w;
+  float x = uBeat - uBurstAt[i].w;
+  return x < 0.0 ? -1.0 : x < 1.0 ? x * 3.0 : x + 2.0;
+}
+vec3 shellSpot(float slot, float seed) { return uAnswer[int(slot + 0.5)].xyz; }
+vec3 shellFoot(float slot, vec3 spot) { return uBurstAt[int(slot + 0.5)].xyz; }
+const float SHELL_SIZE = 0.62;`;
+  const glyphs = glyphOutline(STARS);
+  const pills = capsuleShell(STARS);
+  const shells = (slots: number, seed: number, SHELL: string) => {
+    const stars = copies(shape, slots * STARS, seed);
+    const repeat = (one: Float32Array) => {
+      const all = new Float32Array(one.length * slots);
+      for (let i = 0; i < slots; i++) all.set(one, i * one.length);
+      return new THREE.InstancedBufferAttribute(all, 3);
+    };
+    stars.setAttribute('aGlyph', repeat(glyphs));
+    stars.setAttribute('aPill', repeat(pills));
+    return piece(
+      stars,
+      glowing(
+        uniforms,
+        /* glsl */ `${SHELL}
 attribute vec3 aGlyph, aPill;
 varying vec3 vTone; varying float vAcross, vAlong;
 void main() {
@@ -197,7 +214,7 @@ void main() {
   float number, seed;
   float b = shellAt(slot, number, seed);
   vec3 spot = shellSpot(slot, seed);
-  float size = uSkySpan * (0.3 + 0.16 * hash1(seed + 5.0));
+  float size = SHELL_SIZE * uSkySpan * (0.3 + 0.16 * hash1(seed + 5.0));
   vec3 p = spot, v = vec3(0.0, 1.0, 0.0);
   float show = 0.0, half1 = 0.075 * uSkyScale, tail = 0.05;
   vec3 tone = vec3(1.0, 0.8, 0.45);
@@ -205,7 +222,7 @@ void main() {
     // The climb: one comet and the sparks it sheds.
     float shed = aDice.x * 0.9;
     float u = clamp((b - shed) / 3.0, 0.0, 1.0);
-    vec3 ground = vec3(spot.x * 0.8, uSky.y, spot.z);
+    vec3 ground = shellFoot(slot, spot);
     float ease = 1.0 - (1.0 - u) * (1.0 - u);
     p = mix(ground, spot, vec3(u, ease, u));
     p += ((aDice.yzw - 0.5) * shed * 1.3 - vec3(0.0, shed * shed * 0.9, 0.0)) * uSkyScale;
@@ -264,42 +281,49 @@ void main() {
   vAcross = position.x; vAlong = position.y;
   gl_Position = b < 0.0 || show < 0.01 ? GONE : toClip(p);
 }`,
-      /* glsl */ `varying vec3 vTone; varying float vAcross, vAlong;
+        /* glsl */ `varying vec3 vTone; varying float vAcross, vAlong;
 void main() {
   float s = max(0.0, 1.0 - vAcross * vAcross) * smoothstep(0.0, 0.7, vAlong) * (1.0 - smoothstep(0.86, 1.0, vAlong));
   gl_FragColor = vec4(vTone * s, 1.0);
 }`,
-    ),
-    6,
-  );
+      ),
+      6,
+    );
+  };
+  const fireworks = shells(SHELLS, 23, SHELL);
+  const answers = shells(ANSWERS, 41, ANSWER);
   const card = new THREE.PlaneGeometry(2, 2);
-  const flash = piece(
-    copies(card, SHELLS, 29),
-    glowing(
-      uniforms,
-      /* glsl */ `${SHELL}
+  const flashes = (slots: number, seed: number, SHELL: string) =>
+    piece(
+      copies(card, slots, seed),
+      glowing(
+        uniforms,
+        /* glsl */ `${SHELL}
 varying vec2 vAt; varying vec3 vTone;
 void main() {
   float number, seed;
   float t = (shellAt(aId, number, seed) - 3.0) * uSpb;
   float show = t < 0.0 ? 0.0 : exp(-7.0 * t) * (1.0 - uSoft);
   vec4 view = modelViewMatrix * vec4(shellSpot(aId, seed), 1.0);
-  view.xy += position.xy * uSkySpan * (0.18 + 0.2 * (1.0 - exp(-9.0 * max(0.0, t))));
+  view.xy += position.xy * SHELL_SIZE * uSkySpan * (0.18 + 0.2 * (1.0 - exp(-9.0 * max(0.0, t))));
   vAt = position.xy;
-  vTone = vec3(1.0, 0.85, 0.62) * show;
+  vTone = vec3(1.0, 0.85, 0.62) * show * SHELL_SIZE * SHELL_SIZE;
   gl_Position = show < 0.02 ? GONE : projectionMatrix * view;
 }`,
-      /* glsl */ `varying vec2 vAt; varying vec3 vTone;
+        /* glsl */ `varying vec2 vAt; varying vec3 vTone;
 void main() { float d = 1.0 - length(vAt); if (d <= 0.0) discard; gl_FragColor = vec4(vTone * (d * d * 0.22 + pow(d, 9.0) * 1.4), 1.0); }`,
-    ),
-    6,
-  );
+      ),
+      6,
+    );
+  const flash = flashes(SHELLS, 29, SHELL);
+  const answered = flashes(ANSWERS, 43, ANSWER);
   return {
-    meshes: [flash, fireworks, flames, sparks],
+    meshes: [flash, fireworks, answered, answers, flames, sparks],
     shared: [shape, card],
     show() {
       flames.visible = sparks.visible = uniforms.uJets.value > 0.01;
       fireworks.visible = flash.visible = uniforms.uFireworks.value > 0.01;
+      answers.visible = answered.visible = uniforms.uBurstAt.value.some(({ w }) => uniforms.uBeat.value >= w && uniforms.uBeat.value < w + 7);
     },
   };
 }

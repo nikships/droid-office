@@ -57,7 +57,7 @@ export async function visit<K>(make: MakeAct<K>, kit: K, soft: boolean) {
     enter(cue: Cue) {
       const { at, yaw } = act.spawn(cue);
       owner.deeds.clear();
-      body.place(at, yaw ?? bearing(at, act.focus(cue, spot)), act.venue(cue, owner).size ?? 1);
+      body.place(at, yaw ?? bearing(at, act.focus(cue, spot, owner)), act.venue(cue, owner).size ?? 1);
       watch(owner, body);
     },
     live(cue: Cue, dt: number, input: Input = { ...STILL, yaw: body.yaw, pitch: body.pitch }) {
