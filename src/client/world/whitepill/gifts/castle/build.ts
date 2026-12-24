@@ -125,6 +125,53 @@ export function buildFlags(box: PaintBox, most: number) {
   };
 }
 
+/** A flagstone: a worn edge round the top, and no underside, as there are over a thousand of them. */
+function flagstone(): THREE.BufferGeometry {
+  const [half, worn] = [CASTLE.flag / 2 - 0.0125, 0.06];
+  const position: number[] = [];
+  const normal: number[] = [];
+  const index: number[] = [0, 1, 2, 0, 2, 3];
+  const inner = half - worn;
+  for (const [x, z] of [
+    [-1, 1],
+    [1, 1],
+    [1, -1],
+    [-1, -1],
+  ]) {
+    position.push(x * inner, 0, z * inner);
+    normal.push(0, 1, 0);
+  }
+  for (let side = 0; side < 4; side++) {
+    const [sx, sz] = [
+      [0, 1],
+      [1, 0],
+      [0, -1],
+      [-1, 0],
+    ][side];
+    const first = position.length / 3;
+    for (const [out, y, up] of [
+      [inner, 0, 1],
+      [half, -worn, 0.15],
+      [half, -2, 0],
+      [half, -3.4, 0],
+    ])
+      for (const end of [-1, 1]) {
+        position.push(sx * out + sz * end * out, y, sz * out - sx * end * out);
+        normal.push(sx * (1 - up), up, sz * (1 - up));
+      }
+    for (let row = 0; row < 3; row++) {
+      const a = first + row * 2;
+      index.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
+  geometry.setIndex(index);
+  geometry.normalizeNormals();
+  return geometry;
+}
+
 /** Rows of round tiles, and a gold ball at the tip. One metre high and one across at the eaves. */
 function spire(color: string): THREE.BufferGeometry {
   const points: THREE.Vector2[] = [new THREE.Vector2(0.94, -0.03)];
@@ -162,7 +209,7 @@ export function buildCastle(box: PaintBox, model: Model, colors: readonly (reado
   const reach = Math.ceil(CASTLE.radius / CASTLE.flag);
   const flags: { i: number; j: number }[] = [];
   for (let i = -reach; i <= reach; i++) for (let j = -reach; j <= reach; j++) if (hypot(i, j) * CASTLE.flag < CASTLE.radius - 0.35) flags.push({ i, j });
-  const slab = painted(new RoundedBoxGeometry(CASTLE.flag - 0.025, 3.4, CASTLE.flag - 0.025, 2, 0.055).translate(0, -1.7, 0), FINISHES.Stone, 1);
+  const slab = painted(flagstone(), FINISHES.Stone, 1);
   const shades = slab.attributes.aShade;
   for (let v = 0; v < shades.count; v++) shades.setX(v, clamp01(1 + slab.attributes.position.getY(v) * 0.5) * 0.7 + 0.3);
   const lifts = new THREE.InstancedBufferAttribute(new Float32Array(flags.length), 1);
@@ -246,6 +293,8 @@ export function buildCastle(box: PaintBox, model: Model, colors: readonly (reado
       const road = from ? (x: number, z: number) => beside(from, x, z) : null;
       const { towers, arch, keep } = built(owner, time);
 
+      // Its shadows are out of reach of the light that draws them.
+      bricks.mesh.castShadow = floor.castShadow = hypot(owner.at.x, owner.at.z) < 72;
       const away = time > ON.aboard + 1.5;
       if (!away) {
         for (const [n, { i, j }] of flags.entries()) lifts.setX(n, paving(now, i * CASTLE.flag, j * CASTLE.flag) - 0.1 * (1 - ease(time, ON.courses[0], 0.1)));

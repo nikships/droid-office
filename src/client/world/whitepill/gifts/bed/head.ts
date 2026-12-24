@@ -188,7 +188,7 @@ export function buildHead(box: PaintBox, model: Model) {
   const group = new THREE.Group();
   const board = new THREE.Mesh(headboard(), box.paint());
   board.position.set(BED.x, 0, BACK);
-  board.castShadow = board.receiveShadow = true;
+  board.receiveShadow = true;
 
   const arm = new THREE.CatmullRomCurve3([new THREE.Vector3(0, 20, -1.2), new THREE.Vector3(0, 40, -1.4), new THREE.Vector3(0, 52, 4), new THREE.Vector3(0, 55.5, 18), new THREE.Vector3(0, 53, 31), new THREE.Vector3(0, 49.5, 36.5)]);
   const pole = new THREE.Mesh(painted(new THREE.TubeGeometry(arm, 80, 0.42, 14), FINISHES.Oak, 1), box.paint());

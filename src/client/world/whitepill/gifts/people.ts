@@ -35,7 +35,7 @@ export type Person = {
 /** Metres round something bursting within which everybody jumps, and how high right beside it. */
 const SCARED = { reach: 8, high: 1.7 };
 /** Metres from the eye at which each plainer droid will do. */
-const FAR = [5, 14, 38, 90];
+const FAR = [4, 10, 30, 80];
 const f = (x: number) => x.toFixed(5);
 const joint = ({ x, y, z }: THREE.Vector3) => `vec3(side * ${f(abs(x))}, ${f(y)}, ${f(z)})`;
 const middle = ({ y, z }: THREE.Vector3) => `vec3(0.0, ${f(y)}, ${f(z)})`;
@@ -143,7 +143,7 @@ export function buildPeople(box: PaintBox, castle: Model, most: number) {
     group.add(mesh);
     return { geometry, lists, count: 0 };
   };
-  const tiers = droidLods().map((droid, level) => tier(droid, most, plain, level < 3));
+  const tiers = droidLods().map((droid, level) => tier(droid, most, plain, level < 2));
 
   // A crown is one more part of the head, so it goes wherever the head goes.
   const crown = castle.part('Crown').geometry.clone().scale(0.66, 0.66, 0.66).translate(0, 1.315, -0.005);
