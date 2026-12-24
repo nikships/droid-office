@@ -24,14 +24,15 @@ export const T = {
   alright: sung(ROCKET, 'alright'),
   /** The arrow comes back for them, draws a box and takes it to the bin. */
   back: sung(ARROW, 'Now'),
-  draws: sung(ARROW, 'an'),
-  drawn: sung(ARROW, 'he') - 0.06,
-  drags: sung(ARROW, 'he'),
+  draws: sung(ARROW, "he's"),
+  drawn: sung(ARROW, 'arrow'),
+  drags: sung(ARROW, 'and'),
   drops: timeOfBar(14),
   binned: timeOfBeat(53.5),
   control: sung(UNDO, 'Control'),
   z: sung(UNDO, 'Z'),
-  undo: sung(UNDO, 'Z') + 0.05,
+  /** The story turns round as Ctrl goes down, and runs from the moment Z does. */
+  undo: sung(UNDO, 'Control') + 0.05,
   home: timeOfBar(16),
   out: timeOfBar(17),
 } as const;
