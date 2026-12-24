@@ -130,6 +130,9 @@ export const unfold: MakeAct = async (kit) => {
   const adrift: Venue = { ...raft, ground: () => -Infinity };
   const weight = (time: number) => mix(ADRIFT, 1, ramp(time, BAR.ploughs, STOPPED)) * mix(1, 0.45, ramp(time, BAR.dive, BAR.dive + 0.8) * (1 - ramp(time, BAR.skims - 0.5, BAR.skims)));
 
+  const latest = (deeds: Owner['deeds'], kind: string) => deeds.last(kind)?.time ?? -1;
+  /** Whether they are in the air by a jump of their own. */
+  const leapt = (deeds: Owner['deeds']) => latest(deeds, 'jump') > Math.max(latest(deeds, 'land'), latest(deeds, 'overboard'));
   /** The fall they are being brought back from. */
   const lifted = (time: number, deeds: Owner['deeds']) => {
     const lost = deeds.last('overboard');
@@ -188,14 +191,13 @@ export const unfold: MakeAct = async (kit) => {
     wide: ({ time }) => (time < BAR.quiet - 0.3 ? (time > SIGHTS.river && time < SIGHTS.lake ? 14 : 2) : mix(PILL.length, 8, ramp(time, timeOfBar(15.5), timeOfBar(16)))),
     venue({ time }, { at, body, deeds }) {
       const gravity = weight(time);
-      // Feet stop at an edge, and a jump goes over it. Once the ship dives it is the deck that throws them, and nobody goes over for that.
-      const dives = time > BREAK.closes;
-      const edge = body.grounded ? 'stop' : 'fall';
+      // Only a jump of their own takes them over an edge, and none does in the dive, where the deck throws everybody.
+      const free = !body.grounded && leapt(deeds) && time < BREAK.closes;
       bank = piled(time);
-      if (!broken(time)) return { ...raft, edge: dives ? 'stop' : edge, keep: bank > 0 ? behind : undefined, solids: [...solids, ...cargo.solids(time)], ground: time < STOPPED ? deck : landed, gravity };
+      if (!broken(time)) return { ...raft, edge: free ? 'fall' : 'stop', keep: bank > 0 ? behind : undefined, solids: [...solids, ...cargo.solids(time)], ground: time < STOPPED ? deck : landed, gravity };
       sail(time);
       const under = islands.solids(at, 11);
-      return { ...adrift, edge, keep: dives && !body.grounded && !lifted(time, deeds) ? islands.over : undefined, solids: under, gravity, drift: body.grounded ? undefined : islands.draught(at, wind) };
+      return { ...adrift, edge: body.grounded ? 'stop' : 'fall', keep: free || body.grounded || lifted(time, deeds) ? undefined : islands.over, solids: under, gravity, drift: body.grounded ? undefined : islands.draught(at, wind) };
     },
     // It drops from under them, and they grab whatever is nearest and stream out behind it until it is on land.
     squad({ time }, owner) {
