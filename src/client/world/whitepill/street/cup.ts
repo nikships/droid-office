@@ -9,6 +9,7 @@ import type { Cue } from '../score';
 import { clamp01, mix, seeded } from '../stage/kit';
 import { football } from './ball';
 import { buildFlags, buildGoal } from './goal';
+import { PANICKED, panic } from './panic';
 import { goalFor, local, turned, type Frame } from './plan';
 import { BALL, fallsIn, flight, type Street } from './shape';
 import { ON } from './times';
@@ -113,11 +114,15 @@ export function buildCup(assets: Assets) {
       troupe.set(FANS, { x: mix(BOARD.x - 1.2 + across * 0.6 * busy, 2.2, runs), y: 0, z: mix(BOARD.z + 1.5, 4.6, runs), turn: mix(PI + BOARD.yaw, PI * 0.86, runs) - done * PI * 0.8, size: 1.3, color: SISTER }, her);
 
       local(cup, feet.copy(owner.at));
+      const { run: flee, bearing } = panic(street, cup, owner, time);
       for (const [i, fan] of fans.entries()) {
         const up = ease(time, ON.world - 0.1 + fan.step, 0.25);
         const joy = clamp01(max(ease(scored, 0, 0.25), up * (1 - ease(time, ON.sister, 0.5))));
         const facing = scored > 0 ? Math.atan2(feet.x - fan.x, feet.z - fan.z) : Math.atan2(-fan.x, 6 - fan.z);
-        troupe.set(i, { x: fan.x, y: -1.8 * (1 - ease(time, cup.since + fan.step, 0.4)), z: fan.z, turn: facing, size: fan.size, color: KITS[i % KITS.length] }, cheer(cue.beat + fan.step, joy));
+        const y = -1.8 * (1 - ease(time, cup.since + fan.step, 0.4));
+        const scared = flee(spot.set(fan.x, y, fan.z), fan.step);
+        const pose: Pose = scared > 0 ? { ...jog(cue.beat * 2 + fan.step, 1), ...PANICKED } : cheer(cue.beat + fan.step, joy);
+        troupe.set(i, { x: spot.x, y, z: spot.z, turn: mix(facing, bearing, scared), size: fan.size, color: KITS[i % KITS.length] }, pose);
       }
       troupe.commit();
 

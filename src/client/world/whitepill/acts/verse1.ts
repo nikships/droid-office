@@ -55,14 +55,14 @@ export const verse1: MakeAct = async (kit) => {
     for (const material of [node.material].flat()) if (material instanceof THREE.MeshStandardMaterial && material.envMap) shiny.add(material);
   });
   const days = new Map([...shiny].map((material) => [material, material.envMapIntensity]));
-  const sickly = new THREE.Color(0.66, 0.98, 0.6);
+  const sickly = new THREE.Color(0.55, 0.96, 0.52);
   const plain = new THREE.Color(1, 1, 1);
   const middle = new THREE.Vector3();
   const spot = new THREE.Vector3();
 
   const land = { ground: null as null | ((x: number, z: number) => number), clock: null as Frame | null };
   const crush = new THREE.Vector3();
-  const bar: Handle = { grip: 'hang', at: new THREE.Vector3(), yaw: 0, apart: 0.34 };
+  const bar: Handle = { grip: 'hang', at: new THREE.Vector3(), yaw: 0, apart: 0.58 };
   const spots: Spot[] = LANDINGS.map(() => ({ at: new THREE.Vector3(), yaw: 0 }));
   /** The wheat off the office floor. */
   const floorOf = ({ office }: Street, time: number) =>
@@ -152,6 +152,7 @@ export const verse1: MakeAct = async (kit) => {
     grip(cue, owner) {
       if (cue.time < AT.tonight - 0.25 || owner.deeds.last('let go')) return null;
       barAt(owner, bar.at);
+      bar.yaw = owner.yaw;
       return bar;
     },
     squad(cue, owner) {
@@ -205,13 +206,16 @@ export const verse1: MakeAct = async (kit) => {
       cup.loose.visible = seat('cup', cup.far, street, time, goal, goalFor);
       cup.loose.position.y = cup.far.position.y;
       cup.flags.visible = false;
-      if (street.cup && time < ON.last + 1.6) cup.show(cue, owner, street);
+      if (street.cup && time < AT.absolutely + 1) cup.show(cue, owner, street);
       turn.show(cue, owner, street, doom, night);
       for (const [material, full] of days) material.envMapIntensity = full * mix(mix(1, 0.3, doom), 0.14, night);
       if (street.stage && time > AT.tonight + 0.2) {
         scene.add(kit.crowd.group);
         kit.crowd.update(cue, { shape: 'field', present: ease(time, AT.tonight + 0.2, 2.4), hype: 0.4, lights: 0.55 * ease(time, AT.tonight + 1, 1.5), center: middle.set(street.stage.x, 0, street.stage.z), clear: 19, glow: 0.12 * night });
-      } else if (kit.crowd.group.parent === scene) scene.remove(kit.crowd.group);
+        // The very lamps the chorus is played under.
+        scene.add(kit.pyro.group);
+        kit.pyro.update(cue, { beams: 0.55 * ease(time, AT.tonight + 0.7, 2), colors: [PALETTE.gold, PALETTE.poppy, PALETTE.white, PALETTE.sky], center: middle, span: 90, light: 0.6 });
+      } else for (const { group } of [kit.crowd, kit.pyro]) if (group.parent === scene) scene.remove(group);
       grade.tint.copy(plain).lerp(sickly, doom);
       grade.exposure = mix(mix(0.88, 0.86, doom), 0.88, night);
       grade.saturation = mix(1.08, 0.95, doom);
@@ -219,7 +223,7 @@ export const verse1: MakeAct = async (kit) => {
       grade.split = cue.soft || time < AT.absolutely ? 0 : 4 * Math.exp(-9 * (time - AT.absolutely));
     },
     dispose() {
-      scene.remove(kit.colony.group, kit.crowd.group);
+      scene.remove(kit.colony.group, kit.crowd.group, kit.pyro.group);
       start.dispose();
       paradise.dispose();
       cup.dispose();

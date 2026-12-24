@@ -4,9 +4,10 @@ import { droidLods } from '../../concert/crowd/droid';
 import type { Owner } from '../../concert/owner';
 import { AT } from '../clockout/times';
 import type { Quarry } from '../monuments/materials';
-import { ease, max, PI, sin } from '../monuments/motion';
+import { ease, max, min, PI, sin } from '../monuments/motion';
 import type { Cue } from '../score';
 import { clamp01, seeded } from '../stage/kit';
+import { PANIC } from './panic';
 import { world, type Frame, type StopName } from './plan';
 import { BUBBLE, WAVE, type Street } from './shape';
 
@@ -64,8 +65,14 @@ const SEATS: Record<StopName, Seat> = {
   paradise: (side, a, b) => [side * (9.6 + 11 * a), 3.2 + 10 * b],
   cup: (side, a, b) => [side * (9 + 8 * a), 2 - 48 * b],
   dominoes: (side, a, b) => [side * (6 + 7 * a), -5 - 72 * b],
-  // Straight at the owner and out the other side.
-  clock: (side, a, b) => [side * (1 + 11 * a), 15 + 18 * b],
+  clock: (side, a, b) => [side * (1 + 11 * a), 26 * b - 38],
+};
+/** How far behind the clock's front they start, and over how many metres. */
+const START = { back: -64, deep: 58 };
+/** Where somebody running from the clock is `since` seconds after they set off: round it, then straight at the owner. */
+const fleeing = (side: number, a: number, b: number, since: number, out: THREE.Vector3) => {
+  const z = START.back + START.deep * b + PANIC * since;
+  return out.set(side * (0.7 + 10 * a + 9 * (1 - ease(z, -21, 15))), 0, z);
 };
 
 /**
@@ -152,26 +159,41 @@ export function buildFolk(quarry: Quarry, colors: readonly string[]) {
       const { at, eye, ahead } = owner;
       const clock = street.find('clock');
       const blast = clock && time > AT.absolutely - 0.1 ? world(clock, new THREE.Vector3(BUBBLE.x, 0, BUBBLE.z)) : null;
-      const doomed = ease(time, AT.world, 0.3) * (1 - ease(time, AT.right, 0.5));
       const away = street.string;
       for (const one of folk) {
         const { side, a, b, c } = one;
         let yaw = 0;
         let run = 0;
         let focus: Frame = street.all[0];
+        let fear = 0;
         for (const [n, site] of street.all.entries()) {
+          if (site.name === 'clock' && n) {
+            const since = time - site.since - 0.3 * c;
+            if (since <= 0) continue;
+            // Until the wave reaches them.
+            const caught = AT.absolutely - site.since - 0.3 * c;
+            const reached = fleeing(side, a, b, caught, to).distanceTo(from.set(BUBBLE.x, 0, BUBBLE.z)) / WAVE;
+            const most = caught + reached;
+            fear = min(1, since * 4) * (1 - ease(since, most, 0.25));
+            world(site, fleeing(side, a, b, min(since, most) - 0.15, from));
+            world(site, fleeing(side, a, b, min(since, most), to));
+            yaw = Math.atan2(to.x - from.x, to.z - from.z);
+            run = fear;
+            spot.lerp(to, ease(since, 0, 0.9));
+            focus = site;
+            continue;
+          }
           const [x, z] = SEATS[site.name](side, a, b);
           world(site, to.set(x, 0, z));
           to.x = THREE.MathUtils.clamp(to.x, -46, 46);
           if (!n) spot.copy(to);
           else {
-            // For the clock they wait for the word, and then nobody waits.
-            const start = site.name === 'clock' ? AT.world - 0.1 + 0.5 * c : site.since + 0.1 + 0.7 * c;
-            const took = Math.min(3.6, from.copy(to).sub(spot).length() / (site.name === 'clock' ? 13 : 9 + 3 * a));
+            const start = site.since + 0.1 + 0.7 * c;
+            const took = min(3.6, from.copy(to).sub(spot).length() / (9 + 3 * a));
             const k = clamp01((time - start) / Math.max(0.3, took));
             if (k <= 0) continue;
             spot.lerp(to, k * k * (3 - 2 * k));
-            run = k < 1 ? Math.min(1, 7 * k, 7 * (1 - k)) : 0;
+            run = k < 1 ? min(1, 7 * k, 7 * (1 - k)) : 0;
             yaw = Math.atan2(from.x, from.z);
           }
           focus = site;
@@ -181,14 +203,14 @@ export function buildFolk(quarry: Quarry, colors: readonly string[]) {
           if (k > 0) {
             to.set((spot.x - away.at.x) * 0.9 + away.at.x, 0, spot.z - 60);
             yaw = Math.atan2(to.x - spot.x, -60);
-            run = Math.min(1, k * 3);
+            run = min(1, k * 3);
             spot.z -= 9 * k * k * (k < 0.5 ? 1 : 0) + (k < 0.5 ? 0 : 9 * (k - 0.25));
           }
         }
         // Room for the owner, given by everybody a little.
         const [dx, dz] = [spot.x - at.x, spot.z - at.z];
         const d = max(0.01, Math.hypot(dx, dz));
-        const room = Math.sqrt(d * d + (doomed > 0.5 ? 1.2 : 2.6)) / d;
+        const room = Math.sqrt(d * d + (fear > 0.5 ? 1 : 2.6)) / d;
         if (at.y < 4) spot.set(at.x + dx * room, 0, at.z + dz * room);
 
         const [ex, ez] = [spot.x - eye.x, spot.z - eye.z];
@@ -207,7 +229,7 @@ export function buildFolk(quarry: Quarry, colors: readonly string[]) {
         const facing = Math.atan2(focus.x - spot.x, focus.z - spot.z);
         const turn = facing + Math.atan2(sin(yaw - facing), Math.cos(yaw - facing)) * run;
         const joy = 0.25 + 0.75 * clamp01(sin(beat * PI * 0.125 + c * 6) * 2 + 0.6);
-        const arms = Math.max(doomed * run, joy * (1 - run));
+        const arms = max(fear, joy * (1 - run));
         const crowd = crowds[reach < FAR[0] ? 0 : reach < FAR[1] ? 1 : reach < FAR[2] ? 2 : 3];
         const slot = crowd.count++;
         const [spots, does, coats] = crowd.lists;
