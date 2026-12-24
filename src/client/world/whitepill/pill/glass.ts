@@ -140,7 +140,7 @@ vec3 holder(vec3 ro, vec3 rd) {
     c += step(1.0 - 0.62 * crowded, dice) * smoothstep(size, size * 0.84, far) * (0.75 + 0.5 * smoothstep(size * 0.6, size * 0.95, far)) * tone * (0.55 + 0.28 * sin(drift * 2.0 + dice * 60.0));
   }
   const vec3 KEY = vec3(-0.42, 0.66, 0.62);
-  const vec3 HEAD = vec3(0.3, 1.5, -8.2);
+  const vec3 HEAD = vec3(0.3, 1.8, -8.2);
   const float BIG = 1.5;
   float nearest = 1e3, part = 0.0;
   vec3 n = vec3(0.0);
@@ -165,9 +165,11 @@ vec3 holder(vec3 ro, vec3 rd) {
     if (part < 1.5) {
       vec3 h = (p - HEAD) / BIG;
       vec2 eye = vec2(abs(h.x) - 0.62, h.y - 0.42);
-      float slot = length(vec2(eye.x, max(abs(eye.y) - 0.30, 0.0))) - 0.17;
-      float arc = abs(length(eye + vec2(0.0, 0.14)) - 0.34) - 0.11 + 0.4 * step(eye.y, -0.10);
-      float lit = smoothstep(0.03, -0.03, mix(slot, arc, joy)) * step(0.0, h.z);
+      // They close, and open again as a smile.
+      float shut = clamp(joy * 2.0, 0.0, 1.0), glad = clamp(joy * 2.0 - 1.0, 0.0, 1.0);
+      float slot = length(vec2(eye.x, max(abs(eye.y) - 0.30 * (1.0 - shut), 0.0) * (1.0 + 3.0 * shut))) - 0.17;
+      float arc = abs(length(eye + vec2(0.0, 0.14)) - 0.34) - 0.11 * glad + 0.4 * step(eye.y, -0.10);
+      float lit = smoothstep(0.03, -0.03, joy < 0.5 ? slot : arc) * step(0.0, h.z);
       float line = exp(-pow((h.y + 0.62) / 0.045, 2.0));
       c = mix(c, vec3(1.0, 0.33, 0.05) * 1.9, max(lit, line * 0.9));
       c += vec3(1.0, 0.30, 0.05) * 0.16 * exp(-max(slot, 0.0) * 5.0) * step(0.0, h.z);

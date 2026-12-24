@@ -33,7 +33,7 @@ const T = {
 const GIVE = 0.985;
 
 /** Keeps a swimmer inside the wall and outside the pill in the middle. True if they ran into that one. */
-export function hemmed(at: THREE.Vector3): boolean {
+export function hemmed(at: THREE.Vector3, nearest = NEAREST): boolean {
   const x = THREE.MathUtils.clamp(at.x, -HALF * RADIUS, HALF * RADIUS);
   const out = Math.hypot(at.x - x, at.y, at.z);
   const most = RADIUS * 0.66;
@@ -44,14 +44,14 @@ export function hemmed(at: THREE.Vector3): boolean {
     at.z *= less;
   }
   const roll = TILTS[1];
-  const gap = nextPill(at, RADIUS, roll) - NEAREST;
+  const gap = nextPill(at, RADIUS, roll) - nearest;
   if (gap > -1e-6) return false;
   // Straight out from the nearest point of its spine.
   const along = THREE.MathUtils.clamp(Math.cos(roll) * at.x - Math.sin(roll) * at.y, -HALF * CORE, HALF * CORE);
   const spine = new THREE.Vector3(Math.cos(roll) * along, -Math.sin(roll) * along, 0);
   const away = at.clone().sub(spine);
   if (away.lengthSq() < 1e-6) away.set(0, 0, 1);
-  at.copy(spine).addScaledVector(away.normalize(), CORE + NEAREST);
+  at.copy(spine).addScaledVector(away.normalize(), CORE + nearest);
   return true;
 }
 
@@ -93,12 +93,13 @@ export const pill: MakeAct = (kit) => {
   const act = look({ bloom: 0.5, bloomThreshold: 1.05, vignette: 0.18, saturation: 1.1, exposure: 1 });
   const drift = new THREE.Vector3();
   const spot = new THREE.Vector3();
+  let nearest = NEAREST;
   const venue: Venue = {
     ground: () => -Infinity,
     mode: 'fly',
     pace: 0.62,
     drift,
-    keep: (at) => void hemmed(at),
+    keep: (at) => void hemmed(at, nearest),
     lens: 64,
   };
   /** Seconds since they first came close to it, or none. */
@@ -115,11 +116,16 @@ export const pill: MakeAct = (kit) => {
     look: act,
     spawn: () => ({ at: IN.clone(), yaw: 0 }),
     arrive: () => ({ at: IN.clone() }),
-    focus: ({ time }, out) => (time < T.start + 1.6 ? out.copy(ASLEEP) : out.set(0, 0, 0)),
+    focus: ({ time }, out) => (time < T.start + 1.6 ? out.copy(ASLEEP) : out.set(0, time < T.glass ? 0 : 10, 0)),
     venue(cue, owner) {
-      // Everything here falls very slowly towards the middle, and faster once the walls have gone.
-      const pull = 1.1 + (soft ? 1 : 4.5) * ramp(cue.time, T.clear, T.end);
-      drift.copy(owner.at).negate().normalize().multiplyScalar(pull);
+      // Everything here falls very slowly towards the middle, until the pill there breathes out and lets them see who is behind it.
+      const out = ramp(cue.time, T.glass, T.clear + 0.3);
+      nearest = mix(NEAREST, soft ? 6 : 12, out);
+      drift
+        .copy(owner.at)
+        .negate()
+        .normalize()
+        .multiplyScalar(1.1 * (1 - out));
       return venue;
     },
     grip: () => 'fly',
@@ -202,13 +208,6 @@ export const pill: MakeAct = (kit) => {
       scene.environmentIntensity = mix(0.4, 0.9, day);
       act.hands.set('#ffe6cf').multiplyScalar(mix(0.55, 1, day));
       act.exposure = 1 - 0.06 * open;
-    },
-    // The next pill swells until they are in it, and it is as big as the world.
-    gate(_cue, _owner, progress, gate) {
-      gate.at.set(0, 0, 0);
-      gate.radius = Math.max(gate.radius, CORE * 0.9);
-      gate.normal.set(0, 0, 1);
-      gate.width = 0.6 + 2 * progress;
     },
     dispose() {
       giant.removeFromParent();
