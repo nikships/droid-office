@@ -390,6 +390,8 @@ export const chorus1: MakeAct = (kit) => {
       offer(cue, owner);
       return out.lerp(door.at, 0.45 * ramp(cue.time, T.pill - 0.2, T.pill + 0.5) + 0.55 * ramp(cue.beat, LAST - 2.4, LAST - 0.6));
     },
+    // Its arms as well, and once it kneels the pill it holds out.
+    wide: (cue, owner) => knelt(cue, owner).scale * 1.05,
     venue(cue, owner) {
       heaved(cue, owner);
       grounded = owner.grounded;
