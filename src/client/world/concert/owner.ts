@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Body } from './body';
 import type { Cue } from './score';
+import type { Thrown } from './thrown';
 
 /** Something the owner did, and the moment of the song they did it. */
 export type Deed = {
@@ -17,6 +18,8 @@ export type Deed = {
   strength: number;
   /** Which one, for an emote. */
   what?: string;
+  /** For a throw: all of its way. */
+  thrown?: Thrown;
 };
 
 const KEPT = 400;

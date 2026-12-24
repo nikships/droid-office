@@ -12,7 +12,7 @@ import { ramp, type Cue, type Score } from './score';
 import { link, newGate, shape, type Arrival, type Link, type Seam } from './seam';
 import { company, Squad, type Casting } from './squad';
 import { buildFigures } from './squad/figures';
-import { inFlight, RELEASE, toss, type Throwable } from './thrown';
+import { inFlight, RELEASE, toss, whereabouts, type Throwable } from './thrown';
 import { breathe } from './turns';
 
 /** `from` is the bar the owner's body arrives on. The seam into a place runs from `lead` beats before that bar to `tail` beats after it. */
@@ -87,7 +87,7 @@ const SETTLES = 0.8;
 /** Builds every place, rehearses the whole show off screen, and then runs it: `step` moves the owner, `draw` shows them where they are. */
 export async function direct<K>(production: Production<K>, given: Host, clock: { currentTime: number }, options: ShowOptions) {
   const { order, end } = production;
-  const { cueAt, timeOfBar, timeOfBeat, beatAt } = production.score;
+  const { cueAt, timeOfBar, timeOfBeat } = production.score;
   const { soft, signal } = options;
   const host = { ...given, rehearsing: true };
   const { renderer, remaster } = host;
@@ -157,7 +157,7 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
     production.reset?.(kit);
     act.update(cue, owner);
     throwable.group.scale.setScalar(owner.size);
-    throwable.show(inFlight(owner.deeds, cue, act.venue(cue, owner), owner.size, beatAt, timeOfBeat), cue.time);
+    throwable.show(inFlight(owner.deeds, cue), cue.time);
     act.scene.add(throwable.group);
     enlist(place, cue, into);
     post.plates[plate].deep(deep);
@@ -325,6 +325,17 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
         .setY(1.1),
     );
     Object.assign(doing, { ready: !!act.prompt?.(cue, owner), pitch: body.pitch, kick: cue.kick, lens: camera.fov, meets: doing.speed.y < 0 ? body.over / -doing.speed.y : Infinity });
+  }
+
+  /** What the owner threw is heard as it leaves, when it hits something and when it goes off, the quieter the further away. */
+  function listen({ deeds, eye: ear, size }: Owner, before: number) {
+    for (const thrown of inFlight(deeds, now)) {
+      const heard = (after: number) => thrown.at + after > before && thrown.at + after <= now.time;
+      const near = (after: number) => 1 / (1 + whereabouts(thrown, after, spot).multiplyScalar(thrown.size).distanceTo(ear) / (7 * size));
+      if (heard(0)) host.sound('whoosh', 0.45);
+      for (const { after } of thrown.hits) if (heard(after)) host.sound('thud', 0.7 * near(after));
+      if (heard(thrown.burst - thrown.at)) host.sound('pop', near(thrown.burst - thrown.at));
+    }
   }
 
   function cast(cue: Cue): Scene<K> {
@@ -512,7 +523,8 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
         winding.push({ at: now.time + RELEASE, side: pitched.side });
         doing.did = { kind: 'throw', side: pitched.side };
       }
-      for (const { at, side } of winding) if (now.time >= at) toss(owner, now, side);
+      for (const { at, side } of winding) if (now.time >= at) toss(owner, now, venue, production.score, side);
+      if (dt > 0) listen(owner, before);
       winding = winding.filter(({ at }) => now.time < at);
       handsOn(home, now);
       if (scene.to) mirror(scene.from === home ? scene.to : scene.from);

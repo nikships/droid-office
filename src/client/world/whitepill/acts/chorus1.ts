@@ -412,7 +412,7 @@ export const chorus1: MakeAct = (kit) => {
       center: middle,
       span: 90,
       light: 0.6,
-      answers: answers(owner, cue, venue),
+      answers: answers(owner, cue),
     });
     grade.exposure = 0.88 + 0.12 * cue.kick * (soft ? 0 : 1) - 0.18 * hush;
     grade.split = soft ? 0 : 5 * envelope(time, T.dropped - 0.02, T.dropped, T.dropped + 0.05, T.dropped + 0.35);
@@ -470,9 +470,8 @@ export const chorus1: MakeAct = (kit) => {
     },
     play(cue, owner, dt) {
       const { body, at, velocity, ahead } = owner;
-      for (const { beat } of answers(owner, cue, venue)) {
+      for (const { beat } of answers(owner, cue)) {
         const heard = (on: number) => timeOfBeat(on) <= cue.time && timeOfBeat(on) > cue.time - dt;
-        if (heard(beat)) host.sound('pop', 0.6);
         if (heard(beat + 1)) host.sound('spark', 1);
       }
       if (soft) return;
