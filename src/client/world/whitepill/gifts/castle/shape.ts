@@ -12,7 +12,7 @@ const { sin, cos, PI, hypot, min, floor } = Math;
 export const CASTLE = { radius: 24, course: 2, flag: 1.2, parapet: 1.25 };
 export const TOP = CASTLE.course * ON.courses.length;
 /** Seconds a course takes. It slows down more gently than a body falls, or it would throw them off. */
-const RISE = 0.45;
+const RISE = 0.48;
 const rise = (t: number) => (t <= 0 ? 0 : t >= RISE ? 1 : 1 - (1 - t / RISE) ** 2);
 
 /** How high the floor of the castle is, where it comes up `late` seconds after the beat. */
