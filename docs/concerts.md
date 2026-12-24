@@ -67,7 +67,7 @@ What a place can do with it:
 - Ground that rises lifts the owner, and throws them when it stops: a bouncing floor needs only an honest `ground()`. Give the crowd and the props the same function so everyone goes up together.
 - A solid with `moves` carries whoever stands on it, one with `turns` takes them round (their eyes stay theirs), and one with `bounce` (0 to 1, the share of the speed it gives back) throws them back up, or back off its side: an awning, a drum, a bumper. Holding jump goes higher. `bounce` on the venue is the ground's own.
 - `slick` (0 to 1), on the venue or on a solid, is how slippery it is. On slick ground a slope takes them down it, they go onto their heels, and a lip at the end throws them off. Only `ground()` slopes: a solid's top is level.
-- `hold` with `grip` below 1 leaves slack, so a ride can be fought a little. Let go of a ride and its speed is kept.
+- `hold` takes them in over about half a second when the ride starts somewhere else than where they are (also from the last place's ride into yours), and then has them exactly. More than 24 of their sizes away it is a cut. `hold` with `grip` below 1 leaves slack, so a ride can be fought a little. Let go of a ride and its speed is kept.
 - Give `fly` and `fall` both `bounds` or `keep`, and `between`.
 - Never drop somebody onto nothing. Whoever walks out of the set meets a soft fence, scenery with a reason, or a way back that is fun.
 

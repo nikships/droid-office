@@ -38,6 +38,9 @@ const KICKS = 2;
 const THROWN = 9;
 /** Landing faster than this is felt: they roll on out of it, or have to straighten up. */
 const HARD = 11;
+/** How quickly a ride takes hold of somebody who was not on it yet, each second, and from how many sizes away. Further off it is a cut. */
+const CATCH = 11;
+const REACH = 24;
 const ROLL = 0.62;
 
 const FLY = 9;
@@ -126,6 +129,9 @@ export class Body {
   private turn = 0;
   private bumped = -Infinity;
   private readonly holding = new THREE.Vector3();
+  /** How far from the ride they were when it took hold of them, and how long ago that was. */
+  private readonly short = new THREE.Vector3();
+  private caught = Infinity;
   private grip = 0;
   private held = false;
   private under = Number.NaN;
@@ -167,6 +173,7 @@ export class Body {
     this.facing = yaw;
     this.under = Number.NaN;
     this.held = false;
+    this.caught = Infinity;
     this.grounded = true;
     this.legs.set(0, 0, 0);
     this.floor.set(0, 0, 0);
@@ -186,6 +193,8 @@ export class Body {
     this.yaw += turn;
     this.facing += turn;
     this.wall.ago = Infinity;
+    // The next place has its own ride, and they are never quite where it starts.
+    this.caught = Infinity;
     for (const speed of [this.legs, this.floor, this.left, this.push, this.glide, this.velocity, this.carried]) speed.applyAxisAngle(UP, turn).multiplyScalar(scale);
     this.rise *= scale;
     this.climb *= scale;
@@ -297,9 +306,20 @@ export class Body {
   }
 
   private ride(dt: number) {
-    const k = this.grip >= 1 && this.held ? 1 : settle(dt, 4 + 14 * this.grip);
     this.carried.sub(this.pos);
-    this.pos.lerp(this.holding, k);
+    if (this.grip < 1) {
+      this.caught = Infinity;
+      this.pos.lerp(this.holding, settle(dt, 4 + 14 * this.grip));
+    } else {
+      if (!this.held || this.caught === Infinity) {
+        this.short.subVectors(this.pos, this.holding);
+        if (this.short.length() > REACH * this.size) this.short.set(0, 0, 0);
+        this.caught = 0;
+      }
+      this.caught += dt;
+      const k = CATCH * this.caught;
+      this.pos.copy(this.holding).addScaledVector(this.short, (1 + k) * Math.exp(-k));
+    }
     this.carried.add(this.pos);
     this.held = true;
     this.grounded = false;

@@ -323,6 +323,35 @@ test('a ride carries the body, and letting go keeps its speed', () => {
   assert.ok(body.velocity.z < -8, `lost its speed: ${body.velocity.z}`);
 });
 
+test('a ride takes hold of somebody a little way off without a jump, also in the next place, and then has them exactly', () => {
+  for (const size of SIZES) {
+    const body = new Body();
+    body.place(new THREE.Vector3(), 0, size);
+    const seat = new THREE.Vector3();
+    const was = body.pos.clone();
+    const ride = (from: number, seconds: number, x: number) => {
+      let most = 0;
+      for (let time = 0; time < seconds; time += DT) {
+        was.copy(body.pos);
+        body.hold(seat.set(x, 3, -10 * (from + time)).multiplyScalar(size));
+        body.step(DT, go(), { ...FLOOR, size });
+        most = Math.max(most, was.distanceTo(body.pos) / size);
+      }
+      return most;
+    };
+    assert.ok(ride(0, 1, 5) < 0.7, `size ${size}`);
+    assert.ok(body.pos.distanceTo(seat) < 0.01 * size, 'on it');
+    body.shift(new THREE.Matrix4().makeTranslation(0, -4 * size, 0), 0.5, 1);
+    assert.ok(ride(1, 1, -2) < 1, `into the next place at size ${size}`);
+    assert.ok(body.pos.distanceTo(seat) < 0.01 * size, 'on that one too');
+  }
+  const cut = new Body();
+  cut.place(new THREE.Vector3());
+  cut.hold(new THREE.Vector3(0, 0, -300));
+  cut.step(DT, go(), FLOOR);
+  assert.ok(cut.pos.z < -299, 'far away is a cut, and nobody flies there');
+});
+
 test('a ride hears what the owner asks for while it carries them, and goes where it wants all the same', () => {
   const body = new Body();
   body.place(new THREE.Vector3());
