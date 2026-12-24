@@ -19,7 +19,7 @@ export const CASH = sung('Universal high', 'Universal');
 export const OPENS = timeOfBar(8) + 0.35;
 export const DOWN = timeOfBar(9) - 0.12;
 /** When each lets go of the deck, and the wind has it. */
-export const LEAVES = { card: timeOfBar(9.75), washer: timeOfBar(10.5) } as const;
+export const LEAVES = { card: timeOfBar(9.75), washer: timeOfBar(10) } as const;
 /** Seconds until something that has let go is too far astern to see. */
 const AWAY = 5;
 const FALL = 9.8 * ADRIFT;
@@ -78,8 +78,11 @@ export class Cargo {
     return out;
   }
 
-  /** Everything on a deck under way, from the moment the curve has put it down. Both places show it through here. */
-  sail(time: number, owner: THREE.Vector3) {
+  /**
+   * Everything on a deck under way, from the moment the curve has put it down. Both places show it through here. `moved`
+   * is where the floor under a spot has gone, once it is in pieces.
+   */
+  sail(time: number, owner: THREE.Vector3, moved?: (x: number, z: number) => THREE.Matrix4) {
     const { rest, rotary, hero, card, screens, money, gone } = this;
     const heading = Math.atan2(owner.x - rest.eye.x, owner.z - rest.eye.z);
     blown(time - LEAVES.washer, gone);
@@ -108,7 +111,7 @@ export class Cargo {
     card.group.rotation.z = 0.5 * spin * spin;
     card.group.rotation.x = 0.16 * spin * spin;
 
-    screens.show(time, 1, (screen) => (screen.desk < 0 ? { page: PAGE.off, age: 0 } : { page: PAGE.cash, age: time - CASH, gain: 1.15 }));
+    screens.show(time, 1, (screen) => (screen.desk < 0 ? { page: PAGE.off, age: 0 } : { page: PAGE.cash, age: time - CASH, gain: 1.15 }), moved && ((screen) => moved(screen.at.x, screen.at.z)));
     money.group.visible = time < timeOfBar(11.5);
     this.count(1);
     money.show(time, 0, this.flat);
@@ -125,12 +128,13 @@ export class Cargo {
   }
 
   /** The light the desks' own screens throw. */
-  glows(spots: Spot[]): Spot[] {
+  glows(spots: Spot[], moved?: (x: number, z: number) => THREE.Matrix4): Spot[] {
     let n = 0;
     for (const screen of this.screens.list) {
       if (n >= spots.length) break;
       const s = spots[n++];
       s.at.copy(screen.at);
+      if (moved) s.at.applyMatrix4(moved(screen.at.x, screen.at.z));
       s.toward.copy(screen.facing);
       s.color.copy(this.cash);
       s.reach = screen.desk < 0 ? 7 : 3.6;
