@@ -106,7 +106,7 @@ export function buildBirds(u: AirUniforms): THREE.Mesh {
           p *= 1.25 * step(night, 0.5);
           vWorld = bendTo(at.x, at.y, landHeight(at.x, at.y) + high) + out1 * p.x + up * p.y - ahead * p.z;
           vTip = max(smoothstep(0.75, 0.95, reach), smoothstep(0.5, 0.7, position.z));
-          gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(vWorld, 1.0);
         }`,
       fragmentShader: /* glsl */ `
         varying vec3 vWorld;
@@ -114,7 +114,7 @@ export function buildBirds(u: AirUniforms): THREE.Mesh {
         ${AIR_GLSL}
         void main() {
           vec3 n = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
-          if (dot(n, cameraPosition - vWorld) < 0.0) n = -n;
+          if (dot(n, landEye - vWorld) < 0.0) n = -n;
           vec3 c = mix(vec3(0.95, 0.92, 0.86), vec3(0.06, 0.05, 0.08), step(0.5, vTip));
           gl_FragColor = vec4(throughAir(c * lit(n, vWorld, 1.0), vWorld), 1.0);
         }`,
