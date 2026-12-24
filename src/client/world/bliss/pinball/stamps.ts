@@ -188,7 +188,7 @@ void main() {
       .addScaledVector(ahead, 0.13 * lift);
   };
   let aside = 0;
-  const handle: Handle = { grip: 'hold', at: new THREE.Vector3(), yaw: 0, apart: 0.4 };
+  const handle: Handle = { grip: 'hold', at: new THREE.Vector3(), yaw: 0, apart: 0.4, works: true };
 
   return {
     group,
