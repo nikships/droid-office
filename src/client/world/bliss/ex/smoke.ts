@@ -18,7 +18,7 @@ export type Plume = {
   heart: number;
   /** Seconds since the heart let go. */
   loose: number;
-  /** Where the rocket is, for the light in the smoke. */
+  /** Where the rocket is, for the light in the smoke. This and the camera are in the metres of whatever the smoke hangs in. */
   jet: THREE.Vector3;
   power: number;
   camera: THREE.Vector3;
@@ -80,8 +80,8 @@ export function buildSmoke(night: Night, at: { pad: THREE.Vector3; heart: THREE.
       void main() {
         vRight = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
         vUp = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
-        vP = position.xy; vC = place.xyz; vL = look; vR = place.w;
-        gl_Position = projectionMatrix * viewMatrix * vec4(place.xyz + (vRight * position.x + vUp * position.y) * place.w, 1.0);
+        vP = position.xy; vC = (modelMatrix * vec4(place.xyz, 1.0)).xyz; vL = look; vR = place.w;
+        gl_Position = projectionMatrix * viewMatrix * vec4(vC + (vRight * position.x + vUp * position.y) * place.w, 1.0);
       }`,
       fragmentShader: /* glsl */ `
       varying vec2 vP; varying vec3 vC, vRight, vUp; varying vec4 vL; varying float vR;
@@ -122,7 +122,8 @@ export function buildSmoke(night: Night, at: { pad: THREE.Vector3; heart: THREE.
     update({ age, heart: k, loose, jet, power, camera, time }: Plume) {
       mesh.visible = age > 0;
       if (age <= 0) return;
-      uniforms.uJet.value.set(jet.x, jet.y, jet.z, power);
+      mesh.updateWorldMatrix(true, false);
+      uniforms.uJet.value.set(...p.copy(jet).applyMatrix4(mesh.matrixWorld).toArray(), power);
       uniforms.uRose.value = k;
       uniforms.uTime.value = time;
       const top = jet.y - at.pad.y;

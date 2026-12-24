@@ -49,7 +49,7 @@ export class Roof {
       new THREE.ShaderMaterial({
         uniforms: dome,
         vertexShader: 'varying vec3 vAt; void main() { vec4 at = modelMatrix * vec4(position, 1.0); vAt = at.xyz; gl_Position = projectionMatrix * viewMatrix * at; }',
-        fragmentShader: `varying vec3 vAt;\n${HEAVEN}\nvoid main() { gl_FragColor = vec4(heaven(cameraPosition, normalize(vAt - cameraPosition)), 1.0); }`,
+        fragmentShader: `varying vec3 vAt;\nuniform float hole;\n${HEAVEN}\nvoid main() { gl_FragColor = vec4(heaven(cameraPosition, normalize(vAt - cameraPosition)), 1.0 - hole); }`,
       }),
     );
     this.sky.position.set((FLOOR.minX + FLOOR.maxX) / 2, WALL_HEIGHT - 0.004, (FLOOR.minZ + FLOOR.maxZ) / 2);
@@ -92,10 +92,10 @@ export class Roof {
 /** Sun through the open roof: the beams, the loft and the passing clouds all throw their shadows on the floor. */
 export class Sunfall {
   readonly mesh: THREE.Mesh;
-  private readonly uniforms: SkyDome & { power: { value: number }; warmth: { value: THREE.Color }; front: { value: number } };
+  private readonly uniforms: SkyDome & { power: { value: number }; warmth: { value: THREE.Color }; front: { value: THREE.Vector3 } };
 
   constructor(dome: SkyDome) {
-    this.uniforms = { ...dome, power: { value: 0 }, warmth: { value: new THREE.Color(1, 0.95, 0.84) }, front: { value: 0 } };
+    this.uniforms = { ...dome, power: { value: 0 }, warmth: { value: new THREE.Color(1, 0.95, 0.84) }, front: { value: new THREE.Vector3() } };
     this.mesh = new THREE.Mesh(
       new THREE.PlaneGeometry(WIDTH, DEPTH).rotateX(-Math.PI / 2),
       new THREE.ShaderMaterial({
@@ -110,8 +110,8 @@ export class Sunfall {
         fragmentShader: /* glsl */ `
           varying vec3 vAt;
           uniform sampler2D layer;
-          uniform float time, power, front;
-          uniform vec3 sunAt, warmth;
+          uniform float time, power;
+          uniform vec3 sunAt, warmth, front;
           float bar(float x, float at, float half_, float soft) { return smoothstep(half_ - soft, half_ + soft, abs(x - at)); }
           float inside(vec2 p, vec2 lo, vec2 hi, float soft) {
             vec2 a = smoothstep(lo - soft, lo + soft, p) * (1.0 - smoothstep(hi - soft, hi + soft, p));
@@ -131,7 +131,7 @@ export class Sunfall {
             lit *= (1.0 - inside(loft, lo, hi, 0.06)) * (1.0 - inside(deck, lo, hi, 0.04));
             float cloud = texture2D(layer, q / 46.0 + vec2(time * 0.0065, time * 0.0022), 3.0).a;
             lit *= 1.0 - 0.72 * smoothstep(0.25, 0.8, cloud);
-            lit *= smoothstep(0.0, 2.5, front - q.x);
+            lit *= smoothstep(0.0, 2.5, front.z - distance(q, front.xy));
             gl_FragColor = vec4(warmth * lit * power, 1.0);
           }`,
       }),
@@ -140,10 +140,10 @@ export class Sunfall {
     this.mesh.renderOrder = 1;
   }
 
-  /** Lit only as far east as `front`, where the roof has opened. */
-  show(power: number, front: number) {
+  /** Lit only as far from a point as the roof has opened. */
+  show(power: number, from: THREE.Vector3, reach: number) {
     this.mesh.visible = power > 0;
     this.uniforms.power.value = power;
-    this.uniforms.front.value = front;
+    this.uniforms.front.value.set(from.x, from.z, reach);
   }
 }
