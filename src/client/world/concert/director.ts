@@ -146,7 +146,7 @@ export async function direct<K>(production: Production<K>, host: Host, clock: { 
     const { at, yaw } = arrival;
     owner.deeds.clear();
     owner.trail.clear();
-    body.place(at, yaw ?? bearing(at, act.focus(cue, spot)), sizeIn(place, cue));
+    body.place(at, yaw ?? bearing(at, act.focus(cue, spot, owner)), sizeIn(place, cue));
     watch(owner, body);
   }
 
@@ -236,7 +236,7 @@ export async function direct<K>(production: Production<K>, host: Host, clock: { 
     // Until the two are joined it has never seen the owner, so it gets them as if they had just appeared.
     const arrival = to.act.arrive?.(cue, from.owner) ?? to.act.spawn(cue);
     const walking = (from.act.venue(cue, from.owner).mode ?? 'walk') === 'walk';
-    return link(from.owner, arrival, to.act.focus(cue, spot), sizeIn(to, cue), walking ? body.safe.y : body.pos.y, Math.max(0, timeOfBar(to.slot.from) - cue.time));
+    return link(from.owner, arrival, to.act.focus(cue, spot, to.owner), sizeIn(to, cue), walking ? body.safe.y : body.pos.y, Math.max(0, timeOfBar(to.slot.from) - cue.time));
   }
   /** Shows a place the body is not in the owner as they would stand in it. */
   function mirror(place: Place<K>) {
