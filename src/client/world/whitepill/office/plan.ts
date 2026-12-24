@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { FLOOR } from '../../../../shared/layout';
 import type { Solid } from '../../concert/venue';
+import { touched } from '../colony/voyage';
 import { ramp, timeOfBar } from '../score';
 import { mix } from '../stage/kit';
 import { seeded } from '../colony/survey';
@@ -177,7 +178,14 @@ export function moved(island: Island, time: number, soft: boolean, out: THREE.Ma
     yaw = stray + island.yaw * Math.sin(time * 0.3 + phase);
   }
   const tip = island.tip * calm * (stray === undefined ? tall : 1);
-  euler.set(tip * Math.sin(time * 0.7 + phase * 1.7) + swing.side * 0.004 * apart * calm, yaw, tip * Math.cos(time * 0.6 + phase) + swing.ahead * 0.002 * apart * calm);
+  let kick = 0;
+  if (stray === undefined && time > BREAK.closes) {
+    // What the water does to the bow runs aft through the floor, and the light pieces jump the highest.
+    const { since, hard } = touched(time - (piece.x - FLOOR.minX) * 0.009);
+    kick = hard * Math.exp(-5 * since) * Math.sin(Math.min(since * 10, 40)) * Math.min(1, apart * 3.6) * (soft ? 0.25 : 1);
+    y += (0.24 + 0.5 * light) * kick;
+  }
+  euler.set(tip * Math.sin(time * 0.7 + phase * 1.7) + swing.side * 0.004 * apart * calm + 0.16 * light * kick * Math.sin(phase), yaw, tip * Math.cos(time * 0.6 + phase) + swing.ahead * 0.002 * apart * calm - (0.03 + 0.1 * light) * kick);
   return out.multiplyMatrices(there.makeTranslation(x, y, z), turned.makeRotationFromEuler(euler)).multiply(home.makeTranslation(-piece.x, 0, -piece.z));
 }
 
