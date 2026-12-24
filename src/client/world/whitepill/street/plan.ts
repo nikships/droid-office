@@ -15,6 +15,8 @@ type Stop = {
   /** When it looks for a site, and the word it has to be ready for. */
   call: number;
   word: number;
+  /** When whoever it is for ought to have come up to it, if that is later: they may well walk on through the line. */
+  until?: number;
   /** Metres in front of the owner on that word. */
   away: number;
   /** What it covers, in its own metres. */
@@ -34,11 +36,11 @@ export const GOAL_AWAY = 55;
 const HERE = timeOfBar(16.5);
 export const STOPS: readonly Stop[] = [
   { name: 'race', call: HERE, word: ON.end, away: 16, covers: [-6.6, 6.6].map((x) => ({ x, z: 0, r: 3.6 })), usual: { x: 0, z: -17, yaw: 0 }, from: 16 },
-  { name: 'zero', call: ON.zero - 1.05, word: ON.zero, away: 17, covers: [{ x: -5.8, z: 0, r: 5.4 }], usual: { x: 0, z: -38, yaw: 0 }, from: 17 },
+  { name: 'zero', call: ON.zero - 1.05, word: ON.zero, until: ON.face, away: 14, covers: [{ x: -7.2, z: 0, r: 5.4 }], usual: { x: 0, z: -38, yaw: 0 }, from: 17 },
   { name: 'years', call: ON.stair - 0.9, word: ON.stair, away: 9, covers: line(2, -7, 5.4, 2), usual: { x: 0, z: -59, yaw: 0 }, from: 10 },
   { name: 'paradise', call: ON.pope - 1.15, word: ON.pope, away: 13, covers: [-14, -5, 5, 14].map((x) => ({ x, z: 0, r: 5 })), clears: [{ x: 0, z: 7, r: 10 }], usual: { x: 0, z: -86, yaw: 0 }, from: 13 },
   { name: 'cup', call: ON.world - 1.5, word: ON.world, away: 11, covers: [{ x: 0, z: 0, r: 7 }], usual: { x: 0, z: -116, yaw: 0 }, from: 11 },
-  { name: 'dominoes', call: ON.eighty - 0.75, word: ON.eighty, away: 0, covers: line(-14, -72, 4, 7), usual: { x: 7, z: -120, yaw: -0.5 }, from: 1 },
+  { name: 'dominoes', call: ON.eighty - 0.75, word: ON.eighty, until: ON.years, away: 4, covers: line(-14, -72, 4, 7), usual: { x: 7, z: -120, yaw: -0.5 }, from: 1 },
   { name: 'clock', call: timeOfBar(32.4), word: timeOfBar(33), away: 0, covers: [{ x: 0, z: -26, r: 10 }], usual: { x: 14, z: -134, yaw: -0.1 }, from: 0 },
 ];
 export const stop = (name: StopName) => STOPS.find((s) => s.name === name)!;
@@ -47,8 +49,8 @@ export const stop = (name: StopName) => STOPS.find((s) => s.name === name)!;
 export const LEVEL = 47;
 /** The lake the owner came over is behind them, from here on. */
 const SHORE = 38;
-/** Nobody walks further out than this, so there is always level ground in front of them. */
-export const FENCE = { x: 32, back: SHORE - 3 };
+/** Nobody walks further out than this, so there is always level ground in front of them. Past `shore` they are brought back. */
+export const FENCE = { x: 32, shore: SHORE - 3, back: 48 };
 const TURNS = [0, 0.2, -0.2, 0.4, -0.4, 0.65, -0.65, 0.95, -0.95, 1.3, -1.3, 1.7, -1.7, 2.2, -2.2, 2.8, -2.8];
 
 const { sin, cos, abs, min, max, hypot } = Math;
@@ -72,8 +74,8 @@ const clash = (a: Disc, b: Disc) => max(0, a.r + b.r - hypot(a.x - b.x, a.z - b.
  * nearest thing to that which is level and not already built on.
  */
 export function choose(name: StopName, at: { x: number; z: number }, yaw: number, speed: { x: number; z: number }, built: ReadonlyMap<StopName, Frame>): Frame {
-  const { away, word, call } = stop(name);
-  const wait = word - call;
+  const { away, word, until = word, call } = stop(name);
+  const wait = until - call;
   const old = [...built].filter(([other]) => other !== 'dominoes').map(([other, frame]) => covered(other, frame));
   const them = { x: at.x + speed.x * wait * 0.9, z: at.z + speed.z * wait * 0.9, r: 2.2 };
   let best: Frame = { x: at.x, z: at.z, yaw };
@@ -249,7 +251,7 @@ export class Rubble {
   box(x: number, z: number, halfX: number, halfZ: number, top: number, more: { bottom?: number; yaw?: number; moves?: THREE.Vector3 } = {}) {
     if (top * this.stands < 0.02) return;
     world(this.frame, this.spot.set(x, 0, z));
-    this.solids.push({ x: this.spot.x, z: this.spot.z, half: [halfX, halfZ], ...more, top: top * this.stands, yaw: this.frame.yaw + (more.yaw ?? 0) });
+    this.solids.push({ x: this.spot.x, z: this.spot.z, half: [halfX, halfZ], ...more, ...(more.bottom && { bottom: more.bottom * this.stands }), top: top * this.stands, yaw: this.frame.yaw + (more.yaw ?? 0) });
   }
   post(x: number, z: number, radius: number, top: number, more: { bottom?: number; moves?: THREE.Vector3 } = {}) {
     if (top * this.stands < 0.02) return;

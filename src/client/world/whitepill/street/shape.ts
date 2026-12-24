@@ -13,10 +13,10 @@ const { sin, cos, abs, min, max, hypot, exp } = Math;
 export const BEAT = timeOfBar(20.25) - timeOfBar(20);
 
 export const GATE = { half: 9.3, open: 3.9, tapeZ: 3.6 };
-export const DIGIT = { x: -5.8, radius: 2.2, hop: 14, scale: 0.42 };
+export const DIGIT = { x: -7.2, radius: 2.2, hop: 14, scale: 0.42 };
 export const STAIR = { days: 5, hours: 8, kept: 3, rise: 0.1875, run: 0.4, half: 4, front: 4 };
 export const PARADISE = { open: 4.3, half: 21, rose: 1.2, scale: 0.52 };
-export const BALL = { radius: 5, flight: 1.5, reach: 4.2 };
+export const BALL = { radius: 5, flight: 1.5, reach: 6.6 };
 export const GOAL = { half: 16, high: 14 };
 export const TALLIES = 87;
 /** A stall beside the street, its front along +z, and the crates somebody can climb it by. The awning bounces. */
@@ -39,16 +39,16 @@ export const WAVE = 34;
 
 const TREADS = STAIR.days * STAIR.hours;
 
-/** The dominoes, one for every year: knee high beside the owner, and as tall as a house at the far end. */
+/** The dominoes, one for every year: knee high in front of the owner, and as tall as a house at the far end. */
 export const TALLY = (() => {
-  let along = 2;
+  let along = 0;
   return Array.from({ length: TALLIES }, (_, i) => {
     const k = i / (TALLIES - 1);
     const height = 0.5 * 14 ** k;
     along -= 0.14 * height + 0.075;
     const z = along;
     along -= 0.14 * height + 0.075;
-    return { x: mix(2.6, 0, ease(k, 0, 0.6)), z, height };
+    return { x: 0, z, height };
   });
 })();
 
@@ -148,7 +148,11 @@ export function fallsIn(time: number): number {
 }
 
 /** When a domino starts to go over. */
-export const tips = ({ from, time }: Street['topple'], i: number) => (i < from ? time + (from - i) * 0.035 : time + ((i - from) * max(0.6, ON.fallen - time)) / max(1, TALLIES - 1 - from));
+export const tips = ({ from, time }: Street['topple'], i: number) => {
+  const [start, end] = [TALLY[from].z, TALLY[TALLIES - 1].z];
+  // Metre for metre, so the wave outruns whoever set it off.
+  return i < from ? time + (from - i) * 0.035 : time + (max(0.6, ON.fallen - time) * (start - TALLY[i].z)) / max(0.1, start - end);
+};
 /** How far over it is, in radians: it lies down on the next one. */
 export const lean = (start: number, time: number) => 1.28 * clamp01((time - start) / 0.42) ** 2;
 export const stands = (i: number, time: number) => ease(time, ON.eighty - 0.1 + (i / TALLIES) * 1.5, 0.16);
@@ -207,13 +211,19 @@ export function rubble(street: Street, time: number, out: Rubble): Rubble {
       }
     }
     if (site.name === 'cup') {
-      if (street.kick && time > ON.world - 0.05 && time < street.kick.time) out.post(0, 0, 3.7, 9.6);
+      if (street.kick && time > ON.world - 0.05 && time < street.kick.time) out.post(0, 0, 4.4, 9.6);
       out.frame = goalFor(site);
       out.stands = left(goalFolds(site));
       for (const side of [-1, 1]) out.post(side * GOAL.half, 0, 0.45, GOAL.high);
       if (street.kick && time > street.kick.time + BALL.flight) out.post(0, -3, 3.7, 9.6);
     }
-    if (site.name === 'dominoes') for (const [i, { x, z, height }] of TALLY.entries()) if (time < tips(street.topple, i) && stands(i, time) > 0.5) out.box(x, z, height * 0.25, height * 0.07, height);
+    if (site.name === 'dominoes')
+      for (const [i, { x, z, height }] of TALLY.entries()) {
+        const tipped = time - tips(street.topple, i);
+        if (tipped < 0 && stands(i, time) > 0.5) out.box(x, z, height * 0.25, height * 0.07, height);
+        // Lying on one another they are a flight of steps, up to the tallest.
+        if (tipped > 0.42 && i >= street.topple.from) out.box(x, z - height * 0.86, height * 0.25, height * 0.16, height * 0.31);
+      }
     if (site.name === 'clock' && time < AT.tonight + 0.4) {
       out.box(0, CLOCK_Z, 9, 6, 28 * ease(time, site.since, 0.75));
       if (time > AT.absolutely - 0.05 && time < AT.office - 0.3) out.box(BUBBLE.x, BUBBLE.z, 12.5, 1.5, 12.4);
@@ -227,9 +237,10 @@ export function rubble(street: Street, time: number, out: Rubble): Rubble {
   }
   const { lamps, stalls } = street.fittings;
   for (const [at, isLamp] of [...lamps.map((lamp) => [lamp, true] as const), ...stalls.map((stall) => [stall, false] as const)]) {
-    if (time < at.since + 0.1) continue;
+    // They come up from the ground, so whoever is standing there is lifted and not thrown.
+    out.stands = left(at.folds) * ease(time, at.since, 0.45);
+    if (out.stands < 0.02) continue;
     out.frame = at;
-    out.stands = left(at.folds);
     if (isLamp) out.post(0, 0, 0.2, 4.6);
     else {
       out.box(0, 0.55, STALL.half, 0.5, 1.05);
@@ -330,10 +341,11 @@ export function touch(owner: Owner, street: Street, time: number, sound: (kind: 
   if (street.cup && time > ON.world && time < ON.math && !deeds.last('kick')) {
     const to = flat(spot.set(street.cup.x - at.x, 0, street.cup.z - at.z)).clone();
     const away = hypot(street.cup.x - at.x, street.cup.z - at.z);
-    if (away < BALL.reach && velocity.dot(to) > 1.5) boot(owner, street, time, sound);
+    // Anybody going at it kicks it, before it can fill their eyes.
+    if (away < BALL.reach && max(velocity.dot(to), body.asked.dot(to) * 3) > 1.2) boot(owner, street, time, sound);
   }
 
-  if (street.find('dominoes') && time > ON.years && time < ON.last && !deeds.last('topple') && speed > 1) {
+  if (street.find('dominoes') && time > ON.years && time < ON.last && !deeds.last('topple') && max(speed, body.asked.length() * 2) > 1) {
     const i = nearest(street, at, 0.55);
     if (i >= 0) {
       deeds.note('topple', time, at, velocity, 1, String(i));

@@ -115,7 +115,9 @@ export const verse1: MakeAct = async (kit) => {
       land.clock = clock && cue.time < AT.office ? clock : null;
       // Everybody running the other way takes the owner a little with them.
       const crowded = clock ? ease(cue.time, AT.world + 0.5, 0.5) * (1 - ease(cue.time, AT.absolutely - 0.3, 0.3)) : 0;
-      venue.drift = clock && crowded > 0 ? turned(clock.yaw, crush.set(0, 0, 2.8 * crowded)) : undefined;
+      // Whoever is still beside the raft is brought up from the water.
+      const ashore = Math.max(0, owner.at.z - FENCE.shore);
+      venue.drift = clock && crowded > 0 ? turned(clock.yaw, crush.set(0, 0, 2.8 * crowded)) : ashore > 0 ? crush.set(0, 0, -Math.min(5, 2 + ashore)) : undefined;
       land.ground = (x, z) => kit.colony.height(x, z) + (heave ? heaveAt(heave, x, z) : 0);
       return venue;
     },
@@ -179,6 +181,10 @@ export const verse1: MakeAct = async (kit) => {
         Object.assign(spots[i], { yaw: 0, settled: hung, pose: 'hang' });
       }
       return spots;
+    },
+    // The festival is the next place already, in the same field: it only has to come true around them.
+    gate(_cue, _owner, _progress, gate) {
+      gate.glow.setRGB(1, 0.72, 0.4).multiplyScalar(0.35);
     },
     update(cue, owner) {
       scene.add(kit.colony.group);
