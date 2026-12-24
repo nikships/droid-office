@@ -6,6 +6,7 @@ import { cardMaterial } from './card';
 import { chairFor, droidLods } from './droid';
 import type { Ground } from './ground';
 import { poseGlsl, ROW } from './pose';
+import { newRegard, regard, regardUniforms, stepAside } from './regard';
 import { sea, seat, seeded, type Knot, type Shape } from './seating';
 
 export type Assembly = {
@@ -200,6 +201,7 @@ export function gather({ workers, strangers, glow, kicks, ground, lamp: held, bu
     return found;
   };
   let seats = plan('ring', 9);
+  const known = newRegard();
   const uniforms = {
     uPeople: { value: faces },
     uSeats: { value: seats.texture },
@@ -238,6 +240,7 @@ export function gather({ workers, strangers, glow, kicks, ground, lamp: held, bu
     uFront: { value: new THREE.Vector3(1e4, 1, 0) },
     uKerb: { value: 1e4 },
     uTrim: { value: new THREE.Color(trim) },
+    ...regardUniforms(known),
     ...ground.uniforms,
   };
 
@@ -437,6 +440,18 @@ void main() {
     if (holds[who]) count(holders, who);
   };
   const line = new THREE.Vector3();
+  const moved = { x: 0, z: 0 };
+  /** Undoes the ground: where a point of the place would be over a level floor at height 0. */
+  const flat = (point: THREE.Vector3) => {
+    if (!uniforms.uLand.value) return point.setY(point.y - uniforms.uCenter.value.y);
+    const { x, y, z } = point;
+    point.y = 0;
+    for (let i = 0; i < 4; i++) {
+      const [sx, sy, sz] = ground.stand(point.x, point.y, point.z);
+      point.set(point.x + x - sx, point.y + y - sy, point.z + z - sz);
+    }
+    return point.setY(point.y - (ground.lifted?.(point.x, point.z) ?? 0) - uniforms.uCenter.value.y);
+  };
   usher.usher = (camera) => {
     matrix.copy(group.matrixWorld).invert();
     eye.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(matrix);
@@ -494,6 +509,17 @@ void main() {
           const d = off.length();
           const r = lane.w + (wide - lane.w) * THREE.MathUtils.clamp(along / reach, 0, 1);
           if (d > 0) ball.center.addScaledVector(off, (Math.hypot(d, r) - d) / d);
+        }
+      }
+      if (known.me.w > 0 && !floating) {
+        const { me } = known;
+        const beside = Math.hypot(at[i * 4] + center.x - me.x, at[i * 4 + 2] + center.z - me.z);
+        if (beside < 5 * me.w) {
+          moved.x = at[i * 4] + center.x;
+          moved.z = at[i * 4 + 2] + center.z;
+          stepAside(known, moved);
+          ball.center.x += moved.x - at[i * 4] - center.x;
+          ball.center.z += moved.z - at[i * 4 + 2] - center.z;
         }
       }
       if (!frustum.intersectsSphere(ball)) return;
@@ -614,6 +640,7 @@ void main() {
       uniforms.uFront.value.set(front?.radius ?? 1e4, front?.width ?? 1, front?.glow ?? 0);
       uniforms.uKerb.value = kerb;
       uniforms.uGlow.value.set(gathering.glowColor ?? glow).multiplyScalar((gathering.glow ?? hype * 0.42) * (0.45 + 0.8 * cue.kick + 0.25 * cue.mid));
+      regard(known, cue, gathering.owner, flat, calm);
       group.visible = present > 0;
       shadows.visible = shape !== 'float';
       lamps.visible = lights > 0.01;
