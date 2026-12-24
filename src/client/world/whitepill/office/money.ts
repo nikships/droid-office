@@ -214,6 +214,37 @@ void main() {
   vWorld = p + turn * shape;
   gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
 }`;
+/** Notes blown flat against the walls. They hold on by a corner until the walls go. */
+const STUCK = /* glsl */ `
+uniform float start, freed;
+attribute vec3 source, spot;
+attribute vec2 facing;
+attribute vec4 seed;
+${DRIFT}
+void main() {
+  vUv = uv;
+  float age = time - start - 0.25 - seed.x * 3.2;
+  float k = clamp(age / (0.7 + 0.5 * seed.y), 0.0, 1.0);
+  float e = 1.0 - (1.0 - k) * (1.0 - k);
+  float loose = max(time - freed - seed.z * 0.3, 0.0);
+  vec3 n = vec3(facing.x, 0.0, facing.y);
+  vec3 p = mix(source, spot, e);
+  p.y += sin(e * 3.1416) * (0.5 + seed.w);
+  p.y -= 0.03 * max(age - 1.5, 0.0) * step(0.7, seed.w);
+  p += loose * (n * (1.0 + 2.5 * seed.y) + vec3(seed.x - 0.5, 1.8 - 1.6 * loose, seed.w - 0.5) * 2.0);
+  float flat_ = smoothstep(0.75, 1.0, k) * smoothstep(0.25, 0.0, loose);
+  float roll = (seed.y - 0.5) * 1.7;
+  mat3 onWall = mat3(vec3(n.z, 0.0, -n.x), vec3(0.0, 1.0, 0.0), n) * mat3(cos(roll), sin(roll), 0.0, -sin(roll), cos(roll), 0.0, 0.0, 0.0, 1.0);
+  mat3 tumbling = spin(vec3(seed.y * 6.28 + (age + loose) * 6.0, seed.w * 6.28 + age * 4.0, seed.z * 6.28 + age * 5.0));
+  vec3 shape = position;
+  // One end is stuck down and the other lifts in the draught.
+  float free = smoothstep(0.35, 1.0, seed.z > 0.5 ? uv.x : 1.0 - uv.x);
+  shape.z += free * free * (0.05 + 0.035 * sin(time * (7.0 + seed.x * 5.0) + seed.w * 30.0));
+  mat3 turn = tumbling * (1.0 - flat_) + onWall * flat_;
+  vNormalW = turn * normalize(vec3(-free * 0.7, 0.0, 1.0));
+  vWorld = p + turn * shape * smoothstep(0.0, 0.1, age) * smoothstep(1.7, 1.2, loose);
+  gl_Position = age <= 0.0 || loose > 1.7 ? vec4(0.0, 0.0, 9.0, 1.0) : projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
+}`;
 const PAPER = /* glsl */ `
   uniform sampler2D map;
   uniform vec3 key, fill, sun;
@@ -270,6 +301,8 @@ const PRINT = /* glsl */ `
   }`;
 
 export type Fountain = { at: THREE.Vector3; facing: THREE.Vector3; weight: number };
+/** Somewhere on a wall a note may land, just off the plaster. */
+export type Patch = { x: number; y: number; z: number; facing: readonly [x: number, z: number] };
 
 /** Banknotes out of every screen, until the floor is deep in them and then a hill. */
 export class Money {
@@ -278,7 +311,7 @@ export class Money {
   private readonly body: THREE.Mesh;
   private readonly loose: THREE.Mesh;
 
-  constructor(fountains: readonly Fountain[], count: number) {
+  constructor(fountains: readonly Fountain[], count: number, walls: readonly Patch[]) {
     const map = new THREE.CanvasTexture(noteCanvas());
     map.colorSpace = THREE.SRGBColorSpace;
     map.anisotropy = 8;
@@ -286,6 +319,7 @@ export class Money {
       time: { value: 0 },
       start: { value: 0 },
       burst: { value: 3 },
+      freed: { value: 99 },
       depth: { value: 0 },
       bell: { value: new THREE.Vector4(0, 0, 0, 1) },
       steps: { value: Array.from({ length: STEPS }, () => new THREE.Vector4()) },
@@ -337,8 +371,21 @@ export class Money {
       own.set([hash(i, 23), hash(i, 24), hash(i, 25), hash(i, 26)], i * 4);
     }
     this.loose = paper(instanced(across * along, { spot: [spot, 2], seed: [own, 4] }), LOOSE);
+    const [thrown, plaster, faces, whims] = [new Float32Array(walls.length * 3), new Float32Array(walls.length * 3), new Float32Array(walls.length * 2), new Float32Array(walls.length * 4)];
+    for (const [i, wall] of walls.entries()) {
+      const jet = fountains.toSorted((a, b) => Math.hypot(a.at.x - wall.x, a.at.z - wall.z) - Math.hypot(b.at.x - wall.x, b.at.z - wall.z))[i % 3];
+      jet.at.toArray(thrown, i * 3);
+      plaster.set([wall.x, wall.y, wall.z], i * 3);
+      faces.set(wall.facing, i * 2);
+      whims.set([hash(i, 31), hash(i, 32), hash(i, 33), hash(i, 34)], i * 4);
+    }
     this.body = paper(new THREE.PlaneGeometry(width, length, 180, 130).rotateX(-Math.PI / 2), BODY, PRINT);
-    this.group.add(paper(instanced(count, { source: [source, 3], kick: [kick, 3], seed: [seed, 4] }), FLIGHT), this.loose, this.body);
+    this.group.add(
+      paper(instanced(count, { source: [source, 3], kick: [kick, 3], seed: [seed, 4] }), FLIGHT),
+      paper(instanced(walls.length, { source: [thrown, 3], spot: [plaster, 3], facing: [faces, 2], seed: [whims, 4] }), STUCK),
+      this.loose,
+      this.body,
+    );
   }
 
   show(time: number, depth: number, bell: Bell) {

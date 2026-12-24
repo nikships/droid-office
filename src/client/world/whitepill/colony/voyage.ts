@@ -6,6 +6,9 @@ import { mix } from '../stage/kit';
 /** Where the office floor hangs in the colony when its walls fall, and which way it is turned: its west is the bow. */
 export const RAFT = { x: 0, y: 74, z: 150, yaw: -Math.PI / 2 } as const;
 
+/** Share of the office's gravity on board: they are nearer the middle of the drum, where nothing weighs much. */
+export const ADRIFT = 0.33;
+
 /** The day over the voyage. The picture outside the falling walls and the place itself share it, or the join would show. */
 export const daylight = (time: number): ColonyLight => ({
   day: 0.92,

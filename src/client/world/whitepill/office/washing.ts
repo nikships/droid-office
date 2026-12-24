@@ -39,8 +39,10 @@ void main() {
     // Lit from either side: a sheet with a lamp behind it glows, and shows the shape of whatever is in between.
     vec3 way = vWorld - at;
     float far = length(way);
-    float lit = shape(way / far) * seen(vWorld, 0.12) * past(vWorld) / (1.0 + far * far * 0.012);
-    c += cloth * color * glow * lit * (0.45 + 0.55 * abs(dot(n, way / far)));
+    vec3 lit = shape(way / far) * seen(vWorld, 0.12) * past(vWorld) * friends_(way) / (1.0 + far * far * fade);
+    vec3 through = cloth * lit * glow * (0.25 + 0.75 * abs(dot(n, way / far))) * (0.55 + 0.45 * sin(vUv.x * 31.0 + sin(vUv.y * 5.0) * 1.4)) * mix(0.35, 1.0, hem);
+    // Cloth never gets as bright as the lamp behind it.
+    c += through / (1.0 + 1.5 * max(through.r, through.g));
   }
   gl_FragColor = vec4(c, 1.0);
 }`;

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { WALL_HEIGHT } from '../../../../shared/layout';
 import { MONO, SANS } from '../../../fonts';
-import { beveledBox } from '../../toon';
+import { beveledBox, toonUnique } from '../../toon';
 import type { Stand } from './places';
 
 export const CARD = { width: 5, height: 3.1, depth: 0.2 } as const;
@@ -109,6 +109,7 @@ const hash = (i: number, k: number) => {
   return v - Math.floor(v);
 };
 const CHUNKS = 90;
+const TEARS = 30;
 
 /** The NEW ENDING card, the hole it makes in the ceiling and what comes down with it. */
 export class EndingCard {
@@ -116,11 +117,13 @@ export class EndingCard {
   readonly card = new THREE.Group();
   private readonly gloss = { map: { value: face() }, sweep: { value: -1 }, light: { value: new THREE.Color(1, 1, 1) } };
   private readonly hole: THREE.Mesh;
+  private readonly strips: THREE.Mesh;
   private readonly rubble: THREE.InstancedMesh;
   private readonly dust: THREE.Mesh;
   private readonly puff = { age: { value: -1 }, light: { value: new THREE.Color(1, 0.8, 0.6) } };
 
-  constructor() {
+  /** `beyond` is the picture of what is over the roof. */
+  constructor(beyond: THREE.CubeTexture) {
     const front = new THREE.Mesh(
       new THREE.PlaneGeometry(CARD.width - 0.22, CARD.height - 0.22),
       new THREE.ShaderMaterial({
@@ -164,18 +167,58 @@ export class EndingCard {
     this.card.add(frame, front);
     this.card.rotation.y = Math.PI / 2;
 
-    const jag = new THREE.Shape();
-    for (let i = 0; i < 26; i++) {
-      const a = (i / 26) * Math.PI * 2;
-      const r = i % 2 ? 0.82 : 1.12 + hash(i, 2) * 0.22;
-      jag.lineTo(Math.cos(a) * r * 1.1, Math.sin(a) * r * 2.9);
+    // Out of true all the way round, as sheet metal tears.
+    const rim = Array.from({ length: TEARS }, (_, i) => {
+      const a = ((i + (hash(i, 7) - 0.5) * 0.7) / TEARS) * Math.PI * 2;
+      const r = 0.94 + (hash(i, 2) - 0.5) * 0.2;
+      return new THREE.Vector2(Math.cos(a) * r * 1.15, Math.sin(a) * r * 2.95);
+    });
+    const jag = new THREE.Shape(rim);
+    // What was in the way hangs down all round it, each strip still joined at the edge.
+    const strips: number[] = [];
+    for (let i = 0; i < TEARS; i++) {
+      const [p, q] = [rim[i], rim[(i + 1) % TEARS]];
+      const [mx, mz] = [(p.x + q.x) / 2, (p.y + q.y) / 2];
+      const long = 0.35 + hash(i, 8) * 0.85;
+      const lean = 0.82 + hash(i, 9) * 0.3;
+      const twist = (hash(i, 10) - 0.5) * 0.35;
+      const knee = [mx * 0.95 + twist * 0.3, -long * 0.55, mz * 0.97 + twist * 0.3] as const;
+      const tip = [mx * lean + twist, -long, mz * lean + twist] as const;
+      strips.push(p.x, 0, p.y, q.x, 0, q.y, ...knee, p.x * 0.99, -long * 0.3, p.y * 0.99, ...knee, ...tip, q.x * 0.99, -long * 0.25, q.y * 0.99, ...tip, ...knee);
     }
+    const torn = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(strips, 3));
+    torn.computeVertexNormals();
+    const steel = toonUnique('#707783', 'metal');
+    steel.side = THREE.DoubleSide;
+    this.strips = new THREE.Mesh(torn, steel);
+    this.strips.position.y = WALL_HEIGHT - 0.72;
     this.hole = new THREE.Mesh(
       new THREE.ShapeGeometry(jag).rotateX(Math.PI / 2),
       new THREE.ShaderMaterial({
         side: THREE.DoubleSide,
-        vertexShader: 'varying vec3 p; void main() { p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-        fragmentShader: 'varying vec3 p; void main() { float d = length(p.xz / vec2(1.2, 3.1)); gl_FragColor = vec4(mix(vec3(3.4, 2.7, 1.7), vec3(1.5, 0.75, 0.3), d), 1.0); }',
+        uniforms: { map: { value: beyond } },
+        vertexShader:
+          'varying vec3 p, vWorld; varying mat3 toWorld; void main() { p = position; toWorld = mat3(modelMatrix); vec4 at = modelMatrix * vec4(position, 1.0); vWorld = at.xyz; gl_Position = projectionMatrix * viewMatrix * at; }',
+        fragmentShader: /* glsl */ `
+          uniform samplerCube map;
+          varying vec3 p, vWorld;
+          varying mat3 toWorld;
+          float torn(vec2 q, float grain) {
+            float a = atan(q.y, q.x);
+            return length(q) + 0.07 * sin(a * 13.0 + grain) + 0.05 * sin(a * 29.0 - grain * 2.0) + 0.03 * sin(a * 61.0);
+          }
+          void main() {
+            vec3 way = normalize(vWorld - cameraPosition);
+            vec2 q = p.xz / vec2(1.2, 3.1);
+            vec2 turned = (inverse(mat3(toWorld)) * vec3(way.x, 0.0, way.z)).xz / max(way.y, 0.25);
+            // The roof is thick: its top edge slides against its underside as whoever looks up walks past.
+            vec2 above = (p.xz + turned * 0.34) / vec2(1.2, 3.1);
+            float open = smoothstep(0.86, 0.83, max(torn(above, 1.0), torn(q, 4.0)));
+            vec3 sky = textureCube(map, vec3(-way.z, way.y, way.x)).rgb * 0.95 + vec3(0.05, 0.04, 0.02);
+            float layer = torn(q, 2.0);
+            vec3 torn_ = mix(vec3(0.42, 0.34, 0.27), vec3(0.11, 0.09, 0.09), smoothstep(0.84, 1.0, layer)) * (0.75 + 0.25 * sin(layer * 60.0));
+            gl_FragColor = vec4(mix(torn_, sky, open), 1.0);
+          }`,
       }),
     );
     this.hole.position.y = WALL_HEIGHT - 0.75;
@@ -225,12 +268,12 @@ export class EndingCard {
     );
     this.dust.frustumCulled = false;
     this.dust.renderOrder = 4;
-    this.group.add(this.card, this.hole, this.rubble, this.dust);
+    this.group.add(this.card, this.hole, this.strips, this.rubble, this.dust);
   }
 
   private readonly pose = new THREE.Object3D();
-  /** `since` seconds from the instant it touches the floor at `spot`; negative while it falls. */
-  show(since: number, spot: Stand, light: THREE.Color) {
+  /** `since` seconds from the instant it touches the floor at `spot`; negative while it falls. `lift` is how far the floor has risen there, and `roofed` whether there is still a ceiling to have a hole in. */
+  show(since: number, spot: Stand, light: THREE.Color, lift: number, roofed: boolean) {
     this.group.position.set(spot.x, 0, spot.z);
     // Built facing +x.
     this.group.rotation.y = spot.yaw - Math.PI / 2;
@@ -241,7 +284,8 @@ export class EndingCard {
     const drop = Math.max(0, -since / fall);
     // Lands on a corner, rocks once and settles.
     const rock = Math.exp(-6.5 * t) * Math.cos(t * 19);
-    this.card.position.y = drop * WALL_HEIGHT;
+    this.hole.visible = this.strips.visible = roofed;
+    this.card.position.y = drop * WALL_HEIGHT + lift;
     this.card.rotation.set(0, Math.PI / 2, rock * 0.055 + 0.012, 'YXZ');
     this.card.rotateX(-0.05 + Math.exp(-5 * t) * Math.sin(t * 14) * 0.06);
     const squash = Math.exp(-9 * t) * Math.sin(t * 34) * 0.05 * Number(since > 0);

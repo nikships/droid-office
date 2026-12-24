@@ -1,25 +1,27 @@
 import * as THREE from 'three';
 import { CEILING_GLYPH, FLOOR, JUKEBOX, LOFT } from '../../../../shared/layout';
+import type { Spot as Place } from '../../concert/act';
 import { flare, Outside, Shafts } from '../../concert/office/light';
 import { Screens } from '../../concert/office/screens';
 import { borrowSet, type Lamp, type Spot } from '../../concert/office/set';
 import { type Gaze, gazeAt, Shift } from '../../concert/office/shift';
 import { footprint, type Owner } from '../../concert/owner';
-import type { Venue } from '../../concert/venue';
+import type { Solid, Venue } from '../../concert/venue';
 import { look, type MakeAct, release } from '../act';
-import { Beam } from '../office/beam';
+import { Beam, HANGING } from '../office/beam';
 import { CARD, EndingCard } from '../office/card';
 import { castReady, Launderer } from '../office/cast';
-import { facing, HUNT, lines, type Marcher, marcher, PAIRS, stood, sweep } from '../office/hunt';
+import { facing, HUNT, lines, type Marcher, marcher, paced, PAIRS, stood, sweep } from '../office/hunt';
 import { type Bell, bellAt, DEEP, Money, STEPS } from '../office/money';
-import { landing, type Stand } from '../office/places';
+import { landing, plaster, type Stand } from '../office/places';
+import { LID, Rotary, WASHER } from '../office/rotary';
 import { PAGE, pages } from '../office/screens';
 import { GiftBox } from '../office/shell';
 import { Socks } from '../office/wardrobe';
 import { hidden, Washing } from '../office/washing';
 import { type Cue, ramp, sung, timeOfBar } from '../score';
 import { clamp01, mix } from '../stage/kit';
-import { vista } from '../colony/voyage';
+import { ADRIFT, vista } from '../colony/voyage';
 
 const LIKELY = 'The most likely';
 const T = {
@@ -32,6 +34,8 @@ const T = {
   /** The bass comes in and the walls go out. */
   open: timeOfBar(8) + 0.35,
   sinks: timeOfBar(8.5),
+  /** Nothing weighs what it did, and every foot leaves the floor. */
+  free: timeOfBar(8.5) + 0.28,
   bar9: timeOfBar(9),
 } as const;
 const CEILING = 4.3;
@@ -45,8 +49,9 @@ const curve = (t: number) => {
 const DIM = 0.12;
 /** Where the eye may open. It takes the second if the owner is standing under the first. */
 const EYES = [new THREE.Vector3(-1.4, 2.42, 0), new THREE.Vector3(5.8, 2.42, 0)] as const;
-const STAGE = 1.24;
 const NEAR = 4.6;
+/** Low in the west window, where the glare is, so that a low sun can throw their shadow the length of the room. */
+const SUN = new THREE.Vector3(-17.3, 2.2, -3);
 
 function findFan(room: THREE.Object3D) {
   const found: THREE.Object3D[] = [];
@@ -71,11 +76,11 @@ export const wake: MakeAct = async (kit) => {
   const shift = new Shift(set, undefined, host.workers);
   const hero = new Launderer(props);
   const socks = new Socks(props.Sock, PAIRS);
-  const card = new EndingCard();
+  const rotary = new Rotary(props.Sock);
   set.begin();
   let beam: Beam;
   try {
-    beam = new Beam(host.renderer, scene, EYES);
+    beam = new Beam(host.renderer, scene, [...EYES, SUN]);
   } finally {
     set.end();
   }
@@ -83,8 +88,10 @@ export const wake: MakeAct = async (kit) => {
   const money = new Money(
     screens.list.map(({ at, facing, desk }) => ({ at, facing, weight: desk < 0 ? 3 : 1 })),
     4200,
+    plaster(1300, screens.list),
   );
   const beyond = vista(host.renderer, kit.colony, kit.soft);
+  const card = new EndingCard(beyond.texture);
   // The pictures of the walls are taken in the light they will fall in.
   set.begin();
   set.lease.add(scene, screens.group, outside.group);
@@ -101,9 +108,11 @@ export const wake: MakeAct = async (kit) => {
   const fan = findFan(set.room);
   const glare = flare('#ff9a3c');
   const guests = new THREE.Group();
-  guests.add(screens.group, outside.group, shafts.mesh, shift.droids.group, hero.group, socks.mesh, card.group, glare.mesh, washing.group, money.group, box.group, beam.group);
+  guests.add(screens.group, outside.group, shafts.mesh, shift.droids.group, rotary.group, hero.group, socks.mesh, card.group, glare.mesh, washing.group, money.group, box.group, beam.group);
 
   const red = new THREE.Color('#ff1206');
+  const ember = new THREE.Color(1, 0.03, 0.01);
+  const amber = new THREE.Color(1, 0.3, 0.075);
   const white = new THREE.Color(1.25, 1.4, 1.5);
   const eyes = new THREE.Color();
   const air = new THREE.Color();
@@ -142,6 +151,15 @@ export const wake: MakeAct = async (kit) => {
   };
   const beneath = (x: number, z: number, y: number) => (x > FLOOR.minX && x < FLOOR.maxX && z > FLOOR.minZ && z < FLOOR.maxZ ? bellAt(bell, x, z) : set.venue.ground(x, z, y));
   const adrift = (x: number, z: number) => (x > FLOOR.minX && x < FLOOR.maxX && z > FLOOR.minZ && z < FLOOR.maxZ ? bellAt(bell, x, z) : -Infinity);
+  const washer: Solid = { x: 0, z: 0, radius: WASHER, top: LID };
+  const slab = { x: 0, z: 0, half: [CARD.width / 2, CARD.depth / 2] as const, yaw: 0, top: CARD.height };
+  /** What has turned up in the room since the lights went, on top of what was there. */
+  function furnished(room: Venue, owner: Owner, time: number): Venue {
+    const { x, z } = EYES[eyeFor(owner)];
+    const extra: Solid[] = [Object.assign(washer, { x, z, top: LID + Math.max(0, beneath(x, z, 0)) })];
+    if (time > T.dropped) extra.push(Object.assign(slab, cardFor(owner)));
+    return { ...room, solids: [...(room.solids ?? []), ...extra] };
+  }
   const indoors: Venue = { ...set.venue, ground: beneath };
   // With the walls go everything that hung on them, and the street.
   const raft: Venue = { ...set.venue, ground: adrift, solids: solids.filter((solid) => solid.top < 2.9 && Math.abs(solid.x) < FLOOR.maxX && Math.abs(solid.z) < FLOOR.maxZ && !(solid.x > LOFT.minX - 6 && solid.z > LOFT.minZ)) };
@@ -205,28 +223,51 @@ export const wake: MakeAct = async (kit) => {
 
     // It opens, hunts, and shuts as the sun comes in.
     const open = soft ? ramp(t, T.opens, T.opens + 0.3) : Number(t >= T.opens) * (0.7 + 0.3 * ramp(t, T.opens, T.opens + 0.12));
-    const lit = open * (1 - ramp(t, T.wake, T.wake + 0.45));
-    washing.show(linesFor(owner), hang(t), { room: light.copy(air).multiplyScalar(0.5), day: tint.setRGB(1, 0.62, 0.34).multiplyScalar(dawn * 0.75), from: sunlit, glow: lit * 3.4 }, soft);
+    const lit = open * (1 - ramp(t, T.wake, T.wake + 0.14));
+    const risen = ramp(t, T.wake + 0.12, T.babe + 0.1) * (1 - ramp(t, T.dropped, T.universal + 0.3));
+    // The socks on the line stop dead when it comes back, with a gap between them that lets it see.
+    const pace = paced(Math.min(t, T.back - 0.1), T.opens);
+    stood(owner, T.back, feet);
+    const phase = Math.atan2(feet.z - eye.z, feet.x - eye.x) - HANGING.spin(paced(T.back - 0.1, T.opens)) + Math.PI / HANGING.pairs;
+    washing.show(linesFor(owner), hang(t), { room: light.copy(air).multiplyScalar(0.5), day: tint.setRGB(1, 0.62, 0.34).multiplyScalar(dawn * 0.35), from: sunlit, glow: lit > 0 ? 0.3 * lit : risen * 0.2 }, soft);
     const unseen = t >= T.back && hidden(washing.sheets, eye, stood(owner, T.back, feet));
     // It is a moment behind them, so somebody quick can stay out of it.
     stood(owner, unseen ? T.back : t - 0.22, feet);
-    const off = sweep(t, unseen);
-    aim
-      .set(feet.x - eye.x, feet.y + 1.15 - eye.y, feet.z - eye.z)
-      .normalize()
-      .applyAxisAngle(UP, off);
+    aim.set(feet.x - eye.x, feet.y + 1.15 - eye.y, feet.z - eye.z);
+    const away = Math.max(1, Math.hypot(aim.x, aim.z));
+    const off = sweep(t, unseen) / away;
+    aim.set(aim.x + aim.z * off, aim.y, aim.z - aim.x * off).normalize();
     const stare = unseen ? 0 : ramp(t, T.back, T.back + 0.3);
-    beam.show({ place, aim, narrow: stare, power: lit * mix(230, 340, stare), fog: lit * mix(0.026, 0.04, stare), time: t, feet: owner.at, sheets: washing.sheets });
+    // The pool of light is as wide wherever they are, so it is always something they could step out of.
+    const half = THREE.MathUtils.clamp(Math.atan(mix(3.1, 1.9, stare) / away), 0.07, 0.5);
+    if (lit > 0) beam.show({ place, aim, half, power: lit * mix(640, 800, stare), fog: lit * mix(0.11, 0.17, stare), time: t, feet: owner.at, friends: owner.friends, sheets: washing.sheets, color: ember, pace, phase });
+    else beam.show({ place: EYES.length, aim: aim.set(1, -0.08, 0.2), half: 1.5, power: risen * 9, fog: 0, time: t, feet: owner.at, friends: owner.friends, sheets: washing.sheets, color: amber, flood: 1 });
     to.set(owner.at.x - eye.x, owner.at.y + 1.2 - eye.y, owner.at.z - eye.z).normalize();
-    const caught = lit * ramp(to.dot(aim), Math.cos(0.27), Math.cos(0.2)) * (hidden(washing.sheets, eye, owner.at) ? 0.12 : 1);
+    if (lit > 0) from.copy(aim);
+    const caught = lit > 0 ? lit * (1 - ramp(Math.acos(Math.min(1, to.dot(from))), half * 0.2, half * 0.9)) * (hidden(washing.sheets, eye, owner.at) ? 0.1 : 1) : 0;
 
-    const heading = Math.atan2(aim.x, aim.z);
+    const heading = lit > 0 ? Math.atan2(aim.x, aim.z) : Math.atan2(owner.at.x - eye.x, owner.at.z - eye.z);
+    const lift = bellAt(bellFor(owner, t), eye.x, eye.z);
+    rotary.group.visible = t > T.dark + 0.22;
+    rotary.show({
+      at: eye,
+      heading,
+      pace,
+      phase,
+      time: t,
+      fallen: lands,
+      glow: light
+        .copy(ember)
+        .multiplyScalar(1.3 * lit)
+        .lerp(tint.setRGB(0.5, 0.62, 0.7), dawn),
+    });
+    rotary.group.position.y = lift;
     const shame = ramp(t, T.babe, T.ending);
     hero.show({
       x: eye.x - Math.sin(heading) * 0.2,
       z: eye.z - Math.cos(heading) * 0.2,
-      y: STAGE,
-      heading: dawn ? Math.atan2(owner.at.x - eye.x, owner.at.z - eye.z) : heading,
+      y: LID + lift,
+      heading,
       gaze: { yaw: 0.5 * shame, pitch: mix(-aim.y * 0.9, 0.2, dawn), roll: 0.1 * shame },
       lid: mix(0.02, 1, dawn),
       eyes: eyes.copy(white).multiplyScalar(0.8),
@@ -235,8 +276,8 @@ export const wake: MakeAct = async (kit) => {
       blush: shame,
     });
     hero.lens.mesh.position.copy(eye);
-    hero.lens.uniforms.power.value = lit * mix(1.6, 2.6, stare);
-    hero.lens.uniforms.size.value.set(mix(3.4, 5, stare), mix(1.05, 1.7, stare));
+    hero.lens.uniforms.power.value = lit * mix(0.7, 2.7, caught);
+    hero.lens.uniforms.size.value.set(mix(1.6, 5, caught), mix(0.5, 1.7, caught));
     hero.lens.uniforms.streak.value = 1.4;
 
     screens.show(t, 1, (screen) => {
@@ -244,7 +285,7 @@ export const wake: MakeAct = async (kit) => {
       if (t > T.open && screen.desk < 0) return { page: PAGE.off, age: 0 };
       if (cashAt > far) return { page: PAGE.cash, age: cashAt - far, gain: 1.15 };
       if (t > T.wake) return { page: PAGE.socks, age: 0.05 + t - T.wake - far * 0.3, gain: 0.85 };
-      return { page: PAGE.skynet, age: t - T.woke - far, gain: 1.1 };
+      return { page: PAGE.skynet, age: t - T.woke - far, gain: mix(1.1, 0.13, ramp(t, T.woke + 0.35, T.folding)) };
     });
 
     // The night shift turns as one on "up" to look at them.
@@ -274,7 +315,7 @@ export const wake: MakeAct = async (kit) => {
         const under = Math.abs((x - spot.x) * Math.sin(spot.yaw) + (z - spot.z) * Math.cos(spot.yaw)) < 0.25 && Math.hypot(x - spot.x, z - spot.z) < CARD.width / 2 ? ramp(lands, -0.02, 0.03) : 0;
         socks.place(i, x, y + hop * (1 - under), z, way, stride || 0.5, fold, 1.3, tumble - lean * 0.5, under);
       }
-    card.show(lands, spot, light.setRGB(1, 0.93, 0.84).multiplyScalar(mix(0.9, 1.15, ramp(cashAt, 0, 0.5))));
+    card.show(lands, spot, light.setRGB(1, 0.93, 0.84).multiplyScalar(mix(0.9, 1.15, ramp(cashAt, 0, 0.5))), bellAt(bellFor(owner, t), spot.x, spot.z), t < T.open);
 
     const gold = ramp(t, T.open, T.bar9);
     money.group.visible = cashAt > 0;
@@ -282,6 +323,7 @@ export const wake: MakeAct = async (kit) => {
       wade(owner, t);
       money.uniforms.start.value = T.universal;
       money.uniforms.burst.value = 3.6;
+      money.uniforms.freed.value = T.open;
       money.uniforms.key.value.setRGB(1, 0.8, 0.52).multiplyScalar(mix(0.62, 1.1, gold));
       money.uniforms.fill.value.setRGB(0.3, 0.3, 0.3).multiplyScalar(mix(1, 1.5, gold));
       money.show(t, DEEP * ramp(t, T.high - 0.1, T.most - 0.8) * (1 - ramp(t, T.sinks + 0.2, T.bar9)), bellFor(owner, t));
@@ -300,7 +342,7 @@ export const wake: MakeAct = async (kit) => {
       s.power = power;
     };
     for (const screen of screens.list) {
-      const on = t < T.wake ? ramp(t, T.woke + 0.05, T.woke + 0.3) * 0.5 : cashAt > 0 ? ramp(cashAt, 0, 0.3) * 2 : 0.6;
+      const on = t < T.wake ? ramp(t, T.woke + 0.05, T.woke + 0.3) * mix(0.5, 0.05, ramp(t, T.woke + 0.35, T.folding)) : cashAt > 0 ? ramp(cashAt, 0, 0.3) * 2 : 0.6;
       lamp(screen.at, screen.facing, screen.desk < 0 ? 7 : 3.6, t < T.wake ? red : light.set(cashAt > 0 ? '#46d28c' : '#ffca8a'), on);
     }
     for (const [i, z] of [-9, -3, 3, 9].entries()) {
@@ -322,6 +364,8 @@ export const wake: MakeAct = async (kit) => {
         .lerp(tint.setRGB(1.5, 0.16, 0.1), caught)
         .lerp(tint.setRGB(1, 0.86, 0.72), dawn);
   }
+
+  const behind: Place[] = Array.from({ length: 4 }, () => ({ at: new THREE.Vector3(), yaw: 0, settled: 0, pose: 'hold' }));
 
   /** The pair a kick would reach. */
   function within(cue: Cue, owner: Owner): number | null {
@@ -348,9 +392,27 @@ export const wake: MakeAct = async (kit) => {
       return cue.time < T.dropped - 0.3 ? out.copy(EYES[0]) : out.set(0, 2, 0);
     },
     venue({ time }, owner) {
-      if (time < T.universal) return set.venue;
+      if (time < T.opens) return set.venue;
       bellFor(owner, time);
-      return time > T.open + 0.5 ? raft : indoors;
+      return furnished(time < T.open ? indoors : { ...raft, gravity: mix(1, ADRIFT, ramp(time, T.open + 0.3, T.free)) }, owner, time);
+    },
+    squad({ time }, owner) {
+      const settled = ramp(time, T.folding + 0.15, T.back - 0.5) * (1 - ramp(time, T.wake, T.wake + 0.6));
+      if (settled <= 0) return null;
+      const hung = linesFor(owner);
+      if (!hung.length) return null;
+      const eye = EYES[eyeFor(owner)];
+      for (const [i, seat] of behind.entries()) {
+        // The nearest sheet is the owner's, until there is nowhere else.
+        const sheet = hung[(i + 1) % hung.length];
+        const [dx, dz] = [sheet.x - eye.x, sheet.z - eye.z];
+        const off = Math.hypot(dx, dz);
+        const along = i >= hung.length - 1 ? 0.5 : -0.35;
+        seat.at.set(sheet.x + (dx / off) * 0.6 - (dz / off) * along, 0, sheet.z + (dz / off) * 0.6 + (dx / off) * along);
+        seat.yaw = Math.atan2(dx, dz);
+        seat.settled = settled;
+      }
+      return behind;
     },
     play({ time }, owner) {
       const { deeds, body, at } = owner;
@@ -361,6 +423,11 @@ export const wake: MakeAct = async (kit) => {
         if (body.grounded) body.launch(((at.x - spot.x) / away) * 2.2, 3.4, ((at.z - spot.z) / away) * 2.2);
         body.shake(1);
         host.sound('thud', 1);
+      }
+      if (time >= T.free && !deeds.last('free')) {
+        deeds.note('free', time, at);
+        if (body.grounded) body.launch(0, 2.6, 0);
+        host.sound('whoosh', 0.8);
       }
     },
     press(cue, owner) {
@@ -390,4 +457,3 @@ export const wake: MakeAct = async (kit) => {
     },
   };
 };
-const UP = new THREE.Vector3(0, 1, 0);

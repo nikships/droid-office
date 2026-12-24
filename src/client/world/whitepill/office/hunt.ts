@@ -36,14 +36,14 @@ export function facing(owner: Owner, time: number): number {
   return owner.trail.when(time, step)?.yaw ?? owner.trail.steps[0]?.yaw ?? owner.yaw;
 }
 
-/** Radians off the owner the beam looks. It comes from far round, slides over them, stops short, and comes back. */
+/** Metres to one side of the owner the beam falls. It comes from far off, slides over them, stops just past, and comes back. */
 const SWEEP: readonly (readonly [time: number, off: number])[] = [
-  [HUNT.opens, 1.9],
-  [HUNT.up, 0.95],
-  [HUNT.folding, 0.62],
-  [HUNT.socks, 0.06],
-  [HUNT.stops, -0.62],
-  [HUNT.back - 0.42, -0.66],
+  [HUNT.opens, 17],
+  [HUNT.up, 8.5],
+  [HUNT.folding, 5],
+  [HUNT.socks, 0.3],
+  [HUNT.stops, -3.3],
+  [HUNT.back - 0.42, -3.6],
   [HUNT.back, 0],
 ];
 export function sweep(time: number, unseen: boolean): number {
@@ -55,7 +55,7 @@ export function sweep(time: number, unseen: boolean): number {
   }
   // Nobody there after all: it looks either side of the washing before it gives up.
   const t = time - HUNT.back;
-  return unseen ? 0.3 * Math.sin(t * 5.2) * Math.min(1, t * 3) : 0;
+  return unseen ? 2.4 * Math.sin(t * 5.2) * Math.min(1, t * 3) : 0;
 }
 
 /** Four sheets hung between the owner and whatever is looking for them, the nearest a stride and a half away. */
@@ -87,6 +87,12 @@ const RINGS = [
 export type Marcher = { x: number; y: number; z: number; heading: number; stride: number; fold: number; tumble: number; lean: number };
 const middle = new THREE.Vector3();
 const BEAT = (timeOfBar(2) - timeOfBar(1)) / 4;
+/** Steps the socks have marched since `since`, two to a beat, with a foot planted between each. */
+export function paced(time: number, since: number = HUNT.socks): number {
+  const steps = Math.max(0, (time - since) / BEAT) * 2;
+  const whole = Math.floor(steps);
+  return whole + ramp(steps - whole, 0, 0.7);
+}
 /** Seconds a kicked pair is in the air, and then until it is back in line. */
 const FLIGHT = 0.95;
 const RETURN = 1.6;
@@ -98,9 +104,7 @@ export function marcher(i: number, time: number, owner: Owner, solids: readonly 
   while (place >= RINGS[ring].pairs) place -= RINGS[ring++].pairs;
   const { radius, pairs } = RINGS[ring];
   const way = ring % 2 ? -1 : 1;
-  const steps = Math.max(0, (time - HUNT.socks) / BEAT) * 2;
-  const whole = Math.floor(steps);
-  const pace = whole + ramp(steps - whole, 0, 0.7);
+  const pace = paced(time);
   // They march round where the owner was a moment ago, so somebody who runs goes through the ranks.
   stood(owner, time - 0.4, middle);
   const come = ramp(time, HUNT.folding + ring * 0.16 + (place % 5) * 0.03, HUNT.folding + 0.75 + ring * 0.2 + (place % 5) * 0.05);
