@@ -4,7 +4,7 @@ import { ramp } from '../score';
 import { type Arc, PUMPED, T } from './arc';
 
 /** Letting go: how fast it throws them off the seat, and what brings them back to it. */
-const LEAP = { up: 9, gravity: 14 } as const;
+const LEAP = { up: 8, gravity: 12.5 } as const;
 /** Seconds between letting go of the ropes and having them again. */
 export const AIRTIME = (2 * LEAP.up) / LEAP.gravity;
 /** Metres to the side somebody can lean the swing, how quickly it answers, and how soon it stops arguing. */

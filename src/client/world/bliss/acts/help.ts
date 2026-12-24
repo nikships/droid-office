@@ -32,6 +32,8 @@ const T = {
 } as const;
 /** The clicks on beats 2 and 4, and then the one hit that matters. */
 const KNOCKS: readonly Knock[] = [...[17, 18, 19].flatMap((bar) => [0.25, 0.75].map((beat) => ({ at: timeOfBar(bar + beat), force: 0.5 }))), { at: T.press, force: 1.5 }];
+/** Before anybody comes in it is playing by itself: two skipping ropes, one up while the other is down, with nobody at the ends. Metres long, half as high as they go, seconds a turn. */
+const SKIPS = { long: 3.3, high: 1.2, turn: timeOfBar(1.25) - timeOfBar(1) } as const;
 const FIRST: Stand = { x: 0, z: 4.6, yaw: 0 };
 /** What each drawing is drawn round: its own point (x, z) that lands on whoever is there, when, and for how long it travels. */
 const PLACED = [
@@ -60,7 +62,7 @@ const BESIDE = [
 ] as const;
 const INDOORS = { paper: new THREE.Color('#aebcd8'), dusk: new THREE.Color('#7f93c0') };
 const OUTDOORS = { paper: new THREE.Color('#dcecff'), dusk: new THREE.Color('#2f86ee') };
-const PLAIN = { paper: new THREE.Color('#f4f8fd'), dusk: new THREE.Color('#cfdff4') };
+const PLAIN = { paper: new THREE.Color('#f4f8fd'), dusk: new THREE.Color('#b3cbf0') };
 
 /** Up like something let go under water: quick, a little too far, and still. */
 const surface = (time: number, at: number, soft: boolean) => {
@@ -258,6 +260,18 @@ export const help: MakeAct = (kit) => {
       const alone = !first || first.time > T.leans;
       (alone ? leaning : content)(places, time, soft, pluck);
       studio.glint.fromArray(glint);
+      const playing = 1 - ramp(time, T.sees - 0.12, T.sees + 0.12);
+      if (playing > 0) {
+        const round = ((time - timeOfBar(17)) / (SKIPS.turn * (soft ? 2 : 1))) * Math.PI * 2;
+        for (let i = 0; i < POINTS; i++) {
+          const x = places[i * 3] / SKIPS.long;
+          if (Math.abs(x) >= 1) continue;
+          const out = playing * SKIPS.high * Math.sin(Math.abs(x) * Math.PI) ** 1.2;
+          const turn = round + (x > 0 ? Math.PI : 0);
+          places[i * 3 + 1] += out * (1 - Math.cos(turn));
+          places[i * 3 + 2] += out * Math.sin(turn);
+        }
+      }
 
       const chosen = answer(owner);
       const struck = struckAt(owner, time, new THREE.Vector3());

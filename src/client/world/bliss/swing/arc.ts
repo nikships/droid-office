@@ -29,7 +29,7 @@ export const START = { x: 0, z: -62 } as const;
 /** What the ropes hang from. */
 export const ANCHOR = { y: 215, z: -132 } as const;
 /** Metres a full set of pumps adds to the top of the ride. */
-export const PUMPED = 18;
+export const PUMPED = 17;
 
 type Spot = readonly [z: number, y: number];
 /** Off the lip of the cloud, down past the mouth of the avenue, along the water and up between the towers. */

@@ -8,6 +8,8 @@ import { DUSK_GLSL } from './dusk';
 /** How long after somebody's feet leave the water it stops following them. */
 const SPRAYED = 1.15;
 const PINGS = 3;
+/** What flies off two hands that meet. */
+const SLAPPED = { drops: 170, lasts: 1.3 } as const;
 const { lerp } = THREE.MathUtils;
 /** Somebody who went through the canal: where they were across it, and when. */
 export type Skim = { x: number; from: number; until: number; z: number; speed: number };
@@ -72,10 +74,11 @@ void main() {
   const at = new THREE.Vector3();
   const top = new THREE.Vector3();
   const off = new THREE.Vector3();
+  const hit = new THREE.Vector3();
   return {
     mesh,
     /** The first of `skims` is the owner's, whose drops go up with them, `lifted` metres higher than everybody else. */
-    update(cue: Cue, owner: Owner, skims: readonly Skim[], lifted: number) {
+    update(cue: Cue, owner: Owner, skims: readonly Skim[], lifted: number, slap?: { at: THREE.Vector3; time: number }) {
       const { time } = cue;
       mesh.visible = time > T.water - 0.2 && skims.length > 0;
       if (!mesh.visible) return;
@@ -83,8 +86,17 @@ void main() {
       const fell = Math.max(0, time - T.falls);
       const touched = owner.deeds.all('ping').slice(-PINGS);
       pings.forEach((ping, i) => (touched[i] ? ping.set(touched[i].at.x, touched[i].at.y, touched[i].at.z, time - touched[i].time) : ping.setW(-1)));
+      const since = slap ? time - slap.time : -1;
+      if (slap) hit.copy(slap.at).add(arc.at(time, at)).sub(arc.at(slap.time, top));
       for (let i = 0; i < count; i++) {
         const d = i * 6;
+        if (i < SLAPPED.drops && i < spray && since >= 0 && since < SLAPPED.lasts) {
+          // Out in every direction from where they met, and along with everybody.
+          off.set(dice[d] - 0.5, dice[d + 1] - 0.4, dice[d + 2] - 0.5).normalize();
+          const gone = (1 + 8 * dice[d + 3]) * (1 - Math.exp(-since * 2.6)) * 0.62;
+          place.setXYZW(i, hit.x + off.x * gone, hit.y + off.y * gone - 1.6 * since * since, hit.z + off.z * gone, (0.018 + 0.06 * dice[d + 5] ** 2) * ramp(since, 0, 0.04) * (1 - ramp(since, SLAPPED.lasts - 0.5, SLAPPED.lasts)));
+          continue;
+        }
         const skim = skims[i % skims.length];
         const own = i < skims.length * 3 || i >= spray ? skims[0] : skim;
         const born = lerp(own.from, own.until, dice[d]);
