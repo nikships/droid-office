@@ -327,6 +327,7 @@ void main() {
   float through = pow(max(dot(dir, normalize(vec3(-0.12, 0.05, -1.0))), 0.0), 4.0) * depth;
   float petal = step(2.5, part) * step(part, 3.5);
   vec3 c = color * light + color * (blazeColor * through * (0.42 + petal * 0.7) + keyColor * pow(max(dot(dir, keyDir), 0.0), 3.0) * 0.5) * sun;
+  c += color * lampsAt(vWorld, n, 0.8) * mix(0.18, 1.0, depth);
   gl_FragColor = vec4(throughAir(c, vWorld), 1.0);
 }`;
 
