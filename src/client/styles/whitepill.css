@@ -1,0 +1,81 @@
+.wp-feature { display: flex; flex-direction: column; gap: var(--space-2); }
+.wp-poster { position: relative; isolation: isolate; aspect-ratio: 640 / 330; container-type: inline-size; border-radius: var(--radius-lg); overflow: hidden; }
+.wp-art { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.wp-pill, .wp-white { position: absolute; border: 0; cursor: pointer; transition: transform 260ms cubic-bezier(.2, 1.4, .4, 1), filter 200ms ease; }
+.wp-pill { bottom: 9%; width: 13%; height: 70%; border-radius: 999px; box-shadow: 0 14px 30px #3a235073; }
+.wp-pill::after { content: ''; position: absolute; inset: 5% 58% 12% 14%; border-radius: 999px; background: linear-gradient(#ffffffd9, #ffffff1a 60%); filter: blur(1px); }
+.wp-red { left: 9%; background: linear-gradient(90deg, #ffffff30, transparent 40%, #3a235066), linear-gradient(#e22a2c 49.6%, #7c0a18 50%, #a80f1b 51.5%); }
+.wp-blue { right: 9%; background: linear-gradient(90deg, #ffffff30, transparent 40%, #120d1480), linear-gradient(#2a63ad 49.6%, #0a1c3a 50%, #12325f 51.5%); }
+.wp-pill:hover { transform: translateY(-5%); }
+.wp-pill.taken { transform: translateY(58%); }
+.wp-white {
+  left: 25%;
+  right: 25%;
+  top: 33%;
+  height: 32%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2%;
+  border-radius: 999px;
+  color: #120d14;
+  background: linear-gradient(#ffffff 8%, #fff8ea 45%, #e8d3b4 96%);
+  box-shadow: 0 18px 36px #3a235080, inset 0 -6px 14px #c98f5a59, inset 0 3px 3px #fff;
+}
+.wp-white:hover { transform: scale(1.035); }
+.wp-white:active { transform: scale(.98); }
+.wp-white > strong { font: 700 7.2cqi/1 var(--font-title); letter-spacing: .01em; }
+.wp-white > span { display: flex; align-items: center; gap: .5em; font: 500 max(12px, 2.3cqi)/1.2 var(--font-sans); }
+.wp-white > span::before { content: ''; border-block: .36em solid transparent; border-left: .6em solid currentColor; }
+.wp-poster :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.wp-line { margin: 0; font: 500 var(--text-body)/var(--leading-body) var(--font-sans); }
+.wp-notice { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2); color: #b6b6b6; font: 400 var(--text-small)/var(--leading-small) var(--font-sans); }
+.wp-notice > .toggle { align-items: center; font-size: var(--text-small); gap: var(--space-2); }
+
+.wp-dose { position: relative; display: grid; place-items: center; width: min(420px, 70vw); aspect-ratio: 3.4; border-radius: 999px; overflow: hidden; box-shadow: inset 0 0 0 2px #fff8ea80, inset 0 10px 24px #fff8ea2e, 0 24px 60px #120d1480; }
+.wp-dose > i { position: absolute; inset: 0; background: linear-gradient(#fff, #fff8ea 45%, #e8d3b4); transform: translateX(-100%); transition: transform 260ms ease-out; }
+.wp-dose > span { position: relative; font: 700 min(46px, 8vw)/1 var(--font-title); mix-blend-mode: difference; color: #fff8ea; }
+.concert-curtain.up .wp-dose { animation: wp-swallow 420ms cubic-bezier(.6, 0, .9, .4) forwards; }
+@keyframes wp-swallow { to { transform: scale(.02); } }
+@media (prefers-reduced-motion: reduce) {
+  .wp-pill, .wp-white, .wp-dose > i { transition: none; }
+  .concert-curtain.up .wp-dose { animation: none; }
+}
+
+/* In front of the shade under the controls, which would grey the words. */
+.wp-lyrics { position: absolute; inset: 0; z-index: 1; pointer-events: none; color: #fff8ea; font-family: var(--font-title); transition: opacity 180ms ease; }
+.wp-lyrics.off { opacity: 0; }
+.wp-words {
+  position: absolute;
+  inset: auto 3vw max(12.5vh, 108px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+.wp-verse, .wp-half { position: relative; }
+.wp-shade { position: absolute; inset: 0; color: transparent; text-shadow: 0 0 .3em #1d1029, 0 0 .8em #1d1029, 0 0 .8em #1d1029, 0 .05em 1.8em #1d1029, 0 .05em 1.8em #1d1029; }
+.wp-ink { position: relative; text-shadow: 0 .02em .05em #1d1029; }
+/* A layer per word, or every step of its fade repaints the blurred shadows and drops frames. */
+.wp-words span { display: inline-block; opacity: 0; transform-origin: 50% 70%; will-change: opacity, transform; }
+.wp-verse { font-size: clamp(24px, min(3.25vw, 6.4vh), 90px); font-weight: 700; line-height: 1.14; letter-spacing: -.005em; text-wrap: balance; }
+.wp-data { margin-top: var(--space-3); font: 700 clamp(12px, 1.3vw, 24px)/1.3 var(--font-mono); letter-spacing: .1em; opacity: 0; text-shadow: 0 1px 2px #2a1540, 0 0 5px #2a1540, 0 0 5px #2a1540, 0 0 14px #3a2350; }
+.wp-intro .wp-verse { letter-spacing: .01em; }
+.wp-bridge .wp-verse { font-weight: 500; font-size: clamp(18px, min(2.45vw, 5vh), 60px); letter-spacing: .16em; word-spacing: .1em; text-transform: uppercase; }
+.wp-outro .wp-verse { font: 500 clamp(20px, min(2.6vw, 5vh), 60px)/1.2 var(--font-mono); letter-spacing: 0; }
+
+/* The hook stands in the bottom corners, clear of the headliner and what hangs over her. */
+.wp-hook { inset-inline: 3vw; flex-direction: row; justify-content: space-between; align-items: flex-end; }
+.wp-half { width: 36vw; font-size: min(4.6vw, 9.2vh); font-weight: 700; line-height: .98; letter-spacing: -.01em; text-transform: uppercase; }
+.wp-half:first-child { text-align: left; }
+.wp-half:last-child { text-align: right; }
+.wp-hook.hushed .wp-half { font-size: min(3.4vw, 7vh); }
+.choice .wp-half:first-child { color: #ff5a45; }
+.choice .wp-half:last-child { color: #7cc8f2; }
+@media (max-aspect-ratio: 11/10) {
+  .wp-hook { inset-inline: 6vw; flex-direction: column; align-items: center; }
+  .wp-half { width: auto; font-size: min(9vw, 9vh); }
+  .wp-half:first-child, .wp-half:last-child { text-align: center; }
+  .wp-verse { font-size: clamp(24px, 6vw, 60px); }
+}

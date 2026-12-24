@@ -2,11 +2,17 @@ import { JUKEBOX_TUNES, STREAM, checkStreamUrl, trackTitle, tuneById } from '../
 import { soundCloudUrl } from '../../shared/soundcloud';
 import type { Net } from '../net';
 import { store } from '../state';
-import { blissFeature, type StartBliss } from './bliss';
+import { bliss, blissCard } from './bliss';
+import { openConcert, type Programme, type StartConcert } from './concert';
 import { h, openModal, toast } from './dom';
-export function openJukebox(net: Net, openVolume: () => void, start: StartBliss) {
+import { whitepill, whitepillFeature } from './whitepill';
+export function openJukebox(net: Net, openVolume: () => void, start: StartConcert) {
   const close = h('button.btn.icon.close', { 'aria-label': 'Close' }, '✕');
-  const show = blissFeature(start, () => modal.close());
+  const headline = whitepillFeature({ start: () => stage(whitepill()), tune: (track) => net.send({ t: 'jukebox.play', track }) });
+  const stage = (programme: Programme) => {
+    modal.close();
+    openConcert(programme, headline.soft(), start);
+  };
   const now = h('div.jb-now');
   const list = h('ul.list.boxed.jb-tunes');
   const url = h('input.input', { id: 'jb-stream', type: 'text', placeholder: 'https://… SoundCloud, internet radio, or an .mp3', 'aria-label': 'Stream or audio file link', spellcheck: 'false', autocomplete: 'off' }) as HTMLInputElement;
@@ -19,7 +25,8 @@ export function openJukebox(net: Net, openVolume: () => void, start: StartBliss)
     h(
       'div.body.stack',
       {},
-      show.el,
+      headline.el,
+      blissCard(() => stage(bliss())),
       now,
       h('section.section', {}, h('div.eyebrow', {}, 'Put on a tune'), list),
       h(
@@ -90,6 +97,7 @@ export function openJukebox(net: Net, openVolume: () => void, start: StartBliss)
     if (e.key === 'Enter') play();
   }));
   const unsubscribe = store.on('jukebox', render);
-  const modal = openModal(el, { doing: '🎵 at the jukebox', onClose: () => void (show.dispose(), unsubscribe()) });
+  const modal = openModal(el, { doing: '🎵 at the jukebox', onClose: unsubscribe });
   void (close.addEventListener('click', () => modal.close()), volume.addEventListener('click', () => void (modal.close(), openVolume())), render());
+  headline.focus();
 }

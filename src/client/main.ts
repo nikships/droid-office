@@ -42,7 +42,8 @@ import { watchWelcome } from './ui/welcome';
 import { elevatorPanelOpen } from './ui/elevator';
 import { modelBadge } from './ui/models';
 import { openJukebox } from './ui/jukebox';
-import type { prepareShow } from './world/bliss/show';
+import type { Backstage, ConcertId, Live } from './ui/concert';
+import { leavePill } from './world/whitepill/pill/keepsake';
 import { trackTitle } from '../shared/jukebox';
 import { preparePicking } from './world/picking';
 import { warmOfficeShaders } from './shader-warmup';
@@ -139,11 +140,11 @@ sound.setVolume(settings.volume, settings.muted);
 sound.setAlertsMuted(settings.alertsMuted);
 sound.setMusicVolume(settings.music, settings.musicMuted);
 sound.onMusicError = (text) => toast(text, 'warn');
-let concert: Awaited<ReturnType<typeof prepareShow>> | undefined;
+let concert: { title: string; draw(): void; moving(): boolean } | undefined;
 function syncJukebox() {
   const j = store.jukebox;
   sound.setJukebox(j.on ? { track: j.track, url: j.url, startedAt: j.startedAt, since: j.since } : null);
-  office.jukebox.show(j.on || !!concert, concert ? 'BLISS (WINDOWS XP)' : trackTitle(j));
+  office.jukebox.show(j.on || !!concert, concert?.title ?? trackTitle(j));
 }
 store.on('jukebox', syncJukebox);
 const notifier = new DesktopNotifier(
@@ -383,34 +384,51 @@ function openWorkerTerminal(id: string) {
   workers.openWorkerTerminal(id);
 }
 function showJukebox() {
-  openJukebox(
-    net,
-    () => showSettings('sound'),
-    async (audio, soft, signal) => {
-      const { prepareShow } = await import('./world/bliss/show');
-      signal.throwIfAborted();
-      const show = await prepareShow(
-        { renderer, remaster, scene, sky, camera },
-        audio,
-        soft,
-        Array.from(store.workers.values(), (worker) => worker.color),
-      );
-      // An exit during shader warmup leaves only the unmounted stage to release.
-      if (signal.aborted) return show.dispose;
-      concert = show;
-      sound.setConcert(audio);
+  openJukebox(net, () => showSettings('sound'), startConcert);
+}
+async function buildConcert(id: ConcertId, { audio, soft, signal, progress }: Backstage) {
+  const workers = Array.from(store.workers.values(), ({ name, color }) => ({ name, color }));
+  if (id === 'bliss') {
+    const { prepareShow } = await import('./world/bliss/show');
+    signal.throwIfAborted();
+    const show = await prepareShow(
+      { renderer, remaster, scene, sky, camera },
+      audio,
+      soft,
+      workers.map((worker) => worker.color),
+    );
+    return { title: 'BLISS (WINDOWS XP)', show, ended: undefined, stage: {} };
+  }
+  const [{ prepareShow, RUNNING_ORDER }, { TITLE, timeOfBar }] = await Promise.all([import('./world/whitepill/show'), import('./world/whitepill/score')]);
+  signal.throwIfAborted();
+  const show = await prepareShow({ renderer, remaster, office: { scene, sky }, camera, workers }, audio, { soft, signal, onProgress: progress });
+  return { title: TITLE, show, ended: () => leavePill(office.jukebox.group), stage: { viewer: show.viewer, acts: RUNNING_ORDER.map((slot) => ({ title: slot.title, at: Math.max(0, timeOfBar(slot.from)) })) } };
+}
+async function startConcert(id: ConcertId, backstage: Backstage): Promise<Live> {
+  const { audio, signal, frame, moving } = backstage;
+  const { title, show, ended, stage } = await buildConcert(id, backstage);
+  // An exit during shader warmup leaves only the unmounted stage to release.
+  if (signal.aborted) show.dispose();
+  signal.throwIfAborted();
+  const draw = () => void (show.draw(), frame());
+  const playing = { title, draw, moving };
+  concert = playing;
+  sound.setConcert(audio);
+  syncJukebox();
+  renderWake();
+  return {
+    ...stage,
+    ended,
+    wake: renderWake,
+    stop() {
+      show.dispose();
+      if (concert !== playing) return;
+      concert = undefined;
+      sound.setConcert(null);
       syncJukebox();
       renderWake();
-      return () => {
-        show.dispose();
-        if (concert !== show) return;
-        concert = undefined;
-        sound.setConcert(null);
-        syncJukebox();
-        renderWake();
-      };
     },
-  );
+  };
 }
 const DESK_KEYS = { KeyE: 'E', KeyP: 'P', KeyR: 'R', KeyX: 'X', KeyB: 'B', KeyC: 'C', KeyO: 'O' } as const;
 // These two shortcuts stop immediate propagation before the optional capture listener.
@@ -586,7 +604,7 @@ function getSceneMotion(now: number, lookedUntil: number): SceneMotion {
     (readingNow() && !reduceMotion.matches && !lightboxOpen()) ||
     now < lookedUntil;
   return {
-    player: playerBusy || !!(concert && !concert.audio.paused),
+    player: playerBusy || !!concert?.moving(),
     worker: workerMoving(),
     confetti: confetti.count > 0,
     gong: gongRinging(now, world.gongStruckAt),
