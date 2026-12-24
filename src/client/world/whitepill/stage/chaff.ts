@@ -51,8 +51,9 @@ void main() {
   vec3 across = normalize(cross(along, vec3(sin(a), 0.3, cos(a))));
   vec3 at = onLand(vec3(p.x, y, p.y));
   float far = distance(at, cameraPosition);
-  float size = max(1.0, far * 0.03) * smoothstep(1.9, 1.3, age);
-  at += (across * position.x * mix(0.022, 0.07, dust) + along * position.y * mix(0.2, 0.09, dust)) * size;
+  // None right in front of the eye, where a straw would be a plank.
+  float size = max(1.0, far * 0.03) * smoothstep(1.9, 1.3, age) * smoothstep(0.9, 3.0, far);
+  at += (across * position.x * mix(0.022, 0.07, dust) + along * position.y * mix(0.15, 0.08, dust)) * size;
   float shine = pow(abs(across.y), 3.0);
   vTone = mix(vec3(0.95, 0.62, 0.2), vec3(1.0, 0.85, 0.5), aDice.z) * (0.18 + 0.75 * uDay) + vec3(1.0, 0.85, 0.5) * shine * (0.2 + uDay);
   gl_Position = gone ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(at, 1.0);

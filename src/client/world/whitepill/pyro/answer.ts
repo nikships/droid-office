@@ -14,7 +14,7 @@ export type Answer = {
   spot: THREE.Vector3;
 };
 
-const FAR = 62;
+const FAR = 72;
 
 /** The owner plays the rig: where they throw is where it fires. */
 export function answers({ deeds, size }: Owner, cue: Cue, venue: Venue): Answer[] {
@@ -25,7 +25,7 @@ export function answers({ deeds, size }: Owner, cue: Cue, venue: Venue): Answer[
     at.multiplyScalar(size);
     const spot = velocity.clone().normalize();
     // Over the heads of whoever is out there, however flat it was thrown.
-    spot.y = Math.max(spot.y, 0) + 0.62;
+    spot.y = Math.max(spot.y, 0) + 0.4;
     spot.normalize().multiplyScalar(FAR).add(at);
     return { id, at, beat: Math.round(beatAt(burst)), spot };
   });

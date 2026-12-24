@@ -16,23 +16,27 @@ import { laundry } from '../stage/laundry';
 import { buildOverhead } from '../stage/overhead';
 import { perform, type Routine } from '../stage/routine';
 
-/** Four storeys tall. */
-const GIANT = 30 / 1.8;
+/** Fifteen storeys tall over the field, and nearer to four once it has come down to them. */
+const GIANT = 46 / 1.8;
+const NEAR = 32 / 1.8;
+/** How far it goes up with the field, so that whoever is on top still has all of it over them. */
+const MOUND = 15;
 /** Metres in front of the owner that it kneels down. Its face ends up over halfway to them. */
-const KNEEL = 18;
+const KNEEL = 19;
 /** The middle of its open palm once it kneels, at scale 1. */
 const PALM = new THREE.Vector3(-0.16, 0.37, 0.85);
 /** Beats before the last bar line that the white pill starts to open, and beats after it that they are through. */
 const DOOR = { lead: 4, tail: 1 };
-const CAPSULE = 8.4;
+const CAPSULE = 6.4;
+const CAPSULES = 33;
 /** Bare ground round the headliner, where the crowd puts people down. */
 const CLEAR = 19;
 
 /** Metres a second the kick runs through the field, and metres from its crest to level ground. */
-const SPEED = 50;
+const SPEED = 40;
 const WIDTH = 12;
 /** Metres the first beat of a bar lifts the field. */
-const TALL = 1.8;
+const TALL = 2.3;
 const FIRST = 4 * (39 - 1);
 const LAST = 4 * (50 - 1);
 
@@ -86,7 +90,9 @@ const ROUTINE: Routine = [
 /** How far the field has stood up into its curve, 0 to 1: a third on each word, and down again for the white pill. */
 function risen(time: number, soft: boolean) {
   const up = soft ? ramp(time, T.most, T.outcome + 2) : (ramp(time, T.most - 0.1, T.most + 0.7) + ramp(time, T.likely - 0.1, T.likely + 0.7) + ramp(time, T.outcome - 0.1, T.outcome + 0.8)) / 3;
-  return up * (1 - ramp(time, T.im - 0.6, T.white + 1.1));
+  // Down at a steady walk of a speed, not in a rush, or the view would drop faster than the feet can follow.
+  const k = clamp01((time - T.blue + 0.4) / (T.white + 1.7 - T.blue + 0.4));
+  return up * (1 - (k + 0.35 * k * (1 - k) * (2 * k - 1)));
 }
 
 /** The kick, running out through the field from the headliner's foot, and the blocks the curve is made of. */
@@ -100,7 +106,7 @@ export function buildHeave(soft: boolean): (cue: Cue) => Heave & { blocks: NonNu
       const beat = now - i;
       const began = timeOfBeat(beat);
       ring.radius = SPEED * (cue.time - began);
-      const size = (beat % 4 === 0 ? TALL : 0.7) * (soft ? 0.25 : 1) * mix(1, 0.3, ramp(began, T.im - 1, T.im));
+      const size = (beat % 4 === 0 ? TALL : 0.65) * (soft ? 0.25 : 1) * mix(1, 0.3, ramp(began, T.im - 1, T.im));
       ring.height = beat < FIRST || beat >= LAST ? 0 : size * ramp(ring.radius, 4, 24) * (1 - ramp(ring.radius, 120, 185));
     });
     const rise = risen(cue.time, soft);
@@ -130,13 +136,13 @@ export const chorus1: MakeAct = (kit) => {
     [blue, 1],
   ] as const) {
     pill.group.scale.setScalar(CAPSULE);
-    pill.group.position.set(side * 34, 0, -12);
+    pill.group.position.set(side * CAPSULES, 0, -12);
     pill.group.rotation.order = 'YXZ';
   }
   const colors = host.workers.length ? host.workers.map((w) => w.color) : [PALETTE.poppy, PALETTE.sky, PALETTE.wheat, PALETTE.mint];
   const line = laundry(colors, 60, 11.5, 4, 5);
-  line.group.position.set(0, 46, -8);
-  const board = endingBoard(52);
+  line.group.position.set(0, 53, -8);
+  const board = endingBoard(84);
   const blocks = buildBlocks(FIELD);
   const chaff = buildChaff(SPEED, TALL, soft);
   const overhead = buildOverhead(9000, colors);
@@ -155,10 +161,11 @@ export const chorus1: MakeAct = (kit) => {
   const grade = look({ bloom: 0.55, bloomThreshold: 1.05, vignette: 0.32 });
   const gaze = new THREE.Vector3();
   const middle = new THREE.Vector3();
+  const sight = new THREE.Vector3();
   const clear = [
     { x: 0, z: 0, radius: CLEAR - 1 },
-    { x: -34, z: -12, radius: 11 },
-    { x: 34, z: -12, radius: 11 },
+    { x: -CAPSULES, z: -12, radius: 9 },
+    { x: CAPSULES, z: -12, radius: 9 },
   ];
 
   const heaveOf = buildHeave(soft);
@@ -166,8 +173,8 @@ export const chorus1: MakeAct = (kit) => {
   let grounded = true;
   let held = 1;
   const drift = new THREE.Vector3();
-  const feet: Solid = { x: 0, z: 0, radius: 6, top: 30 };
-  const pillars: Solid[] = [-34, 34].map((x) => ({ x, z: -12, radius: CAPSULE, top: 50 }));
+  const feet: Solid = { x: 0, z: 0, radius: 8, top: 46 };
+  const pillars: Solid[] = [-CAPSULES, CAPSULES].map((x) => ({ x, z: -12, radius: CAPSULE, top: 6 * CAPSULE }));
   const standing = [...pillars, feet];
   const venue: Venue = {
     // Hands only hold somebody who came down on them. Whoever is walking has the crowd step aside.
@@ -190,12 +197,19 @@ export const chorus1: MakeAct = (kit) => {
   };
 
   const door = { at: new THREE.Vector3(), normal: new THREE.Vector3(), open: 0, size: 0 };
+  /** On its shoulders and along its back, at scale 1. */
+  const seats = [
+    [-0.21, 0.72, 0.33],
+    [0.21, 0.72, 0.33],
+    [-0.09, 0.75, 0.2],
+    [0.1, 0.75, 0.18],
+  ].map(([x, y, z]) => ({ on: new THREE.Vector3(x, y, z), at: new THREE.Vector3(), yaw: 0, settled: 0, size: 1.5, pose: 'stand' as const }));
   /** It comes down on one knee in front of them, wherever in the field they are. */
   function knelt({ time }: Cue, { at }: Owner) {
     const down = ramp(time, T.im - 0.3, T.white + 0.9);
     const away = Math.max(0.01, Math.hypot(at.x, at.z));
     const stride = ((away - KNEEL) * down) / away;
-    return { x: at.x * stride, y: Math.max(0, at.y - 1) * down, z: at.z * stride, yaw: Math.atan2(at.x, at.z) * down };
+    return { x: at.x * stride, y: mix(risen(time, soft) * MOUND, Math.max(0, at.y - 1), down), z: at.z * stride, yaw: Math.atan2(at.x, at.z) * down, scale: mix(GIANT, NEAR, down) };
   }
   /** The white pill grows out of the open hand, comes to them and parts in the middle, and there is somewhere else inside. */
   function offer(cue: Cue, owner: Owner) {
@@ -206,13 +220,15 @@ export const chorus1: MakeAct = (kit) => {
     const born = pop(clamp01((time - T.pill + 0.12) / 0.6));
     const come = ramp(beat, LAST - DOOR.lead + 0.5, LAST + DOOR.tail);
     door.size = born * mix(0.5, 1.5, ramp(come, 0, 0.6));
-    door.open = ramp(beat, LAST - DOOR.lead, LAST - 1);
-    at.copy(PALM).multiplyScalar(GIANT).applyAxisAngle(UP, yaw);
+    door.open = ramp(beat, LAST - DOOR.lead, LAST - 1.4);
+    at.copy(PALM).multiplyScalar(NEAR).applyAxisAngle(UP, yaw);
     at.x += x;
     at.y += y + 3 * door.size + 0.2;
     at.z += z;
     normal.set(eye.x - at.x, 0, eye.z - at.z).normalize();
-    at.lerp(gaze.copy(eye).addScaledVector(normal, 2), come);
+    // Down to their eyes first, or all they would see is its underside.
+    at.y = mix(at.y, eye.y, ramp(come, 0, 0.5));
+    at.lerp(gaze.copy(eye).addScaledVector(normal, 2).setY(at.y), come);
     const { group, cap } = white;
     group.visible = born > 0.001;
     group.scale.setScalar(Math.max(0.001, door.size));
@@ -248,7 +264,7 @@ export const chorus1: MakeAct = (kit) => {
     // The board stands up out of the wheat on "wake up" and bows out before the money.
     const stand = pop(clamp01((time - T.wake + 0.35) / 0.9)) * (1 - ramp(time, timeOfBar(43), timeOfBar(43.02)));
     board.group.visible = stand > 0.001;
-    board.group.position.set(0, mix(-20, 47, stand), -24);
+    board.group.position.set(0, mix(-30, 64, stand), -34);
     board.update(thud(clamp01((time - T.dropped + 0.42) / 0.42) + Math.max(0, time - T.dropped) * 1.4));
 
     income.update(time, T.universal - 0.3, T.most, ramp(time, T.universal, T.income) * 0.6 + 0.4);
@@ -258,7 +274,7 @@ export const chorus1: MakeAct = (kit) => {
       const hit = envelope(time, word - 0.12, word + 0.5, T.white, T.white + 0.6);
       pill.cap.position.y = 2.75 + 0.9 * pop(clamp01((time - word + 0.1) / 0.5)) * hit;
       // They lean right over the crowd to be chosen, towards whoever has to choose.
-      const towards = Math.atan2(owner.at.x - side * 34, owner.at.z + 12);
+      const towards = Math.atan2(owner.at.x - side * CAPSULES, owner.at.z + 12);
       const idly = side * 0.5 + (soft ? 0 : 0.25 * Math.sin(cue.beat * Math.PI * 0.25));
       pill.group.rotation.set(0.5 * hit + (soft ? 0 : 0.03 * cue.kick * hit), mix(idly, towards, hit), side * -0.05 * (1 - hit));
       pill.glow.color.set(side < 0 ? '#ff5a3c' : '#4aa8ff').multiplyScalar(0.8 + 2.4 * hit + cue.kick * hit);
@@ -267,11 +283,11 @@ export const chorus1: MakeAct = (kit) => {
     twist(red, T.red, -1);
     twist(blue, T.blue, 1);
 
-    const { x, y, z, yaw } = knelt(cue, owner);
-    giant.scale.setScalar(GIANT);
-    giant.position.set(x, y + mix(-34, 0, pop(clamp01((time - T.start + 0.3) / 1.6))), z);
+    const { x, y, z, yaw, scale } = knelt(cue, owner);
+    giant.scale.setScalar(scale);
+    giant.position.set(x, y + mix(-50, 0, pop(clamp01((time - T.start + 0.3) / 1.6))), z);
     giant.rotation.set(0, yaw, 0);
-    if (time > T.red - 0.2 && time < T.im) gaze.set(time < T.blue - 0.1 ? -34 : 34, 34, 0);
+    if (time > T.red - 0.2 && time < T.im) gaze.set(time < T.blue - 0.1 ? -CAPSULES : CAPSULES, 30, 0);
     else gaze.copy(owner.eye);
     kit.performer.update(cue, { ...perform(ROUTINE, time), gaze });
     giant.updateMatrixWorld();
@@ -285,6 +301,8 @@ export const chorus1: MakeAct = (kit) => {
       center: middle,
       clear: CLEAR,
       owner,
+      // Whoever is right in front of them leaves a gap to see it through.
+      lane: { to: sight.set(giant.position.x, 0, giant.position.z).sub(owner.at).setY(0).normalize().multiplyScalar(11).add(owner.at), radius: 0.8, wide: 0, level: true },
       // They crouch as the kick reaches them and leave the ground on its crest.
       surge: { delay: 1 / (SPEED * (timeOfBeat(FIRST + 1) - T.start)), lead: 0.3 },
     });
@@ -312,7 +330,7 @@ export const chorus1: MakeAct = (kit) => {
     spawn: () => ({ at: new THREE.Vector3(0, 0, 46), yaw: 0 }),
     // Out of the balloon and down onto the crowd, as the first kick sets off towards them.
     arrive: () => ({ at: new THREE.Vector3(0, 14, 46), yaw: 0 }),
-    focus: ({ time }, out) => (time < T.im ? out.set(0, 24, 0) : out.copy(kit.performer.pill)),
+    focus: (cue, out) => (cue.time < T.pill ? out.set(0, 27 + 1.3 * MOUND * risen(cue.time, soft), 0) : out.copy(door.at)),
     venue(cue, owner) {
       land = heaveOf(cue);
       grounded = owner.grounded;
@@ -348,6 +366,19 @@ export const chorus1: MakeAct = (kit) => {
       const away = Math.hypot(at.x, at.z);
       const wave = land.rings.find(({ radius, height }) => height > 0.4 && Math.abs((away - radius) / SPEED - 0.04) < 0.16);
       if (wave) body.launch(velocity.x, wave.height > 1 ? 17 : 12, velocity.z);
+    },
+    // For the white pill their friends have the best seats in the house.
+    squad(cue, owner) {
+      const settled = ramp(cue.time, T.im + 0.2, T.white + 0.9);
+      if (settled <= 0) return null;
+      const { x, y, z, yaw, scale } = knelt(cue, owner);
+      return seats.map((seat) => {
+        seat.at.copy(seat.on).multiplyScalar(scale).applyAxisAngle(UP, yaw);
+        seat.at.x += x;
+        seat.at.y += y;
+        seat.at.z += z;
+        return Object.assign(seat, { yaw: yaw + Math.PI, settled });
+      });
     },
     prompt(cue, owner) {
       if (owner.deeds.last('jump')) return null;
