@@ -20,7 +20,7 @@ const { cueAt, timeOfBar } = await import('../src/client/world/whitepill/score.j
 const rail = await import('../src/client/world/whitepill/timeline/rail.js');
 const { Deeds } = await import('../src/client/world/concert/owner.js');
 
-const MOVES = ['idle', 'groove', 'point', 'spin', 'jump', 'float', 'present', 'reach', 'sleep', 'walk', 'kneel', 'crouch'] as const;
+const MOVES = ['idle', 'groove', 'point', 'spin', 'jump', 'float', 'present', 'reach', 'sleep', 'walk', 'kneel', 'crouch', 'stomp', 'conduct', 'hoist'] as const;
 type Pose = ReturnType<typeof poseAt>;
 const LIMBS = [
   ['left', 'upper'],

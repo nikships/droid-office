@@ -2,22 +2,24 @@ import * as THREE from 'three';
 import type { Pose, Troupe } from '../../whitepill/monuments/troupe';
 import { type Cue, sung, timeOfBar } from '../score';
 import { B, LAND } from './fall';
+import { INDOORS_GLSL, type Indoors, indoorUniforms, setIndoors } from '../hill/light';
 import { Fitout, furniture, roomPaint } from './fitout';
+import { AIR } from './material';
 import { buildPanes, type PaneLight } from './index';
 import { lettering } from './rooms';
 import { TRIM } from './shape';
 
 /** The last window there is, as big as the sky, and how far from where the owner lands it stands. */
-export const LAST = { width: 92, height: 56, away: 31, unit: 2.4 } as const;
+export const LAST = { width: 62, height: 34, away: 38, unit: 2.7 } as const;
 /** It takes three hops on its title bar to loosen it. The fourth, on the word, sends it home. */
 export const HOPS = [timeOfBar(25), timeOfBar(25.25), timeOfBar(25.5)] as const;
-const LOOSER = [0.13, 0.14, 0.15] as const;
+const LOOSER = [0.16, 0.17, 0.18] as const;
 export const SHUT = sung('Close all your windows', 'windows', 1);
 /** How much each pull of the owner's brings it down, and when it is too late for one. */
 const PULL = 0.032;
 const DROP = 0.17;
-/** The meeting in it is held by people ten times the size of anybody. */
-const GIANT = 10;
+/** The meeting in it is held by people this many times the size of anybody. */
+const GIANT = 6.2;
 const CHAIRS = 4;
 export const SITTERS = CHAIRS * 2 + 1;
 
@@ -101,13 +103,13 @@ export async function buildLast(foot: THREE.Vector3, light: PaneLight, troupe: T
     fit.box([0.05, 2.3, 1.5], [side * (size.width / 2 - 0.04), 2.2, -1.05], { color: '#eaf3ff', glow: 0.55 }, 0.02);
     for (let i = 0; i < 15; i++) fit.box([0.09, 0.012, 1.56], [side * (size.width / 2 - 0.1), 1.12 + i * 0.155, -1.05], { color: '#ffffff', gloss: 0.4 }, 0.004, [0, 0, side * 0.6]);
   }
-  for (const x of [-3.1, -1.05, 1.05, 3.1]) for (let i = 0; i < 3; i++) fit.box([1.05, 0.06, 1.5], [x, size.height - 0.02, -1.4 - i * 2.35], { color: '#fbfdff', glow: 2.1 }, 0.02);
+  for (const x of [-3.15, -1.05, 1.05, 3.15]) for (let i = 0; i < 3; i++) fit.box([1.05, 0.06, 1.5], [x, size.height - 0.02, -1.4 - i * 2.35], { color: '#fbfdff', glow: 1.35 }, 0.02);
   const long = 1.42;
   const middle = -3.7;
   fit.prop('conference-table', [0, 0, middle], Math.PI / 2, long, 0.8);
   // One long lamp over the table.
   fit.box([0.2, 0.07, 4.4], [0, 3.25, middle], { color: '#fffaf0', glow: 2.8 }, 0.03);
-  for (const dz of [-1.7, 1.7]) fit.box([0.012, 1.7, 0.012], [0, 4.1, middle + dz], { color: '#20304e' }, 0.004);
+  for (const dz of [-1.7, 1.7]) fit.box([0.012, size.height - 3.25, 0.012], [0, (size.height + 3.25) / 2, middle + dz], { color: '#20304e' }, 0.004);
   const seats: { x: number; z: number; turn: number }[] = [];
   for (let i = 0; i < CHAIRS; i++) for (const side of [-1, 1]) seats.push({ x: side * 1.36, z: middle + (i - (CHAIRS - 1) / 2) * 1.22, turn: -side * (Math.PI / 2) });
   seats.push({ x: 0, z: middle - 3.25, turn: 0 });
@@ -147,7 +149,56 @@ export async function buildLast(foot: THREE.Vector3, light: PaneLight, troupe: T
   const seal = new THREE.Mesh(new THREE.PlaneGeometry(size.width, size.height).translate(0, size.height / 2, 0), new THREE.MeshBasicMaterial({ colorWrite: false }));
   inside.renderOrder = screen.renderOrder = -30;
   seal.renderOrder = -28;
-  room.add(inside, screen, seal);
+  // What the glass gives back: the ground it stands on, the windows still standing there, and two bars of sheen.
+  const given = {
+    ...indoorUniforms(),
+    ...Object.fromEntries((['sun', 'sunColor', 'zenith', 'ground', 'haze', 'hazeSun'] as const).map((key) => [key, { value: light[key] }])),
+    /** Where the grass has got to: x, z and how far round. */
+    green: { value: new THREE.Vector3(0, 0, -1) },
+    lit: { value: 1 },
+    whole: { value: new THREE.Vector2(size.width * GIANT, size.height * GIANT) },
+  };
+  const glass = new THREE.Mesh(
+    seal.geometry,
+    new THREE.ShaderMaterial({
+      uniforms: given,
+      blending: THREE.AdditiveBlending,
+      depthTest: false,
+      depthWrite: false,
+      vertexShader: 'varying vec3 vWorld; varying vec2 vAt; void main() { vAt = uv; vec4 w = modelMatrix * vec4(position, 1.0); vWorld = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+      fragmentShader: /* glsl */ `
+varying vec3 vWorld;
+varying vec2 vAt;
+uniform vec3 sun, sunColor, zenith, ground, haze, green;
+uniform float hazeSun, lit;
+uniform vec2 whole;
+${AIR}
+${INDOORS_GLSL}
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
+void main() {
+  vec3 v = normalize(vWorld - cameraPosition), r = vec3(v.xy, -v.z);
+  vec3 c = air(r) * 0.8;
+  if (r.y < -0.002) {
+    vec3 p = vWorld + r * ((vWorld.y - ${(foot.y + 0.3).toFixed(2)}) / -r.y);
+    float grown = smoothstep(1.0, -1.0, distance(p.xz, green.xy) - green.z), lump = noise(p.xz * 0.9) * 0.6 + noise(p.xz * 3.1) * 0.4;
+    vec3 g = mix(vec3(0.34, 0.24, 0.16), vec3(0.20, 0.46, 0.05), grown) * (0.45 + 1.1 * lump);
+    c = mix(haze, indoors(g, p) * 1.5, exp(-0.014 * distance(p, vWorld)));
+  }
+  // The others, standing about behind whoever is looking.
+  float round_ = atan(r.x, r.z) * 9.0, cell = floor(round_), dice = hash(vec2(cell, 3.0));
+  vec2 q = vec2(abs(fract(round_) - 0.5) * 2.0, (r.y + 0.03) / (0.05 + 0.09 * dice));
+  float pane_ = step(q.x, 0.55 + 0.4 * hash(vec2(cell, 8.0))) * step(0.0, q.y) * step(q.y, 1.0) * step(dice, lit);
+  c = mix(c, mix(vec3(0.25, 0.55, 1.2), vec3(1.2, 1.0, 0.7), hash(vec2(cell, 5.0))) * (q.y > 0.84 ? vec3(0.1, 0.4, 1.4) : vec3(0.75)), pane_);
+  float slant = (vAt.x * whole.x + vAt.y * whole.y * 0.7) / whole.y - v.x * 0.9;
+  float sheen = smoothstep(0.62, 0.66, slant) * smoothstep(1.02, 0.98, slant) + 0.6 * smoothstep(1.10, 1.12, slant) * smoothstep(1.24, 1.22, slant);
+  float rim = pow(1.0 - abs(v.z), 3.0);
+  gl_FragColor = vec4(c * (0.17 + 0.75 * rim) + vec3(0.55, 0.78, 1.0) * sheen * (0.05 + 0.10 * vAt.y), 1.0);
+}`,
+    }),
+  );
+  glass.renderOrder = -28.2;
+  room.add(inside, screen, glass, seal);
   group.add(room, frame.mesh);
 
   const local = new THREE.Vector3();
@@ -157,7 +208,13 @@ export async function buildLast(foot: THREE.Vector3, light: PaneLight, troupe: T
     top: (time: number, pulls: readonly number[]) => low + tall(shutter(time, pulls).down),
     z,
     low,
-    update(cue: Cue, eye: THREE.Vector3, pulls: readonly number[]) {
+    /** How high the opening is now: what light still comes out from under the bar. */
+    opening(time: number, pulls: readonly number[]) {
+      const { down, snapped } = shutter(time, pulls);
+      return snapped > 0 || down > 0.985 ? 0 : open(down) + TRIM.border * LAST.unit;
+    },
+    /** `lit` is the share of the other windows still standing. */
+    update(cue: Cue, eye: THREE.Vector3, pulls: readonly number[], indoors: Indoors, green: { at: THREE.Vector3; radius: number } | undefined, lit: number) {
       const { time } = cue;
       group.visible = time > B(4) && time < SHUT + 0.5;
       if (!group.visible) return;
@@ -170,6 +227,9 @@ export async function buildLast(foot: THREE.Vector3, light: PaneLight, troupe: T
       room.visible = down < 0.985;
       room.scale.set(GIANT, GIANT * squash, GIANT);
       if (!room.visible || time < B(5) + 0.4) return;
+      setIndoors(given, indoors);
+      given.green.value.set(green?.at.x ?? 0, green?.at.z ?? 0, green?.radius ?? -1);
+      given.lit.value = lit;
       room.updateMatrixWorld();
       room.worldToLocal(local.copy(eye));
       const seen = smoothstep(time, LAND + 0.35, LAND + 0.95);
@@ -211,7 +271,7 @@ export async function buildLast(foot: THREE.Vector3, light: PaneLight, troupe: T
     },
     dispose() {
       frame.dispose();
-      for (const mesh of [inside, screen, seal]) {
+      for (const mesh of [inside, screen, glass, seal]) {
         mesh.geometry.dispose();
         (mesh.material as THREE.Material).dispose();
       }

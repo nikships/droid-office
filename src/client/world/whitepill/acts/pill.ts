@@ -117,6 +117,7 @@ export const pill: MakeAct = (kit) => {
     spawn: () => ({ at: IN.clone(), yaw: 0 }),
     arrive: () => ({ at: IN.clone() }),
     focus: ({ time }, out) => (time < T.start + 1.6 ? out.copy(ASLEEP) : out.set(0, time < T.glass ? 0 : 10, 0)),
+    wide: ({ time }) => (time < T.glass ? 5 : 16),
     venue(cue, owner) {
       // Everything here falls very slowly towards the middle, until the pill there breathes out and lets them see who is behind it.
       const out = ramp(cue.time, T.glass, T.clear + 0.3);

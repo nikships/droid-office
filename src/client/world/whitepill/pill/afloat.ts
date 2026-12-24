@@ -217,6 +217,8 @@ export function buildAfloat(from: THREE.Vector3, to: THREE.Vector3, clear: THREE
             }
           }
         } else parted(at, by, 1.5 + radius);
+        // The big ones draw back as the walls turn to glass, for there is somebody out there to see.
+        parted(at, by, night * (1.5 + 7 * radius));
         q.setFromAxisAngle(size.set(seed - 0.5, 0.6, 0.4).normalize(), time * 0.3 + (hit ? carried(5, time - hit.time) : 0));
         mesh.setMatrixAt(i, m.compose(at, q, size.setScalar(left)));
         how.setXYZW(i, shaken, 0, seed, 0);

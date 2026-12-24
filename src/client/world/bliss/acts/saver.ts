@@ -20,6 +20,8 @@ import { holes, lift, sprouts } from '../saver/sprout';
 import { stairs } from '../saver/stairs';
 import { SATIN, track } from '../saver/track';
 import { REACH, tunnel, type Sweet } from '../saver/tunnel';
+import { ENTRY } from '../pinball/library';
+import { STEP_IN } from '../pinball/ride';
 import { BEAT, buildWay, TURNS } from '../saver/way';
 import { barAt, ramp, timeOfBar, timeOfBeat, type Cue } from '../score';
 
@@ -175,6 +177,7 @@ export const saver: MakeAct = (kit) => {
       const told = path.play(beat, cue.time, dt, owner, startOf);
       if (told) host.sound(...HEARD[told]);
       if (told === 'tight') owner.body.shake(0.5);
+      if (beat >= TURNS.tight && !owner.deeds.last('knot')) owner.deeds.note('knot', cue.time, way.at(TURNS.through, near).add(shift));
       if (beat >= 0 && beat - dt / BEAT < 0) {
         host.sound('thud', 1);
         owner.body.shake(0.6);
@@ -215,6 +218,20 @@ export const saver: MakeAct = (kit) => {
       if (beat < TURNS.swallowed) return 'fly';
       if (beat < TURNS.lands) return 'fall';
       return beat < TURNS.edge || (beat > TURNS.stairs && beat < TURNS.caught) ? 'free' : 'fly';
+    },
+    /** The bow was tied round a parcel. What is inside is quiet, and lit by one window. */
+    gate(cue, owner, _progress, gate) {
+      const knot = owner.deeds.last('knot');
+      if (!knot) return;
+      const beat = beatOf(cue.time);
+      const open = ramp(beat, TURNS.undone, TURNS.undone + 0.9) * (1 - ramp(beat, TURNS.through + 0.15, TURNS.through + 0.7));
+      gate.normal.set(0, 0, 1);
+      gate.half.set(ENTRY.half * open, ENTRY.high * (0.15 + 0.85 * open) * Math.min(1, 8 * open));
+      gate.at.copy(knot.at);
+      gate.at.y += gate.half.y;
+      gate.at.z += ENTRY.away + STEP_IN.at.z;
+      gate.glow.setRGB(3, 2.1, 0.9);
+      gate.width = 0.5;
     },
     update(cue: Cue, owner) {
       settle(owner, cue.time);

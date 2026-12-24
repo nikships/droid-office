@@ -24,6 +24,53 @@ const hours = HOURS.map((hour) => ({ ...hour, tones: Object.fromEntries(TONES.ma
 
 export const MAX_TOUCHES = 8;
 export const MAX_SPROUTS = 16;
+/** Light from one great window instead of the sky: what a place on the hill looks like while it is still shut in. */
+export type Indoors = {
+  /** How much of the daylight is taken away, 0 to 1. */
+  dark: number;
+  /** The middle of the window's foot. It faces +z. */
+  at: THREE.Vector3;
+  /** Half its width, and how high its opening is now: whatever is above that throws its shadow over the ground. */
+  half: number;
+  high: number;
+  color: THREE.Color;
+  /** One lamp from straight above. */
+  spot?: { at: THREE.Vector3; radius: number; color: THREE.Color };
+};
+export const indoorUniforms = () => ({
+  pane: { value: new THREE.Vector4(0, 0, 1, 0) },
+  paneLight: { value: new THREE.Vector4() },
+  spotAt: { value: new THREE.Vector3(0, 0, 1) },
+  spotLight: { value: new THREE.Color(0, 0, 0) },
+});
+export function setIndoors(u: ReturnType<typeof indoorUniforms>, indoors?: Indoors) {
+  u.paneLight.value.w = indoors?.dark ?? 0;
+  if (!indoors) return;
+  const { at, half, high, color, spot, dark } = indoors;
+  u.pane.value.set(at.x, at.z, half, high);
+  u.paneLight.value.set(color.r, color.g, color.b, dark);
+  if (spot) u.spotAt.value.set(spot.at.x, spot.at.z, spot.radius);
+  u.spotLight.value.set(0, 0, 0);
+  if (spot) u.spotLight.value.copy(spot.color);
+}
+/** `vec3 indoors(vec3 c, vec3 world)`: something lit by the noon sun, as it looks in there. */
+export const INDOORS_GLSL = /* glsl */ `
+/** x, z, half width and height; its light and how dark it is without; a lamp overhead. */
+uniform vec4 pane, paneLight;
+uniform vec3 spotAt, spotLight;
+vec3 indoors(vec3 c, vec3 world) {
+  if (paneLight.w <= 0.0) return c;
+  vec2 to = world.xz - pane.xy;
+  float d = max(to.y, 0.1);
+  // All of the opening glows, and one lamp far back in the room draws the edge of the bar on the ground.
+  float wide = (atan((pane.z - to.x) / d) + atan((pane.z + to.x) / d)) / 3.1416;
+  float glow = (1.0 - d / sqrt(d * d + pane.w * pane.w)) * wide;
+  float into = 26.0 / (d + 26.0), soft = 0.25 + 0.035 * d;
+  float beam = smoothstep(soft, -soft, 46.0 * (1.0 - into) - pane.w) * smoothstep(soft, -soft, abs(to.x) * into - pane.z) * (0.35 + 0.65 * into);
+  vec3 light = vec3(0.045, 0.085, 0.20) + paneLight.rgb * (glow * 0.62 + beam * 0.62);
+  light += spotLight * smoothstep(1.0, 0.35, distance(world.xz, spotAt.xy) / spotAt.z);
+  return c * mix(vec3(1.0), light, paneLight.w);
+}`;
 export type LightUniforms = ReturnType<typeof lightUniforms>;
 export function lightUniforms(noise: THREE.Texture, height: THREE.Texture) {
   return {
@@ -46,6 +93,7 @@ export function lightUniforms(noise: THREE.Texture, height: THREE.Texture) {
     sprouting: { value: 0 },
     /** Its colour, and how much of it there is in a metre of air. */
     mist: { value: new THREE.Vector4() },
+    ...indoorUniforms(),
     /** x, z, radius and how far the grass is pressed. */
     touchAt: { value: Array.from({ length: MAX_TOUCHES }, () => new THREE.Vector4()) },
     /** The wave: its radius, width, brightness, and the freshness it leaves behind. */
@@ -92,6 +140,7 @@ uniform vec4 touchWave[${MAX_TOUCHES}];
 uniform int touches;
 uniform vec4 stood, mist;
 const vec2 WIND = vec2(0.93, 0.37);
+${INDOORS_GLSL}
 #ifdef IN_VERTEX
 vec4 blurred(vec2 p, float lod) { return textureLod(noiseMap, p, lod); }
 #else
@@ -109,6 +158,7 @@ vec3 skyAt(vec3 dir) {
 }
 /** Blue takes over with distance, and the furthest ridge is nearly sky. */
 vec3 throughAir(vec3 c, vec3 world) {
+  c = indoors(c, world);
   vec3 away = world - cameraPosition;
   float d = length(away);
   vec3 dir = away / d;
