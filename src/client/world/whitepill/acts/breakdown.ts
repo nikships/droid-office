@@ -1,212 +1,291 @@
 import * as THREE from 'three';
-import { lens, look, type MakeAct } from '../act';
-import { makeBalloons } from '../paper/balloons';
+import type { Handle } from '../../concert/act';
+import type { Owner } from '../../concert/owner';
+import type { Solid, Venue } from '../../concert/venue';
+import { look, release, type MakeAct } from '../act';
+import { buildCards } from '../paper/cards';
 import { CIPHER, PLAIN } from '../paper/enigma';
-import { CLOUDS, type FormName, WEEK } from '../paper/forms';
 import { lettering } from '../paper/glyphs';
-import { lightChunk, skyChunk } from '../paper/light';
-import { makeSheet } from '../paper/sheet';
-import { type Cue, ramp, sung, timeOfBar } from '../score';
+import { buildGround } from '../paper/ground';
+import { paperLight, skyChunk } from '../paper/light';
+import { DAY, days, FOLDS, type FormName, gone, LANDINGS, Page, toWorld, type Anchor } from '../paper/page';
+import { buildRotor, ROTOR, turned } from '../paper/rotor';
+import { washi } from '../paper/washi';
+import { TICK, TICKS, W } from '../paper/when';
+import { beatAt, ramp, type Cue } from '../score';
+import { clamp01, mix } from '../stage/kit';
 
-const PROTEINS = 'Proteins folded';
-const ENIGMA = 'Old Enigma';
-const TUTOR = 'Every kid';
-const NUMBER = 'Forty-two';
-const DAYS = 'Monday, Tuesday';
-const EVER = 'Ever after';
+const TONES = { cream: new THREE.Color('#efe2c6'), red: new THREE.Color('#a8121a'), blue: new THREE.Color('#17336a'), gold: new THREE.Color('#d99a35'), sky: new THREE.Color('#5fa9bd'), ink: new THREE.Color('#16121a') };
 
-/** When each fold begins and lands. Every one lands on the word that names it. */
-type Fold = { to: FormName; start: number; land: number; sweep: readonly [number, number, number]; spread: number; lift: number };
-const landed = (time: number, length = 0.42) => ({ start: time - length, land: time });
-const FOLDS: readonly Fold[] = [
-  { to: 'protein', ...landed(sung(PROTEINS, 'folded') + 0.1, 0.72), sweep: [1, 0, 0], spread: 1.1, lift: 0.35 },
-  { to: 'laundry', ...landed(sung(PROTEINS, 'folded', 0) + 1.16, 0.56), sweep: [1, 0, 0], spread: 0.5, lift: 1 },
-  { to: 'rotor', ...landed(sung(ENIGMA, 'Enigma') + 0.24, 0.56), sweep: [1, 0, 0], spread: 0.5, lift: 1 },
-  { to: 'shut', ...landed(sung(TUTOR, 'Every') + 0.08, 0.32), sweep: [0, 0, 1], spread: 0.4, lift: 0.8 },
-  { to: 'book', start: sung(TUTOR, 'kid') - 0.12, land: sung(TUTOR, 'patient') + 0.1, sweep: [0, 0, 0], spread: 0, lift: 0 },
-  { to: 'fortyTwo', ...landed(sung(NUMBER, 'Forty-two') + 0.18, 0.5), sweep: [1, 0, 0], spread: 0.5, lift: 1 },
-  { to: 'week', ...landed(sung(DAYS, 'Monday') + 0.08, 0.48), sweep: [1, 0, 0], spread: 0.6, lift: 0.8 },
-  { to: 'clouds', start: sung(EVER, 'Ever') - 0.02, land: sung(EVER, 'work') + 0.35, sweep: [0, 0, 1], spread: 0.35, lift: 0 },
-];
-/** The accordion closes from the left: Monday with Tuesday, then midweek, then into the weekend. */
-const SHUTTING = [sung(DAYS, 'Tuesday') + 0.08, sung(DAYS, 'then') + 0.1, sung(DAYS, "it's") + 0.08];
-/** On the last word the sun goes, and the camera climbs into the bridge's night. */
-const DUSK = { from: sung(EVER, 'over') - 0.15, to: timeOfBar(90) - 0.25 } as const;
-const NOTHING = sung(DAYS, 'over') + 0.12;
+/** The page that falls on them: metres wide and tall, and how far in front of them it is hinged. The middle letter is a door. */
+const LEAF = { wide: 27, tall: 17, away: 8.7, letters: [11, 5, 11] } as const;
+const WORD = 'KID';
+/** Panels round the rotor. */
+const PANELS = { count: 26, radius: 21, wide: 4.1, tall: 6.4 };
+/** Pixels of a forty-two, and how far ahead it is. */
+const PIXELS = ['1010111', '1010001', '1110111', '0010100', '0010111'];
+const SCREEN = { across: 11, down: 7, away: 30, size: 2.5 };
+/** Metres from the middle of the basket to its sides, and how high they are. */
+const BASKET = { half: 1.7, high: 1.02 };
 
-type Shot = { eye: readonly [number, number, number]; at: readonly [number, number, number]; fov: number };
-const SHOTS: Record<FormName, Shot> = {
-  chain: { eye: [0.15, 1.7, 7.4], at: [0.15, 1.35, 0], fov: 39 },
-  protein: { eye: [0.45, 2.4, 7], at: [0.4, 2.02, 0], fov: 37 },
-  laundry: { eye: [0.42, 4.5, 3.8], at: [0.42, 0.05, 0.16], fov: 34 },
-  rotor: { eye: [1.8, 1.8, 8.9], at: [2.22, 1.2, 0], fov: 38.5 },
-  shut: { eye: [0.3, 3, 5.4], at: [0.3, 0.85, 0], fov: 36 },
-  book: { eye: [0.25, 2.6, 5.2], at: [0.25, 0.76, 0], fov: 36 },
-  fortyTwo: { eye: [-0.2, 1.3, 6.8], at: [0.25, 1.48, 0], fov: 36 },
-  week: { eye: [0.15, 1.3, 6.9], at: [0.15, 0.6, 0], fov: 38 },
-  clouds: { eye: [CLOUDS.eye.x, CLOUDS.eye.y, CLOUDS.eye.z], at: [0, 1.2, -10], fov: 50 },
+/** How high the basket is over where it was folded. */
+export function risen(time: number, soft: boolean) {
+  const t = Math.max(0, time - W.work - 0.15);
+  return (soft ? 6 : 15) * (t - 0.9 * (1 - Math.exp(-t / 0.9)));
+}
+/** Where one fold begins and the next has it. */
+const during = (time: number, form: FormName, lead = 0, tail = 0) => {
+  const i = FOLDS.findIndex((fold) => fold.form === form);
+  return time >= FOLDS[i].at - lead && time < (FOLDS[i + 1]?.at ?? 1e9) + tail;
 };
-const { lerp } = THREE.MathUtils;
+const foldOf = (form: FormName) => FOLDS.findIndex((fold) => fold.form === form);
 
+/** As small as a full stop, on a sheet of paper as big as a town that folds itself again on every line. */
 export const breakdown: MakeAct = async (kit) => {
+  const { soft, host } = kit;
   const scene = new THREE.Scene();
   const letters = await lettering();
-  const sheet = await makeSheet(letters);
-  const { uniforms } = sheet;
-  const balloons = makeBalloons(uniforms.uOpen, uniforms.uNight);
-  const ground = new THREE.Mesh(
-    new THREE.CircleGeometry(60, 48).rotateX(-Math.PI / 2),
-    new THREE.ShaderMaterial({
-      uniforms,
-      transparent: true,
-      vertexShader: 'varying vec3 vWorld; void main() { vWorld = position; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }',
-      fragmentShader: /* glsl */ `
-varying vec3 vWorld;
-${lightChunk}
-${skyChunk}
-void main() {
-  vec3 dir = normalize(vWorld - cameraPosition);
-  vec2 sun = sunlight(vWorld, vec3(0, 1, 0));
-  float open = openSky(vWorld, vec3(0, 1, 0));
-  float pool = exp(-dot(vWorld.xz - vec2(-1.0, 0.5), vWorld.xz - vec2(-1.0, 0.5)) * 0.018);
-  vec3 lit = vec3(0.250, 0.520, 0.640);
-  vec3 shade = vec3(0.080, 0.130, 0.270);
-  vec3 horizon = sky(normalize(vec3(dir.x, 0.0, dir.z)));
-  lit = mix(horizon, lit, pool);
-  vec3 c = mix(shade, lit, sun.x) * mix(0.42, 1.0, open);
-  gl_FragColor = vec4(c, 1.0 - uOpen);
-}`,
-    }),
-  );
+  const page = new Page();
+  const light = paperLight();
+  const fibre = washi();
+  const shared = { ...light.uniforms, tFibre: { value: fibre }, tGlyph: { value: letters.texture } };
+  const ground = buildGround(page, shared, letters.texture);
+  const cards = buildCards(shared);
+  const rotor = await buildRotor(shared);
   const backdrop = new THREE.Mesh(
-    new THREE.SphereGeometry(3500, 32, 16),
+    new THREE.SphereGeometry(1400, 48, 24),
     new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
-      uniforms,
+      uniforms: shared,
       vertexShader: 'varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * viewMatrix * vec4(position + cameraPosition, 1.0); }',
       fragmentShader: `varying vec3 vDir;\n${skyChunk}\nvoid main() { gl_FragColor = vec4(sky(normalize(vDir)), 1.0); }`,
     }),
   );
   backdrop.renderOrder = -2;
-  ground.renderOrder = -1;
-  for (const mesh of [ground, backdrop]) mesh.frustumCulled = false;
-  scene.add(backdrop, ground, sheet.mesh, balloons.mesh);
+  backdrop.frustumCulled = false;
+  scene.add(backdrop, ground.mesh, cards.mesh, rotor.mesh);
+  light.casters.add(ground.caster, cards.caster, rotor.caster);
+  const grade = look({ bloom: 0.5, bloomThreshold: 1.1, vignette: 0.3, saturation: 1.08, grain: 0.03 });
 
+  const anchors = Object.fromEntries((['pleats', 'linen', 'rotor', 'book', 'bits', 'week', 'field'] as const).map((form) => [form, { x: 0, z: 0, yaw: 0 }])) as Record<FormName, Anchor>;
+  const from = (form: FormName, owner: Owner) => page.anchor(foldOf(form), owner, anchors[form]);
   const pose = new THREE.Matrix4();
   const spin = new THREE.Matrix4();
-  const shift = new THREE.Matrix4();
-  const grade = look({ bloom: 0.45, bloomThreshold: 1.05, vignette: 0.32, saturation: 1.06, grain: 0.03 });
+  const at = new THREE.Vector3();
+  const to = new THREE.Vector3();
+  const basket = { x: 0, y: 0, z: 0, yaw: 0 };
+  const venue: Venue = { ground: page.height, lens: 66 };
+  const bounds = { x: 0, z: 0, radius: 40 };
+  const wheel: Solid = { x: 0, z: 0, radius: ROTOR.radius - 0.3, top: ROTOR.high, turns: 0, footing: 'floor' };
 
-  /** Which fold is under way or last landed. */
-  const current = (time: number) => {
-    let i = 0;
-    while (i < FOLDS.length - 1 && time >= FOLDS[i + 1].start) i++;
-    const fold = FOLDS[i];
-    return { i, fold, from: i ? FOLDS[i - 1].to : ('chain' as const), k: THREE.MathUtils.clamp((time - fold.start) / (fold.land - fold.start), 0, 1) };
-  };
-  const shutting = (time: number) => SHUTTING.map((at) => ramp(time, at - 0.13, at + 0.13));
+  /** Stands something up on the sheet: `u` and `v` from where it was folded, turned to face the owner. */
+  const stand = (anchor: Anchor, u: number, y: number, v: number, turn = 0) => pose.makeRotationY(anchor.yaw + turn).setPosition(toWorld(anchor, u, v, at, y));
 
-  function hangWeek(time: number) {
-    const shut = shutting(time);
-    // The last cell never moves; the others are hung from it, right to left.
-    let x = (WEEK.wide * 7) / 2;
-    let z = 0;
-    let heading = 0;
-    const pivot = x - WEEK.wide;
-    for (let day = 6; day >= 0; day--) {
-      if (day < 6) {
-        const f = shut[Math.floor(day / 2)];
-        const sway = 0.2 * (1 - f);
-        heading = day % 2 ? lerp(sway, Math.PI * 0.99, f) : lerp(-sway, 0, f);
+  function panels(cue: Cue, owner: Owner) {
+    const { time } = cue;
+    if (!during(time, 'rotor', 0, 0.6)) return;
+    const anchor = from('rotor', owner);
+    const up = ramp(time, W.flick + 0.8, W.rotor + 0.1) * (1 - ramp(time, W.book, W.book + 0.45));
+    for (let i = 0; i < PANELS.count; i++) {
+      const a = ((i + 0.5) / PANELS.count) * Math.PI * 2;
+      // The twelve in front of them say something, two words to the left and one to the right.
+      const place = i < 6 ? i + 6 : i >= 20 ? i - 20 : -1;
+      const settled = place < 0 ? 1e9 : mix(W.codes - 0.25, W.decoded, place / 11);
+      const [plain, cipher] = place < 0 ? [0, (i * 7) % 26] : [PLAIN.charCodeAt(place) - 65, CIPHER.charCodeAt(place) - 65];
+      // Every tick turns each of them over by one letter, until it has found its own.
+      const ticks = turned(Math.min(time, settled)) / ((Math.PI * 2) / 26);
+      const last = place < 0 ? 0 : turned(settled) / ((Math.PI * 2) / 26);
+      const letter = (n: number) => String.fromCharCode(65 + ((((place < 0 ? cipher + n : plain - Math.round(last) + n) % 26) + 26) % 26));
+      const n = Math.floor(ticks + 1e-6);
+      const [front, back] = n % 2 ? [letter(n + 1), letter(n)] : [letter(n), letter(n + 1)];
+      stand(anchor, Math.sin(a) * PANELS.radius, PANELS.tall * (0.62 - 1.3 * (1 - up)), Math.cos(a) * PANELS.radius, -a + ticks * Math.PI);
+      const found = place >= 0 && time > settled;
+      cards.put(pose, [PANELS.wide, PANELS.tall, 0.16], found ? TONES.gold : i % 2 ? TONES.cream : TONES.sky, 'print', { front, back, tall: 5.4, color: found ? TONES.red : TONES.blue });
+    }
+  }
+  /** How far the page has come up, and then over: 0 lying away from them, 0.5 on end, 1 on top of them. */
+  const tipped = (time: number) => 0.5 * ramp(time, W.book + 0.12, W.kid + 0.15) + 0.5 * clamp01((time - W.tips) / (W.slam - W.tips)) ** 2.2;
+  function leaf(cue: Cue, owner: Owner) {
+    const { time } = cue;
+    if (!during(time, 'book', 0, 0.3)) return;
+    const anchor = from('book', owner);
+    // Whatever they do, the letter that is a door comes down over them.
+    const local = { u: 0, v: 0 };
+    const step = time < W.slam ? owner.at : (owner.trail.seen(W.slam, feet)?.at ?? owner.at);
+    const [c, s] = [Math.cos(anchor.yaw), Math.sin(anchor.yaw)];
+    local.u = (step.x - anchor.x) * c - (step.z - anchor.z) * s;
+    local.v = -(step.x - anchor.x) * s - (step.z - anchor.z) * c;
+    const angle = tipped(time) * Math.PI;
+    const sunk = ramp(time, W.number, W.number + 0.3);
+    let u = local.u - LEAF.wide / 2;
+    for (const [i, letter] of [...WORD].entries()) {
+      const wide = LEAF.letters[i];
+      const middle = u + wide / 2;
+      u += wide;
+      pose.makeRotationY(anchor.yaw).setPosition(toWorld(anchor, middle, local.v + LEAF.away, at, 0.1 - sunk * 0.4));
+      pose.multiply(spin.makeRotationX(angle - Math.PI / 2)).multiply(spin.makeTranslation(0, LEAF.tall / 2, 0));
+      cards.put(pose, [wide, LEAF.tall, 0.14], [TONES.red, TONES.gold, TONES.blue][i], 'cut', { front: letter, tall: [15, 21, 15][i] });
+    }
+  }
+  function screen(cue: Cue, owner: Owner) {
+    const { time } = cue;
+    if (!during(time, 'bits', 0, 0.5)) return;
+    const anchor = from('bits', owner);
+    const { across, down, away, size } = SCREEN;
+    const sink = ramp(time, W.week, W.week + 0.4);
+    for (let j = 0; j < down; j++)
+      for (let i = 0; i < across; i++) {
+        const on = PIXELS[j - 1]?.[i - 2] === '1';
+        const wait = 0.05 * ((i * 7 + j * 5) % 9);
+        const up = ramp(time, W.number + wait * 0.5, W.number + 0.35 + wait);
+        const out = on ? 4.5 * ramp(time, W.number + 0.15 + wait, W.number + 0.45 + wait) : 0.5 * (0.5 + 0.5 * Math.sin(beatAt(time) * Math.PI * 2 + i * 1.7 + j * 2.3));
+        const y = 1.6 + (down - 1 - j) * size - 26 * (1 - up) - 24 * sink;
+        stand(anchor, (i - (across - 1) / 2) * size, y, away - out / 2);
+        cards.put(pose, [size * 0.94, size * 0.94, size + out], on ? TONES.red : TONES.cream, 'bit');
       }
-      x -= Math.cos(heading) * WEEK.wide;
-      z -= Math.sin(heading) * WEEK.wide;
-      pose.makeRotationY(-heading).setPosition(x, 0.02, z - (6 - day) * 0.004);
-      const left = 1 - ramp(time, NOTHING - 0.1, NOTHING + 0.16);
-      if (left < 1)
-        pose
-          .premultiply(shift.makeTranslation(-pivot, 0, 0))
-          .premultiply(spin.makeScale(Math.max(0.02, left), 1, 1))
-          .premultiply(shift.makeTranslation(pivot, 0, 0));
-      sheet.hang('week', day, pose);
+  }
+  function week(cue: Cue, owner: Owner) {
+    const { time } = cue;
+    if (!during(time, 'week', 0, 0.6)) return;
+    const anchor = from('week', owner);
+    const edges = days(time);
+    const up = ramp(time, W.week, W.week + 0.45);
+    for (let day = 0; day < 7; day++) {
+      const over = gone(day, time);
+      for (const side of [-1, 1]) {
+        const v = (edges[day] + edges[day + 1]) / 2;
+        pose.makeRotationY(anchor.yaw + side * 0.5).setPosition(toWorld(anchor, side * (DAY.wide + 0.4), v, at, 0));
+        // It falls outwards as its day goes, into the valley.
+        pose.multiply(spin.makeRotationX(-1.9 * over - (1 - up) * 1.5)).multiply(spin.makeTranslation(side * 2.2, 3.6 - 7 * over, 0));
+        cards.put(pose, [5.2, 6.4, 0.12], day > 4 ? TONES.gold : TONES.cream, 'day', { front: 'MTWTFSS'[day], tall: 5.2, color: TONES.red });
+      }
+    }
+  }
+  const feet = { time: 0, at: new THREE.Vector3(), yaw: 0, size: 1, grounded: true, flying: false, way: 0, path: 0, floor: 0, stride: 0, carried: new THREE.Vector3() };
+  /** Whatever day they end on, that is the one that is folded up round them. */
+  function basketAt(time: number, owner: Owner) {
+    const anchor = from('field', owner);
+    return Object.assign(basket, { x: anchor.x, z: anchor.z, yaw: anchor.yaw, y: 0.2 + risen(time, soft) });
+  }
+  function carried(cue: Cue, owner: Owner) {
+    const { time } = cue;
+    if (time < W.ever) return;
+    const { x, y, z, yaw } = basketAt(time, owner);
+    const up = ramp(time, W.ever, W.after - 0.05);
+    const [c, s] = [Math.cos(yaw), Math.sin(yaw)];
+    pose.makeRotationY(yaw).setPosition(x, y - 0.08, z);
+    cards.put(pose, [BASKET.half * 2, 0.16, BASKET.half * 2], TONES.cream);
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2;
+      const [u, v] = [Math.sin(a) * BASKET.half, Math.cos(a) * BASKET.half];
+      pose.makeRotationY(yaw - a).setPosition(x + u * c - v * s, y, z - u * s - v * c);
+      pose.multiply(spin.makeRotationX(-(1 - up) * (Math.PI / 2))).multiply(spin.makeTranslation(0, BASKET.high / 2, 0));
+      cards.put(pose, [BASKET.half * 2, BASKET.high, 0.12], i % 2 ? TONES.cream : TONES.red);
     }
   }
 
-  function dress(cue: Cue) {
-    const { time, soft } = cue;
-    const lamps = ramp(time, sung(ENIGMA, 'Enigma') + 0.2, sung(ENIGMA, 'decoded'));
-    uniforms.uLamps.value = Math.floor(lamps * 26.99);
-    const solve = sung(ENIGMA, 'codes') - 0.05;
-    for (let n = 0; n < PLAIN.length; n++) {
-      const settled = lerp(solve, sung(ENIGMA, 'decoded') + 0.06, (n + 1) / PLAIN.length);
-      const k = ramp(time, settled - 0.34, settled);
-      const from = CIPHER.charCodeAt(n) - 65;
-      const to = PLAIN.charCodeAt(n) - 65;
-      const steps = ((to - from + 26) % 26) + (soft ? 0 : 26);
-      uniforms.uTape.value[n] = k >= 1 ? to : from + steps * k;
-      uniforms.uGlow.value[n] = 0.55 * ramp(time, settled - 0.05, settled + 0.08);
-    }
-    uniforms.uBars.value = ramp(time, sung(NUMBER, 'from'), sung(NUMBER, 'computer') + 0.15);
+  function update(cue: Cue, owner: Owner) {
+    const { time, beat } = cue;
+    page.pose(time, owner);
+    ground.update(time, beat);
+    cards.clear();
+    panels(cue, owner);
+    leaf(cue, owner);
+    screen(cue, owner);
+    week(cue, owner);
+    carried(cue, owner);
+    cards.commit();
+    const middle = from('rotor', owner);
+    const out = ramp(time, W.flick + 0.5, W.rotor - 0.15) * (1 - ramp(time, W.book, W.book + 0.3));
+    const current = ramp(time, W.codes - 0.3, W.decoded) * (1 - ramp(time, W.book - 0.1, W.book + 0.1));
+    rotor.update(middle.x, middle.z, middle.yaw, -turned(time), out, 0.15 + current, time * 0.9);
+    ground.uniforms.uTick.value = 0.2 + current;
+    ground.uniforms.uRun.value = time * 0.6;
+    light.uniforms.uDusk.value = ramp(time, W.ever, W.over) + ramp(time, W.over - 0.2, W.end);
+    light.render(host.renderer, page.now.x, page.now.z);
+    grade.exposure = mix(1.02, 1.12, ramp(time, W.work, W.end));
   }
 
   return {
     id: 'breakdown',
     scene,
     look: grade,
-    update(cue) {
-      const { time, soft } = cue;
-      const { i, fold, from, k } = current(time);
-      sheet.turn(from, fold.to, k);
-      uniforms.uSweep.value.fromArray(fold.sweep);
-      uniforms.uSpread.value = fold.spread;
-      uniforms.uLift.value = soft ? fold.lift * 0.4 : fold.lift;
-      const toSky = fold.to === 'clouds' ? k : 0;
-      uniforms.uOpen.value = ramp(toSky, 0.05, 0.7);
-      uniforms.uNight.value = ramp(time, DUSK.from, DUSK.to);
-      uniforms.uCloud.value = ramp(toSky, 0.1, 0.75);
-      uniforms.uShade.value = 1 - ramp(toSky, 0, 0.3);
-      uniforms.uDent.value = fold.to === 'clouds' || fold.to === 'book' ? 0 : cue.clap * 0.035;
-      uniforms.uCrease.value = 0.16 + 0.02 * i + 0.9 * cue.clap;
-      if (i <= 1) {
-        const about = soft ? 0 : (time - FOLDS[0].land) * 0.42;
-        sheet.hang('protein', 0, pose.makeRotationY(about));
-      }
-      hangWeek(time);
-      dress(cue);
-      balloons.update(ramp(time, sung(EVER, 'after') - 0.1, timeOfBar(90) - 0.4), time - sung(EVER, 'Ever'), soft);
-      backdrop.position.set(0, 0, 0);
-      if (uniforms.uShade.value > 0) sheet.castShadows(kit.host.renderer);
+    update,
+    spawn: () => ({ at: new THREE.Vector3(0, 0.6, 0), yaw: 0 }),
+    focus(cue, out, owner) {
+      const { time } = cue;
+      const anchor = page.anchor(
+        Math.max(
+          1,
+          FOLDS.findLastIndex((fold) => time >= fold.at),
+        ),
+        owner,
+        anchors.plain ?? { x: 0, z: 0, yaw: 0 },
+      );
+      if (time < W.flick) return toWorld(anchor, 0, 40, out, 12);
+      if (time < W.book) return toWorld(anchor, 0, PANELS.radius, out, 4.2);
+      if (time < W.slam) return toWorld(anchor, 0, LEAF.away + 3, out, 6.5 * (1 - ramp(time, W.tips, W.slam)) + 2);
+      if (time < W.week) return toWorld(anchor, 0, SCREEN.away, out, 9.5);
+      if (time < W.ever) return toWorld(anchor, 0, mix(20, 34, ramp(time, W.week, W.ever)), out, 2.4);
+      return toWorld(anchor, 0, 60, out, 6 + risen(time, soft));
     },
-    camera(cue, camera) {
-      const { time, soft } = cue;
-      const { fold, from, k } = current(time);
-      const [a, b] = [SHOTS[from], SHOTS[fold.to]];
-      const t = fold.to === 'clouds' ? ramp(k, 0, 0.9) : 1 - (1 - k) ** 3;
-      const mix = (key: 'eye' | 'at', axis: 0 | 1 | 2) => lerp(a[key][axis], b[key][axis], t);
-      const push = soft ? 0 : (time - fold.start) * 0.1;
-      camera.position.set(mix('eye', 0), mix('eye', 1), mix('eye', 2) - (fold.to === 'clouds' ? push * 9 : push));
-      let x = mix('at', 0);
-      if (fold.to === 'week' || from === 'week') {
-        const gone = shutting(time).reduce((sum, f) => sum + f, 0) * WEEK.wide * (fold.to === 'clouds' ? 1 - t : 1);
-        x += gone;
-        camera.position.x += gone;
-        camera.position.z -= gone * 1.35;
+    venue(cue, owner) {
+      const { time } = cue;
+      page.pose(time, owner);
+      const { now } = page;
+      Object.assign(venue, { ground: page.height, solids: undefined, slick: 0, gravity: 1, footing: 'soft', bounds });
+      Object.assign(bounds, { x: now.x, z: now.z, radius: 40 });
+      if (time > W.flick + 0.5 && time < W.book + 0.3) {
+        const { x, z } = from('rotor', owner);
+        const up = ramp(time, W.flick + 0.5, W.rotor - 0.15) * (1 - ramp(time, W.book, W.book + 0.3));
+        wheel.x = x;
+        wheel.z = z;
+        wheel.top = ROTOR.high - (1 - up) * (ROTOR.high + 0.4);
+        const tick = TICKS.find((start) => time >= start && time < start + TICK);
+        const k = tick === undefined ? 0 : (time - tick) / TICK;
+        wheel.turns = tick === undefined ? 0 : (-((Math.PI * 2) / 26) * 6 * k * (1 - k)) / TICK;
+        venue.solids = [wheel];
       }
-      const climb = soft ? 0 : ramp(time, DUSK.from, DUSK.to + 0.7);
-      camera.position.y += climb * 11;
-      camera.lookAt(x, mix('at', 1) + climb * 16.5, mix('at', 2) - (fold.to === 'clouds' ? push * 9 : 0));
-      lens(camera, lerp(a.fov, b.fov, t));
+      if (time > W.week && time < W.ever + 0.1) venue.gravity = 1.35;
+      if (time >= W.ever + 0.1) {
+        const { x, y, z } = basketAt(time, owner);
+        venue.ground = () => y;
+        Object.assign(bounds, { x, z, radius: BASKET.half - 0.42 });
+        venue.footing = 'floor';
+      }
+      return venue;
     },
+    play(cue, owner, dt) {
+      const { time } = cue;
+      const { body } = owner;
+      const now = (moment: number) => time >= moment && time - dt < moment;
+      if (now(W.flick)) {
+        const { x, z } = owner.at;
+        body.lob(to.set(x, ROTOR.high, z), 1.7);
+        host.sound('whoosh', 0.8);
+      }
+      if (now(W.start + 0.05)) host.sound('rustle', 1);
+      for (const fold of FOLDS) if (fold.at > W.flick && now(fold.at)) host.sound('rustle', 0.9);
+      if (TICKS.some(now)) host.sound('click', 0.8);
+      if (now(W.slam)) {
+        host.sound('thud', 1);
+        body.shake(0.9);
+      }
+      for (const [i, hop] of W.hops.entries())
+        if (now(hop)) {
+          toWorld(from('week', owner), 0, LANDINGS[i], to, 0.2);
+          body.lob(to, 0.75);
+        }
+      if (now(W.work)) host.sound('whoosh', 1);
+    },
+    prompt: () => null,
+    grip: (): Handle | null => null,
     dispose() {
-      sheet.dispose();
-      balloons.dispose();
       letters.dispose();
-      for (const mesh of [ground, backdrop]) {
-        mesh.geometry.dispose();
-        mesh.material.dispose();
-      }
-      scene.clear();
+      light.dispose();
+      page.texture.dispose();
+      release(scene);
     },
   };
 };
