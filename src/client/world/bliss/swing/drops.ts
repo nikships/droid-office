@@ -8,6 +8,7 @@ import { DUSK_GLSL } from './dusk';
 /** How long after somebody's feet leave the water it stops following them. */
 const SPRAYED = 1.15;
 const PINGS = 3;
+const { lerp } = THREE.MathUtils;
 /** Somebody who went through the canal: where they were across it, and when. */
 export type Skim = { x: number; from: number; until: number; z: number; speed: number };
 
@@ -73,7 +74,8 @@ void main() {
   const off = new THREE.Vector3();
   return {
     mesh,
-    update(cue: Cue, owner: Owner, skims: readonly Skim[]) {
+    /** The first of `skims` is the owner's, whose drops go up with them, `lifted` metres higher than everybody else. */
+    update(cue: Cue, owner: Owner, skims: readonly Skim[], lifted: number) {
       const { time } = cue;
       mesh.visible = time > T.water - 0.2 && skims.length > 0;
       if (!mesh.visible) return;
@@ -114,8 +116,8 @@ void main() {
         off.set((dice[d + 2] - 0.5) * 2, (dice[d + 3] - 0.5) * 2, (dice[d + 4] - 0.5) * 2);
         const length = off.length();
         off.multiplyScalar((length > 0.01 ? Math.max(length, 0.16) / length : 1) * spread);
-        at.x += lerp(own.x, owner.at.x, 0) + off.x * 15;
-        at.y += 1.4 + off.y * 11 + 0.3 * Math.sin(time * 0.8 + dice[d] * 40) - 21.5 * fell * fell;
+        at.x += own.x + off.x * 15;
+        at.y += lifted + 1.4 + off.y * 11 + 0.3 * Math.sin(time * 0.8 + dice[d] * 40) - 21.5 * fell * fell;
         at.z += off.z * 17;
         for (const { x, y, z, w } of pings) {
           if (w < 0) continue;
@@ -135,4 +137,3 @@ void main() {
     dispose: () => mesh.dispose(),
   };
 }
-const { lerp } = THREE.MathUtils;
