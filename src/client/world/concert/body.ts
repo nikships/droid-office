@@ -56,6 +56,8 @@ export class Body {
   readonly safe = new THREE.Vector3();
   /** Times it had to be put back after falling out of the world. A place that ever does this is broken. */
   rescues = 0;
+  /** How far moving ground and rides have carried it since it was put down. */
+  readonly carried = new THREE.Vector3();
   /** What it stands on, when that is a solid. */
   on: Solid | null = null;
   mode: NonNullable<Venue['mode']> = 'walk';
@@ -82,6 +84,11 @@ export class Body {
   /** Reduced motion: nothing shakes, banks, dips or throws the owner hard. */
   constructor(readonly soft = false) {}
 
+  /** In the air for good, and not just off the ground for a moment. */
+  get flying() {
+    return this.held || (this.mode !== 'walk' && !this.grounded);
+  }
+
   /** Stand somewhere at once, at rest. */
   place(at: THREE.Vector3, yaw = this.yaw, size = this.size) {
     this.pos.copy(at);
@@ -95,6 +102,7 @@ export class Body {
     this.push.set(0, 0, 0);
     this.glide.set(0, 0, 0);
     this.velocity.set(0, 0, 0);
+    this.carried.set(0, 0, 0);
     this.dip.reset();
   }
 
@@ -104,7 +112,7 @@ export class Body {
     this.safe.applyMatrix4(to);
     this.holding.applyMatrix4(to);
     this.yaw += turn;
-    for (const speed of [this.push, this.glide, this.velocity]) speed.applyAxisAngle(UP, turn).multiplyScalar(scale);
+    for (const speed of [this.push, this.glide, this.velocity, this.carried]) speed.applyAxisAngle(UP, turn).multiplyScalar(scale);
     this.rise *= scale;
     this.smooth *= scale;
     this.size *= scale;
@@ -192,7 +200,9 @@ export class Body {
 
   private ride(dt: number) {
     const k = this.grip >= 1 && this.held ? 1 : settle(dt, 4 + 14 * this.grip);
+    this.carried.sub(this.pos);
     this.pos.lerp(this.holding, k);
+    this.carried.add(this.pos);
     this.held = true;
     this.grounded = false;
     this.rise = 0;
@@ -228,6 +238,7 @@ export class Body {
     if (this.grounded && this.on?.moves) {
       vx += this.on.moves.x;
       vz += this.on.moves.z;
+      this.carried.addScaledVector(this.on.moves, dt);
     }
 
     const steps = Math.min(8, Math.max(1, Math.ceil((Math.hypot(vx, vz) * dt) / (0.22 * size))));
@@ -344,7 +355,10 @@ export class Body {
   private float(dt: number, speed: THREE.Vector3, venue: Venue) {
     const drift = venue.drift;
     this.pos.addScaledVector(speed, dt);
-    if (drift) this.pos.addScaledVector(drift, dt);
+    if (drift) {
+      this.pos.addScaledVector(drift, dt);
+      this.carried.addScaledVector(drift, dt);
+    }
     const out = clear(venue, this.pos.x, this.pos.z, this.pos.y, HEIGHT * this.size, this.size);
     this.pos.x = out.x;
     this.pos.z = out.z;

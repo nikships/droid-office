@@ -1,0 +1,369 @@
+import * as THREE from 'three';
+import type { Host, Spot } from './act';
+import { bearing, footprint, lately, since, wrap, type Footprint, type Friend, type Owner } from './owner';
+import { ramp, type Cue, type Score } from './score';
+import type { Figure } from './squad/figures';
+import { BONES, bones, hold, ROWS, Stance, type Mood } from './squad/moves';
+import { clear, distance, overhead, under, type Solid, type Venue } from './venue';
+
+const MOST = 4;
+const STRANGERS = ['#4aa8e8', '#7fd05a', '#e35bd8', '#f2c230'];
+/** How tall a droid is, against the owner's size. */
+const TALL = 1.42;
+/** Nobody stands closer to the owner, or to each other, than this many owner sizes. */
+const ROOM = 0.95;
+const ELBOWS = 0.7;
+/** Seconds of the owner's way that go into where a friend is. */
+const WINDOW = 0.5;
+/** Half the width of the view towards the focus that they keep out of, in radians. */
+const VIEW = 0.36;
+/** Which way from the owner's own, in radians to the right, how far, and how high in the air, in owner sizes. */
+type Post = readonly [angle: number, away: number, high?: number];
+const RUNNING: readonly Post[] = [
+  [0.56, 2.9],
+  [-0.66, 3.3],
+  [1.45, 2.3],
+  [-1.7, 2.5],
+];
+const RESTING: readonly Post[] = [
+  [0.6, 2.5],
+  [-0.68, 2.8],
+  [1.2, 2.0],
+  [-1.3, 2.2],
+];
+const FLYING: readonly Post[] = [
+  [0.58, 3.8, 0.45],
+  [-0.68, 4.4, -0.5],
+  [1.3, 3.2, -1.0],
+  [-1.5, 3.6, 0.9],
+];
+const { lerp, clamp } = THREE.MathUtils;
+
+const hash = (text: string) => {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+  return ((h >>> 0) % 9973) / 9973;
+};
+const noise = (n: number) => {
+  const x = Math.sin(n * 91.3458) * 47453.5453;
+  return x - Math.floor(x);
+};
+
+export type Casting = {
+  /** The colour a worker wears here, for a show that keeps one for somebody else. */
+  tint?(color: string): string;
+};
+
+/** Who comes along: up to four of the owner's workers, or strangers when there are none. */
+export function company(workers: Host['workers'], { tint = (color) => color }: Casting = {}): Friend[] {
+  const chosen: { name: string | null; color: string }[] = workers.length ? workers.slice(0, MOST) : STRANGERS.map((color) => ({ name: null, color }));
+  return chosen.map(({ name, color }) => ({ name, color: tint(color), at: new THREE.Vector3(), yaw: 0, size: 1, present: 0 }));
+}
+
+/**
+ * The owner's friends, running through the show with them. Where they are is worked out from the way the owner came and
+ * the ground there is now, so a seek, a slow frame and a preview all find them in the same place.
+ */
+export class Squad {
+  readonly figures: Figure[];
+  readonly bones: Float32Array;
+  private readonly dice: number[];
+  private readonly stance = new Stance();
+  private readonly near: Solid[] = [];
+  private readonly step = footprint();
+  private readonly early = footprint();
+  private readonly spare = footprint();
+  private readonly foot: { y: number; on: Solid | null } = { y: 0, on: null };
+  private readonly spot = { x: 0, y: 0, z: 0, ok: false };
+
+  constructor(
+    readonly friends: readonly Friend[],
+    private readonly score: Pick<Score, 'cueAt'>,
+    private readonly soft = false,
+  ) {
+    this.figures = friends.map((friend) => ({ friend, floor: 0, crown: TALL }));
+    this.bones = new Float32Array(friends.length * BONES * ROWS * 4);
+    this.dice = friends.map(({ name, color }, i) => hash(`${name ?? color}${i}`));
+  }
+
+  /** Where everyone is and what they are doing at this instant. `spots` are places a set has for them. */
+  follow(cue: Cue, owner: Owner, venue: Venue, focus: THREE.Vector3, spots: readonly (Spot | null)[] | 'away' | null = null) {
+    const last = owner.trail.steps.at(-1);
+    if (spots === 'away' || !last) {
+      for (const [i, friend] of this.friends.entries()) {
+        friend.present = 0;
+        this.bones.fill(0, i * BONES * ROWS * 4, (i + 1) * BONES * ROWS * 4);
+      }
+      return;
+    }
+    this.near.length = 0;
+    for (const solid of venue.solids ?? []) if (distance(solid, owner.at.x, owner.at.z) < 14 * owner.size) this.near.push(solid);
+    const here: Venue = { ...venue, solids: this.near };
+    let groove = 0;
+    lately(cue.time, 1, (time, weight) => void (groove += this.score.cueAt(time, cue.soft).driving ? weight : 0));
+    for (const i of this.friends.keys()) this.one(i, cue, owner, here, focus, spots?.[i] ?? null, last, groove);
+  }
+
+  private one(i: number, cue: Cue, owner: Owner, venue: Venue, focus: THREE.Vector3, spot: Spot | null, last: Footprint, groove: number) {
+    const friend = this.friends[i];
+    const dice = this.dice[i];
+    const { trail } = owner;
+    const lag = 0.05 + 0.05 * i + 0.05 * dice;
+    const { step } = this;
+    const at = friend.at.set(0, 0, 0);
+    let [size, aloft, there, way, vx, vz] = [0, 0, 0, 0, 0, 0];
+    const facing = trail.seen(cue.time, this.spare)!.way;
+    lately(cue.time - lag, WINDOW, (time, weight, change) => {
+      trail.seen(time, step);
+      this.stand(i, time, owner, venue, focus, last, cue);
+      const { x, y, z, ok } = this.spot;
+      at.x += x * weight;
+      at.y += y * weight;
+      at.z += z * weight;
+      vx += x * change;
+      vz += z * change;
+      size += step.size * weight;
+      aloft += flying(step) * weight;
+      there += ok ? weight : 0;
+      way += wrap(step.way - facing) * weight;
+    });
+    way += facing;
+    friend.size = size;
+    friend.present = ramp(there, 0.2, 0.7);
+
+    // Up and down on an ordinary jump, a moment after the owner.
+    let hop = 0;
+    let climb = 0;
+    const eager = 0.85 + 0.3 * dice;
+    lately(cue.time - 0.02 - 0.07 * i - 0.05 * dice, 0.14, (time, weight, change) => {
+      trail.seen(time, step);
+      const high = hopped(step) * eager;
+      hop += high * weight;
+      climb += (high + (step.at.y / step.size) * flying(step)) * change;
+    });
+
+    this.makeRoom(i, owner, venue, hop * size);
+    under(venue, at.x, at.z, Math.max(at.y, aloft > 0.5 ? at.y : owner.at.y), size, this.foot, 1.4);
+    const floor = this.foot.y;
+    const sunk = Number.isFinite(floor) && aloft < 0.5 ? clamp((floor - at.y) / size, 0, 0.22) : 0;
+    at.y = Math.max(at.y + hop * size, floor);
+    const low = overhead(venue, at.x, at.z, floor, size) - TALL * size;
+    if (at.y > low) at.y = Math.max(low, floor);
+    if (Math.hypot(at.x - owner.at.x, at.z - owner.at.z) < 0.6 * owner.size && Math.abs(at.y - owner.at.y) < 1.5 * owner.size) friend.present = 0;
+
+    const speed = Math.hypot(vx, vz) / size;
+    const moving = ramp(speed, 0.6, 2);
+    const eye = pointed.set(at.x, at.y + 1.1 * size, at.z);
+    // Standing about, they half face the show and half each other.
+    const show = bearing(at, focus);
+    const you = bearing(at, owner.at);
+    const chatty = ramp(Math.sin(cue.time * (0.31 + 0.1 * dice) + dice * 40) + 0.5 * Math.sin(cue.time * 0.83 + i * 2), -0.1, 0.5);
+    const resting = show + clamp(wrap(you - show), -0.6, 0.6) * (0.5 + 0.5 * chatty);
+    const going = aloft > 0.5 ? way : Math.atan2(-vx, -vz);
+    friend.yaw = Math.atan2(lerp(Math.sin(resting), Math.sin(going), Math.max(moving, aloft)), lerp(Math.cos(resting), Math.cos(going), Math.max(moving, aloft)));
+
+    let settled = 0;
+    if (spot) {
+      settled = spot.settled ?? 1;
+      at.lerp(spot.at, settled);
+      friend.yaw += wrap(spot.yaw - friend.yaw) * settled;
+      friend.size = lerp(size, spot.size ?? owner.size, settled);
+      friend.present = Math.max(friend.present, settled);
+    }
+
+    const looked = this.lookedAt(cue.time, owner, at);
+    const attention = Math.max(looked, chatty * (1 - 0.7 * moving));
+    const look = (target: THREE.Vector3) => ({ yaw: wrap(friend.yaw - bearing(eye, target)), pitch: Math.atan2(target.y - eye.y, Math.hypot(target.x - eye.x, target.z - eye.z)) });
+    const toYou = look(owner.eye);
+    const toShow = look(focus);
+    const mood: Mood = {
+      time: cue.time,
+      beat: cue.beat,
+      kick: cue.kick,
+      groove,
+      dice,
+      which: i,
+      soft: this.soft || cue.soft,
+      speed: speed * (1 - settled),
+      climb: climb * (1 - settled),
+      aloft: aloft * (1 - settled),
+      hop: hop * (1 - settled),
+      gazeYaw: clamp(lerp(clamp(toShow.yaw, -1.2, 1.2), clamp(toYou.yaw, -1.2, 1.2), attention), -1.15, 1.15),
+      gazePitch: clamp(lerp(toShow.pitch, toYou.pitch, attention), -0.6, 0.7),
+      thereYaw: toShow.yaw,
+      therePitch: toShow.pitch,
+      pointing: this.pointing(i, cue) * (Math.abs(toShow.yaw) < 1.9 ? 1 : 0),
+      waving: looked * (1 - moving),
+      ...this.answers(i, cue, owner),
+      pose: spot?.pose ?? 'stand',
+      posed: settled,
+    };
+    hold(this.stance, mood);
+    this.stance.add({ dip: sunk });
+    const lid = Math.abs((((cue.time + dice * 17) % (4.2 + 2 * dice)) + 4.2 + 2 * dice) % (4.2 + 2 * dice));
+    const blink = ramp(Math.abs(lid - 0.12), 0, 0.1);
+    // They spring up out of the ground rather than appear.
+    const risen = friend.present;
+    bones(this.stance, at, friend.yaw, friend.size * risen, blink, -cue.beat * 0.8 - dice * 6, this.bones, i);
+    const figure = this.figures[i];
+    figure.floor = settled > 0.5 ? spot!.at.y : floor;
+    figure.crown = at.y + (TALL + this.stance.get('hop') - this.stance.get('dip')) * friend.size;
+  }
+
+  /** Where somebody running after the owner would have been at one moment of the way here. */
+  private stand(i: number, time: number, owner: Owner, venue: Venue, focus: THREE.Vector3, last: Footprint, cue: Cue) {
+    const { step, early, spot } = this;
+    const { trail } = owner;
+    const { size } = step;
+    trail.seen(time - 0.9, early);
+    const rest = 1 - ramp(step.path - early.path, 0.3, 2.4);
+    trail.seen(time - 0.2, early);
+    const past = Math.max(1 / 60, step.time - early.time);
+    const moved = ahead.subVectors(step.at, early.at).sub(step.carried).add(early.carried);
+    // They know where the owner is off to, and overshoot when it turns out they were not.
+    moved
+      .setY(0)
+      .multiplyScalar((WINDOW / 2 + 0.05 * i) * 0.85 * (past >= 0.1 ? 1 / past : 0))
+      .clampLength(0, 4.5 * size);
+    const from = came.copy(step.at).add(last.carried).sub(step.carried);
+    const air = flying(step);
+
+    const angle = lerp(lerp(RUNNING[i][0], RESTING[i][0], rest), FLYING[i][0], air) + 0.07 * Math.sin(cue.time * 0.45 + i * 2.1);
+    const away = lerp(lerp(RUNNING[i][1], RESTING[i][1], rest), FLYING[i][1], air) * (1 + 0.05 * Math.sin(cue.time * 0.37 + i * 1.3));
+    const show = bearing(from, focus);
+    // Across the middle of the view in a stride, never standing in it.
+    const off = wrap(step.way - angle - show);
+    const open = Math.hypot(focus.x - from.x, focus.z - from.z) > away * size && Math.abs(off) < VIEW ? VIEW * Math.tanh((6 * off) / VIEW) : off;
+    const toward = show + open;
+    const dx = -Math.sin(toward) * away * size;
+    const dz = -Math.cos(toward) * away * size;
+
+    if (air > 0.5) {
+      const out = clear(venue, from.x + dx + moved.x, from.z + dz + moved.z, from.y, TALL * size, size);
+      spot.x = out.x;
+      spot.z = out.z;
+      under(venue, out.x, out.z, from.y, size, this.foot);
+      const drift = (FLYING[i][2] ?? 0) + 0.25 * Math.sin(cue.time * 0.6 + i * 2);
+      spot.y = Math.max(this.foot.y, lerp(from.y - hopped(step) * size, from.y + drift * size, air));
+      spot.ok = true;
+      return;
+    }
+    const level = step.floor + last.carried.y - step.carried.y;
+    for (const share of [1, 0.7, 0.45]) if (this.walkable(venue, from, dx * share + moved.x * share, dz * share + moved.z * share, level, size)) return;
+    // No room beside them: in single file, exactly where they walked.
+    const back = trail.along(step.path - 1.25 - 1.15 * i, early);
+    const file = back ? came.copy(early.at).add(last.carried).sub(early.carried) : from;
+    under(venue, file.x, file.z, Math.max(file.y, level), size, this.foot);
+    spot.x = file.x;
+    spot.z = file.z;
+    spot.y = Number.isFinite(this.foot.y) ? this.foot.y : level;
+    spot.ok = !!back && Number.isFinite(this.foot.y);
+  }
+
+  /** Whether somebody could get from the owner to a spot this far off without climbing a wall or stepping off an edge. */
+  private walkable(venue: Venue, from: THREE.Vector3, dx: number, dz: number, level: number, size: number): boolean {
+    const { foot, spot } = this;
+    let high = level;
+    for (let k = 1; k <= 4; k++) {
+      const x = from.x + (dx * k) / 4;
+      const z = from.z + (dz * k) / 4;
+      under(venue, x, z, high, size, foot, 0.6);
+      if (Math.abs(foot.y - high) > 0.75 * size) return false;
+      if (k < 4) {
+        high = foot.y;
+        for (const solid of venue.solids!) if (high < solid.top - 0.6 * size && high + TALL * size > (solid.bottom ?? -Infinity) && distance(solid, x, z) < 0.05 * size) return false;
+      }
+    }
+    const out = clear(venue, from.x + dx, from.z + dz, foot.y, TALL * size, size);
+    if (Math.hypot(out.x - from.x - dx, out.z - from.z - dz) > 0.8 * size) return false;
+    const { x, z } = out;
+    const { bounds } = venue;
+    if (bounds && Math.hypot(x - bounds.x, z - bounds.z) > bounds.radius) return false;
+    under(venue, x, z, foot.y, size, foot, 0.6);
+    if (Math.abs(foot.y - high) > 0.75 * size) return false;
+    spot.x = x;
+    spot.z = z;
+    spot.y = foot.y;
+    spot.ok = true;
+    return true;
+  }
+
+  /** Steps out of the owner's way, off each other's toes and out of whatever is solid. */
+  private makeRoom(i: number, owner: Owner, venue: Venue, hop: number) {
+    const { at, size } = this.friends[i];
+    const give = (x: number, z: number, room: number) => {
+      const dx = at.x - x;
+      const dz = at.z - z;
+      const far = Math.hypot(dx, dz);
+      if (far >= room) return;
+      // From dead centre, off to their own side.
+      const side = owner.yaw - RESTING[i][0];
+      const nx = far > 1e-3 * size ? dx / far : -Math.sin(side);
+      const nz = far > 1e-3 * size ? dz / far : -Math.cos(side);
+      at.x = x + nx * room;
+      at.z = z + nz * room;
+    };
+    for (let pass = 0; pass < 3; pass++) {
+      if (Math.abs(at.y - owner.at.y) < 1.7 * owner.size) give(owner.at.x, owner.at.z, ROOM * Math.max(size, owner.size));
+      for (let j = 0; j < i; j++) if (Math.abs(this.friends[j].at.y - at.y) < TALL * size) give(this.friends[j].at.x, this.friends[j].at.z, ELBOWS * size);
+      venue.keep?.(at);
+      const out = clear(venue, at.x, at.z, at.y + hop, TALL * size, size);
+      at.x = out.x;
+      at.z = out.z;
+      if (!out.touched) break;
+    }
+  }
+
+  /** 1 once the owner has had their eyes on somebody for a moment, and back to 0 when they have been waved at long enough. */
+  private lookedAt(time: number, { trail, eye, pitch, size }: Owner, at: THREE.Vector3): number {
+    const to = Math.atan2(eye.x - at.x, eye.z - at.z);
+    const far = Math.hypot(at.x - eye.x, at.z - eye.z) / size;
+    if (far > 9 || far < 0.3) return 0;
+    const level = Math.abs(pitch - Math.atan2(at.y + 0.9 * size - eye.y, far * size)) < 0.45 ? 1 : 0;
+    const wide = 0.1 + 0.3 / far;
+    const seen = (moment: number) => (Math.abs(wrap(trail.seen(moment, this.early)!.yaw - to)) < wide ? 1 : 0);
+    let [short, long] = [0, 0];
+    lately(time, 0.7, (moment, weight) => void (short += seen(moment) * weight));
+    lately(time, 5, (moment, weight) => void (long += seen(moment) * weight));
+    return level * ramp(short, 0.5, 0.95) * (1 - ramp(long, 0.75, 0.95));
+  }
+
+  /** Every four bars one or two of them point at whatever there is to see. */
+  private pointing(i: number, cue: Cue): number {
+    const round = Math.floor(cue.beat / 16);
+    if (noise(round * 7.3 + i * 3.1) > 0.38) return 0;
+    const b = cue.beat - round * 16 - 2 - 4 * Math.floor(noise(round * 1.7 + i) * 3);
+    return ramp(b, 0, 0.5) * (1 - ramp(b, 3, 3.8));
+  }
+
+  /** What they do about the last things the owner did. */
+  private answers(i: number, cue: Cue, owner: Owner): Pick<Mood, 'cheering' | 'braced' | 'emote'> {
+    const late = 0.12 + 0.11 * i + 0.08 * this.dice[i];
+    const thrown = since(owner.deeds.last('launch'), cue) - late;
+    const cheering = ramp(thrown, 0, 0.18) * (1 - ramp(thrown, 1.4, 2.1));
+    const landing = owner.deeds.last('land');
+    const landed = since(landing, cue) - 0.03 - 0.07 * i;
+    const braced = landing && landed > 0 && landed < 1 ? clamp((landing.strength - 3) / 12, 0, 1) * ramp(landed, 0, 0.06) * Math.exp(-5.5 * landed) : 0;
+    const copied = owner.deeds.last('emote');
+    const ago = since(copied, cue) - 0.3 - 0.22 * i - 0.1 * this.dice[i];
+    const long = copied?.what === 'dance' ? 4.5 : 2.2;
+    const amount = ramp(ago, 0, 0.22) * (1 - ramp(ago, long, long + 0.35));
+    return { cheering, braced, emote: copied && amount > 0 ? { what: copied.what ?? 'wave', amount, since: ago } : null };
+  }
+}
+
+/** The part of a height that is an ordinary jump: all of a small one, none of a long flight. */
+function hopped({ grounded, flying, at, floor, size }: Footprint): number {
+  const high = (at.y - floor) / size;
+  return grounded || flying || high <= 0 ? 0 : high * (1 - ramp(high, 1.2, 3));
+}
+/** How much of a moment was flight, and not standing or an ordinary jump. */
+function flying({ grounded, flying: aloft, at, floor, size }: Footprint): number {
+  if (aloft) return 1;
+  if (grounded) return 0;
+  const high = (at.y - floor) / size;
+  return high < 0 ? ramp(-high, 0, 1.2) : ramp(high, 1.2, 3);
+}
+const ahead = new THREE.Vector3();
+const came = new THREE.Vector3();
+const pointed = new THREE.Vector3();
