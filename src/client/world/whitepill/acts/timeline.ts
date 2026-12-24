@@ -51,7 +51,6 @@ export const timeline: MakeAct = (kit) => {
       venue.lens = mix(62, soft ? 64 : 76, ramp(cue.time, T.light, T.light + 0.8));
       return venue;
     },
-    grip: (cue) => (cue.time > T.light && cue.time < T.off ? 'steer' : 'free'),
     play(cue, owner, dt) {
       const { time } = cue;
       const { body, deeds } = owner;
