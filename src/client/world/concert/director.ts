@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { look, type Act, type FilmedAct, type Host, type MakeAct } from './act';
+import type { HandsOn } from '../hand-grips';
+import { look, type Act, type Grip, type FilmedAct, type Host, type MakeAct } from './act';
 import { Body, STILL, type Input } from './body';
 import { adapt } from './filmed';
 import { bearing, newOwner, watch, type Owner } from './owner';
@@ -8,7 +9,7 @@ import type { Cue, Score } from './score';
 import { link, newGate, shape, type Arrival, type Link, type Seam } from './seam';
 import { company, Squad, type Casting } from './squad';
 import { buildFigures } from './squad/figures';
-import { inFlight, toss, type Throwable } from './thrown';
+import { inFlight, RELEASE, toss, type Throwable } from './thrown';
 
 /** `from` is the bar the owner's body arrives on. The seam into a place runs from `lead` beats before that bar to `tail` beats after it. */
 export type Slot<K> = { id: string; title: string; from: number; make: MakeAct<K>; seam: Seam; lead: number; tail: number };
@@ -66,6 +67,11 @@ type Place<K> = { slot: Slot<K>; act: Act; owner: Owner };
 
 /** How long the office may wait for a frame while the show is being built around it, in milliseconds. */
 const SLICE = 7;
+const UP = new THREE.Vector3(0, 1, 0);
+/** Two throws closer than this take turns between the hands. */
+const QUICK = 0.5;
+/** Off the ground for longer than any jump, a body is falling, and its arms know. */
+const FALLING = 0.85;
 /** A step back in the song this long is somebody choosing to go back, and not the clock settling. */
 const BACK = 0.25;
 
@@ -250,6 +256,30 @@ export async function direct<K>(production: Production<K>, host: Host, clock: { 
   let stood: Arrival | null = null;
   let now = cueAt(clock.currentTime, soft);
   let scene = cast(now);
+  /** Throws that are still being wound up. */
+  let winding: { at: number; side: 1 | -1 }[] = [];
+  let pitched = { at: -Infinity, side: 1 as 1 | -1 };
+  const doing: HandsOn = { grip: 'free', handle: null, did: null, speed: new THREE.Vector3(), light: new THREE.Vector3(0, 1, 0), pitch: 0, meets: Infinity, cues: body.cues, kick: 0, lens: 60 };
+  const handle: NonNullable<HandsOn['handle']> = { at: new THREE.Vector3(), yaw: 0, roll: 0, apart: 0.36 };
+
+  /** Turns a direction in the place to right, up and back of the owner. */
+  const facing = (v: THREE.Vector3) => v.applyAxisAngle(UP, -body.yaw);
+  /** What the owner's hands are up to, for whoever draws them. */
+  function handsOn({ act, owner }: Place<K>, cue: Cue) {
+    const { size } = body;
+    const held = act.grip?.(cue, owner);
+    const falling = !body.grounded && (body.mode === 'fall' || (body.mode === 'walk' && body.air > FALLING));
+    const natural: Grip = body.mode === 'fly' && body.flying ? 'fly' : falling && !body.riding ? 'fall' : 'free';
+    doing.grip = typeof held === 'object' && held ? held.grip : (held ?? natural);
+    doing.handle = null;
+    if (typeof held === 'object' && held) {
+      facing(handle.at.subVectors(held.at, body.eye(eye))).divideScalar(size);
+      doing.handle = Object.assign(handle, { yaw: held.yaw - body.yaw, roll: held.roll ?? 0, apart: held.apart ?? 0.36 });
+    }
+    facing(doing.speed.copy(body.velocity)).divideScalar(size);
+    facing(doing.light.subVectors(act.focus(cue, spot), owner.at).setY(0).normalize().setY(1.1));
+    Object.assign(doing, { pitch: body.pitch, kick: cue.kick, lens: camera.fov, meets: doing.speed.y < 0 ? body.over / -doing.speed.y : Infinity });
+  }
 
   /** The place on stage, or the two either side of a seam, and which of them has the owner's body. */
   function cast(cue: Cue) {
@@ -283,6 +313,8 @@ export async function direct<K>(production: Production<K>, host: Host, clock: { 
     camera,
     /** Light on their hands. */
     hands,
+    /** What they are doing, for `Hands`. */
+    doing: doing as Readonly<HandsOn>,
     dispose,
     /** The place their body is in. */
     get here() {
@@ -315,6 +347,8 @@ export async function direct<K>(production: Production<K>, host: Host, clock: { 
       const back = now.time < before - BACK;
       if (!where || back || (home !== where && home !== from && home !== to)) {
         joined = null;
+        winding = [];
+        pitched.at = -Infinity;
         appear(home, now, stood && home.act.scene === host.office?.scene ? stood : undefined);
         stood = null;
         yaw = body.yaw;
@@ -350,10 +384,20 @@ export async function direct<K>(production: Production<K>, host: Host, clock: { 
       owner.trail.note({ time: now.time, at: owner.at, yaw: owner.yaw, size: owner.size, grounded: owner.grounded, flying: body.flying, stride: body.stride, carried: body.carried });
       gather(home, now);
       for (const { kind, strength } of body.cues) owner.deeds.note(kind, now.time, owner.at, owner.ahead, strength);
+      doing.did = null;
       for (let i = 0; i < presses; i++) {
         owner.deeds.note('press', now.time, owner.at, owner.ahead);
-        if (!act.press?.(now, owner)) toss(owner, now);
+        if (act.press?.(now, owner)) {
+          doing.did ??= { kind: 'press', side: 1 };
+          continue;
+        }
+        pitched = { at: now.time, side: now.time - pitched.at < QUICK ? (-pitched.side as 1 | -1) : 1 };
+        winding.push({ at: now.time + RELEASE, side: pitched.side });
+        doing.did = { kind: 'throw', side: pitched.side };
       }
+      for (const { at, side } of winding) if (now.time >= at) toss(owner, now, side);
+      winding = winding.filter(({ at }) => now.time < at);
+      handsOn(home, now);
       if (scene.to) mirror(scene.from === home ? scene.to : scene.from);
     },
     draw() {

@@ -624,6 +624,7 @@ function drawFrame(dt: number, t: number, frame: { at: number; paced: boolean })
     fidgets: !modalOpen(),
     resting: frames.resting(),
     armBusy: !!gunMotion.doing || !!wandMotion.doing || shotCharge.held,
+    show: concert.show?.doing,
   });
   if (hands.fidgeting && !wasFidgeting) renderWake();
   for (const cue of handCues) sound.handCue(cue);

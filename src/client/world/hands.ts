@@ -8,12 +8,27 @@ import { handMaterial, knitUV } from './character/hand-material';
 import { Muzzle, SPIN_AT, disposeGun, magnum, setCylinder } from './gun';
 import { gunLight, gunMaterial } from './gun-finish';
 import type { GunPose } from './gun-motion';
+import { ELBOW_AT, HandGrips, type HandsOn } from './hand-grips';
 import { type HandContext, type HandCue, type HandFidgetId, HandLife } from './hand-life';
-import { Glove, gunHand, type HandShape, SHAPES, WAND_GRIP_AT, WAND_GRIP_AXIS } from './glove';
+import { Glove, gunHand, type HandShape, newShape, SHAPES, WAND_GRIP_AT, WAND_GRIP_AXIS } from './glove';
 import { mesh, toonUnique } from './toon';
 import { Wand } from './wand';
 import type { WandPose } from './wand-motion';
-export type HandsInput = { yaw: number; pitch: number; walkPhase: number; walking: boolean; airborne: boolean; jitter: number; grip?: 'ladder' | null; running: boolean; still: boolean; fidgets: boolean; resting: boolean; armBusy: boolean };
+export type HandsInput = {
+  yaw: number;
+  pitch: number;
+  walkPhase: number;
+  walking: boolean;
+  airborne: boolean;
+  jitter: number;
+  grip?: 'ladder' | null;
+  running: boolean;
+  still: boolean;
+  fidgets: boolean;
+  resting: boolean;
+  armBusy: boolean /** A show has the owner. */;
+  show?: HandsOn | null;
+};
 const GLOVE = '#101113';
 const CUFF = '#56667f';
 const TOSS_SLIDE = 0.048;
@@ -43,6 +58,9 @@ const turnQ = new THREE.Quaternion();
 const sideAxis = new THREE.Vector3();
 const upAxis = new THREE.Vector3(0, 1, 0);
 const camX = new THREE.Vector3(1, 0, 0);
+const SUN = new THREE.Vector3(-0.6, 1.4, 0.9);
+const shone = new THREE.Vector3();
+const turned = new THREE.Vector3();
 type Arm = { group: THREE.Group; forearm: THREE.Group; liner: THREE.Group; base: THREE.Vector3; baseRot: THREE.Euler; side: 1 | -1; glove: Glove };
 export class Hands {
   readonly scene = new THREE.Scene();
@@ -66,6 +84,7 @@ export class Hands {
   private walk = 0;
   private ladderK = 0;
   private lights: [THREE.Light, number, THREE.Color][] = [];
+  private readonly sun = new THREE.DirectionalLight('#fff1d6', 2);
   private tinted = false;
   private lightLevel = 1;
   private emoting: { emote: Emote; t: number } | null = null;
@@ -74,6 +93,8 @@ export class Hands {
   private gun: { mount: THREE.Group; pivot: THREE.Group; prop: THREE.Group; muzzle: Muzzle; pose: Readonly<GunPose>; onFinger: number } | null = null;
   private wand: { mount: THREE.Group; twirl: THREE.Group; item: Wand; pose: Readonly<WandPose> } | null = null;
   private readonly life = new HandLife();
+  private readonly grips = new HandGrips();
+  private readonly held = { right: newShape(), left: newShape() };
   private lumosOn = false;
   private lumosK = 0;
   constructor(shirt: string, skin: string) {
@@ -86,9 +107,8 @@ export class Hands {
     (this.pinwheel = toonUnique('#ee6018')));
     this.glove.vertexColors = true;
     void (this.pinwheel.emissive.set('#5a2408'), (this.pinwheel.userData.outlineParameters = { visible: false }));
-    const sun = new THREE.DirectionalLight('#fff1d6', 2);
-    sun.position.set(-0.6, 1.4, 0.9);
-    for (const l of [new THREE.HemisphereLight('#fff5e6', '#c9a27a', 1.5), new THREE.AmbientLight('#ffffff', 0.5), sun]) void (this.scene.add(l), this.lights.push([l, l.intensity, l.color.clone()]));
+    this.sun.position.copy(SUN);
+    for (const l of [new THREE.HemisphereLight('#fff5e6', '#c9a27a', 1.5), new THREE.AmbientLight('#ffffff', 0.5), this.sun]) void (this.scene.add(l), this.lights.push([l, l.intensity, l.color.clone()]));
     void ((this.right = this.arm(1)), (this.left = this.arm(-1)), (this.holder.rotation.x = -0.35), this.scene.add(this.holder), (this.card = new HeldCard(this.holder, 0.24)), (this.bookHolder.rotation.x = -0.8));
     void (this.bookHolder.scale.setScalar(0.7), this.scene.add(this.bookHolder));
   }
@@ -130,6 +150,14 @@ export class Hands {
       l.color.copy(own);
       if (tint) l.color.multiply(tint);
     }
+  }
+  /** In a show the light comes from the place, and goes round the hands as the owner turns. */
+  private shine(dt: number, show: HandsOn | null) {
+    const { position } = this.sun;
+    if (!show && position.distanceToSquared(SUN) < 1e-6) return;
+    shone.copy(SUN);
+    if (show) shone.lerp(turned.copy(show.light).applyAxisAngle(camX, -show.pitch), 0.6);
+    position.lerp(shone, 1 - Math.exp(-8 * dt));
   }
   setAspect(aspect: number) {
     void ((this.camera.aspect = aspect), this.camera.updateProjectionMatrix());
@@ -245,9 +273,12 @@ export class Hands {
     }
     void ((this.last = { yaw: s.yaw, pitch: s.pitch }), (this.air += ((s.airborne && !s.grip ? 1 : 0) - this.air) * Math.min(1, dt * 8)), (this.ladderK += ((s.grip === 'ladder' ? 1 : 0) - this.ladderK) * Math.min(1, dt * 10)));
     this.walk += ((s.walking ? 1 : 0) - this.walk) * Math.min(1, dt * 8);
+    const show = s.show ?? null;
+    if (show?.did?.kind === 'press') this.reach();
+    this.shine(dt, show);
     const cues = this.life.update(dt, t, {
       context: this.context(),
-      disturbed: s.walking || s.airborne || s.armBusy || s.jitter > 0 || this.reachT >= 0 || !!this.emoting || !!s.grip,
+      disturbed: (!!show && show.grip !== 'free') || s.walking || s.airborne || s.armBusy || s.jitter > 0 || this.reachT >= 0 || !!this.emoting || !!s.grip,
       still: s.still,
       fidgets: s.fidgets,
       resting: s.resting,
@@ -258,6 +289,7 @@ export class Hands {
       swayX: this.sway.x,
       swayY: this.sway.y,
     });
+    this.grips.update(dt, t, show, s.still, s.walkPhase, s.walking, { right: this.life.right.offset, left: this.life.left.offset });
     const breathe = Math.sin(t * 1.7) * 0.004;
     const step = Math.sin(s.walkPhase) * this.walk;
     const bounce = Math.sin(s.walkPhase * 2) * 0.006 * this.walk;
@@ -287,6 +319,12 @@ export class Hands {
       const lk = this.ladderK;
       void ((g.position.x += (side * 0.19 - g.position.x) * lk), (g.position.y += (0.06 + side * climb * 0.09 - g.position.y) * lk), (g.position.z += (-0.46 - g.position.z) * lk), (g.rotation.x += -0.55 * lk));
     }
+    const taken = this.taken(k);
+    let [rightElbow, leftElbow] = [0, 0];
+    if (this.grips.active) {
+      rightElbow = this.grips.apply(1, this.right.group, taken.right);
+      leftElbow = this.grips.apply(-1, this.left.group, taken.left);
+    }
     for (const arm of [this.right, this.left]) {
       const { group, side, glove } = arm;
       const o = side === 1 ? this.life.right.offset : this.life.left.offset;
@@ -300,18 +338,23 @@ export class Hands {
     void ((r.position.x -= 0.16 * k), (r.position.y += 0.09 * k), (r.position.z -= 0.2 * k), (r.rotation.x += 0.3 * k), (r.rotation.y += 0.15 * k), (r.rotation.z += 0.22 * k), (this.left.group.position.y -= 0.025 * k));
     this.left.group.position.z += 0.03 * k;
     const l = this.left.group;
-    void (this.right.glove.shape(this.life.shape(1, this.rightShape(k))), this.left.glove.shape(this.life.shape(-1, this.leftShape())), this.right.glove.update(dt), this.left.glove.update(dt));
+    const [rightHolds, leftHolds] = [this.grips.shape(1, this.rightShape(k), taken.right, this.held.right), this.grips.shape(-1, this.leftShape(), taken.left, this.held.left)];
+    void (this.right.glove.shape(this.life.shape(1, rightHolds)), this.left.glove.shape(this.life.shape(-1, leftHolds)), this.right.glove.update(dt), this.left.glove.update(dt));
     if (!this.wand) this.turnWrist(this.right, this.life.right.offset);
     this.turnWrist(this.left, this.life.left.offset);
-    for (const [arm, { offset }] of [
-      [this.right, this.life.right],
-      [this.left, this.life.left],
-    ] as const)
-      this.dropElbow(arm, offset.elbow);
+    this.dropElbow(this.right, Math.max(this.life.right.offset.elbow, rightElbow), rightElbow > 0 ? this.grips.right.joint : undefined);
+    this.dropElbow(this.left, Math.max(this.life.left.offset.elbow, leftElbow), leftElbow > 0 ? this.grips.left.joint : undefined);
     if (this.gun) this.gunStep(dt, r, l);
     if (this.wand) this.wandStep(dt, r, l);
     if (this.emoting) this.emoteStep(dt, l);
     return cues;
+  }
+  /** What a press or an emote has of each hand, so a grip can let go for it. */
+  private taken(reach: number) {
+    const e = this.emoting;
+    const busy = e ? emoteEnvelope(e.t, e.emote.seconds) : 0;
+    const both = e?.emote.id === 'clap' || e?.emote.id === 'dance';
+    return { right: Math.max(reach, busy), left: both ? busy : 0 };
   }
   private rightShape(reach: number): HandShape {
     const g = this.gun;
@@ -356,16 +399,15 @@ export class Hands {
     arm.liner.visible = amount > 0;
     this.dropElbow(arm, Math.max(amount, (arm.side === 1 ? this.life.right : this.life.left).offset.elbow));
   }
-  private dropElbow({ group, forearm, side }: Arm, amount: number) {
+  private dropElbow({ group, forearm, side }: Arm, amount: number, joint?: THREE.Vector3) {
     if (amount <= 0) {
       forearm.quaternion.identity();
       return;
     }
     const wrist = wristTurned.copy(WRIST_AT).applyQuaternion(group.quaternion).add(group.position);
-    const dir = aimDir
-      .set(side * 0.39, -0.46, -0.17)
-      .sub(wrist)
-      .normalize();
+    if (joint) aimDir.copy(joint);
+    else aimDir.set(side * ELBOW_AT.x, ELBOW_AT.y, ELBOW_AT.z);
+    const dir = aimDir.sub(wrist).normalize();
     dir.applyQuaternion(handTurn.copy(group.quaternion).invert());
     forearm.quaternion.identity().slerp(turnQ.setFromUnitVectors(along.set(0, 0, 1), dir), amount);
   }

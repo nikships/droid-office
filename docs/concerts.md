@@ -43,7 +43,7 @@ Polish means: contact shadows under everything that touches the ground, secondar
 - `focus(cue)`: the thing worth looking at now.
 - `play(cue, owner, dt)`: once a frame before the body moves, only while the owner is here. This is where a place carries them (`body.hold` every frame of a ride), throws them (`body.launch`), shoves or shakes them, notes what they set off (`owner.deeds.note('lit', …)`) and makes sounds (`host.sound`).
 - `press(cue, owner)`: a click. Return false and they throw something instead. `prompt(cue, owner)`: three to five words, only when it is true right now.
-- `grip(cue, owner)`: what their hands do.
+- `grip(cue, owner)`: what their hands do, when it is not what the body says. See [Hands](#hands).
 - `squad(cue, owner)`: only when the owner's friends can't find their own way. See below.
 - `update(cue, owner)`: pose everything. **A pure function of the cue and the owner**: `cue.time`, `owner.at`, `owner.deeds`, `owner.trail`. No velocity kept between frames, no `Math.random()`, no `dt`. The owner can seek anywhere, two places are drawn at once in a seam, and rehearsal calls it before they ever arrive. Derive an effect from a deed and the clock: `since(deed, cue)`.
 - `gate(cue, owner, progress, gate)`: reshapes the seam out of this place.
@@ -57,6 +57,24 @@ One metre is one metre, the owner is 1.7 m to the eyes, walks at 4 m/s and runs 
 - A solid with `moves` carries whoever stands on it. `hold` with `grip` below 1 leaves slack, so a ride can be fought a little. Let go of a ride and its speed is kept.
 - `fly` steers where they look, `fall` drops and steers across. Give both `bounds` or `keep`, and `between`.
 - Never drop somebody onto nothing. Whoever walks out of the set meets a soft fence, scenery with a reason, or a way back that is fun.
+
+### Hands
+
+The owner's own hands are the nearest thing in every picture. They follow the body without being asked: loose on foot, out like wings when flying, spread and swimming in a long fall, up to meet the ground before a hard landing and thrown down by it. Speed flutters the fingers. A click reaches out when `press` takes it and throws when it doesn't, and what is thrown leaves the hand a tenth of a second later, from the left hand when two throws come close together.
+
+`grip(cue, owner)` puts them on something:
+
+| Grip | For |
+| --- | --- |
+| `hang` | Both hands on something overhead: a bar, a rope, a glider. |
+| `hold` | A rail, a lap bar, reins, the edge of a basket. |
+| `steer` | A wheel or handlebars. |
+| `push` | Flat hands on something heavy. |
+| `fly`, `fall`, `free` | What the body does by itself. Ask for one only to overrule it. |
+
+Return the name alone and the hands go to a good place in front of the eyes, which is enough when the thing is out of sight. **When the thing can be seen, return a `Handle`**, `{ grip, at, yaw, apart, roll }`, and they are on it: `at` is midway between the hands (the hub of a wheel) in the place's own metres, `yaw` the way somebody faces who has hold of it, `apart` the gap between the hands in the owner's sizes, `roll` how far a wheel is turned. They stay there while the owner looks around, and let go past 0.7 of the owner's sizes from the eyes, so put the thing within reach: a bar 0.6 above the eyes and 0.4 ahead, a rail 0.35 below them and 0.45 ahead. Return null, or stop returning it, and they come away by themselves. Every change is blended.
+
+`look.hands` is the light on them, from the side of `focus`. Set it to what the place is lit with, or they look pasted on.
 
 ### Sounds
 
@@ -121,6 +139,8 @@ Places set in it go through `concert/office/`: `set.ts` borrows the room and its
 - `check` sets thirteen kinds of owner loose, from one who stands still to six who run about at random, and fails when anyone falls out, is teleported, moves absurdly or makes the place throw an error. Run it over every second of a place and the seams either side.
 - `bench` for frame time, draw calls and triangles.
 - `play` prints a URL to walk through it yourself.
+- `--show yard` is a place no show has: plain ground with one of everything the engine offers, to try it out and to copy from (`tools/concert/yard.ts`). Its acts are `yard`, `tiny` and `giant` (the same at 0.02 and 50 times the size) and `crush`, the middle of a crowd.
+- `--grip hang` puts the owner's hands in a grip in any place.
 - `--act help,windows` loads two neighbours and shows the seam. `--soft` is reduced motion. `--bot "W@0-2,Space@1,Click@2"` plays exact keys.
 
 Outside an office the places set in it play in a stand-in built from the same room. Check on a clone that the real one is left as it was found.

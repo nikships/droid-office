@@ -51,6 +51,8 @@ export class Body {
   /** Seconds since the feet left the ground. */
   air = 0;
   size = 1;
+  /** Sizes between the feet and whatever is under them. Infinity over nothing, and on a ride. */
+  over = 0;
   /** Counts through a stride, for hands and footsteps. */
   stride = 0;
   /** Cleared at the start of every step. */
@@ -92,6 +94,11 @@ export class Body {
   /** In the air for good, and not just off the ground for a moment. */
   get flying() {
     return this.held || (this.mode !== 'walk' && !this.grounded);
+  }
+
+  /** Something is carrying it. */
+  get riding() {
+    return this.held;
   }
 
   /** Stand somewhere at once, at rest. */
@@ -189,6 +196,7 @@ export class Body {
     if (this.pos.y < this.safe.y - LOST * size && venue.ground(this.pos.x, this.pos.z, this.pos.y) === -Infinity && this.mode === 'walk') this.rescue();
     if (!this.grounded) this.on = null;
     else this.footing = this.on?.footing ?? venue.footing ?? 'floor';
+    this.over = this.grounded ? 0 : this.held || !Number.isFinite(this.foot.y) ? Infinity : (this.pos.y - this.foot.y) / size;
     this.velocity.copy(this.pos).sub(this.before).divideScalar(dt);
     this.grip = 0;
     this.air = this.grounded ? 0 : this.air + dt;
