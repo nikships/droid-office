@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { AIR_GLSL, SHADOW_GLSL, type AirUniforms } from './air';
+import { buildBirds, buildBoats } from './life';
 import type { Spot, Survey } from './paint';
-import { bend, ground, HALF_LENGTH, PERIOD, RADIUS, seeded, upright, type Random } from './survey';
+import { bend, ground, HALF_LENGTH, PERIOD, seeded, upright, type Random } from './survey';
 
-/** `look` picks the surface: 0 leaf, 1 bark, 2 plaster with windows, 3 roof tiles, 4 stone. */
+/** `look` picks the surface: 0 leaf, 1 bark, 2 plaster with windows, 3 roof tiles, 4 stone, 5 canvas, 6 a mill's spars. */
 function part(geometry: THREE.BufferGeometry, look: number, round?: THREE.Vector3): THREE.BufferGeometry {
   const made = geometry.index ? geometry.toNonIndexed() : geometry;
   const { position, normal } = made.attributes;
@@ -20,49 +21,104 @@ function part(geometry: THREE.BufferGeometry, look: number, round?: THREE.Vector
   return made;
 }
 
-function crown(random: Random, blobs: readonly (readonly [x: number, y: number, z: number, r: number])[], detail: number, leaves: number): THREE.BufferGeometry {
+type Blob = readonly [x: number, y: number, z: number, r: number];
+/** Leaves standing off a shape's skin. They break up the silhouette; without them a crown is a balloon. */
+function spray(random: Random, count: number, root: (at: THREE.Vector3, out: THREE.Vector3) => void, heart: THREE.Vector3, size: number, rise: number): THREE.BufferGeometry {
+  const position: number[] = [];
+  const normal: number[] = [];
+  const [at, out, side, up, n] = Array.from({ length: 5 }, () => new THREE.Vector3());
+  for (let i = 0; i < count; i++) {
+    root(at, out);
+    side
+      .set(random() - 0.5, random() - 0.5, random() - 0.5)
+      .cross(out)
+      .normalize();
+    up.copy(out)
+      .multiplyScalar(0.7)
+      .addScaledVector(side, random() - 0.5)
+      .setY(up.y + rise)
+      .normalize();
+    const long = size * (0.7 + random() * 0.7);
+    side.multiplyScalar(long * 0.34);
+    up.multiplyScalar(long);
+    const tip = at.clone().add(up);
+    const middle = at.clone().addScaledVector(up, 0.45);
+    const [a, b] = [middle.clone().add(side), middle.clone().sub(side)];
+    for (const p of [at, a, tip, at, tip, b]) {
+      position.push(p.x, p.y, p.z);
+      n.copy(p).sub(heart).normalize();
+      normal.push(n.x, n.y, n.z);
+    }
+  }
+  const leaves = new THREE.BufferGeometry();
+  leaves.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  leaves.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
+  return part(leaves, 0);
+}
+
+function crown(random: Random, blobs: readonly Blob[], detail: number, leaves: number): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   const heart = new THREE.Vector3(0, 2.6, 0);
-  for (const [x, y, z, r] of blobs) {
-    const ball = new THREE.IcosahedronGeometry(r * (leaves ? 0.88 : 1), detail).translate(x, y, z);
-    parts.push(part(ball, 0, heart));
-  }
+  for (const [x, y, z, r] of blobs) parts.push(part(new THREE.IcosahedronGeometry(r * (leaves ? 0.84 : 1), detail).translate(x, y, z), 0, heart));
   if (leaves) {
-    // Leaf sprays break up the silhouette; without them the crown is a balloon.
-    const position: number[] = [];
-    const normal: number[] = [];
-    const [at, out, side, up] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
-    for (let i = 0; i < leaves; i++) {
-      const [x, y, z, r] = blobs[i % blobs.length];
+    let i = 0;
+    const grow = (at: THREE.Vector3, out: THREE.Vector3) => {
+      const [x, y, z, r] = blobs[i++ % blobs.length];
       out.set(random() - 0.5, random() - 0.42, random() - 0.5).normalize();
-      at.set(x, y, z).addScaledVector(out, r * (0.86 + random() * 0.24));
-      side
-        .set(random() - 0.5, random() - 0.5, random() - 0.5)
-        .cross(out)
-        .normalize();
-      up.copy(out)
-        .multiplyScalar(0.7)
-        .addScaledVector(side, random() - 0.5)
-        .normalize();
-      const size = 0.17 + random() * 0.17;
-      side.multiplyScalar(size * 0.55);
-      up.multiplyScalar(size * 1.5);
-      const tip = at.clone().add(up);
-      const middle = at.clone().addScaledVector(up, 0.45);
-      const [a, b] = [middle.clone().add(side), middle.clone().sub(side)];
-      for (const p of [at, a, tip, at, tip, b]) {
-        position.push(p.x, p.y, p.z);
-        const n = p.clone().sub(heart).normalize();
-        normal.push(n.x, n.y, n.z);
-      }
+      at.set(x, y, z).addScaledVector(out, r * (0.78 + random() * 0.3));
+    };
+    parts.push(spray(random, leaves, grow, heart, 0.27, 0));
+    for (let k = 0; k < 4; k++) {
+      const [x, y, z] = blobs[k + 1];
+      const limb = new THREE.CylinderGeometry(0.035, 0.08, 1.5, 5, 1, true).translate(0, 0.75, 0);
+      limb.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(x, y - 1.2, z).normalize()));
+      parts.push(part(limb.translate(0, 1.15, 0), 1));
     }
-    const spray = new THREE.BufferGeometry();
-    spray.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
-    spray.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
-    parts.push(part(spray, 0));
   }
-  parts.push(part(new THREE.CylinderGeometry(0.1, 0.19, 2, leaves ? 7 : 4, 1, true).translate(0, 1, 0), 1));
-  return mergeGeometries(parts.map((p) => (p.attributes.uv ? (p.deleteAttribute('uv'), p) : p)))!;
+  const trunk = new THREE.CylinderGeometry(0.1, 0.17, 2, leaves ? 9 : 4, leaves ? 4 : 1, true).translate(0, 1, 0);
+  const p = trunk.attributes.position;
+  // Roots splay where a trunk meets the ground, and it leans a little before it stands up.
+  for (let i = 0; leaves && i < p.count; i++) {
+    const [y, angle] = [p.getY(i), Math.atan2(p.getZ(i), p.getX(i))];
+    const flare = 1 + 1.5 * Math.exp(-y * 5) * (0.6 + 0.4 * Math.cos(angle * 4));
+    p.setXYZ(i, p.getX(i) * flare + 0.07 * Math.sin(y * 1.7), y, p.getZ(i) * flare);
+  }
+  parts.push(part(trunk, 1));
+  return mergeGeometries(parts)!;
+}
+
+const SPIRE = [
+  [0.01, 0.3],
+  [0.7, 0.9],
+  [1.0, 1.9],
+  [0.96, 3.2],
+  [0.74, 4.9],
+  [0.42, 6.6],
+  [0.01, 8.3],
+].map(([x, y]) => new THREE.Vector2(x, y));
+/** A cypress for standing next to: a dark spindle under tight upright sprays. */
+function cypress(random: Random): THREE.BufferGeometry {
+  const lathe = new THREE.LatheGeometry(
+    SPIRE.map((p) => new THREE.Vector2(p.x * 0.86, p.y)),
+    9,
+  );
+  const heart = new THREE.Vector3(0, 2.6, 0);
+  const at = (y: number) => {
+    const i = Math.max(
+      1,
+      SPIRE.findIndex((p) => p.y >= y),
+    );
+    const [a, b] = [SPIRE[i - 1], SPIRE[i]];
+    return a.x + ((b.x - a.x) * (y - a.y)) / (b.y - a.y);
+  };
+  const grow = (p: THREE.Vector3, out: THREE.Vector3) => {
+    const [y, angle] = [0.4 + 7.7 * random() ** 1.25, random() * Math.PI * 2];
+    out.set(Math.cos(angle), 0.4, Math.sin(angle)).normalize();
+    p.set(Math.cos(angle), 0, Math.sin(angle))
+      .multiplyScalar(at(y) * (0.82 + random() * 0.12))
+      .setY(y);
+  };
+  return mergeGeometries([part(lathe, 0), spray(random, 620, grow, heart, 0.42, 1.6), part(new THREE.CylinderGeometry(0.12, 0.2, 0.9, 7, 1, true).translate(0, 0.35, 0), 1)])!;
 }
 
 function house(random: Random, wing: boolean): THREE.BufferGeometry {
@@ -85,6 +141,55 @@ function house(random: Random, wing: boolean): THREE.BufferGeometry {
   parts.push(part(new THREE.BoxGeometry(0.6, 1.5, 0.6).translate(1.6, 6.1, random() * 0.6), 4));
   return mergeGeometries(parts)!;
 }
+/** A white tower mill. Its sails (look 5) turn about `HUB`. */
+const HUB = [0, 12.4, 3.3] as const;
+function mill(): THREE.BufferGeometry {
+  const parts = [
+    part(new THREE.CylinderGeometry(2.1, 3.1, 11, 14, 1).translate(0, 5.5, 0), 4),
+    part(new THREE.CylinderGeometry(2.4, 2.4, 0.4, 14, 1).translate(0, 11.1, 0), 1),
+    part(new THREE.ConeGeometry(2.35, 2.7, 14, 1).translate(0, 12.6, 0), 3),
+    part(new THREE.CylinderGeometry(0.16, 0.16, 1.7, 8, 1).rotateX(Math.PI / 2).translate(0, HUB[1], HUB[2] - 0.8), 1),
+    part(new THREE.BoxGeometry(1.2, 2.2, 0.2).translate(0, 1.1, 3), 1),
+  ];
+  for (let i = 0; i < 4; i++) {
+    const turn = (i * Math.PI) / 2;
+    const place = (g: THREE.BufferGeometry) => g.rotateZ(turn).translate(...HUB);
+    parts.push(part(place(new THREE.BoxGeometry(0.2, 8.6, 0.16).translate(0, 4.3, 0)), 6));
+    parts.push(part(place(new THREE.PlaneGeometry(1.7, 6.6, 1, 1).rotateY(0.28).translate(0.95, 5, 0)), 5));
+    for (let k = 0; k < 7; k++) parts.push(part(place(new THREE.BoxGeometry(1.8, 0.08, 0.1).translate(0.95, 1.8 + k * 1.06, 0.02)), 6));
+  }
+  return mergeGeometries(parts)!;
+}
+function boat(): THREE.BufferGeometry {
+  const hull = new THREE.SphereGeometry(1, 14, 6, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2).scale(1.05, 0.8, 3.2);
+  const sail = new THREE.BufferGeometry();
+  // A lateen sail with the wind in it.
+  const rows = 6;
+  const point = (i: number, j: number) => {
+    const [u, v] = [i / rows, j / rows];
+    return [0.75 * Math.sin(Math.PI * u) * (1 - v), 0.9 + v * 5.2, -0.4 + (u - 0.28) * 3.8 * (1 - v)];
+  };
+  const spots: number[] = [];
+  for (let j = 0; j < rows; j++)
+    for (let i = 0; i < rows; i++)
+      for (const [a, b] of [
+        [0, 0],
+        [1, 0],
+        [1, 1],
+        [0, 0],
+        [1, 1],
+        [0, 1],
+      ])
+        spots.push(...point(i + a, j + b));
+  sail.setAttribute('position', new THREE.Float32BufferAttribute(spots, 3));
+  sail.computeVertexNormals();
+  return mergeGeometries([
+    part(hull.translate(0, 0.62, 0), 1),
+    part(new THREE.CylinderGeometry(1, 1, 0.1, 14, 1).scale(1.0, 1, 3.1).translate(0, 0.52, 0), 4),
+    part(new THREE.CylinderGeometry(0.06, 0.08, 6.4, 6, 1).translate(0, 3.3, -0.3), 1),
+    part(sail, 5),
+  ])!;
+}
 function belfry(): THREE.BufferGeometry {
   const hall = new THREE.BoxGeometry(7, 7, 13).translate(0, 3.5, 5);
   const roof = new THREE.CylinderGeometry(4.6, 4.6, 14, 3, 1)
@@ -106,20 +211,37 @@ function belfry(): THREE.BufferGeometry {
 
 const vertex = /* glsl */ `
 attribute float look;
-attribute float tint;
 uniform mat4 shadowMatrix;
+uniform float nearer;
 varying vec3 vWorld, vLocal, vFacing, vLocalN;
 varying vec4 vShade;
 varying float vLook, vTint;
 ${AIR_GLSL}
 void main() {
   vec3 p = position;
-  vec4 at = instanceMatrix * vec4(p, 1.0);
-  if (look < 0.5) at.xyz += vec3(0.4, 0.0, -0.9) * (sin(clock * 1.7 + instanceMatrix[3].x + p.y) * 0.035 + gustAt(instanceMatrix[3].xz) * 0.12 * wind) * max(p.y - 1.0, 0.0) * 0.5;
-  vWorld = at.xyz; vLocal = p; vLocalN = normal; vLook = look; vTint = tint;
-  vFacing = normalize(mat3(instanceMatrix) * normal);
+  vec3 facing = normal;
+  vec3 root = instanceMatrix[3].xyz;
+  // Whatever is this close has a better model standing in the same spot.
+  if (distance(root, cameraPosition) < nearer) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    return;
+  }
+  // There is no room for another attribute, and nothing here is ever projected by its matrix.
+  vTint = instanceMatrix[0][3];
+  #ifdef TURNS
+  if (look > 4.5) {
+    float turn = -clock * (0.25 + 0.75 * wind) - vTint * 6.283;
+    mat2 spin = mat2(cos(turn), sin(turn), -sin(turn), cos(turn));
+    p.xy = spin * (p.xy - vec2(HUB)) + vec2(HUB);
+    facing.xy = spin * facing.xy;
+  }
+  #endif
+  vec3 at = mat3(instanceMatrix) * p + root;
+  if (look < 0.5) at += vec3(0.4, 0.0, -0.9) * (sin(clock * 1.7 + root.x + p.y) * 0.035 + gustAt(root.xz) * 0.12 * wind) * max(p.y - 1.0, 0.0) * 0.5;
+  vWorld = at; vLocal = position; vLocalN = normal; vLook = look;
+  vFacing = normalize(mat3(instanceMatrix) * facing);
   vShade = shadowMatrix * vec4(vWorld + vFacing * 0.08, 1.0);
-  gl_Position = projectionMatrix * viewMatrix * at;
+  gl_Position = projectionMatrix * viewMatrix * vec4(at, 1.0);
 }`;
 const fragment = /* glsl */ `
 varying vec3 vWorld, vLocal, vFacing, vLocalN;
@@ -139,7 +261,10 @@ void main() {
     float fruit = step(0.78, texture2D(noiseMap, vLocal.xy * 0.31 + vLocal.z * 0.27 + vTint * 3.0).a) * step(0.45, vTint) * step(vLocal.y, 4.1);
     color = mix(color, vec3(0.92, 0.22, 0.04), fruit * 0.9);
     ao = mix(0.45, 1.1, smoothstep(1.4, 3.8, vLocal.y));
-  } else if (vLook < 1.5) color = vec3(0.24, 0.12, 0.07);
+  } else if (vLook < 1.5) {
+    float bark = texture2D(noiseMap, vec2(atan(vLocal.z, vLocal.x) * 0.7, vLocal.y * 0.16)).a;
+    color = mix(vec3(0.13, 0.065, 0.04), vec3(0.36, 0.2, 0.12), smoothstep(0.3, 0.7, bark));
+  }
   else if (vLook < 2.5) {
     color = mix(vec3(0.93, 0.80, 0.58), mix(vec3(0.95, 0.62, 0.42), vec3(0.97, 0.9, 0.76), step(0.5, fract(vTint * 7.0))), 0.55 * step(0.35, fract(vTint * 3.0)));
     vec2 wall = abs(vLocalN.x) > 0.5 ? vLocal.zy : vLocal.xy;
@@ -155,6 +280,12 @@ void main() {
   } else if (vLook < 3.5) {
     color = mix(vec3(0.62, 0.17, 0.07), vec3(0.80, 0.30, 0.13), vTint);
     color *= 0.86 + 0.2 * smoothstep(0.2, 0.5, abs(fract(vLocal.x * 1.6) - 0.5) * 2.0);
+  } else if (vLook > 5.5) color = vec3(0.35, 0.19, 0.1);
+  else if (vLook > 4.5) {
+    // Canvas in panels, and the sun coming through it.
+    color = mix(vec3(0.95, 0.86, 0.68), vec3(0.86, 0.24, 0.12), step(0.62, vTint) * step(0.5, fract(vLocal.y * 0.42)));
+    color *= 0.9 + 0.1 * smoothstep(0.0, 0.08, abs(fract(vLocal.y * 0.84) - 0.5));
+    glow = color * (blazeColor * 0.22 + axisColor * 0.12);
   } else {
     color = vec3(0.90, 0.78, 0.57);
     float arch = step(abs(vLocal.x), 0.75) * step(13.0, vLocal.y) * step(vLocal.y, 15.8);
@@ -214,89 +345,123 @@ void main() {
   gl_FragColor = vec4(c, a * 0.93);
 }`;
 
-export function buildScatter(u: AirUniforms, survey: Survey, clouds: THREE.Texture): THREE.Group {
+/**
+ * Trees modelled as closely as they are looked at. The camera sorts them just before they are drawn, which is what
+ * three's own LOD does for one object at a time.
+ */
+class Grove extends THREE.LOD {
+  private readonly models: { mesh: THREE.InstancedMesh; far: number }[];
+  constructor(
+    private readonly matrices: Float32Array,
+    models: readonly { geometry: THREE.BufferGeometry; reach: number; most: number }[],
+    material: THREE.Material,
+  ) {
+    super();
+    this.models = models.map(({ geometry, reach, most }) => {
+      const mesh = new THREE.InstancedMesh(geometry, material, most);
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.frustumCulled = false;
+      this.add(mesh);
+      return { mesh, far: reach * reach };
+    });
+  }
+  override update(camera: THREE.Camera) {
+    const { elements } = camera.matrixWorld;
+    const [x, y, z] = [elements[12], elements[13], elements[14]];
+    const [ax, ay, az] = [-elements[8], -elements[9], -elements[10]];
+    const { matrices, models } = this;
+    for (const { mesh } of models) mesh.count = 0;
+    const last = models[models.length - 1].far;
+    for (let i = 0; i < matrices.length; i += 16) {
+      const [dx, dy, dz] = [matrices[i + 12] - x, matrices[i + 13] - y, matrices[i + 14] - z];
+      const far = dx * dx + dy * dy + dz * dz;
+      if (far > last || dx * ax + dy * ay + dz * az < -12) continue;
+      const { mesh } = models.find((model) => far <= model.far)!;
+      if (mesh.count >= mesh.instanceMatrix.count) continue;
+      (mesh.instanceMatrix.array as Float32Array).set(matrices.subarray(i, i + 16), mesh.count++ * 16);
+    }
+    for (const { mesh } of models) mesh.instanceMatrix.needsUpdate = true;
+  }
+}
+
+export function buildScatter(u: AirUniforms, survey: Survey, clouds: THREE.Texture) {
   const group = new THREE.Group();
   const random = seeded(5);
-  const material = new THREE.ShaderMaterial({ vertexShader: vertex, fragmentShader: fragment, uniforms: u, side: THREE.DoubleSide, defines: { SUN_SHADOW: '' } });
+  const surface = (nearer = 0, defines: Record<string, string> = {}) =>
+    new THREE.ShaderMaterial({
+      vertexShader: vertex,
+      fragmentShader: fragment,
+      uniforms: { ...u, nearer: { value: nearer } },
+      side: THREE.DoubleSide,
+      defines: { SUN_SHADOW: '', HUB: `${HUB[0].toFixed(1)}, ${HUB[1].toFixed(1)}`, ...defines },
+    });
+  const material = surface();
   const [object, turn] = [new THREE.Object3D(), new THREE.Quaternion()];
   const up = new THREE.Vector3(0, 1, 0);
-  const place = (geometry: THREE.BufferGeometry, spots: readonly Spot[], scale: number, sink = 0.15) => {
-    if (!spots.length) return;
-    const mesh = new THREE.InstancedMesh(geometry, material, spots.length);
+  const standing = (spots: readonly Spot[], scale: number, sink = 0.15) => {
+    const matrices = new Float32Array(spots.length * 16);
     for (const [i, spot] of spots.entries()) {
       object.position.set(...bend(spot.s, spot.z, ground(spot.s, spot.z) - sink));
       object.rotation.set(0, 0, upright(spot.s));
       object.quaternion.multiply(turn.setFromAxisAngle(up, spot.turn));
       object.scale.setScalar(spot.size * scale);
       object.updateMatrix();
-      mesh.setMatrixAt(i, object.matrix);
+      object.matrix.toArray(matrices, i * 16);
     }
-    geometry.setAttribute(
-      'tint',
-      new THREE.InstancedBufferAttribute(
-        Float32Array.from(spots, (s) => s.tint),
-        1,
-      ),
-    );
+    return matrices;
+  };
+  const tinted = (matrices: Float32Array, spots: readonly Spot[]) => {
+    for (const [i, spot] of spots.entries()) matrices[i * 16 + 3] = spot.tint;
+    return matrices;
+  };
+  const place = (geometry: THREE.BufferGeometry, spots: readonly Spot[], scale: number, look = material) => {
+    if (!spots.length) return;
+    const mesh = new THREE.InstancedMesh(geometry, look, spots.length);
+    mesh.instanceMatrix.array.set(standing(spots, scale));
     mesh.computeBoundingSphere();
+    tinted(mesh.instanceMatrix.array as Float32Array, spots);
     group.add(mesh);
   };
   const whole = (spots: readonly Spot[]) => spots.flatMap((s) => [-PERIOD, 0, PERIOD].map((shift) => ({ ...s, z: s.z + shift }))).filter((s) => Math.abs(s.z) < HALF_LENGTH - 60);
-  const close = (s: Spot) => Math.hypot(Math.abs(s.s) > RADIUS ? 999 : s.s, s.z) < 135;
-
   // Split along the axis so land behind the camera isn't drawn.
-  const split = (spots: readonly Spot[], parts: 2 | 4, plant: (chunk: Spot[]) => void) => {
-    const length = (HALF_LENGTH * 2) / parts;
-    for (let i = 0; i < parts; i++) plant(spots.filter((s) => Math.floor((s.z + HALF_LENGTH) / length) === i));
+  const split = (spots: readonly Spot[], plant: (chunk: Spot[]) => void) => {
+    const length = HALF_LENGTH / 2;
+    for (let i = 0; i < 4; i++) plant(spots.filter((s) => Math.floor((s.z + HALF_LENGTH) / length) === i));
   };
   const trees = whole(survey.trees);
-  const rounded = [
+  const cypresses = whole(survey.cypresses);
+  const rounded: Blob[] = [
     [0, 3, 0, 1.55],
     [1.05, 2.5, 0.3, 1.1],
     [-0.95, 2.6, -0.4, 1.15],
     [0.1, 2.5, 1.05, 1.05],
     [-0.1, 3.9, -0.2, 1.05],
-  ] as const;
-  split(trees.filter(close), 2, (half) => place(crown(random, rounded, 0, 380), half, 1.25));
-  const middling = (s: Spot) => !close(s) && Math.abs(s.s) < 300 && Math.abs(s.z) < 420;
-  const far = trees.filter((t) => !close(t) && !middling(t));
-  split(trees.filter(middling), 2, (half) =>
-    place(
-      crown(
-        random,
-        [
-          [0, 2.7, 0, 1.75],
-          [0.7, 3.4, 0.3, 1.1],
-        ],
-        0,
-        0,
-      ),
-      half,
-      1.35,
-    ),
-  );
-  split(far, 4, (half) => place(part(new THREE.OctahedronGeometry(2.15, 0).scale(1, 1.05, 1).translate(0, 2.4, 0), 0, new THREE.Vector3(0, 1.8, 0)), half, 1.35));
-  const spire = part(
-    new THREE.LatheGeometry(
+  ];
+  group.add(
+    new Grove(
+      tinted(standing(trees, 1.3), trees),
       [
-        [0.01, 0.3],
-        [1.0, 1.7],
-        [0.74, 4.9],
-        [0.01, 8.2],
-      ].map(([x, y]) => new THREE.Vector2(x, y)),
-      6,
+        { geometry: crown(random, rounded, 1, 1150), reach: 62, most: 220 },
+        { geometry: crown(random, rounded, 0, 150), reach: 240, most: 1400 },
+      ],
+      material,
     ),
-    0,
+    new Grove(tinted(standing(cypresses, 1.15), cypresses), [{ geometry: cypress(random), reach: 95, most: 90 }], material),
   );
-  split(whole(survey.cypresses), 4, (half) => place(spire.clone(), half, 1.15));
+  const farTree = surface(239.5);
+  const farCypress = surface(94.5);
+  split(trees, (quarter) => place(part(new THREE.OctahedronGeometry(2.15, 0).scale(1, 1.05, 1).translate(0, 2.4, 0), 0, new THREE.Vector3(0, 1.8, 0)), quarter, 1.3, farTree));
+  split(cypresses, (quarter) => place(part(new THREE.LatheGeometry([SPIRE[0], SPIRE[2], SPIRE[4], SPIRE[6]], 6), 0), quarter, 1.15, farCypress));
   const houses = whole(survey.houses);
   for (const wing of [true, false])
     split(
       houses.filter((h) => h.tint < 0.35 === wing),
-      4,
-      (half) => place(house(random, wing), half, 1),
+      (quarter) => place(house(random, wing), quarter, 1),
     );
   place(belfry(), whole(survey.towers), 1.05);
+  place(mill(), whole(survey.mills), 1.25, surface(0, { TURNS: '' }));
+  const boats = buildBoats(boat(), material);
+  group.add(boats.mesh, buildBirds(u));
 
   const puffs: number[] = [];
   const casts: number[] = [];
@@ -325,5 +490,5 @@ export function buildScatter(u: AirUniforms, survey: Survey, clouds: THREE.Textu
     quad.instanceCount = u.cloudiness.value > 0 ? puffs.length / 4 : 0;
   };
   group.add(sky);
-  return group;
+  return { group, update: boats.update };
 }

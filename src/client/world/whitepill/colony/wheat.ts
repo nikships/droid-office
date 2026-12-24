@@ -1,6 +1,7 @@
 import * as THREE from 'three';
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { AIR_GLSL, SHADOW_GLSL, type AirUniforms } from './air';
-import { seeded, type Random } from './survey';
+import { RADIUS, seeded, type Random } from './survey';
 
 type Ring = { tile: number; clumps: number; geometry: THREE.BufferGeometry; from: number; fade: number; crop: 0 | 1 | 2; ceiling: readonly [from: number, to: number] };
 
@@ -168,9 +169,13 @@ class Sheaf {
     }
   }
   geometry(): THREE.BufferGeometry {
+    const loose = new THREE.BufferGeometry();
+    loose.setAttribute('position', new THREE.Float32BufferAttribute(this.position, 3));
+    loose.setAttribute('form', new THREE.Float32BufferAttribute(this.form, 4));
+    const shared = mergeVertices(loose, 1e-6);
     const made = new THREE.InstancedBufferGeometry();
-    made.setAttribute('position', new THREE.Float32BufferAttribute(this.position, 3));
-    made.setAttribute('form', new THREE.Float32BufferAttribute(this.form, 4));
+    made.setIndex(shared.index);
+    for (const [name, attribute] of Object.entries(shared.attributes)) made.setAttribute(name, attribute);
     return made;
   }
 }
@@ -187,55 +192,88 @@ varying vec4 vForm;
 varying float vSide;
 varying float vGust;
 varying vec2 vMap;
+varying float vWild;
 ${AIR_GLSL}
 void main() {
-  // The patch of blades travels with the camera, but each blade keeps its place in the field.
-  vec2 ahead = -vec2(viewMatrix[0][2], viewMatrix[2][2]);
-  vec2 center = cameraPosition.xz + ahead * tile * 0.42;
+  // The patch of blades travels with the camera over the unrolled hull, but each blade keeps its place in the field.
+  float turn = atan(cameraPosition.x, HULL - cameraPosition.y);
+  float altitude = HULL - length(vec2(cameraPosition.x, HULL - cameraPosition.y));
+  vec2 middle = vec2(turn * HULL, cameraPosition.z);
+  vec2 ahead = -vec2(viewMatrix[0][2] * cos(turn) + viewMatrix[1][2] * sin(turn), viewMatrix[2][2]);
+  vec2 center = middle + ahead * tile * 0.42;
   vec2 root = center + mod(spot.xy * tile - center + tile * 0.5, tile) - tile * 0.5;
   vec2 rim = abs(root - center) / tile;
+  float d = length(vec3(root - middle, altitude));
   float grow = 1.0 - smoothstep(0.38, 0.5, max(rim.x, rim.y));
-  float d = distance(vec3(root.x, 0.0, root.y), cameraPosition);
   grow *= smoothstep(fadeFrom, fadeFrom + fadeOver, d + 0.001);
-  float s = HULL * asin(clamp(root.x / HULL, -0.7, 0.7));
-  vec2 uv = mapUv(s, root.y);
   // From high up a blade is one dark pixel, so the painted land takes over.
-  grow *= 1.0 - smoothstep(ceiling.x, ceiling.y, cameraPosition.y);
-  grow *= smoothstep(0.35, 0.7, textureLod(dataMap, uv, 0.0).r) * step(abs(root.x), 160.0);
-  if (grow > 0.0) {
-    float path = abs(root.x) - pathHalf;
-    if (crop > 1.5) grow *= step(0.4 + 0.5 * spot.z, borderAt(root) + 0.12);
-    else grow *= standingAt(root);
-    if (crop > 0.5 && crop < 1.5) {
+  grow *= 1.0 - smoothstep(ceiling.x, ceiling.y, altitude);
+  vec2 uv = mapUv(root.x, root.y);
+  vec3 data = textureLod(dataMap, uv, 0.0).rgb;
+  float standing = smoothstep(0.35, 0.7, data.r);
+  if (crop < 0.5) grow *= standing;
+  if (grow <= 0.0) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    return;
+  }
+  vec3 base = bendTo(root.x, root.y, landHeight(root.x, root.y));
+  vec2 here = base.xz;
+  float low = step(base.y, 60.0);
+  float lane = mix(1.0, standingAt(here), low);
+  float wild = 0.0;
+  if (crop < 0.5) grow *= lane;
+  else {
+    vec3 paint = textureLod(landMap, uv, 2.0).rgb;
+    float dry = (1.0 - smoothstep(0.02, 0.3, data.g)) * (1.0 - smoothstep(0.1, 0.35, data.b));
+    float red = smoothstep(2.6, 3.5, paint.r / max(paint.g, 0.01));
+    float open1 = (1.0 - standing) * dry * lane;
+    if (crop < 1.5) {
+      float path = abs(here.x) - pathHalf;
       float drift = textureLod(noiseMap, root * 0.017 + 0.21, 0.0).r;
-      grow *= max(smoothstep(0.56, 0.6, drift), step(spot.z, 0.5) * step(path, 3.4) * step(0.0, pathHalf));
+      grow *= max(open1 * red, standing * lane * step(spot.z, 0.36) * max(smoothstep(0.56, 0.6, drift), step(path, 3.4) * step(0.0, pathHalf)));
+    } else {
+      wild = open1 * max(red, smoothstep(0.86, 1.0, paint.g / max(paint.r, 0.01)));
+      grow *= max(wild * step(0.12, spot.z), low * step(0.35, data.r) * step(0.4 + 0.5 * spot.z, borderAt(here) + 0.12));
     }
   }
-  float cut = mownAt(root);
+  if (grow <= 0.002) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    return;
+  }
+  float cut = mownAt(here) * low;
   float c = cos(spot.w), n = sin(spot.w);
   vec3 p = position;
   p.xz = mat2(c, n, -n, c) * p.xz;
   float patchy = textureLod(noiseMap, root * 0.043, 0.0).g;
   float tall = (0.82 + 0.4 * patchy) * mix(0.72, 1.0, spot.z) * smoothstep(0.0, 0.7, grow) * mix(1.0, 0.13, cut);
+  p *= mix(vec3(1.0), vec3(1.7, 1.55, 1.7), wild);
   p.y *= tall;
-  float gust = gustAt(vec2(s, root.y));
+  float gust = gustAt(root);
   float bow = form.x * form.x;
   float sway = sin(clock * 2.1 + spot.z * 6.28 + root.x * 0.7) * 0.05 + sin(clock * 5.3 + form.y * 19.0 + root.y * 0.9) * 0.018;
   vec2 push = vec2(0.42, -0.9) * (wind * (0.10 + 0.62 * gust) + sway * (0.25 + wind));
-  vec2 out1 = root - ripple.xy;
-  push += out1 / max(length(out1), 0.01) * rippleAt(root) * 0.8;
+  float wave = rippleAt(here) * low;
+  vec2 out1 = here - ripple.xy;
+  push += out1 / max(length(out1), 0.01) * wave * 0.8;
   push *= bow * tall;
+  // It parts round whoever wades through it, a clump at a time so no ear is bent out of shape, and never lies across their eyes.
+  vec2 off = root - middle;
+  float near = max(length(off), 0.02);
+  float wading = (1.0 - smoothstep(1.9, 2.6, altitude)) * smoothstep(0.0, 0.12, near);
+  push += off / near * max(0.78 - near, 0.0) * wading * (0.2 + 0.8 * form.x);
+  p.y *= 1.0 - 0.45 * exp(-near * near * 9.0) * wading;
   p.xz += push;
   p.y -= dot(push, push) * 0.55;
-  vec3 up = vec3(0.0, 1.0, 0.0);
-  vec3 base = bendTo(s, root.y, ground(s, root.y));
-  p *= grow > 0.002 ? 1.0 : 0.0;
-  vWorld = vec3(root.x + p.x, base.y + p.y, root.y + p.z);
+  // Grows towards the axis, as everything here does.
+  float lean = root.x / HULL * smoothstep(48.0, 112.0, abs(root.x));
+  p.xy = mat2(cos(lean), sin(lean), -sin(lean), cos(lean)) * p.xy;
+  vWorld = base + p;
   vShade = shadowMatrix * vec4(vWorld, 1.0);
   vForm = vec4(form.xyz, spot.z);
   vSide = form.w;
-  vGust = gust * wind + rippleAt(root);
+  vGust = gust * wind + wave;
   vMap = uv;
+  vWild = wild;
   gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
 }`;
 const fragment = /* glsl */ `
@@ -245,6 +283,7 @@ varying vec4 vForm;
 varying float vSide;
 varying float vGust;
 varying vec2 vMap;
+varying float vWild;
 ${AIR_GLSL}
 ${SHADOW_GLSL}
 void main() {
@@ -263,7 +302,12 @@ void main() {
   }
   if (part > 1.5 && part < 2.5) color = mix(vec3(0.42, 0.36, 0.09), vec3(0.7, 0.5, 0.18), seed);
   if (part > 5.5) color = mix(vec3(0.98, 0.66, 0.1), vec3(1.0, 0.95, 0.86), smoothstep(0.3, 0.42, vSide));
-  else if (part > 4.5) color = mix(mix(vec3(0.13, 0.17, 0.04), vec3(0.44, 0.47, 0.13), h), vec3(0.72, 0.6, 0.25), step(0.75, seed) * 0.6);
+  else if (part > 4.5) {
+    color = mix(mix(vec3(0.13, 0.17, 0.04), vec3(0.44, 0.47, 0.13), h), vec3(0.72, 0.6, 0.25), step(0.75, seed) * 0.6);
+    // In a meadow each blade ends in the colour the field has from far away, so there is no edge where the blades stop.
+    float same = vWild * smoothstep(0.8, 0.95, field.g / max(field.r, 0.01));
+    color = mix(color, field * mix(0.42, 1.25, h) * (0.85 + 0.35 * seed), same * 0.85);
+  }
   else if (part > 2.5) color = part > 3.5 ? vec3(0.09, 0.012, 0.03) : mix(vec3(0.90, 0.10, 0.035), vec3(0.96, 0.19, 0.07), seed);
   color = mix(color, vec3(1.0, 0.86, 0.56), vGust * 0.3 * h * step(part, 2.5));
   color = moonlit(color * (0.86 + 0.28 * vForm.w));
@@ -300,14 +344,14 @@ export function buildWheat(u: AirUniforms, soft: boolean): THREE.Group {
       crop: 0,
       ceiling: [7, 15],
       geometry: sheaf((s) => {
-        repeat(7, () => s.stalk(0.62, 1, true));
-        repeat(4, () => s.litter(0.62));
+        repeat(8, () => s.stalk(0.62, 1, true));
+        repeat(7, () => s.litter(0.62));
       }),
     },
     { tile: 54, clumps: 2916, from: 5, fade: 5, crop: 0, ceiling: [14, 42], geometry: sheaf((s) => repeat(5, () => s.stalk(1.15, 1.9, false))) },
     { tile: 190, clumps: 3400, from: 24, fade: 14, crop: 0, ceiling: [14, 42], geometry: sheaf((s) => repeat(3, () => s.stalk(2.6, 6.5, false))) },
-    { tile: 52, clumps: 850, from: -1, fade: 0.5, crop: 1, ceiling: [12, 26], geometry: sheaf((s) => repeat(2, () => s.poppy())) },
-    { tile: 13, clumps: 1700, from: -1, fade: 0.5, crop: 2, ceiling: [6, 13], geometry: sheaf((s) => s.tuft()) },
+    { tile: 40, clumps: 3600, from: -1, fade: 0.5, crop: 1, ceiling: [12, 26], geometry: sheaf((s) => repeat(2, () => s.poppy())) },
+    { tile: 24, clumps: 3600, from: -1, fade: 0.5, crop: 2, ceiling: [6, 13], geometry: sheaf((s) => s.tuft()) },
   ];
   for (const ring of rings) {
     const geometry = ring.geometry as THREE.InstancedBufferGeometry;
@@ -327,7 +371,8 @@ export function buildWheat(u: AirUniforms, soft: boolean): THREE.Group {
     const mesh = new THREE.Mesh(geometry, material);
     mesh.frustumCulled = false;
     mesh.onBeforeRender = (_renderer, _scene, camera) => {
-      geometry.instanceCount = camera.matrixWorld.elements[13] < ring.ceiling[1] ? side * side : 0;
+      const { elements } = camera.matrixWorld;
+      geometry.instanceCount = RADIUS - Math.hypot(elements[12], RADIUS - elements[13]) < ring.ceiling[1] ? side * side : 0;
     };
     group.add(mesh);
   }

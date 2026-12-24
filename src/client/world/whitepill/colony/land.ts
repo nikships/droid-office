@@ -67,15 +67,35 @@ varying vec2 vSurvey;
 varying vec4 vShade;
 ${AIR_GLSL}
 ${SHADOW_GLSL}
+// One dropped stalk in each square, lying any way it fell.
+float strawAt(vec2 q) {
+  vec2 cell = floor(q);
+  vec3 h = fract(sin(vec3(dot(cell, vec2(127.1, 311.7)), dot(cell, vec2(269.5, 183.3)), dot(cell, vec2(419.2, 371.9)))) * 43758.5453);
+  vec2 at = fract(q) - 0.5 - (h.xy - 0.5) * 0.3;
+  float turn = h.z * 6.283;
+  vec2 along = vec2(cos(turn), sin(turn));
+  float off = length(at - along * clamp(dot(at, along), -0.36, 0.36) - vec2(-along.y, along.x) * (h.x - 0.5) * 0.5 * dot(at, along) * dot(at, along));
+  float blur = fwidth(q.x) + fwidth(q.y);
+  return (1.0 - smoothstep(0.006, 0.013 + blur, off)) * step(0.25, h.x) * (1.0 - smoothstep(0.15, 0.5, blur));
+}
 void main() {
-  vec2 uv = mapUv(vSurvey.x, vSurvey.y);
-  vec3 color = texture2D(landMap, uv).rgb;
-  vec3 data = texture2D(dataMap, uv).rgb;
   vec3 away = vWorld - cameraPosition;
   float d = length(away);
   vec3 dir = away / d;
   vec3 n = normalize(vNormal2);
   vec2 p = vSurvey;
+  // The painted map is a pixel every half metre. Close to, its edges fray along clods and roots instead of blurring.
+  float hand = 1.0 - smoothstep(10.0, 60.0, d);
+  vec4 clod = vec4(0.5);
+  vec4 crumb = vec4(0.5);
+  vec2 uv = mapUv(p.x, p.y);
+  if (hand > 0.0) {
+    clod = texture2D(noiseMap, p * 0.31);
+    crumb = texture2D(noiseMap, p * 1.7);
+    uv = mapUv(p.x + (clod.b + crumb.b - 1.0) * 0.9 * hand, p.y + (clod.a + crumb.a - 1.0) * 0.9 * hand);
+  }
+  vec3 color = texture2D(landMap, uv).rgb;
+  vec3 data = texture2D(dataMap, uv).rgb;
   vec4 broad = texture2D(noiseMap, p * 0.013);
   float near = 1.0 - smoothstep(5.0, 30.0, d);
   float wheat = data.r;
@@ -86,17 +106,35 @@ void main() {
   float crop = wheat * standing * (1.0 - cut);
 
   color *= 0.84 + 0.32 * broad.g;
+  float dry = 1.0 - smoothstep(0.05, 0.4, data.g);
+  if (hand > 0.0) {
+    // Everything that isn't wheat: turf, vine rows, turned earth, and grass under the poppies.
+    float bare = (1.0 - wheat) * dry * hand;
+    float red = smoothstep(2.6, 3.5, color.r / max(color.g, 0.01));
+    float turf = max(red, smoothstep(0.84, 1.0, color.g / max(color.r, 0.01)));
+    vec3 under = mix(color, vec3(0.20, 0.27, 0.06), red * (1.0 - smoothstep(6.0, 34.0, d)));
+    float blades = crumb.b * 0.55 + crumb.a * 0.45;
+    vec3 grass = under * mix(vec3(0.36, 0.42, 0.30), vec3(1.5, 1.42, 1.1), smoothstep(0.3, 0.72, blades)) * (0.8 + 0.4 * clod.g);
+    vec3 soil = color * mix(vec3(0.62, 0.55, 0.52), vec3(1.24, 1.2, 1.14), smoothstep(0.32, 0.68, crumb.b * 0.6 + clod.a * 0.4));
+    soil *= 1.0 - 0.5 * smoothstep(0.7, 0.8, crumb.a) * smoothstep(0.55, 0.65, clod.b);
+    color = mix(color, mix(soil, grass, turf), bare);
+    n = normalize(n + (vec3(crumb.b, 0.5, crumb.a) - 0.5) * 0.9 * bare * (1.0 - smoothstep(4.0, 26.0, d)));
+  }
   // Ears lie over in a gust and show their pale side.
   float gust = gustAt(p) * wind;
   vec3 sheen = vec3(1.0, 0.83, 0.5);
   color = mix(color, sheen * 0.9, crop * gust * 0.42);
   color *= mix(1.0, 0.86 + 0.28 * texture2D(noiseMap, p * vec2(0.11, 0.05)).b, crop);
-  if (valley > 0.0) {
-    vec4 grit = texture2D(noiseMap, p * 0.31);
-    vec4 fine = texture2D(noiseMap, p * 1.7);
+  if (near > 0.0 && crop > 0.0) {
     // Looking down between the stalks there is straw and shadow, not ears.
-    vec3 floorOf = mix(vec3(0.30, 0.125, 0.045), vec3(0.62, 0.33, 0.11), fine.b * 0.6 + grit.g * 0.4);
-    color = mix(color, floorOf, crop * near * 0.9);
+    float straw = max(strawAt(p * 2.3), max(strawAt(p.yx * 3.3 + 7.7), strawAt(p * 4.7 + 3.1)));
+    vec3 floorOf = mix(vec3(0.15, 0.062, 0.028), vec3(0.44, 0.205, 0.075), crumb.b * 0.6 + clod.g * 0.4);
+    floorOf = mix(floorOf, vec3(0.66, 0.43, 0.18) * (0.55 + 0.7 * crumb.a), straw * 0.7);
+    color = mix(color, floorOf, crop * near * 0.92);
+  }
+  if (valley > 0.0) {
+    vec4 grit = hand > 0.0 ? clod : texture2D(noiseMap, p * 0.31);
+    vec4 fine = hand > 0.0 ? crumb : texture2D(noiseMap, p * 1.7);
     vec3 lane = mix(vec3(0.66, 0.43, 0.22), vec3(0.88, 0.68, 0.42), grit.b * 0.55 + fine.a * 0.45);
     // Cart ruts with a grassy crown, pressed deeper where the soil is damp.
     float rut = exp(-pow((abs(vWorld.x) - 0.78) * 4.2, 2.0)) * step(0.9, pathHalf) * smoothstep(0.3, 0.6, grit.g + 0.15);
@@ -145,7 +183,7 @@ void main() {
     float h = fract(sin(dot(cell, vec2(41.3, 289.1))) * 43758.5);
     vec2 at = fract(p / 19.0) - vec2(0.3 + 0.4 * h, 0.3 + 0.4 * fract(h * 57.0));
     float lamp = step(0.86, h) * exp(-dot(at, at) * 160.0) * smoothstep(60.0, 120.0, abs(p.x)) * (1.0 - data.g);
-    float street = data.b * (0.35 + 1.2 * smoothstep(0.5, 0.8, texture2D(noiseMap, p * 0.19).a));
+    float street = data.b * dry * (0.35 + 1.2 * smoothstep(0.5, 0.8, texture2D(noiseMap, p * 0.19).a));
     c += vec3(1.0, 0.50, 0.17) * night * (street * 1.5 + lamp * 2.4);
   }
   gl_FragColor = vec4(throughAir(c, vWorld), 1.0);
