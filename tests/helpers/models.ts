@@ -51,7 +51,11 @@ export function loadModelsFromDisk() {
   registerHooks({
     resolve: (specifier, context, next) => (specifier.endsWith('?url') ? { url: `data:text/javascript,export default ${encodeURIComponent(JSON.stringify(specifier))}`, format: 'module', shortCircuit: true } : next(specifier, context)),
   });
-  THREE.DefaultLoadingManager.setURLModifier((url) => (url.startsWith('/') ? `data:application/octet-stream;base64,${readFileSync(new URL(`.${url}`, PUBLIC)).toString('base64')}` : url));
+  const read = (url: string) => readFileSync(new URL(`.${url}`, PUBLIC));
+  THREE.DefaultLoadingManager.setURLModifier((url) => (url.startsWith('/') ? `data:application/octet-stream;base64,${read(url).toString('base64')}` : url));
+  // The office's own props are fetched by address before three sees them.
+  const { fetch } = globalThis;
+  globalThis.fetch = async (input, init) => (typeof input === 'string' && input.startsWith('/') ? new Response(new Uint8Array(read(input))) : fetch(input, init));
   Object.assign(globalThis, {
     self: globalThis,
     Worker: ModelWorker,
