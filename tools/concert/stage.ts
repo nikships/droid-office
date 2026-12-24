@@ -223,7 +223,7 @@ window.stage = { ready: false, duration: 0, bot: () => undefined, seek: () => un
             if (body.rescues > rescues) say(`${act.id}: fell out of the world near ${owner.at.toArray().map((v) => v.toFixed(1))}`);
             rescues = body.rescues;
             if (show.here === place && eye.distanceTo(was) > body.velocity.length() * STEP * 1.6 + 0.12 * body.size) say(`${act.id}: the view jumped ${eye.distanceTo(was).toFixed(2)} m in a frame`);
-            if (body.velocity.length() > 90 * body.size) say(`${act.id}: moving at ${body.velocity.length().toFixed()} m/s`);
+            if (body.velocity.length() > 90 * body.size) say(`${act.id}: moving at ${body.velocity.length().toFixed()} m/s, ${body.velocity.toArray().map((v) => v.toFixed())}, to ${owner.at.toArray().map((v) => v.toFixed(2))}`);
             place = show.here;
             was.copy(eye);
             // Everything that is drawn has to survive being asked for from wherever they got to.
