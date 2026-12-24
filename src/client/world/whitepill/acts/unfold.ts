@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { FLOOR, JUKEBOX, LOFT } from '../../../../shared/layout';
 import { borrowSet, type Lamp, type Spot } from '../../concert/office/set';
 import { Shift } from '../../concert/office/shift';
+import { breathe } from '../../concert/turns';
 import type { Venue } from '../../concert/venue';
 import { look, type MakeAct, release } from '../act';
 import { buildFlotilla, FLEET_CREW } from '../colony/flotilla';
@@ -44,15 +45,18 @@ export const unfold: MakeAct = async (kit) => {
   const spray = buildSpray(colony.noise);
   const soil = buildSpray(colony.noise, SOIL);
   const fleet = await buildFlotilla();
-  const islands = new Islands(set, gone, cargo.beyond.texture, colony.noise);
+  await breathe();
+  const islands = await Islands.make(set, gone, cargo.beyond.texture, colony.noise);
   const crew = await Wavers.make(
     host.renderer,
     set.desks.length + STRAYS.length + FLEET_CREW,
     host.workers.map((w) => w.color),
   );
-  const wonders = buildWonders(colony.air);
+  const wonders = await buildWonders(colony.air);
+  await breathe();
   const rush = buildRush();
   const plough = buildPlough(colony.air);
+  await breathe();
   const pill = titlePill(TITLE, PILL.radius, PILL.length);
   /** What stands in the colony and not on the deck. */
   const ashore = new THREE.Group();
@@ -102,7 +106,7 @@ export const unfold: MakeAct = async (kit) => {
     id: 'unfold',
     scene,
     look: grade,
-    spawn: () => ({ at: new THREE.Vector3(JUKEBOX.x - 2.35, 0, JUKEBOX.z + 0.47), yaw: Math.PI / 2 }),
+    spawn: () => ({ at: new THREE.Vector3(JUKEBOX.x - 1.3, 0, JUKEBOX.z), yaw: Math.PI / 2 }),
     arrive: (_cue, owner) => ({ at: owner.at.clone(), yaw: owner.yaw, from: { at: owner.at.clone(), yaw: owner.yaw } }),
     focus: ({ time }, out) => (time < BAR.quiet - 0.3 ? out.copy(BOW).setY(1.6) : out.set(0, PILL.y, PILL.z).applyMatrix4(afloat.copy(aboard(time, soft, ship)).invert())),
     wide: ({ time }) => (time < BAR.quiet - 0.3 ? 2 : PILL.length),
@@ -110,7 +114,7 @@ export const unfold: MakeAct = async (kit) => {
       const gravity = weight(time);
       if (!broken(time)) return { ...raft, solids: [...solids, ...cargo.solids(time)], ground: time < STOPPED ? deck : landed, gravity };
       sail(time);
-      const under = islands.solids(at, 16);
+      const under = islands.solids(at, 11);
       return { ...adrift, solids: under, gravity, drift: body.grounded ? undefined : islands.draught(at, wind) };
     },
     play({ time }, { at, eye, body, deeds, size }) {

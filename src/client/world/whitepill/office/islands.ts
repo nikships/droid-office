@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { FLOOR } from '../../../../shared/layout';
 import type { OfficeSet } from '../../concert/office/set';
+import { breathe } from '../../concert/turns';
 import type { Solid } from '../../concert/venue';
 import { toonUnique } from '../../toon';
 import { seeded } from '../colony/survey';
@@ -219,26 +220,36 @@ export class Islands {
   readonly group = new THREE.Group();
   readonly matrices = ISLANDS.map(() => new THREE.Matrix4());
   private readonly later = ISLANDS.map(() => new THREE.Matrix4());
-  private readonly roots: THREE.Group[];
+  private roots: THREE.Group[] = [];
   private readonly movers: { node: THREE.Object3D; piece: number }[] = [];
   /** What the pieces are cut from, and the slab under it. */
   private readonly whole: THREE.Object3D[] = [];
   private readonly blocks: { island: number; block: Block & { top: number; bottom: number }; footing?: Solid['footing']; out: Solid }[] = [];
   private readonly havens = new Map<number, Rest>();
+  /** The last answer from `solids`, which is wanted several times a frame. */
+  private readonly asked = { near: new THREE.Vector3(), reach: -1, out: [] as Solid[] };
   private readonly light: THREE.ShaderMaterial;
   private readonly sheen: THREE.ShaderMaterial;
   private readonly mine: { dispose(): void }[] = [];
 
   /** `gone` went with the walls. `beyond` is what the floor has to reflect, seen from the middle of it. */
-  constructor(
+  static async make(set: OfficeSet, gone: readonly THREE.Object3D[], beyond: THREE.CubeTexture, noise: THREE.Texture): Promise<Islands> {
+    const islands = new Islands(set, beyond, noise);
+    await islands.build(gone);
+    return islands;
+  }
+
+  private own<T extends { dispose(): void }>(thing: T): T {
+    this.mine.push(thing);
+    return thing;
+  }
+
+  private constructor(
     private readonly set: OfficeSet,
-    gone: readonly THREE.Object3D[],
     beyond: THREE.CubeTexture,
     noise: THREE.Texture,
   ) {
-    const own = <T extends { dispose(): void }>(thing: T) => (this.mine.push(thing), thing);
-    const random = seeded(1212);
-    this.light = own(
+    this.light = this.own(
       new THREE.ShaderMaterial({
         uniforms: { power: { value: 0 }, high: { value: 1 }, from: { value: new THREE.Vector2() }, reach: { value: 0 }, time: { value: 0 }, noiseMap: { value: noise } },
         transparent: true,
@@ -271,7 +282,7 @@ export class Islands {
           }`,
       }),
     );
-    this.sheen = own(
+    this.sheen = this.own(
       new THREE.ShaderMaterial({
         uniforms: { map: { value: beyond }, noiseMap: { value: noise }, power: { value: 0 }, gone: { value: 0 }, clouded: { value: 0 }, over: { value: new THREE.Matrix4() } },
         transparent: true,
@@ -323,7 +334,12 @@ export class Islands {
           }`,
       }),
     );
-    const stone = own(toonUnique('#ffffff', 'concrete'));
+  }
+
+  private async build(gone: readonly THREE.Object3D[]) {
+    const { set } = this;
+    const random = seeded(1212);
+    const stone = this.own(toonUnique('#ffffff', 'concrete'));
     stone.vertexColors = true;
     stone.side = THREE.DoubleSide;
 
@@ -343,7 +359,8 @@ export class Islands {
       return bounds;
     };
     const desks = new Map(set.desks.map((d) => [d.group, d.def]));
-    const sort = (node: THREE.Object3D) => {
+    const sort = async (node: THREE.Object3D) => {
+      await breathe();
       if (hidden.has(node) || !node.visible || node instanceof THREE.Light) return;
       const def = desks.get(node as THREE.Group);
       if (def) return void this.movers.push({ node, piece: pieceAt(def.x, def.z) });
@@ -365,7 +382,7 @@ export class Islands {
         this.whole.push(node);
         if (!first.flat) return;
         for (const [piece, geometry] of carve(node)) {
-          const top = new THREE.Mesh(own(geometry), node.material);
+          const top = new THREE.Mesh(this.own(geometry), node.material);
           top.renderOrder = node.renderOrder;
           tops[piece].push(top);
           if ((node.material as THREE.Material).userData?.floorContact) {
@@ -376,16 +393,19 @@ export class Islands {
         }
         return;
       }
-      for (const child of node.children) sort(child);
+      for (const child of [...node.children]) await sort(child);
     };
-    for (const child of set.room.children) sort(child);
+    // Somebody may come into the office while it is being cut up.
+    for (const child of [...set.room.children]) await sort(child);
 
-    const bodies = PIECES.map((piece) => {
+    const bodies: THREE.Mesh[][] = [];
+    for (const piece of PIECES) {
+      await breathe();
       const { body, edges } = underside(piece, random);
-      const glow = new THREE.Mesh(own(curtains(edges)), this.light);
+      const glow = new THREE.Mesh(this.own(curtains(edges)), this.light);
       glow.renderOrder = 4;
-      return [new THREE.Mesh(own(body), stone), glow];
-    });
+      bodies.push([new THREE.Mesh(this.own(body), stone), glow]);
+    }
     this.roots = ISLANDS.map(({ piece, stray }) => {
       const i = PIECES.indexOf(piece);
       const root = new THREE.Group();
@@ -415,6 +435,7 @@ export class Islands {
    * twice, because feet are carried at the speed between the two.
    */
   sail(time: number, soft: boolean, cracked: Rest, swung: (time: number, soft: boolean) => Swing) {
+    this.asked.reach = -1;
     const [swing, next] = [swung(time, soft), swung(time + NEXT, soft)];
     for (const [i, island] of ISLANDS.entries()) {
       moved(island, time, soft, this.matrices[i], cracked, swing);
@@ -438,7 +459,11 @@ export class Islands {
 
   /** What there is to stand on and bump into within reach of somebody. */
   solids(near: THREE.Vector3, reach: number): Solid[] {
+    const { asked } = this;
+    if (asked.reach === reach && asked.near.equals(near)) return asked.out;
     const out: Solid[] = [];
+    asked.near.copy(near);
+    Object.assign(asked, { reach, out });
     for (const { island, block, footing, out: solid } of this.blocks) {
       const e = this.matrices[island].elements;
       const dx = e[0] * block.x + e[8] * block.z + e[12] - near.x;

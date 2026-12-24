@@ -73,8 +73,12 @@ vec3 frame(sampler2D t, sampler2D glow, vec2 uv, Grade g) {
 }
 float metres(sampler2D z, vec2 clip) { return clip.x * clip.y / (clip.y - texture2D(z, vUv).x * (clip.y - clip.x)); }
 const float FAR = 1e7;
-/** The stretch of this ray that belongs to the next place, and how much edge light the ray itself runs through. */
-vec3 stretch(vec3 ray, float seen) {
+/**
+ * The stretch of this ray that belongs to the next place, and how much edge light the ray itself runs through. The place
+ * being left and the next one are this far off along it.
+ */
+vec3 stretch(vec3 ray, float left, float next) {
+  float seen = min(left, next);
   vec3 o = eye - gateAt;
   if (seam == 3) {
     float a = dot(ray, ray), b = dot(o, ray), c = dot(o, o) - gateRadius * gateRadius;
@@ -96,14 +100,15 @@ vec3 stretch(vec3 ray, float seen) {
   vec2 off = abs(vec2(dot(hit, side), hit.y)) - gateHalf;
   bool through = max(off.x, off.y) < 0.0 && cross_ > 0.0;
   float outside = length(max(off, 0.0)) + min(max(off.x, off.y), 0.0);
-  float edge = cross_ > 0.0 && cross_ < seen ? exp(-abs(outside) / (gateWidth * 0.5)) : 0.0;
+  // Only what stands on the eye's own side can be in front of the frame, and not ground that belongs behind it.
+  float edge = cross_ > 0.0 && cross_ < (s > 0.0 ? left : next) + 0.05 ? exp(-abs(outside) / (gateWidth * 0.5)) : 0.0;
   if (s > 0.0) return through ? vec3(cross_, FAR, edge) : vec3(1.0, 0.0, edge);
   return vec3(0.0, through ? cross_ : FAR, edge);
 }
 vec3 meet() {
   vec3 ray = forward + across * (vUv.x * 2.0 - 1.0) + upward * (vUv.y * 2.0 - 1.0);
   float a = metres(zFrom, clipFrom), b = metres(zTo, clipTo) / scaleTo;
-  vec3 span = stretch(ray, min(a, b));
+  vec3 span = stretch(ray, a, b);
   bool there = span.y > span.x && a >= span.x && !(a > span.y && b > span.y);
   vec3 c = there ? frame(tTo, tBloomTo, vUv, to) : frame(tFrom, tBloomFrom, vUv, from);
   vec3 p = eye + ray * (there ? b : a) - gateAt;

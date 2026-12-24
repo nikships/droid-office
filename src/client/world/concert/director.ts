@@ -12,7 +12,7 @@ import { ramp, type Cue, type Score } from './score';
 import { link, newGate, shape, type Arrival, type Link, type Seam } from './seam';
 import { company, Squad, type Casting } from './squad';
 import { buildFigures } from './squad/figures';
-import { inFlight, RELEASE, toss, type Throwable } from './thrown';
+import { inFlight, RELEASE, toss, whereabouts, type Throwable } from './thrown';
 import { breathe } from './turns';
 
 /** `from` is the bar the owner's body arrives on. The seam into a place runs from `lead` beats before that bar to `tail` beats after it. */
@@ -87,10 +87,11 @@ const SETTLES = 0.8;
 /** Builds every place, rehearses the whole show off screen, and then runs it: `step` moves the owner, `draw` shows them where they are. */
 export async function direct<K>(production: Production<K>, given: Host, clock: { currentTime: number }, options: ShowOptions) {
   const { order, end } = production;
-  const { cueAt, timeOfBar, timeOfBeat, beatAt } = production.score;
+  const { cueAt, timeOfBar, timeOfBeat } = production.score;
   const { soft, signal } = options;
-  const host = { ...given, rehearsing: true };
-  const { renderer, remaster } = host;
+  const { renderer, remaster } = given;
+  const practice = rehearsal(renderer, signal);
+  const host = { ...given, rehearsing: true, picture: practice.pose };
   const slots = order.filter((slot) => !options.only || options.only.includes(slot.id));
   const steps = slots.length * 2 + 1;
   let done = 0;
@@ -107,7 +108,6 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
   const hands = new THREE.Color();
   const places: Place<K>[] = [];
   const kit = await production.kit(host, soft);
-  const practice = rehearsal(renderer, signal);
   const squad = new Squad(company(host.workers, production.squad), production.score, soft);
   const figures = buildFigures(squad.friends, squad.bones, production.squad?.trim ?? '#ee6018');
   /** When the lights go down, before the recording starts. */
@@ -157,7 +157,7 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
     production.reset?.(kit);
     act.update(cue, owner);
     throwable.group.scale.setScalar(owner.size);
-    throwable.show(inFlight(owner.deeds, cue, act.venue(cue, owner), owner.size, beatAt, timeOfBeat), cue.time);
+    throwable.show(inFlight(owner.deeds, cue), cue.time);
     act.scene.add(throwable.group);
     enlist(place, cue, into);
     post.plates[plate].deep(deep);
@@ -198,7 +198,7 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
     owner.trail.clear();
     body.place(at, yaw ?? bearing(at, act.focus(cue, spot, owner)), sizeIn(place, cue));
     watch(owner, body);
-    owner.trail.note({ time: cue.time, at, yaw: owner.yaw, size: owner.size, grounded: true, flying: (act.venue(cue, owner).mode ?? 'walk') !== 'walk' });
+    owner.trail.note({ time: cue.time, at, yaw: owner.yaw, pitch: owner.pitch, size: owner.size, grounded: true, flying: (act.venue(cue, owner).mode ?? 'walk') !== 'walk' });
     gather(place, cue);
   }
 
@@ -325,6 +325,17 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
         .setY(1.1),
     );
     Object.assign(doing, { ready: !!act.prompt?.(cue, owner), pitch: body.pitch, kick: cue.kick, lens: camera.fov, meets: doing.speed.y < 0 ? body.over / -doing.speed.y : Infinity });
+  }
+
+  /** What the owner threw is heard as it leaves, when it hits something and when it goes off, the quieter the further away. */
+  function listen({ deeds, eye: ear, size }: Owner, before: number) {
+    for (const thrown of inFlight(deeds, now)) {
+      const heard = (after: number) => thrown.at + after > before && thrown.at + after <= now.time;
+      const near = (after: number) => 1 / (1 + whereabouts(thrown, after, spot).multiplyScalar(thrown.size).distanceTo(ear) / (7 * size));
+      if (heard(0)) host.sound('whoosh', 0.45);
+      for (const { after } of thrown.hits) if (heard(after)) host.sound('thud', 0.7 * near(after));
+      if (heard(thrown.burst - thrown.at)) host.sound('pop', near(thrown.burst - thrown.at));
+    }
   }
 
   function cast(cue: Cue): Scene<K> {
@@ -498,7 +509,7 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
       // A track would carry them on, and the office is coming to where they were.
       body.step(dt, { ...input, yaw }, waits ? { ...venue, keep: undefined } : venue);
       watch(owner, body);
-      owner.trail.note({ time: now.time, at: owner.at, yaw: owner.yaw, size: owner.size, grounded: owner.grounded, flying: body.flying, stride: body.stride, carried: body.carried });
+      owner.trail.note({ time: now.time, at: owner.at, yaw: owner.yaw, pitch: owner.pitch, size: owner.size, grounded: owner.grounded, flying: body.flying, stride: body.stride, carried: body.carried });
       gather(home, now);
       for (const { kind, strength } of body.cues) owner.deeds.note(kind, now.time, owner.at, owner.ahead, strength);
       doing.did = null;
@@ -512,7 +523,8 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
         winding.push({ at: now.time + RELEASE, side: pitched.side });
         doing.did = { kind: 'throw', side: pitched.side };
       }
-      for (const { at, side } of winding) if (now.time >= at) toss(owner, now, side);
+      for (const { at, side } of winding) if (now.time >= at) toss(owner, now, venue, production.score, side);
+      if (dt > 0) listen(owner, before);
       winding = winding.filter(({ at }) => now.time < at);
       handsOn(home, now);
       if (scene.to) mirror(scene.from === home ? scene.to : scene.from);

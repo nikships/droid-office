@@ -82,7 +82,7 @@ window.stage = { ready: false, duration: 0, bot: () => undefined, seek: () => un
   const soft = q.has('soft');
   const show = await prepareShow({ renderer, remaster, office: null, camera, workers: names.map((name, i) => ({ name, color: colors[i] })), sound: () => undefined }, clock, { soft, only });
   const { body } = show;
-  let mind: Bot = bot(q.get('bot') ?? 'follow');
+  let mind: Bot = bot(q.get('bot') ?? 'follow', Number(q.get('seed') ?? 1));
   let yaw = 0;
   let pitch = 0;
   const grip = q.get('grip') as Grip | null;
@@ -180,7 +180,7 @@ window.stage = { ready: false, duration: 0, bot: () => undefined, seek: () => un
   Object.assign(window.stage, {
     show,
     duration: DURATION,
-    bot: (name: string) => void (mind = bot(name)),
+    bot: (name: string, seed?: number) => void (mind = bot(name, seed)),
     seek,
     play,
     draw,

@@ -55,33 +55,3 @@ export function enamel(over: THREE.MeshPhysicalMaterialParameters = {}) {
   material.customProgramCacheKey = () => 'bliss-enamel';
   return material;
 }
-
-/** Soft lamps on a coloured ground, so gloss and metal have something to reflect. */
-export function reflections(renderer: THREE.WebGLRenderer, { sky, ground, lamps }: { sky: string; ground: string; lamps: readonly { colour: string; power: number; at: readonly [number, number, number]; size: number }[] }) {
-  const scene = new THREE.Scene();
-  const room = new THREE.Mesh(
-    new THREE.SphereGeometry(20, 24, 16),
-    new THREE.ShaderMaterial({
-      side: THREE.BackSide,
-      uniforms: { a: { value: new THREE.Color(sky) }, b: { value: new THREE.Color(ground) } },
-      vertexShader: 'varying vec3 p; void main() { p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: 'varying vec3 p; uniform vec3 a, b; void main() { gl_FragColor = vec4(mix(b, a, smoothstep(-0.15, 0.25, normalize(p).y)), 1.0); }',
-    }),
-  );
-  scene.add(room);
-  for (const lamp of lamps) {
-    const pane = new THREE.Mesh(new THREE.PlaneGeometry(lamp.size, lamp.size), new THREE.MeshBasicMaterial({ color: new THREE.Color(lamp.colour).multiplyScalar(lamp.power), side: THREE.DoubleSide }));
-    pane.position.set(...lamp.at);
-    pane.lookAt(0, 0, 0);
-    scene.add(pane);
-  }
-  const generator = new THREE.PMREMGenerator(renderer);
-  const target = generator.fromScene(scene, 0.02);
-  generator.dispose();
-  scene.traverse((node) => {
-    if (!(node instanceof THREE.Mesh)) return;
-    node.geometry.dispose();
-    node.material.dispose();
-  });
-  return target;
-}
