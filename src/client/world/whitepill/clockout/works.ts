@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { Quarry } from '../monuments/materials';
 import { PI } from '../monuments/motion';
 import { painted } from '../stage/kit';
+import { probe } from './probe';
 
 const TEETH = 0.16;
 function gear(radius: number, teeth: number, deep: number) {
@@ -43,16 +44,11 @@ function plate(lines: readonly string[]) {
 /** The back, sides and underside of the punch clock: a door, its works behind glass, pipes, a ladder and vents. */
 export function buildWorks(quarry: Quarry, body: THREE.Mesh) {
   const group = new THREE.Group();
-  body.updateWorldMatrix(true, false);
-  const ray = new THREE.Raycaster();
-  const inverse = body.matrixWorld.clone().invert();
-  /** Where the case is, straight in from outside. */
-  const skin = (from: THREE.Vector3, way: THREE.Vector3) => {
-    ray.set(from.clone().applyMatrix4(body.matrixWorld), way.clone().transformDirection(body.matrixWorld));
-    return ray.intersectObject(body, false)[0]?.point.applyMatrix4(inverse) ?? null;
-  };
-  const back = (x: number, y: number) => skin(new THREE.Vector3(x, y, -30), new THREE.Vector3(0, 0, 1))?.z ?? -6.9;
-  const flank = (y: number, z: number) => skin(new THREE.Vector3(30, y, z), new THREE.Vector3(-1, 0, 0))?.x;
+  /** Where the case is, straight in from behind and from the side. */
+  const behind = probe(body.geometry, 'z', -1);
+  const beside = probe(body.geometry, 'x', 1);
+  const back = (x: number, y: number) => behind(x, y) ?? -6.9;
+  const flank = (y: number, z: number) => beside(z, y);
 
   const copper = quarry.paint({ color: '#b5683c', roughness: 0.32, metalness: 0.9, baked: false, envMapIntensity: 0.9 });
   const brass = quarry.paint({ color: '#d9a441', roughness: 0.3, metalness: 1, baked: false, envMapIntensity: 1.1 });

@@ -2,11 +2,12 @@ import * as THREE from 'three';
 import { makeSea } from './sea';
 import { type LandingPose, makeLanding } from './ship';
 import { makeTag } from './tag';
-import { makeTree, type TreePose } from './tree';
+import { treeInTurns, type TreePose } from './tree';
+import { breathe, inTurns } from '../../concert/turns';
 
 export { DECK, type LandingPose, makeLanding, NAME } from './ship';
 export { makeKeepsakes } from './keepsakes';
-export { ENDINGS, makeTree, type TreePose } from './tree';
+export { ENDINGS, treeInTurns, type TreePose } from './tree';
 
 /** One light that stays a light at any distance: the ending the act opens on, and later the engine that lands. */
 function makeBeacon() {
@@ -44,13 +45,15 @@ export type EndingsPose = { tree: TreePose; landing: LandingPose; beacon: { at: 
 
 /** The tree of endings, the ocean it stands on and the ship that waits there. Reusable by any act; add `group` to its scene. */
 export async function buildEndings(berth = new THREE.Vector3(0, 0, 1330)) {
-  const tree = makeTree();
+  const tree = await inTurns(treeInTurns());
+  await breathe();
   const landing = await makeLanding();
   const sea = makeSea((on) => {
     tree.thin(on);
     landing.steam.layers.set(on ? 1 : 0);
   });
   const tag = await makeTag();
+  await breathe();
   const beacon = makeBeacon();
   landing.group.position.copy(berth);
   tag.mesh.position.copy(tree.hero);

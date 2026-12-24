@@ -38,10 +38,13 @@ function transform(grid: Float64Array, offset: number, stride: number, length: n
 /** Signed distance to the outline of whatever a canvas draws, in pixels, positive inside. */
 export async function distances(ctx: CanvasRenderingContext2D): Promise<Float32Array> {
   const { width: w, height: h } = ctx.canvas;
+  await breathe();
   const { data } = ctx.getImageData(0, 0, w, h);
+  await breathe();
   const outer = new Float64Array(w * h);
   const inner = new Float64Array(w * h);
   for (let i = 0; i < w * h; i++) {
+    if (i % (w * 64) === 0) await breathe();
     const a = data[i * 4 + 3] / 255;
     outer[i] = a === 1 ? 0 : a === 0 ? FAR : Math.max(0, 0.5 - a) ** 2;
     inner[i] = a === 1 ? FAR : a === 0 ? 0 : Math.max(0, a - 0.5) ** 2;
@@ -60,7 +63,13 @@ export async function distances(ctx: CanvasRenderingContext2D): Promise<Float32A
       transform(grid, y * w, 1, w, f, v, z);
     }
   }
-  return Float32Array.from(outer, (d, i) => Math.sqrt(inner[i]) - Math.sqrt(d));
+  const field = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i++) {
+    if (i % (w * 64) === 0) await breathe();
+    field[i] = Math.sqrt(inner[i]) - Math.sqrt(outer[i]);
+  }
+  await breathe();
+  return field;
 }
 
 /** Pack distances into a texture whose 0.5 is the outline. Rows are flipped so v points up. */

@@ -15,6 +15,7 @@ import { walls } from '../office/shell';
 import { Wavers } from '../office/wavers';
 import { ramp, timeOfBar, TITLE } from '../score';
 import { clamp01, mix } from '../stage/kit';
+import { breathe } from '../../concert/turns';
 
 const BAR = { sets: timeOfBar(9), clear: timeOfBar(11), dive: timeOfBar(12), skims: timeOfBar(14), quiet: timeOfBar(15), ploughs: timeOfBar(15.75) } as const;
 
@@ -40,12 +41,13 @@ export const unfold: MakeAct = async (kit) => {
   const guests = new THREE.Group();
   const spray = buildSpray(colony.noise);
   const fleet = await buildFlotilla();
-  const islands = new Islands(set, gone, cargo.beyond.texture, colony.noise);
+  const islands = await Islands.make(set, gone, cargo.beyond.texture, colony.noise);
   const crew = await Wavers.make(
     host.renderer,
     set.desks.length + STRAYS.length + FLEET_CREW,
     host.workers.map((w) => w.color),
   );
+  await breathe();
   const pill = titlePill(TITLE, PILL.radius, PILL.length);
   /** What stands in the colony and not on the deck. */
   const ashore = new THREE.Group();

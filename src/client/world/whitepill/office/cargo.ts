@@ -13,6 +13,7 @@ import { type Bell, Money } from './money';
 import { plaster, type Stand } from './places';
 import { LID, Rotary, WASHER } from './rotary';
 import { PAGE, pages } from './screens';
+import { breathe } from '../../concert/turns';
 
 /** The money starts, the walls go, and the curve has put everything down on the deck. */
 export const CASH = sung('Universal high', 'Universal');
@@ -37,7 +38,6 @@ const blown = (since: number, out: THREE.Vector3) => {
 export class Cargo {
   readonly group = new THREE.Group();
   readonly screens: Screens;
-  readonly hero: Launderer;
   readonly rotary: Rotary;
   readonly money: Money;
   readonly card: EndingCard;
@@ -55,10 +55,10 @@ export class Cargo {
   constructor(
     set: OfficeSet,
     readonly props: Awaited<ReturnType<typeof castReady>>,
+    readonly hero: Launderer,
     readonly beyond: THREE.WebGLCubeRenderTarget,
   ) {
     this.screens = new Screens(set, pages());
-    this.hero = new Launderer(props);
     this.rotary = new Rotary(props.Sock);
     this.money = new Money(
       this.screens.list.map(({ at, facing, desk }) => ({ at, facing, weight: desk < 0 ? 3 : 1 })),
@@ -149,17 +149,26 @@ export class Cargo {
   }
 }
 
+async function load({ host, colony, soft }: Kit, set: OfficeSet): Promise<Cargo> {
+  const props = await castReady();
+  await host.warm(() => vista(host.renderer, colony, soft).dispose());
+  const beyond = vista(host.renderer, colony, soft);
+  await host.settle();
+  const hero = new Launderer(props);
+  await breathe();
+  return new Cargo(set, props, hero, beyond);
+}
 const loads = new WeakMap<Kit, { cargo: Promise<Cargo>; users: number }>();
 /** Every place that shows the leftovers borrows the same ones. Give them back with the function it returns. */
 export async function borrowCargo(kit: Kit, set: OfficeSet): Promise<{ cargo: Cargo; back: () => void }> {
-  let load = loads.get(kit);
-  if (!load) loads.set(kit, (load = { cargo: castReady().then((props) => new Cargo(set, props, vista(kit.host.renderer, kit.colony, kit.soft))), users: 0 }));
-  load.users++;
-  const cargo = await load.cargo;
+  let entry = loads.get(kit);
+  if (!entry) loads.set(kit, (entry = { cargo: load(kit, set), users: 0 }));
+  entry.users++;
+  const cargo = await entry.cargo;
   return {
     cargo,
     back: () => {
-      if (--load.users) return;
+      if (--entry.users) return;
       loads.delete(kit);
       cargo.dispose();
     },

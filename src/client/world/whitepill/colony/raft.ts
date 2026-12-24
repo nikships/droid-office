@@ -10,6 +10,7 @@ import { textPlane, toonUnique } from '../../toon';
 import { painted } from '../stage/kit';
 import { paintDeck } from './deck';
 import { seeded } from './survey';
+import { breathe } from '../../concert/turns';
 
 const PROPS = ['workbench', 'task-chair', 'macbook-base', 'jukebox', 'exit-door', 'rooftop-planter', 'lounge-sofa', 'lounge-table', 'lounge-beanbag', 'merge-gong', 'pr-crate'] as const;
 type PropName = (typeof PROPS)[number];
@@ -103,7 +104,8 @@ export async function buildRaft() {
   const lampMaterial = own(new THREE.MeshBasicMaterial({ vertexColors: true }));
   lampMaterial.color.setScalar(1.7);
 
-  const put = (name: PropName, spots: readonly Spot3[]) => {
+  const put = async (name: PropName, spots: readonly Spot3[]) => {
+    await breathe();
     const { solid, lamp } = bake(name);
     for (const [geometry, material] of [
       [solid, paint],
@@ -125,35 +127,35 @@ export async function buildRaft() {
     ].flatMap(([dz, turn]) => [-1.1, 1.1].map((dx) => ({ x: x + dx, z: z + dz, turn }))),
   );
   const beside = (d: (typeof desks)[number], forward: number, y = 0, extra = 0) => ({ x: d.x + Math.sin(d.turn) * forward, z: d.z + Math.cos(d.turn) * forward, y, turn: d.turn + extra });
-  put('workbench', desks);
+  await put('workbench', desks);
   // Nobody is sitting in some of these, so they have rolled where the deck took them.
-  put(
+  await put(
     'task-chair',
     desks.map((d, i) => beside(d, EMPTY(i) ? 1.15 : 0.92, 0, EMPTY(i) ? 1.1 : 0)),
   );
-  put(
+  await put(
     'macbook-base',
     desks.map((d) => ({ ...beside(d, DESK_LAPTOP.z, DESK_SIZE.height), size: DESK_LAPTOP.scale })),
   );
-  put('jukebox', [{ x: 4.9, z: -11, turn: Math.PI, size: 1.25 }]);
-  put('lounge-sofa', [{ ...SOFA }]);
-  put('lounge-table', [{ x: 4.9, z: -6.7, size: 0.8 }]);
-  put('lounge-beanbag', [
+  await put('jukebox', [{ x: 4.9, z: -11, turn: Math.PI, size: 1.25 }]);
+  await put('lounge-sofa', [{ ...SOFA }]);
+  await put('lounge-table', [{ x: 4.9, z: -6.7, size: 0.8 }]);
+  await put('lounge-beanbag', [
     { x: -8.4, z: 6.4, turn: 0.7 },
     { x: -1.4, z: -9.6, turn: 2.4 },
   ]);
-  put('merge-gong', [{ x: 7.2, z: 9.7 }]);
-  put('rooftop-planter', [
+  await put('merge-gong', [{ x: 7.2, z: 9.7 }]);
+  await put('rooftop-planter', [
     { x: -6, z: 10 },
     { x: -5.4, z: -8.6, turn: 1.05 },
   ]);
-  put('pr-crate', [
+  await put('pr-crate', [
     { x: -8.7, z: 9.4, size: 4.2, turn: 0.1 },
     { x: -8.6, y: 0.84, z: 9.3, size: 3.4, turn: 0.5 },
     { x: 0, z: 6.75, size: 3.1 },
     { x: 8.9, z: 2.2, size: 3.6, turn: 0.3 },
   ]);
-  put('exit-door', [{ x: 9.7, z: -1.4, turn: Math.PI / 2 }]);
+  await put('exit-door', [{ x: 9.7, z: -1.4, turn: Math.PI / 2 }]);
 
   const [lidWidth, lidHeight] = [1.065 * DESK_LAPTOP.scale * 0.76, 0.635 * DESK_LAPTOP.scale * 0.76];
   const shell = own(painting(new THREE.BoxGeometry(lidWidth, lidHeight, 0.018).translate(0, lidHeight / 2, 0), new THREE.Color('#2c2c30')));

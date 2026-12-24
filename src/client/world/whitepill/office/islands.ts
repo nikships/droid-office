@@ -6,6 +6,7 @@ import type { Solid } from '../../concert/venue';
 import { toonUnique } from '../../toon';
 import { seeded } from '../colony/survey';
 import { type Block, BREAK, carried, broken, ISLANDS, moved, NEXT, type Piece, pieceAt, PIECES, type Swing } from './plan';
+import { breathe } from '../../concert/turns';
 
 type Rest = { x: number; z: number };
 const flatten = (geometry: THREE.BufferGeometry, color: THREE.Color): THREE.BufferGeometry => {
@@ -230,14 +231,24 @@ export class Islands {
   private readonly mine: { dispose(): void }[] = [];
 
   /** `gone` went with the walls. `beyond` is what the floor has to reflect, seen from the middle of it. */
-  constructor(
+  static async make(set: OfficeSet, gone: readonly THREE.Object3D[], beyond: THREE.CubeTexture, noise: THREE.Texture): Promise<Islands> {
+    const random = seeded(1212);
+    const under: ReturnType<typeof underside>[] = [];
+    for (const piece of PIECES) {
+      await breathe();
+      under.push(underside(piece, random));
+    }
+    await breathe();
+    return new Islands(set, gone, beyond, noise, under);
+  }
+  private constructor(
     private readonly set: OfficeSet,
     gone: readonly THREE.Object3D[],
     beyond: THREE.CubeTexture,
     noise: THREE.Texture,
+    under: readonly ReturnType<typeof underside>[],
   ) {
     const own = <T extends { dispose(): void }>(thing: T) => (this.mine.push(thing), thing);
-    const random = seeded(1212);
     this.light = own(
       new THREE.ShaderMaterial({
         uniforms: { power: { value: 0 }, high: { value: 1 }, from: { value: new THREE.Vector2() }, reach: { value: 0 }, time: { value: 0 }, noiseMap: { value: noise } },
@@ -368,8 +379,7 @@ export class Islands {
     };
     for (const child of set.room.children) sort(child);
 
-    const bodies = PIECES.map((piece) => {
-      const { body, edges } = underside(piece, random);
+    const bodies = under.map(({ body, edges }) => {
       const glow = new THREE.Mesh(own(curtains(edges)), this.light);
       glow.renderOrder = 4;
       return [new THREE.Mesh(own(body), stone), glow];

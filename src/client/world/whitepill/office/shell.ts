@@ -128,13 +128,11 @@ export class GiftBox {
   private readonly sky: { map: { value: THREE.CubeTexture }; bright: { value: number } };
   private readonly shade = { light: { value: new THREE.Color(1, 1, 1) }, sun: { value: new THREE.Vector3(-0.55, 0.75, 0.35).normalize() } };
 
-  /**
-   * The caller has the room lit and dressed as it should look in the pictures. `solid` is what goes with the walls, and
-   * `beyond` what is out there, seen from the middle of the floor.
-   */
+  /** Takes the picture on one flap. The caller has the room lit and dressed as it should look in it. */
+  readonly pictures: ((renderer: THREE.WebGLRenderer, scene: THREE.Scene) => void)[] = [];
+
+  /** `solid` is what goes with the walls, and `beyond` what is out there, seen from the middle of the floor. */
   constructor(
-    renderer: THREE.WebGLRenderer,
-    set: OfficeSet,
     private readonly solid: readonly THREE.Object3D[],
     beyond: THREE.CubeTexture,
   ) {
@@ -148,8 +146,6 @@ export class GiftBox {
       south: { at: [middle.x, 0, FLOOR.maxZ], yaw: Math.PI },
       ceiling: { at: [middle.x, WALL_HEIGHT, FLOOR.minZ], yaw: 0 },
     };
-    const camera = new THREE.OrthographicCamera();
-    const before = renderer.getRenderTarget();
     for (const side of Object.keys(SIZE) as Side[]) {
       const [w, h] = SIZE[side];
       const target = new THREE.WebGLRenderTarget(Math.round(1700 * Math.min(1, w / 30)), Math.round((1700 * Math.min(1, w / 30) * h) / w), {
@@ -161,6 +157,7 @@ export class GiftBox {
       });
       this.targets.push(target);
       const reach = side === 'ceiling' ? 2.2 : 0.85;
+      const camera = new THREE.OrthographicCamera();
       Object.assign(camera, { left: -w / 2, right: w / 2, top: h / 2, bottom: -h / 2, near: 0.01, far: reach + 0.6 });
       const { at, yaw } = hinges[side];
       if (side === 'ceiling') {
@@ -174,8 +171,12 @@ export class GiftBox {
       }
       camera.updateProjectionMatrix();
       camera.updateMatrixWorld();
-      renderer.setRenderTarget(target);
-      renderer.render(set.scene, camera);
+      this.pictures.push((renderer, scene) => {
+        const before = renderer.getRenderTarget();
+        renderer.setRenderTarget(target);
+        renderer.render(scene, camera);
+        renderer.setRenderTarget(before);
+      });
 
       const hinge = new THREE.Group();
       hinge.position.set(...at);
@@ -207,7 +208,6 @@ export class GiftBox {
       this.group.add(hinge);
       this.flaps.push({ side, hinge, from: { ceiling: 0, west: 0.2, north: 0.3, south: 0.3, east: 0.3 }[side], way: new THREE.Vector3(-1, 0, 0) });
     }
-    renderer.setRenderTarget(before);
 
     const dome = new THREE.Mesh(
       new THREE.SphereGeometry(300, 48, 24),

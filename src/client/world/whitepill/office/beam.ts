@@ -223,13 +223,8 @@ export class Beam {
   private readonly haze: THREE.ShaderMaterial;
   private readonly motes: THREE.Points;
 
-  /** Photographs how far every surface is from each place the eye can be, once. `skip` is whatever should throw no shadow. */
-  constructor(
-    renderer: THREE.WebGLRenderer,
-    scene: THREE.Scene,
-    readonly places: readonly THREE.Vector3[],
-    skip: (mesh: THREE.Mesh) => boolean = () => false,
-  ) {
+  /** The eye can be in any of these `places`. `measure` each before it is used. */
+  constructor(readonly places: readonly THREE.Vector3[]) {
     this.ranges = places.map(() => new THREE.WebGLCubeRenderTarget(1024, { type: THREE.HalfFloatType, format: THREE.RedFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter }));
     this.uniforms = {
       tDepth: { value: this.depth.depthTexture },
@@ -260,7 +255,6 @@ export class Beam {
       sheetAlong: { value: Array.from({ length: SHEETS }, () => new THREE.Vector3(1, 0, 0)) },
       sheetSize: { value: Array.from({ length: SHEETS }, () => new THREE.Vector2()) },
     };
-    for (const [i, at] of places.entries()) this.measure(renderer, scene, at, this.ranges[i], skip);
 
     const over = { vertexShader: SCREEN, depthTest: false, depthWrite: false, transparent: true };
     this.wash = new THREE.ShaderMaterial({ ...over, uniforms: this.uniforms, fragmentShader: WASH, blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.OneFactor });
@@ -296,11 +290,13 @@ export class Beam {
     this.group.add(surfaces, dust, this.motes);
   }
 
-  private measure(renderer: THREE.WebGLRenderer, scene: THREE.Scene, at: THREE.Vector3, into: THREE.WebGLCubeRenderTarget, skip: (mesh: THREE.Mesh) => boolean) {
+  /** Photographs how far every surface is from one of the places, once. */
+  measure(renderer: THREE.WebGLRenderer, scene: THREE.Scene, place: number) {
+    const at = this.places[place];
     const hidden: THREE.Object3D[] = [];
     scene.traverseVisible((node) => {
       if (node instanceof THREE.Points || node instanceof THREE.Line || node instanceof THREE.Sprite) hidden.push(node);
-      else if (node instanceof THREE.Mesh && ([node.material].flat().every((m: THREE.Material) => m.transparent || !m.depthWrite) || skip(node))) hidden.push(node);
+      else if (node instanceof THREE.Mesh && [node.material].flat().every((m: THREE.Material) => m.transparent || !m.depthWrite)) hidden.push(node);
     });
     const range = new THREE.ShaderMaterial({
       uniforms: { at: { value: at } },
@@ -312,7 +308,7 @@ export class Beam {
     const { overrideMaterial, background } = scene;
     const clear = renderer.getClearColor(new THREE.Color());
     const alpha = renderer.getClearAlpha();
-    const camera = new THREE.CubeCamera(0.12, REACH * 2, into);
+    const camera = new THREE.CubeCamera(0.12, REACH * 2, this.ranges[place]);
     camera.position.copy(at);
     for (const node of hidden) node.visible = false;
     try {

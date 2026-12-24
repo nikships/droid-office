@@ -290,6 +290,7 @@ export type Sheet = Awaited<ReturnType<typeof makeSheet>>;
 export async function makeSheet(letters: Lettering) {
   const { places, normals } = await bake();
   const light = paperLight();
+  await breathe();
   const fibre = washi();
   const hinges = Array.from({ length: HINGES * 2 }, () => new THREE.Matrix4());
   const structured = (r: number) => [...HELICES, ...STRANDS].some(([from, to]) => r >= from && r <= to);
