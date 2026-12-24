@@ -57,9 +57,12 @@ function put(out: Pose, side: 1 | -1, x: number, y: number, z: number, pitch: nu
 }
 
 const SPREAD = blend(SHAPES.relaxed, SHAPES.open, 0.75, newShape());
+const AFLOAT = blend(SHAPES.relaxed, SHAPES.cup, 0.45, newShape());
+const CAUGHT = blend(SHAPES.relaxed, SHAPES.open, 0.55, newShape());
 /** Fingers nobody is thinking about. */
 const EASY = blend(SHAPES.relaxed, SHAPES.cup, 0.75, newShape());
-const HOLDS: Record<(typeof GRIPS)[number], HandShape> = { free: EASY, fly: SPREAD, fall: SHAPES.open, hang: SHAPES.rung, hold: SHAPES.rung, steer: SHAPES.rung, push: SHAPES.flat };
+const AIR = { fly: newShape(), fall: newShape() };
+const HOLDS: Record<(typeof GRIPS)[number], HandShape> = { free: EASY, ...AIR, hang: SHAPES.rung, hold: SHAPES.rung, steer: SHAPES.rung, push: SHAPES.flat };
 
 const THROW = 0.62;
 const TOSS = {
@@ -132,6 +135,8 @@ export class HandGrips {
   private aloft = 0;
   private ready = 0;
   private beat = 0;
+  /** How much of them is in the air, on nothing. */
+  private airy = 0;
   private near = { at: new THREE.Vector3(), yaw: 0, roll: 0, apart: 0.36, upright: false, known: 0 };
   private showing = false;
 
@@ -147,6 +152,10 @@ export class HandGrips {
     this.showing = !!on || sum > 1e-3 || this.right.throwing >= 0 || this.left.throwing >= 0;
     const firm = clamp(this.weights.hang.value + this.weights.hold.value + this.weights.steer.value + this.weights.push.value, 0, 1);
     this.feel(dt, on, still, firm);
+    this.airy = clamp(this.weights.fly.value + this.weights.fall.value, 0, 1);
+    // Air opens a hand: loose while they hang in it, spread flat out only by the wind.
+    blend(AFLOAT, SPREAD, this.rush, AIR.fly);
+    blend(CAUGHT, SHAPES.open, this.rush, AIR.fall);
     if (on?.did?.kind === 'throw') (on.did.side === 1 ? this.right : this.left).throwing = 0;
     for (const [hand, side] of [
       [this.right, 1],
@@ -275,7 +284,7 @@ export class HandGrips {
         pose,
         side,
         0.262 + 0.03 * aloft - 0.03 * groove - 0.045 * haste * (0.5 + 0.5 * swing) - 0.03 * ready,
-        -0.222 + up + 0.004 * drift,
+        -0.222 + up + 0.004 * drift - 0.007 * side,
         -0.455 - swing * (0.03 + 0.05 * haste) - 0.03 * ready,
         0.12 + 0.5 * haste + 0.35 * groove + 0.2 * aloft + 0.06 * swing - 0.05 * beat,
         0.2 + 0.12 * haste,
@@ -284,10 +293,31 @@ export class HandGrips {
     } else if (grip === 'fly') {
       const beat = Math.sin(t * 1.35 + side * 0.4);
       // Wings: the arms bank with the turn, ride up in a dive and sweep back as it gets faster.
-      put(pose, side, 0.315 + 0.025 * rush, -0.125 - side * lean * 0.08 - 0.05 * climb + 0.012 * beat, -0.5 + 0.05 * rush, 0.34 - 0.3 * climb, 0.1 - 0.15 * rush, 0.16 - side * lean * 0.5 + 0.05 * beat);
+      // With no wind to lie on they tread it, a little lower and never both the same.
+      const calm = 1 - rush;
+      const tread = calm * Math.sin(t * 1.1 + side * 1.3);
+      put(
+        pose,
+        side,
+        0.315 + 0.025 * rush - 0.02 * calm + 0.02 * tread,
+        -0.125 - side * lean * 0.08 - 0.05 * climb + 0.012 * beat - calm * (0.055 + 0.012 * side) + 0.022 * calm * Math.cos(t * 1.1 + side * 1.3),
+        -0.5 + 0.05 * rush + 0.03 * calm * (1 + side * 0.4),
+        0.34 - 0.3 * climb + calm * (0.18 + 0.16 * Math.cos(t * 1.1 + side * 0.6)),
+        0.1 - 0.15 * rush + 0.14 * tread,
+        0.16 - side * lean * 0.5 + 0.05 * beat - calm * (0.5 + 0.12 * side) + 0.16 * tread,
+      );
     } else if (grip === 'fall') {
       const swim = Math.sin(t * 2.6 + side * 1.1);
-      put(pose, side, 0.345 + 0.012 * swim, 0.02 + 0.03 * rush - side * lean * 0.07 + 0.022 * Math.sin(t * 3.3 + side * 2), -0.46, 0.62 + 0.25 * rush + 0.1 * swim, -0.5 - side * lean * 0.2, -0.32 - side * lean * 0.3);
+      put(
+        pose,
+        side,
+        0.345 + 0.018 * swim,
+        0.02 + 0.03 * rush - side * lean * 0.07 + 0.03 * Math.sin(t * 3.3 + side * 2),
+        -0.46 + 0.012 * side,
+        0.62 + 0.25 * rush + 0.16 * swim,
+        -0.5 - side * lean * 0.2 + 0.1 * Math.sin(t * 1.9 + side),
+        -0.32 - side * lean * 0.3 - 0.12 * swim,
+      );
     } else if (grip === 'hang') put(pose, side, 0.272, 0.284, -0.57, 1.3, 0.3, 0.12);
     else if (grip === 'hold' && this.near.upright) put(pose, side, 0.24, -0.12, -0.45, 0.4, 0.12, -1.3);
     else if (grip === 'hold') put(pose, side, 0.18, -0.145, -0.47, 0.12, 0.1, -0.1);
@@ -336,17 +366,26 @@ export class HandGrips {
 
   /** Loose cloth and loose fingers in the wind. */
   private flutter(o: HandOffset, side: 1 | -1, t: number, loose: number) {
+    const seed = side * 1.7;
+    const idle = loose * this.airy;
+    if (idle > 1e-3) {
+      const wave = (at: number) => idle * (0.5 + 0.5 * Math.sin(t * 1.7 + seed + at));
+      o.c0 += 0.1 * wave(0);
+      o.c1 += 0.14 * wave(0.7) - 0.04 * idle;
+      o.c2 += 0.2 * wave(1.4) - 0.04 * idle;
+      o.c3 += 0.24 * wave(2.1) - 0.06 * idle;
+      o.thumb += 0.08 * wave(3);
+    }
     const k = loose * this.rush;
     if (k < 1e-3) return;
-    const seed = side * 1.7;
     const gust = 0.65 + 0.35 * Math.sin(t * 2.3 + seed);
     const shiver = (rate: number, at: number) => Math.sin(t * rate + at + seed) * k * gust;
-    o.c0 += 0.1 * shiver(47, 0) - 0.05 * k;
-    o.c1 += 0.12 * shiver(43, 1.1) - 0.05 * k;
-    o.c2 += 0.15 * shiver(51, 2.3) - 0.04 * k;
-    o.c3 += 0.2 * shiver(56, 3.2) - 0.04 * k;
+    o.c0 += 0.13 * shiver(47, 0) - 0.05 * k;
+    o.c1 += 0.16 * shiver(43, 1.1) - 0.05 * k;
+    o.c2 += 0.2 * shiver(51, 2.3) - 0.04 * k;
+    o.c3 += 0.27 * shiver(56, 3.2) - 0.04 * k;
     o.thumb += 0.1 * shiver(39, 0.7);
-    o.bend += 0.035 * shiver(33, 0.4) + 0.05 * Math.sin(t * 5.1 + seed) * k;
+    o.bend += 0.045 * shiver(33, 0.4) + 0.09 * Math.sin(t * 5.1 + seed) * k;
     o.swing += 0.03 * shiver(29, 1.9);
     o.y += 0.0035 * shiver(37, 0.2);
     o.x += 0.0025 * shiver(41, 2.6);
