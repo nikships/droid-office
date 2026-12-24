@@ -198,7 +198,7 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
     owner.trail.clear();
     body.place(at, yaw ?? bearing(at, act.focus(cue, spot, owner)), sizeIn(place, cue));
     watch(owner, body);
-    owner.trail.note({ time: cue.time, at, yaw: owner.yaw, size: owner.size, grounded: true, flying: (act.venue(cue, owner).mode ?? 'walk') !== 'walk' });
+    owner.trail.note({ time: cue.time, at, yaw: owner.yaw, pitch: owner.pitch, size: owner.size, grounded: true, flying: (act.venue(cue, owner).mode ?? 'walk') !== 'walk' });
     gather(place, cue);
   }
 
@@ -509,7 +509,7 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
       // A track would carry them on, and the office is coming to where they were.
       body.step(dt, { ...input, yaw }, waits ? { ...venue, keep: undefined } : venue);
       watch(owner, body);
-      owner.trail.note({ time: now.time, at: owner.at, yaw: owner.yaw, size: owner.size, grounded: owner.grounded, flying: body.flying, stride: body.stride, carried: body.carried });
+      owner.trail.note({ time: now.time, at: owner.at, yaw: owner.yaw, pitch: owner.pitch, size: owner.size, grounded: owner.grounded, flying: body.flying, stride: body.stride, carried: body.carried });
       gather(home, now);
       for (const { kind, strength } of body.cues) owner.deeds.note(kind, now.time, owner.at, owner.ahead, strength);
       doing.did = null;
