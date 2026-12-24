@@ -8,14 +8,25 @@ import { at, forge, lathe, TICK } from './forge';
 import { STAMPED } from './library';
 import { LAUNCH } from './path';
 
-const { smoothstep } = THREE.MathUtils;
+const { clamp, lerp, smoothstep } = THREE.MathUtils;
 /** Seconds from a click to the stamp on the paper, and until the paper is whisked away. */
 const DOWN = 0.07;
 const WHISKED = 0.2;
 const FLYING = 8;
-/** The last one: half as wide as it is, and the beat it starts to fall on. */
-const HALF = 2;
-const FALLS = 6.35;
+/**
+ * The last one: half as wide as it is, the beat it starts to fall on, and the beat it stops short over the owner's head,
+ * low enough for its edge to be in front of them, and hangs there making up its mind.
+ */
+const HALF = 3.1;
+const FALLS = 6;
+const HANGS = 7.1;
+const SLAMS = LAUNCH - 0.17;
+/** How high the underside of it is. */
+function overhead(beat: number): number {
+  if (beat < HANGS) return 3 + 38 * (1 - clamp((beat - FALLS) / (HANGS - FALLS), 0, 1)) ** 1.7;
+  const held = 3 - 0.32 * smoothstep(beat, HANGS, SLAMS) + 0.05 * Math.sin(beat * 44) * smoothstep(beat, HANGS, SLAMS);
+  return beat < SLAMS ? held : lerp(held, 1.72, Math.min(1, (beat - SLAMS) / (LAUNCH - SLAMS)) ** 2);
+}
 const PAGE = { wide: 0.46, tall: 0.6 } as const;
 const PLACED = /* glsl */ `attribute vec4 aPaint; varying vec3 vN, vP, vAt; varying vec4 vPaint;
 void main() { vec4 p = modelMatrix * vec4(position, 1.0); vP = p.xyz; vAt = position; vN = normalize(mat3(modelMatrix) * normal); vPaint = aPaint; gl_Position = projectionMatrix * viewMatrix * p; }`;
@@ -62,7 +73,15 @@ void main() {
   // The rubber glows, and says the same thing on every one of them.
   if (vAt.y < 0.0) {
     float mark = smoothstep(0.01, -0.01, tick(vec2(-vAt.x, vAt.z) * 1.15));
-    c = mix(vec3(0.04, 0.42, 0.03), vec3(0.75, 1.0, 0.6) * 1.3, mark);
+    float rim = max(abs(vAt.x), abs(vAt.z)) / 0.46;
+    float w = fwidth(rim) + 0.002;
+    // A border, and a row of studs inside it, since the edge is all of it that somebody looking ahead can see.
+    mark = max(mark, smoothstep(0.82 - w, 0.82, rim) * smoothstep(0.9 + w, 0.9, rim));
+    vec2 stud = abs(fract(vAt.xz * 26.0) - 0.5);
+    float studs = smoothstep(0.32, 0.24, length(stud)) * step(rim, 0.78) * step(0.6, rim);
+    float beat = exp(-3.5 * fract(uBeat * 2.0));
+    vec3 rubber = vec3(0.03, 0.3, 0.03) * (0.7 + 0.5 * step(0.94, rim) + 0.35 * studs);
+    c = mix(rubber, vec3(0.6, 1.0, 0.42) * (1.0 + 0.9 * beat), mark);
   }
   gl_FragColor = vec4(c, 1.0);
 }`,
@@ -78,7 +97,18 @@ void main() {
       air,
       uniforms,
       'varying vec2 vAt; void main() { vAt = uv; gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.0); }',
-      'varying vec2 vAt; uniform float uPress; void main() { vec2 q = abs(vAt - 0.5) * 2.0; float e = 1.0 - uPress * 0.8; gl_FragColor = vec4(0.0, 0.02, 0.0, 0.75 * uPress * smoothstep(1.0, 1.0 - e, q.x) * smoothstep(1.0, 1.0 - e, q.y)); }',
+      /* glsl */ `varying vec2 vAt; uniform float uPress, uBeat;
+${TICK}
+void main() {
+  vec2 q = vAt * 2.0 - 1.0;
+  float edge = 1.0 - max(abs(q.x), abs(q.y));
+  float line = smoothstep(0.0, 0.012, edge) * smoothstep(0.06, 0.045, edge);
+  float mark = smoothstep(0.02, -0.02, tick(q * 0.62));
+  float pulse = 0.6 + 0.4 * exp(-4.0 * fract(uBeat * 2.0));
+  float lit = (line + 0.5 * mark) * pulse * smoothstep(0.0, 0.25, uPress);
+  float dark = 0.55 * uPress * smoothstep(0.0, 0.3, edge);
+  gl_FragColor = vec4(vec3(0.42, 1.9, 0.2) * lit / max(lit + dark, 0.001), clamp(lit + dark, 0.0, 1.0));
+}`,
       { transparent: true, depthWrite: false },
     ),
   );
@@ -132,7 +162,7 @@ void main() {
       /* glsl */ `attribute vec4 aDice; uniform float uBeat; varying vec2 vAt; varying vec3 vN, vP; varying float vSeed, vMark;
 void main() {
   // A few for the page that is stamped, and all of them for all the rest.
-  float born = aDice.x < 0.12 ? ${STAMPED.page.toFixed(2)} + aDice.x * 8.0 : ${STAMPED.all.toFixed(2)} + aDice.x * 2.1;
+  float born = aDice.x < 0.12 ? ${STAMPED.page.toFixed(2)} + aDice.x * 8.0 : ${STAMPED.all.toFixed(2)} + aDice.x * 1.15;
   float t = max(uBeat - born, 0.0);
   float rise = 1.0 - exp(-1.3 * t);
   float turn = aDice.y * 6.28318531 + t * (1.5 + 1.6 * aDice.z);
@@ -244,13 +274,13 @@ void main() {
       own.visible = reading && shown > 0;
       poise(time, owner, eye, since);
 
-      const x = THREE.MathUtils.clamp((beat - FALLS) / (LAUNCH - FALLS), 0, 1);
+      const x = clamp((beat - FALLS) / (LAUNCH - FALLS), 0, 1);
       last.visible = beat > FALLS;
-      last.position.set(under.x, beat < LAUNCH ? 1.52 + 37 * (1 - x ** 3) : 1.52 - 1.2 * smoothstep(beat, LAUNCH + 0.05, LAUNCH + 0.15), under.z);
+      last.position.set(under.x, overhead(beat) + 0.05 * HALF * 2 - 1.4 * smoothstep(beat, LAUNCH + 0.05, LAUNCH + 0.15), under.z);
       shadow.visible = last.visible && beat < LAUNCH + 0.3;
       shadow.position.set(under.x, 0.03, under.z);
-      shadow.scale.setScalar(HALF * 2 * (1.9 - 0.8 * x ** 3));
-      uniforms.uPress.value = x * x;
+      shadow.scale.setScalar(HALF * 2 * (1 + 0.9 * (1 - x) ** 2));
+      uniforms.uPress.value = x;
       storm.visible = beat > STAMPED.page;
     },
   };

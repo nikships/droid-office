@@ -9,7 +9,7 @@ import { bearing, newOwner, watch, type Owner } from './owner';
 import { Post } from './post';
 import { drained, rehearsal } from './rehearsal';
 import { ramp, type Cue, type Score } from './score';
-import { link, newGate, shape, type Link, type Seam } from './seam';
+import { link, newGate, shape, type Arrival, type Link, type Seam } from './seam';
 import { company, Squad, type Casting } from './squad';
 import { buildFigures } from './squad/figures';
 import { inFlight, RELEASE, toss, type Throwable } from './thrown';
@@ -353,7 +353,9 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
     const here = { at: body.pos.clone(), yaw: body.yaw };
     // Somebody already standing in the room it is set in stays right there.
     const stays = leaving ? !leaving.held : entering && !to.film && to.act.scene === from.act.scene;
-    const arrival = stays ? { ...here, from: here } : { ...(to.act.arrive?.(cue, from.owner) ?? to.act.spawn(cue)), ...(leaving && { from: here }) };
+    const arrival: Arrival = stays ? { ...here, from: here } : { ...(to.act.arrive?.(cue, from.owner) ?? to.act.spawn(cue)), ...(leaving && { from: here }) };
+    const ends = leaving ? undefined : from.act.leaves?.(cue, from.owner);
+    if (ends) arrival.from ??= { at: ends.clone(), yaw: body.yaw };
     const walking = (from.act.venue(cue, from.owner).mode ?? 'walk') === 'walk';
     return link(from.owner, arrival, to.act.focus(cue, spot, to.owner), sizeIn(to, cue), walking ? body.safe.y : body.pos.y, Math.max(0, wait(to, cue)));
   }
