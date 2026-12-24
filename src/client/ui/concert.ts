@@ -156,4 +156,5 @@ export function pauseMenu(show: { title: string; blocked: boolean; at: number; s
   const modal = openModal(el, { doing: `At ${title}`, onClose: show.closed });
   resume.focus({ preventScroll: true });
   rows[on]?.scrollIntoView({ block: 'center' });
+  return modal;
 }

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { ConcertDriver, ConcertPhase, Steering } from '../concert-automation';
 import type { PlayerController } from '../player';
 import { modalOpen, toast } from '../ui/dom';
 import { doors, download, pauseMenu, stageHud, type ConcertId, type Programme, type StageHud } from '../ui/concert';
@@ -6,6 +7,7 @@ import type { Host, Sound } from '../world/concert/act';
 import type { Input } from '../world/concert/body';
 import type { Show } from '../world/concert/director';
 import { air, heard } from '../world/concert/heard';
+import { bearing } from '../world/concert/owner';
 import type { Footing } from '../world/concert/venue';
 import { canStand, type Checked } from './cloakroom';
 
@@ -44,15 +46,17 @@ const PARKED = () => undefined;
 /** Seconds the office's own camera takes to settle where the show left the owner's eyes. */
 const LANDS = 0.6;
 
+/** A show on its way. `waiting` once it is ready and the owner is not. */
+type Opening = { programme: Programme; controller: AbortController; waiting: boolean };
 type Live = {
   programme: Programme;
   show: Show;
   audio: HTMLAudioElement;
   hud: StageHud;
-  setList: readonly { title: string; at: number }[];
+  setList: readonly { id: string; title: string; at: number }[];
   clock: { currentTime: number };
   checked: Checked;
-  menu: boolean;
+  menu: { close(): void } | null;
   locked: boolean;
   /** The browser wants a click before it plays anything. */
   blocked: boolean;
@@ -64,9 +68,10 @@ type Live = {
 /** Runs a concert in the office: builds it while the owner works, then takes their body into it and brings it back. */
 export function createConcert(host: ConcertHost) {
   const { player, camera } = host;
-  let opening: { title: string; controller: AbortController } | null = null;
+  let opening: Opening | null = null;
   let live: Live | null = null;
   let presses = 0;
+  let steering: Steering | null = null;
   /** What is left between where the show had the owner's eyes and where the office has them. */
   const landing = { from: new THREE.Vector3(), fov: 0, left: 0 };
 
@@ -78,14 +83,15 @@ export function createConcert(host: ConcertHost) {
     // Nothing is heard of the rehearsal, whatever a place does in it.
     const sound: Host['sound'] = (kind, strength) => live && !live.audio.paused && host.sound(kind, strength, live.show.body.footing);
     const show = await prepareShow({ ...host.stage(), sound }, clock, { soft, signal, onProgress });
-    return { show, setList: RUNNING_ORDER.map(({ title, from }) => ({ title, at: Math.max(0, timeOfBar(from)) })) };
+    return { show, setList: RUNNING_ORDER.map(({ id, title, from }) => ({ id, title, at: Math.max(0, timeOfBar(from)) })) };
   }
 
   async function open(programme: Programme, soft: boolean) {
     const { title } = programme;
-    if (opening || live) return void toast(opening?.title === title ? `${title} is already on its way` : `One show at a time. ${opening?.title ?? live?.programme.title} is first.`);
+    if (opening || live) return void toast(opening?.programme.title === title ? `${title} is already on its way` : `One show at a time. ${(opening ?? live)?.programme.title} is first.`);
     const controller = new AbortController();
-    opening = { title, controller };
+    const mine: Opening = { programme, controller, waiting: false };
+    opening = mine;
     const { signal } = controller;
     const ticket = doors(programme, () => controller.abort());
     const audio = new Audio();
@@ -115,6 +121,7 @@ export function createConcert(host: ConcertHost) {
       // They may be in a terminal, or on the roof. The band waits.
       if (!host.free()) ticket.say('Ready when you are back in the room');
       while (!host.free()) {
+        mine.waiting = true;
         await new Promise((resolve) => setTimeout(resolve, 200));
         signal.throwIfAborted();
       }
@@ -142,6 +149,7 @@ export function createConcert(host: ConcertHost) {
     player.onPress = null;
     player.onClick = () => void presses++;
     presses = 0;
+    steering = null;
     known.clear();
     for (const { id } of host.waiting()) known.add(id);
     clock.currentTime = show.opens;
@@ -154,7 +162,7 @@ export function createConcert(host: ConcertHost) {
       setList,
       clock,
       checked,
-      menu: false,
+      menu: null,
       locked: player.locked,
       blocked: false,
       leaving: null,
@@ -228,8 +236,7 @@ export function createConcert(host: ConcertHost) {
     // Nothing draws in a hidden tab, so nothing would get round to it.
     here.audio.pause();
     if (here.menu || modalOpen()) return;
-    here.menu = true;
-    pauseMenu({
+    here.menu = pauseMenu({
       title: here.programme.title,
       blocked: here.blocked,
       at: here.audio.currentTime,
@@ -237,18 +244,19 @@ export function createConcert(host: ConcertHost) {
       hud: here.hud,
       jump,
       leave: () => leave(false),
-      closed: () => void (here.menu = false),
+      closed: () => void (here.menu = null),
     });
   }
 
-  function jump(index: number) {
+  /** Goes straight to a moment of the song, and to where its place starts them. */
+  function seek(time: number) {
     if (!live || live.leaving) return;
-    const place = live.setList[index];
-    if (!place) return;
-    live.audio.currentTime = live.clock.currentTime = place.at + 0.01;
+    live.audio.currentTime = live.clock.currentTime = Math.min(time + 0.01, live.audio.duration - 0.1);
     live.show.appear();
     host.renderWake();
   }
+  /** By its number in the set list. */
+  const jump = (index: number) => live?.setList[index] && seek(live.setList[index].at);
 
   /** The song plays exactly while nothing covers the show. Returns the seconds of it that went by. */
   function follow(on: Live, dt: number): number {
@@ -297,6 +305,57 @@ export function createConcert(host: ConcertHost) {
     hud.wanted(waiting.filter(({ id }) => !known.has(id)).map(({ name }) => name));
   }
 
+  const phase = (): ConcertPhase => {
+    if (!live) return opening ? (opening.waiting ? 'waiting' : 'building') : 'off';
+    if (live.leaving) return 'leaving';
+    if (modalOpen()) return 'paused';
+    return live.clock.currentTime < 0 ? 'opening' : 'playing';
+  };
+  const sight = new THREE.Vector3();
+  /** The show in the hands of a script. */
+  const driver = (programmes: Record<ConcertId, () => Programme>): ConcertDriver => ({
+    state() {
+      const on = live;
+      const { body, here, prompt, ahead } = on?.show ?? {};
+      return {
+        show: (on ?? opening)?.programme.id ?? null,
+        phase: phase(),
+        blocked: !!on?.blocked,
+        time: on ? on.clock.currentTime : null,
+        place: here ? { id: here.slot.id, title: here.slot.title } : null,
+        prompt: prompt ?? null,
+        owner: body ? { x: body.pos.x, y: body.pos.y, z: body.pos.z, yaw: body.yaw, pitch: body.pitch, size: body.size, speed: body.velocity.length(), mode: body.mode, grounded: body.grounded, riding: body.riding } : null,
+        seam: ahead ?? null,
+        gpuMs: on ? host.gpuMs() : null,
+        places: on ? on.setList.map((place) => ({ ...place })) : [],
+      };
+    },
+    open: (id, soft) => open(programmes[id](), soft),
+    seek,
+    steer: (next) => void (steering = next),
+    focus() {
+      if (!live) return { yaw: player.camYaw, pitch: player.lookPitch };
+      const { here, cue } = live.show;
+      here.act.focus(cue, sight, here.owner);
+      const eyes = here.owner.eye;
+      return { yaw: bearing(eyes, sight), pitch: Math.atan2(sight.y - eyes.y, Math.hypot(sight.x - eyes.x, sight.z - eyes.z)) };
+    },
+    look({ yaw, pitch }) {
+      player.camYaw = yaw;
+      player.lookPitch = THREE.MathUtils.clamp(pitch, -1.45, 1.45);
+      host.renderWake();
+    },
+    press: () => void presses++,
+    pause,
+    resume: () => live?.menu?.close(),
+    leave: quit,
+  });
+
+  function quit() {
+    if (opening) opening.controller.abort();
+    else leave(false);
+  }
+
   const input: Input = { ahead: 0, right: 0, run: false, jump: false, down: false, yaw: 0, pitch: 0 };
   return {
     open,
@@ -318,7 +377,8 @@ export function createConcert(host: ConcertHost) {
     },
     moving: () => (!!live && (!live.audio.paused || !modalOpen())) || landing.left > 0,
     pause,
-    leave: () => (opening ? opening.controller.abort() : leave(false)),
+    leave: quit,
+    driver,
     /** Goes straight to a place, by its number in the set list. */
     jump,
     /** Runs after the player took their input for the frame, and before anything reads the camera. */
@@ -329,11 +389,11 @@ export function createConcert(host: ConcertHost) {
       if (live.locked && !player.locked) pause();
       live.locked = player.locked;
       const went = Math.min(follow(live, dt), 0.1);
-      input.ahead = Number(player.holding('KeyW')) - Number(player.holding('KeyS'));
-      input.right = Number(player.holding('KeyD')) - Number(player.holding('KeyA'));
-      input.run = player.holding('ShiftLeft', 'ShiftRight');
-      input.jump = player.holding('Space');
-      input.down = player.holding('KeyC');
+      input.ahead = steering?.ahead ?? Number(player.holding('KeyW')) - Number(player.holding('KeyS'));
+      input.right = steering?.right ?? Number(player.holding('KeyD')) - Number(player.holding('KeyA'));
+      input.run = steering?.run ?? player.holding('ShiftLeft', 'ShiftRight');
+      input.jump = steering?.jump ?? player.holding('Space');
+      input.down = steering?.down ?? player.holding('KeyC');
       input.yaw = player.camYaw;
       input.pitch = player.lookPitch;
       show.step(went, input, presses);

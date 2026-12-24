@@ -3,6 +3,7 @@ import type { FloorInfo, WorkerInfo } from '../shared/protocol';
 import { ROOF, ROOF_NAME } from '../shared/rooftop';
 import type { Visit } from '../shared/visits';
 import { deskApproach, type ApproachPose } from './approach';
+import { CONCERT_COMMANDS, type ConcertAutomation, type ConcertDriver, createConcertAutomation } from './concert-automation';
 import { missionStand } from './mission-office';
 import type { FrameReport } from './frame-stats';
 import { waitingOnSomeone } from './notify';
@@ -250,6 +251,7 @@ export type AutomationHost = {
   presenterStats(reset: boolean, samples: boolean): Promise<unknown | null>;
   wait(ms: number): Promise<void>;
   visits(): VisitsReport;
+  concert: ConcertDriver;
 };
 export type GoToOptions = { walk?: boolean; timeout?: number };
 export type OfficeAutomation = {
@@ -268,6 +270,7 @@ export type OfficeAutomation = {
   list(): TargetInfo[];
   commands(): CommandInfo[];
   visits(): VisitsReport;
+  concert: ConcertAutomation;
 };
 const SETTLE_FRAMES = 2;
 export function createAutomation(host: AutomationHost): OfficeAutomation {
@@ -310,6 +313,7 @@ export function createAutomation(host: AutomationHost): OfficeAutomation {
     if (!floor) throw new Error(`No such numbered floor "${q}"`);
     if (floor.id === ctx.floor) return settle();
     if (host.raw().riding) throw new Error("Can't teleport while traveling to another floor");
+    if (host.concert.state().owner) throw new Error("Can't teleport out of a concert: concert.leave() first");
     return (at = null), host.teleport(floor.id), arrive(floor.id, opts.timeout);
   }
   async function arrive(floor: string | null, timeout = 20_000): Promise<Snapshot> {
@@ -414,10 +418,12 @@ export function createAutomation(host: AutomationHost): OfficeAutomation {
     list: () => listTargets(host.context()),
     commands: () => host.commands(),
     visits: () => roundVisits(host.visits()),
+    concert: createConcertAutomation(host.concert, { busy: host.busy, closeAll: host.closeAll, until, settle }),
   };
 }
 export async function runCommand(office: OfficeAutomation, cmd: string, args: unknown[]): Promise<unknown> {
-  if (!(AUTOMATION_COMMANDS as readonly string[]).includes(cmd)) throw new Error(`No command "${cmd}": one of ${AUTOMATION_COMMANDS.join(', ')}`);
-  const fn = office[cmd as AutomationCommand] as (...a: unknown[]) => unknown;
+  const concert = CONCERT_COMMANDS.find((name) => cmd === `concert.${name}`);
+  if (!concert && !(AUTOMATION_COMMANDS as readonly string[]).includes(cmd)) throw new Error(`No command "${cmd}": one of ${[...AUTOMATION_COMMANDS, ...CONCERT_COMMANDS.map((name) => `concert.${name}`)].join(', ')}`);
+  const fn = (concert ? office.concert[concert] : office[cmd as AutomationCommand]) as (...a: unknown[]) => unknown;
   return await fn(...(Array.isArray(args) ? args : []));
 }
