@@ -5,20 +5,22 @@ import { told } from './drag';
 import { KEY_TOP } from './place';
 import { T } from './times';
 
-/** How far back Ctrl+Z reaches: to just before the rocket was seen. */
-const FLOOR = T.looks - 0.2;
+/** How far back Ctrl+Z reaches: to the rocket still on its way down, so that the last thing to be undone is its landing. */
+const FLOOR = T.touch - 1.1;
 /** A second of standing still runs back this many times as fast, and nobody is ever moved quicker than this, in metres a second. */
-const HASTE = 14;
+const HASTE = 9;
 const FASTEST = 68;
+/** As much of it as fits a bar, whatever they have been up to. */
+const BUDGET = 1.9;
 const GRAIN = 1 / 60;
-/** Everything hangs in the air between the two keys, only just going backwards, for this much of the way. */
-const HANGS = 0.05;
+/** Between the two keys everything comes off the ground and hangs, going backwards slowly, for this much of the way. */
+const HANGS = 0.09;
 const LET_GO = (T.z - T.undo) / (T.home - T.undo);
 /** Speeding up and slowing down take this much of the rest. */
-const [IN, OUT] = [0.12, 0.3];
+const [IN, OUT] = [0.1, 0.14];
 const LEVEL = 1 / (1 - (IN + OUT) / 2);
 const run = (u: number) => (u < IN ? (LEVEL * u * u) / (2 * IN) : u < 1 - OUT ? LEVEL * (u - IN / 2) : 1 - (LEVEL * (1 - u) ** 2) / (2 * OUT));
-const eased = (u: number) => (u < LET_GO ? HANGS * (u / LET_GO) ** 1.5 : HANGS + (1 - HANGS) * run((u - LET_GO) / (1 - LET_GO)));
+const eased = (u: number) => (u < LET_GO ? HANGS * (u / LET_GO) ** 2 : HANGS + (1 - HANGS) * run((u - LET_GO) / (1 - LET_GO)));
 
 const print = footprint();
 /** Where the owner was at a moment. A stretch they were not here for, after a jump in the song, is taken as told. */
@@ -34,11 +36,10 @@ function wayBack(owner: Owner): Way {
   const key = [0, 1.1, 2.3, 3.4, 5.9].map((ago) => was(owner, T.undo - ago, here).toArray()).join();
   const known = ways.get(owner.trail);
   if (known?.key === key) return known;
-  const budget = T.home - T.z;
   const spent = [0];
   const at = [T.undo];
   was(owner, T.undo, here);
-  while (at.at(-1)! > FLOOR && spent.at(-1)! < budget) {
+  while (at.at(-1)! > FLOOR && spent.at(-1)! < BUDGET) {
     const time = Math.max(FLOOR, at.at(-1)! - GRAIN);
     was(owner, time, next);
     spent.push(spent.at(-1)! + (at.at(-1)! - time) / HASTE + next.distanceTo(here) / FASTEST);

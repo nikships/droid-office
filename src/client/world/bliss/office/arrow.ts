@@ -11,7 +11,9 @@ export const ALONE: Room = { left: 0.68, right: 0.68, ahead: 0.68, behind: 0.68,
 /** Once it has hold of them it closes up, until its top edge is a bar to hang from. */
 const BAR = { ahead: 0.4, up: 2 } as const;
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
-const { lerp } = THREE.MathUtils;
+const { clamp, lerp } = THREE.MathUtils;
+/** How much of the drawing is of a flat box in front of them. */
+const FLAT = 0.7;
 
 const bar: Handle = { grip: 'hang', at: v(0, 0, 0), yaw: 0, apart: 0.5 };
 /** The owner's hands on the top edge of the box. */
@@ -44,6 +46,8 @@ export type Grabbed = {
   gone?: number;
   light: number;
   room?: Room;
+  /** Draws it as anybody would on a screen, this far in front of their eyes, and then pulls it over them. */
+  front?: number;
   /** The arrow's own size against theirs. */
   arrow?: number;
   /** Out in front instead of over them, towing the box by its tail: how much so, 0 to 1, and to what. */
@@ -61,18 +65,24 @@ export function buildGrab({ ex }: Kit) {
   const tail = [v(0, 0, 0), v(0, 0, 0), v(0, 0, 0)];
   return {
     group: cage.group,
-    show(cue: Cue, { at, size, toward, drawn, held, away, light, gone = 0, room = ALONE, arrow = 1.75, tow }: Grabbed) {
+    show(cue: Cue, { at, size, toward, drawn, held, away, light, gone = 0, room = ALONE, front, arrow = 1.75, tow }: Grabbed) {
       // It starts at the near corner on their right and pulls out to the far one on their left, over their head.
       low.set(room.right, 0.03, room.behind);
       high.set(-room.left, lerp(room.tall, BAR.up, held), -lerp(room.ahead, BAR.ahead, held));
       tip.copy(low).lerp(high, drawn);
+      if (front !== undefined) {
+        const [flat, over] = [clamp(drawn / FLAT, 0, 1), clamp((drawn - FLAT) / (1 - FLAT), 0, 1)];
+        low.set(room.right, lerp(0.95, 0.03, over), lerp(-front, room.behind, over));
+        tip.set(lerp(room.right, high.x, flat), lerp(0.95, high.y, flat), lerp(-front, high.z, over));
+      }
       cage.group.position.copy(at);
       cage.group.scale.setScalar(size);
       cage.group.rotation.y = toward;
       cage.update(low, tip, drawn > 0 ? light : 0, cue.time);
       const { group } = ex;
-      // Then it takes the box by the middle of that edge, as anybody would.
-      tip.x = lerp(tip.x, (room.right - room.left) / 2, held);
+      // Then it takes the box by the middle of that edge, as anybody would, or stays where it was while the box goes over them.
+      if (front === undefined) tip.x = lerp(tip.x, (room.right - room.left) / 2, held);
+      else tip.z = -front;
       tip.x -= 0.35 * away;
       tip.y += away + gone;
       tip.z -= 0.5 * away + 0.4 * gone;
@@ -83,7 +93,7 @@ export function buildGrab({ ex }: Kit) {
         .add(at);
       group.scale.setScalar(size * arrow);
       // Belly to whoever it is holding, tip down.
-      group.rotation.set(0, toward, 2.35, 'YXZ');
+      group.rotation.set(0, toward, front === undefined ? 2.35 : 0, 'YXZ');
       const much = tow?.much ?? 0;
       if (tow && much > 0) {
         eye.copy(at).y += 1.4 * size;

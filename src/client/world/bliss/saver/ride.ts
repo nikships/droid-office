@@ -22,6 +22,11 @@ const ROOFS = 12;
 export const CAP = 2.9;
 /** Where in a beat whoever the kick has not thrown yet is thrown anyway. Before it, a jump is a jump on the kick. */
 const THROWN = 0.24;
+/** Seconds a jump can be asked for before the ground is near enough, and how near that is. The street falls away under them after every kick. */
+const ASKED = 0.2;
+const NEAR = 1.2;
+/** The most of their own running speed that a bounce keeps, metres a second. */
+const RUNS = 12;
 /** Beats of the street a hop starts on, and the beat it comes down on. The long one is under the headliner's first call. */
 const HOPS = [10, 11, 12, 14, 15, TURNS.edge - 0.04];
 
@@ -47,6 +52,9 @@ export function ride(way: Way, deck: Deck, stairs: Stairs, shift: THREE.Vector3,
   let time = 0;
   /** When `play` last threw them, to tell its own throws from the ground's. */
   let mine = 0;
+  let pressing = false;
+  let asked = Number.NEGATIVE_INFINITY;
+  let leapt = Number.NEGATIVE_INFINITY;
   /** Shares of the office's gravity. A bounce lasts as long in reduced motion and goes half as high. */
   const pull = (now: number) => (now < TURNS.stairs - 0.2 ? (soft ? 1.15 : 2) : soft ? 1.7 : 2.5);
   const ground = (x: number, z: number): number => {
@@ -157,14 +165,16 @@ export function ride(way: Way, deck: Deck, stairs: Stairs, shift: THREE.Vector3,
       at.copy(owner.at).sub(shift);
       const thrownSince = (from: number) => deeds.log.some(({ kind, time: when }) => kind === 'launch' && when > startOf(from) - 1e-3);
       /** Up at whatever speed brings them down on the ground at a beat. */
-      const toss = (lands: number) => {
+      const toss = (lands: number, runs = false) => {
         mine = seconds;
         const wait = Math.max(0.12, (lands - now) * BEAT);
         const g = GRAVITY * pull(now);
         const goes = way.at(lands, before).z - way.at(now, on).z;
-        const floor = lands < TURNS.edge + 0.5 && lands > TURNS.lands - 0.5 ? (now < TURNS.edge ? 2.3 : -0.5) : stairs.height(at.z + goes);
+        const floor = now < TURNS.edge && lands > TURNS.lands - 0.5 ? 2.3 : stairs.height(at.z + goes);
         const up = (floor - at.y) / wait + 0.5 * g * wait;
-        body.launch(0, soft ? up / GENTLE : up, 0);
+        dir.set(body.velocity.x - drift.x, 0, body.velocity.z - drift.z).clampLength(0, runs ? RUNS : 0);
+        if (soft) dir.divideScalar(GENTLE * GENTLE);
+        body.launch(dir.x, soft ? up / GENTLE : up, dir.z);
       };
       const phase = beat - Math.floor(beat);
       if (beat >= TURNS.thrown && beat < TURNS.swallowed - 1 && !thrownSince(TURNS.thrown)) {
@@ -185,16 +195,30 @@ export function ride(way: Way, deck: Deck, stairs: Stairs, shift: THREE.Vector3,
       }
       if (beat >= TURNS.tight && beat - dt / BEAT < TURNS.tight) return 'tight';
       if (seconds < mine) mine = 0;
+      if (seconds < Math.max(asked, leapt)) asked = leapt = Number.NEGATIVE_INFINITY;
+      if (body.wish.jump && !pressing) asked = seconds;
+      pressing = body.wish.jump;
       const last = deeds.log[deeds.log.length - 1];
+      const street = beat > TURNS.lands && beat < TURNS.edge - 0.4;
+      const sprang = last?.kind === 'jump' && last.time > seconds - 1.5 * dt;
+      const low = at.y - ground(at.x, at.z) < NEAR;
+      // However briefly they pressed, and a little early or late, they go over the rooftops and come down on a beat.
+      if ((street || (beat > TURNS.stairs && beat < TURNS.caught - 0.4)) && seconds - leapt > 0.35 && (sprang || (low && seconds - asked < ASKED))) {
+        if (!sprang) deeds.note('jump', seconds, owner.at);
+        leapt = seconds;
+        asked = Number.NEGATIVE_INFINITY;
+        toss((street && !soft && near(beat) > 0.3 ? Math.round(beat) + 3 : Math.ceil(beat + 1.8)) + 0.02, true);
+        return 'bounce';
+      }
       // The kick throws as hard as it likes. How long for is the song's business.
       const heaved = last?.kind === 'launch' && last.time > mine + 1e-6 && last.time > seconds - 2.5 * dt;
-      if (beat > TURNS.lands && beat < TURNS.edge - 0.4 && (heaved || (owner.grounded && phase > THROWN && phase < 0.55))) {
-        toss((HOPS.find((lands) => lands > beat + 0.5) ?? TURNS.edge) + 0.02);
+      if (street && (heaved || (owner.grounded && phase > THROWN && phase < 0.55))) {
+        toss((HOPS.find((lands) => lands > beat + 0.5) ?? TURNS.edge) + 0.02, true);
         return 'bounce';
       }
       if (!owner.grounded || phase < 0.1 || phase > 0.55) return null;
       if (beat > TURNS.stairs && beat < TURNS.caught) {
-        toss(Math.floor(beat) + 1.02);
+        toss(Math.floor(beat) + 1.02, true);
         return 'bounce';
       }
       return null;

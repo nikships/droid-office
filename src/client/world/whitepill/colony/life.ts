@@ -51,8 +51,8 @@ const FLOCKS = [
 ] as const;
 const EACH = 13;
 
-/** Storks in loose arrowheads. By night they are asleep. */
-export function buildBirds(u: AirUniforms): THREE.Mesh {
+/** A stork a metre or so across, nose to −z, for as many copies as you like. */
+export function storkGeometry() {
   const wing = (side: number) => {
     const [root, elbow, tip] = [0.08 * side, 0.62 * side, 1.35 * side];
     const strip = [
@@ -70,6 +70,12 @@ export function buildBirds(u: AirUniforms): THREE.Mesh {
   ].flat();
   const geometry = new THREE.InstancedBufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute([...wing(1), ...wing(-1), ...body], 3));
+  return geometry;
+}
+
+/** Storks in loose arrowheads. By night they are asleep. */
+export function buildBirds(u: AirUniforms): THREE.Mesh {
+  const geometry = storkGeometry();
   const seeds = FLOCKS.flatMap(([s, z, h]) => Array.from({ length: EACH }, (_, i) => [s, z, h, i])).flat();
   geometry.setAttribute('flock', new THREE.InstancedBufferAttribute(new Float32Array(seeds), 4));
   geometry.instanceCount = FLOCKS.length * EACH;

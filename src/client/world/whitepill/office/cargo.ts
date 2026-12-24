@@ -6,13 +6,14 @@ import { type Kit, release } from '../act';
 import { ADRIFT, vista } from '../colony/voyage';
 import { sung, timeOfBar } from '../score';
 import { mix } from '../stage/kit';
-import { CARD, EndingCard } from './card';
+import { EndingCard } from './card';
 import { castReady, Launderer } from './cast';
 import { HUNT } from './hunt';
 import { type Bell, Money } from './money';
 import { plaster, type Stand } from './places';
 import { LID, Rotary, WASHER } from './rotary';
 import { PAGE, pages } from './screens';
+import { cardSolids, leaning, type Tip } from './topple';
 
 /** The money starts, the walls go, and the curve has put everything down on the deck. */
 export const CASH = sung('Universal high', 'Universal');
@@ -42,9 +43,8 @@ export class Cargo {
   readonly money: Money;
   readonly card: EndingCard;
   /** Where things came to rest: worked out from the owner's steps while those still reach back far enough. */
-  readonly rest = { eye: new THREE.Vector3(-1.4, 2.42, 0), spot: { x: 6.5, z: 1, yaw: Math.PI / 2 } as Stand, pace: 0, phase: 0 };
+  readonly rest = { eye: new THREE.Vector3(-1.4, 2.42, 0), spot: { x: 6.5, z: 1, yaw: Math.PI / 2 } as Stand, tip: null as Tip | null, pace: 0, phase: 0 };
   private readonly washer: Solid = { x: 0, z: 0, radius: WASHER, top: LID };
-  private readonly slab = { x: 0, z: 0, half: [CARD.width / 2, CARD.depth / 2] as const, yaw: 0, top: CARD.height };
   private readonly gone = new THREE.Vector3();
   private readonly glow = new THREE.Color(0.5, 0.62, 0.7);
   private readonly eyes = new THREE.Color(1, 1.12, 1.2);
@@ -71,10 +71,10 @@ export class Cargo {
 
   /** What is still in the owner's way. */
   solids(time: number): Solid[] {
-    const { eye, spot } = this.rest;
+    const { eye, spot, tip } = this.rest;
     const out: Solid[] = [];
     if (time < LEAVES.washer) out.push(Object.assign(this.washer, { x: eye.x, z: eye.z }));
-    if (time < LEAVES.card) out.push(Object.assign(this.slab, spot));
+    if (time < LEAVES.card) out.push(...cardSolids(spot, tip, time));
     return out;
   }
 
@@ -105,7 +105,7 @@ export class Cargo {
 
     blown(time - LEAVES.card, gone);
     card.group.visible = time < LEAVES.card + AWAY;
-    card.show(time - HUNT.dropped, rest.spot, this.day, 0, false);
+    card.show(time - HUNT.dropped, rest.spot, this.day, 0, false, leaning(rest.tip, time));
     card.group.position.add(gone);
     const spin = Math.max(0, time - LEAVES.card);
     card.group.rotation.z = 0.5 * spin * spin;

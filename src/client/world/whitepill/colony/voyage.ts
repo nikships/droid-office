@@ -3,6 +3,7 @@ import { FLOOR } from '../../../../shared/layout';
 import type { Owner } from '../../concert/owner';
 import type { Arrival } from '../../concert/seam';
 import type { Colony, ColonyLight } from '../colony';
+import type { Heave } from './heave';
 import { cueAt, ramp, timeOfBar } from '../score';
 import { clamp01, mix } from '../stage/kit';
 
@@ -83,8 +84,8 @@ export function aboard(time: number, soft: boolean, out: THREE.Matrix4): THREE.M
   const { side } = swung(time, soft);
   // Its bow is the office's west, so it pitches about z and rolls about x. It leans into a bend like a boat on rails.
   lean.y = RAFT.yaw - riding * 0.85 * Math.atan2(slip, Math.max(14, speed));
-  lean.z = riding * (0.3 * Math.atan2(-climb, Math.max(8, speed)) + 0.012 * Math.sin(gone * 0.062));
-  lean.x = riding * (0.018 * Math.sin(gone * 0.047) + 0.25 * Math.tanh(side / 20));
+  lean.z = riding * (0.42 * Math.atan2(-climb, Math.max(8, speed)) + 0.012 * Math.sin(gone * 0.062));
+  lean.x = riding * (0.018 * Math.sin(gone * 0.047) + 0.5 * Math.tanh(side / 16));
   place.set(RAFT.x + across(time) * (soft ? 0.4 : 1), y + riding * 0.5 * Math.sin(gone * 0.053) * ramp(y, SKIM, 12), RAFT.z - gone);
   return out.compose(place, turn.setFromEuler(lean), ONE);
 }
@@ -102,10 +103,31 @@ export function ploughed(time: number) {
 /** How hard it hits the water, 0 to 1. */
 export const skims = (time: number) => ramp(time, timeOfBar(13.85), timeOfBar(14.05)) * (1 - ramp(time, timeOfBar(14.75), timeOfBar(14.95)));
 
+/** How hard it is digging into the field. */
+export const digs = (time: number) => ramp(time, timeOfBar(15.45), timeOfBar(15.7)) * (1 - ramp(time, timeOfBar(15.95), timeOfBar(16.15)));
+
 /** The road beside the raft once it has stopped, in the deck's metres. */
 export const ROAD = -ASHORE.y;
 /** It has stopped by then, a little before the next place comes in, so the two can be laid over one another. */
 export const STOPPED = timeOfBar(16.1);
+/** Metres across half of the wave of earth, no steeper than the land has corners for. */
+const WAVE = 9;
+/** Just clear of the corners of the deck. */
+const CLEAR = Math.hypot(FLOOR.maxX, FLOOR.maxZ) + WAVE + 0.5;
+/** The earth it pushes up in front of it as it ploughs in. When it stops the wave goes on without it, down the valley. */
+export function wave(time: number, soft: boolean): Heave | undefined {
+  const high = ramp(time, timeOfBar(15.4), timeOfBar(15.85)) * (1 - ramp(time, STOPPED + 0.1, timeOfBar(16.5)));
+  if (high <= 0) return undefined;
+  const free = Math.max(0, time - STOPPED);
+  return { x: RAFT.x, z: RAFT.z - sailed(time).gone, width: WAVE, rings: [{ radius: CLEAR + 34 * free, height: (soft ? 2.2 : 5.5) * high }] };
+}
+/** Light that runs out over the lake where the deck first touches it, and over the wheat where it stops. */
+export function shine(time: number): ColonyLight['ripple'] {
+  const [lit, from, pace, strength] = time < timeOfBar(15) ? ([timeOfBar(14), 24, 46, 1.6] as const) : ([STOPPED, CLEAR, 34, 1.2] as const);
+  const since = time - lit;
+  if (since < 0 || since > 2) return undefined;
+  return { x: RAFT.x, z: RAFT.z - sailed(time).gone, radius: from + pace * since, strength: strength * Math.min(1, since * 8) * (1 - since / 2) ** 1.5 };
+}
 /** The same spot in the colony for somebody on the deck of the stopped raft. */
 export const landfall = ({ at, yaw }: Pick<Owner, 'at' | 'yaw'>): Arrival => ({
   at: at.clone().applyMatrix4(aboard(STOPPED, false, new THREE.Matrix4())),

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { breathe } from '../concert/turns';
 import { release } from './act';
-import { airUniforms, buildLights, MAX_CLEARINGS, MAX_LAMPS, MAX_ROAD, setAir } from './colony/air';
+import { type AirUniforms, airUniforms, buildLights, MAX_CLEARINGS, MAX_LAMPS, MAX_ROAD, setAir } from './colony/air';
 import { type Heave, setHeave } from './colony/heave';
 import { buildLand } from './colony/land';
 import { cloudTexture, noiseTexture, paintSurvey } from './colony/paint';
@@ -88,6 +88,8 @@ export type Colony = {
   fog: THREE.FogExp2;
   /** Four soft fields of noise that tile, for anything that should move with the land's own weather. */
   noise: THREE.Texture;
+  /** What `AIR_GLSL` reads, for things of your own that should stand in the same light and haze as the land. */
+  air: AirUniforms;
   update(cue: Cue, light: ColonyLight): void;
   /** Height of the land under a point in the world. Hand it to `venue` as the ground, and walk anywhere. */
   height(x: number, z: number): number;
@@ -118,6 +120,7 @@ export async function buildColony(soft: boolean): Promise<Colony> {
     sun: lights.sun,
     fog,
     noise,
+    air: u,
     update(cue, light) {
       (light.afloat ?? STILL).decompose(group.position, group.quaternion, group.scale);
       setAir(u, light.day, light.gold, light.moon);
