@@ -45,6 +45,8 @@ export class Body {
   grounded = true;
   moving = false;
   running = false;
+  /** Which way the legs are being asked to go, at most 1 long, even while something carries the body: a ride can be steered by it. */
+  readonly asked = new THREE.Vector3();
   /** Seconds since the feet left the ground. */
   air = 0;
   size = 1;
@@ -157,6 +159,8 @@ export class Body {
     const wanted = Math.hypot(input.ahead, input.right);
     this.moving = wanted > 0;
     this.running = this.moving && input.run;
+    const [s, c, share] = [Math.sin(this.yaw), Math.cos(this.yaw), 1 / Math.max(1, wanted)];
+    this.asked.set(input.right * c - input.ahead * s, 0, -input.right * s - input.ahead * c).multiplyScalar(share);
     if (this.grip > 0) this.ride(dt);
     else {
       if (this.held) {
