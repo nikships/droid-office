@@ -507,6 +507,7 @@ void main() { vec3 v = normalize(cameraPosition - vP); gl_FragColor = vec4(indoo
   // drawn, so it still shows from inside, and it is brightest where the look through it is longest.
   const shafts: number[] = [];
   const outward: number[] = [];
+  const which: number[] = [];
   const index: number[] = [];
   const AROUND = 28;
   const wide = 0.3 * bay * R;
@@ -514,7 +515,7 @@ void main() { vec3 v = normalize(cameraPosition - vP); gl_FragColor = vec4(indoo
     const a = (b + 0.5) * bay;
     const [sin, cos] = [Math.sin(a), Math.cos(a)];
     if (sin * SUN.x + cos * SUN.z < 0.25 * Math.hypot(SUN.x, SUN.z)) continue;
-    const base = shafts.length / 4;
+    const base = shafts.length / 3;
     for (let i = 0; i <= AROUND; i++) {
       const t = (i / AROUND) * Math.PI * 2;
       const [u, h] = [Math.cos(t) * wide, TOP + 2 + Math.sin(t) * 1.55];
@@ -522,22 +523,24 @@ void main() { vec3 v = normalize(cameraPosition - vP); gl_FragColor = vec4(indoo
       n.addScaledVector(SUN, -n.dot(SUN) / SUN.lengthSq()).normalize();
       for (const y of [h, 0]) {
         const down = (h - y) / SUN.y;
-        shafts.push(R * sin + u * cos - SUN.x * down, y, R * cos - u * sin - SUN.z * down, b);
+        shafts.push(R * sin + u * cos - SUN.x * down, y, R * cos - u * sin - SUN.z * down);
+        which.push(b);
         outward.push(n.x, n.y, n.z);
       }
       if (i < AROUND) index.push(base + i * 2, base + i * 2 + 1, base + i * 2 + 2, base + i * 2 + 2, base + i * 2 + 1, base + i * 2 + 3);
     }
   }
   const beams = new THREE.BufferGeometry();
-  beams.setAttribute('position', new THREE.Float32BufferAttribute(shafts, 4));
+  beams.setAttribute('position', new THREE.Float32BufferAttribute(shafts, 3));
   beams.setAttribute('normal', new THREE.Float32BufferAttribute(outward, 3));
+  beams.setAttribute('aBay', new THREE.Float32BufferAttribute(which, 1));
   beams.setIndex(index);
   const dust = solid(
     beams,
     material(
       air,
       uniforms,
-      'varying vec3 vP, vN; varying float vBay; void main() { vP = position.xyz; vN = normal; vBay = position.w; gl_Position = projectionMatrix * viewMatrix * vec4(position.xyz, 1.0); }',
+      'attribute float aBay; varying vec3 vP, vN; varying float vBay; void main() { vP = position; vN = normal; vBay = aBay; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }',
       /* glsl */ `varying vec3 vP, vN; varying float vBay; uniform float uBeat, uDay;
 void main() {
   vec3 v = normalize(vP - cameraPosition);
