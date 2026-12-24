@@ -25,13 +25,23 @@ export const ONTO = /* glsl */ `
 uniform vec4 glass;
 vec3 onto(vec3 p, vec3 d) { float t = (glass.w - p.z) / d.z; vec3 q = p + d * t; return vec3(q.x / glass.x + 0.5, (q.y - glass.z) / glass.y + 0.5, t); }`;
 
+/** Stars, the same ones through the window and the door. */
+const STARS = /* glsl */ `
+float stars(vec3 d) {
+  vec2 p = vec2(atan(d.z, d.x) * 26.0, d.y * 30.0);
+  vec2 cell = floor(p);
+  vec3 h = fract(sin(vec3(dot(cell, vec2(127.1, 311.7)), dot(cell, vec2(269.5, 183.3)), dot(cell, vec2(419.2, 371.9)))) * 43758.5453);
+  return step(0.62, h.z) * smoothstep(0.075, 0.02, length(fract(p) - 0.15 - 0.7 * h.xy)) * (0.3 + h.x);
+}`;
+
 /** Everything flat in the room is lit by the picture alone, taken as nine lamps, and keeps the shadows of the two who sit in front of it. */
 const LIT = /* glsl */ `
 varying vec3 vAt;
 uniform vec3 globe, body, head, trunk;
-uniform float bright;
+uniform float bright, moon;
 ${ONTO}
 ${PICTURE}
+${STARS}
 float past(vec3 p, vec3 d, vec3 c, vec3 r, float soft) {
   vec3 a = (p - c) / r, b = d / r;
   float t = max(0.0, -dot(a, b) / dot(b, b));
@@ -51,7 +61,13 @@ vec3 lit(vec3 p, vec3 n, float soft) {
     to /= l;
     c += picture(vec2(at.x / glass.x, (max(0.15, glass.z + at.y) - glass.z) / glass.y) + 0.5, 7.0) * max(0.0, dot(to, n)) * max(0.0, -to.z) * span.x * span.y / 12.0 / (0.35 + l * l) * open(p, to, soft);
   }
-  return c * bright;
+  // Most of it comes from the middle, so whoever sits there throws a shadow with an edge to it.
+  vec3 middle = normalize(vec3(0.0, min(glass.z, 1.5), glass.w) - p);
+  // The moon's patch on the boards lights the rest of the room a very little.
+  vec3 patch_ = vec3(-2.3, 0.0, 1.9) - p;
+  float off = length(patch_);
+  vec3 moonlit = vec3(0.045, 0.080, 0.170) * moon * (0.25 + 0.75 * max(0.0, dot(patch_ / off, n))) / (1.5 + off * off);
+  return moonlit + c * bright * mix(vec3(1.0), vec3(1.45, 1.0, 0.66), smoothstep(2.0, 10.0, glass.x)) * mix(0.3, 1.0, open(p, middle, soft * 0.6));
 }`;
 const vertexShader = 'varying vec3 vAt; void main() { vec4 p = modelMatrix * vec4(position, 1.0); vAt = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }';
 
@@ -80,7 +96,7 @@ export function buildRoom(shared: Shared, glass: THREE.IUniform<THREE.Vector4>) 
     bright: { value: 1 },
     moon: { value: 1 },
   };
-  const surface = (geometry: THREE.BufferGeometry, main: string) => new THREE.Mesh(geometry, new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader: `uniform float moon;\n${LIT}\nvoid main() {${main}}` }));
+  const surface = (geometry: THREE.BufferGeometry, main: string) => new THREE.Mesh(geometry, new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader: `${LIT}\nvoid main() {${main}}` }));
   const within = ([from, to]: readonly [number, number], at: string) => `smoothstep(${from.toFixed(3)}, ${(from + 0.03).toFixed(3)}, ${at}) * smoothstep(${to.toFixed(3)}, ${(to - 0.03).toFixed(3)}, ${at})`;
   const beside = ([from, to]: readonly [number, number], at: string) => `smoothstep(0.02, 0.04, abs(${at} - ${((from + to) / 2).toFixed(3)}))`;
   const pane = `${within(PANE.y, 'w.x')} * ${within(PANE.z, 'w.y')}`;
@@ -123,6 +139,7 @@ export function buildRoom(shared: Shared, glass: THREE.IUniform<THREE.Vector4>) 
     vec3 to = normalize(vAt - cameraPosition);
     float disc = dot(to, normalize(vec3(-1.0, 0.55, 0.12)));
     night += vec3(0.85, 0.90, 1.0) * smoothstep(0.9990, 0.9993, disc) + vec3(0.05, 0.08, 0.16) * pow(max(0.0, disc), 60.0);
+    night += vec3(0.45, 0.55, 0.8) * stars(to);
     vec3 c = lit(vAt, vec3(1.0, 0.0, 0.0), 0.35) * 0.30 * (0.8 + 0.3 * texture2D(grain, vAt.zy * 0.4).r);
     c = mix(c, mix(vec3(0.003, 0.004, 0.008), night * moon, sash), through);
     gl_FragColor = vec4(c, 1.0);`,
@@ -133,8 +150,8 @@ export function buildRoom(shared: Shared, glass: THREE.IUniform<THREE.Vector4>) 
     /* glsl */ `
     float door = step(abs(vAt.x - 0.15), 0.5) * step(vAt.y, 2.1);
     float trim = step(abs(vAt.x - 0.15), 0.58) * step(vAt.y, 2.18) - door;
-    vec3 c = lit(vAt, vec3(0.0, 0.0, -1.0), 0.2) * (0.42 + 0.25 * trim) * (0.85 + 0.3 * texture2D(grain, vAt.xy * 0.4).r);
-    c = mix(c, vec3(0.003, 0.006, 0.018) * (0.4 + 0.4 * vAt.y) * moon, door);
+    vec3 c = lit(vAt, vec3(0.0, 0.0, -1.0), 0.2) * (0.75 + 0.25 * trim) * (0.85 + 0.3 * texture2D(grain, vAt.xy * 0.4).r);
+    c = mix(c, (vec3(0.006, 0.013, 0.040) * (0.6 + 0.3 * vAt.y) + vec3(0.45, 0.55, 0.8) * stars(normalize(vAt - cameraPosition))) * moon, door);
     gl_FragColor = vec4(c, 1.0);`,
   );
 

@@ -93,7 +93,7 @@ export const yellowstone: MakeAct = async ({ host, performer, soft }) => {
   lensing.renderOrder = 6;
   world.add(room.group, picture.group, steam.mesh, monitor, lensing, ember, ...glow);
 
-  const grade = look({ bloom: 0.42, bloomThreshold: 1.05, saturation: 1.08, vignette: 0.42, exposure: 1, grain: 0.03 });
+  const grade = look({ bloom: 0.42, bloomThreshold: 1.05, saturation: 1.08, vignette: 0.42, exposure: 1, grain: 0.018 });
   const plain = look();
   const pane: Frame = { wide: 0, high: 0, y: 0, z: 0 };
   const spot = new THREE.Vector3();
@@ -196,12 +196,12 @@ export const yellowstone: MakeAct = async ({ host, performer, soft }) => {
       frame(time, owner.eye.z, soft, pane);
       glass.value.set(pane.wide, pane.high, pane.y, pane.z);
       uniforms.loaded.value = load;
-      uniforms.live.value = ramp(time, T.name, T.name + 1.6);
+      uniforms.live.value = ramp(time, T.name, T.name + 1.6) * lerp(1, 0.3, growth);
       uniforms.clock.value = time;
       uniforms.power.value = 1.05 + 0.25 * ramp(time, T.name - 0.05, T.name + 0.7);
       picture.show(growth, over);
-      // Once the last pixel is round the owner there is nothing else.
-      const swallowed = over > 0 && pane.z > owner.eye.z;
+      // Once the last pixel is round the owner there is nothing else. Nearer than this the camera already sees past its face.
+      const swallowed = over > 0 && pane.z > owner.eye.z - 0.14;
       steam.uniforms.amount.value = ramp(growth, 0.45, 1) * (1 - over);
       room.group.visible = performer.group.visible = lensing.visible = !swallowed;
       steam.mesh.visible = growth > 0.4 && !swallowed;
@@ -278,7 +278,7 @@ export const yellowstone: MakeAct = async ({ host, performer, soft }) => {
       u.body.value.set(x, 0.45, 0.02);
       u.head.value.copy(owner.eye);
       u.trunk.value.copy(owner.eye).y -= 0.55;
-      u.bright.value = lerp(1, 0.5, growth);
+      u.bright.value = lerp(1, 1.5, growth);
 
       const close = 1 / (1 + Math.max(0, owner.eye.z - pane.z) ** 2 * 0.12);
       grade.hands.setRGB(0.05, 0.06, 0.1).lerp(cold.setRGB(0.5, 0.62, 0.85), 0.5 * level * close * (1 - growth));
