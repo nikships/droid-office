@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { glyphChunk } from './glyphs';
+import { glyphChunk, GLYPHS } from './glyphs';
 import { DARK, paperChunk } from './light';
 import { BIT, CELL, DAY, days, FOLDS, FORM, HALF, type Page, SIDE } from './page';
 
@@ -47,6 +47,14 @@ const forms = Object.entries(FORM)
   .map(([name, i]) => `#define ${name.toUpperCase()} ${i}`)
   .join('\n');
 
+/** The page they arrive on, from the bottom line up. It stops where they stand. */
+const LINES = ['LOVE YOU STILL', 'AND YOU ARE HERE', 'AS A FULL STOP', 'NO BIGGER THAN', 'YOU ARE SMALL'];
+const text = {
+  // For each line, how long it is, and which of its letters is at the owner's left foot.
+  lengths: LINES.flatMap((line, i) => [line.length, i ? Math.floor(line.length / 2) : line.length]),
+  letters: LINES.flatMap((line) => Array.from({ length: 16 }, (_, i) => (line[i] && line[i] !== ' ' ? GLYPHS.indexOf(line[i]) : 99))),
+};
+
 /** What is printed on the sheet in each of its shapes, by where it was folded from. */
 const inkChunk = /* glsl */ `
 ${forms}
@@ -55,6 +63,8 @@ ${forms}
 #define SKYBLUE vec3(0.12, 0.42, 0.58)
 #define GOLD vec3(0.86, 0.43, 0.06)
 #define INK vec3(0.035, 0.03, 0.045)
+const float TEXT[10] = float[10](${text.lengths.map((n) => n.toFixed(1)).join(', ')});
+const int LETTERS[80] = int[80](${text.letters.join(', ')});
 uniform float uBeat, uEdges[8], uRun, uTick;
 uniform vec4 uStains[${STAINS}];
 float rule(float x, float wide, float soft) { return 1.0 - smoothstep(wide - soft, wide + soft, abs(x)); }
@@ -65,15 +75,24 @@ float word(int a, vec2 p) { float d = glyph(a, p); float w = max(fwidth(d), 0.00
 vec4 printed(int form, vec2 p, float soft) {
   vec4 c = vec4(1.0, 1.0, 1.0, 0.0);
   float r = length(p);
-  if (form == PLAIN || form == LINEN) {
-    float line = rule((fract(p.y / 2.6) - 0.5) * 2.6, 0.045, soft) * (1.0 - smoothstep(30.0, 90.0, r));
-    over(c, SKYBLUE, line * 0.7);
-    over(c, RED, rule(p.x + 9.0, 0.07, soft) * 0.8);
-    if (form == LINEN) {
-      // Gingham: two washes that are darker where they cross.
-      vec2 g = step(0.5, fract(p / 5.2));
-      over(c, mix(vec3(0.72, 0.22, 0.17), RED, g.x * g.y), (g.x + g.y) * 0.42);
+  if (form == PLAIN) {
+    // Somebody small stands on the full stop at the end of the last line.
+    over(c, SKYBLUE, rule((fract((p.y + 1.6) / 9.0) - 0.5) * 9.0, 0.07, soft) * 0.75);
+    over(c, RED, rule(p.x + 46.0, 0.12, soft) * 0.85);
+    float row = floor((p.y + 5.2) / 9.0), at = (p.x + 1.6) / 6.1;
+    if (row >= 0.0 && row < 5.0) {
+      float n = floor(at) + TEXT[int(row) * 2 + 1];
+      vec2 q = vec2(fract(at), (p.y + 5.2 - row * 9.0) / 9.0 * 1.3 - 0.06);
+      if (n >= 0.0 && n < TEXT[int(row) * 2]) {
+        int which = LETTERS[int(row) * 16 + int(n)];
+        if (which < 90) over(c, INK, word(which, q) * 0.94);
+      }
     }
+    over(c, INK, 1.0 - smoothstep(1.15 - soft, 1.15 + soft, length(p - vec2(0.0, -0.4))));
+  } else if (form == LINEN) {
+    // Gingham: two washes that are darker where they cross.
+    vec2 g = step(0.5, fract(p / 5.2));
+    over(c, mix(vec3(0.72, 0.22, 0.17), RED, g.x * g.y), (g.x + g.y) * 0.46);
   } else if (form == PLEATS) {
     float zag = 3.4 * abs(1.0 - 4.0 * abs(fract(p.x / 26.0 + 1.0) - 0.5));
     float leaf = (p.y + zag - 3.4) / 17.0;
@@ -133,14 +152,18 @@ vec4 printed(int form, vec2 p, float soft) {
       over(c, SKYBLUE, max(rule(g.x - 3.5, 0.06, soft), rule(g.y - 3.5, 0.06, soft)) * 0.6);
     }
   } else if (form == FIELD) {
-    // Fields, as seen from a balloon: a wash each, and furrows.
+    // Under the day there is another sheet, with the night on it.
+    float under = 1.0 - smoothstep(26.8 - soft, 26.8 + soft, r);
     vec2 cell = floor(p / 13.0 + 0.4 * sin(p.yx / 31.0));
-    float d = dice(cell);
+    float d = dice(cell), a = d * 6.28;
     vec3 tone = d < 0.25 ? vec3(0.79, 0.5, 0.16) : d < 0.45 ? vec3(0.62, 0.17, 0.1) : d < 0.7 ? vec3(0.2, 0.42, 0.42) : vec3(0.86, 0.74, 0.5);
-    float far = smoothstep(4.0, 12.0, r);
-    over(c, tone, far * 0.62);
-    float a = d * 6.28;
-    over(c, tone * 0.5, far * 0.3 * rule((fract(dot(p, vec2(cos(a), sin(a))) / 1.7) - 0.5) * 1.7, 0.12, soft * 1.5) * (1.0 - smoothstep(0.3, 1.0, soft)));
+    over(c, tone, 0.75);
+    over(c, tone * 0.5, 0.35 * rule((fract(dot(p, vec2(cos(a), sin(a))) / 1.7) - 0.5) * 1.7, 0.12, soft * 1.5) * (1.0 - smoothstep(0.3, 1.0, soft)));
+    vec2 q = p / 2.6, star = floor(q), off = fract(q) - 0.5;
+    float big = dice(star + 3.0);
+    over(c, vec3(0.012, 0.022, 0.075), under);
+    over(c, GOLD, under * step(0.6, big) * (1.0 - smoothstep(0.1 * big, 0.1 * big + soft, length(off + 0.3 * vec2(dice(star) - 0.5, dice(star + 9.0) - 0.5)))));
+    over(c, GOLD, under * max(rule(r - 26.0, 0.09, soft), max(rule(r - 13.0, 0.05, soft), rule(r - 19.5, 0.05, soft))) * 0.8);
   }
   return c;
 }`;
