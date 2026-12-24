@@ -6,7 +6,7 @@ import { at, forge, lathe, sweep, TICK } from './forge';
 import { scoreboard } from './board';
 import { gates, rails } from './gates';
 import { wires } from './wires';
-import { lane, props } from './lanes';
+import { CREST, lane, props } from './lanes';
 import { BALL, DOOR, DRAIN, FLIP, FLIPPER, FORK, HITS, JACKPOT, LAUNCH, LOOP, opened, PLAYER, RAMP, ringing, rolled, SLING, TARGETS, TOWERS } from './path';
 
 /** The table's playfield in metres. It runs from the library down to the flippers at +z. */
@@ -625,12 +625,12 @@ void main() { vec3 toEye = cameraPosition - vP; vec3 v = normalize(toEye), n = n
       material(
         air,
         uniforms,
-        /* glsl */ `attribute vec4 aPlace; attribute vec2 aGate; varying vec3 vN, vP; varying float vSince, vWhich; uniform float uBeat;
+        /* glsl */ `attribute vec4 aPlace; attribute vec3 aGate; varying vec3 vN, vP; varying float vSince, vWhich; uniform float uBeat;
 void main() {
   vec3 way = vec3(aPlace.z, 0.0, aPlace.w), side = vec3(way.z, 0.0, -way.x);
   vSince = uBeat - aGate.x; vWhich = aGate.y;
   float jump = vSince < 0.0 ? 0.0 : exp(-5.0 * vSince) * sin(min(vSince * 14.0, 3.14159));
-  vP = vec3(aPlace.x, 0.0, aPlace.y) + side * position.x * (1.0 + 0.16 * jump) + vec3(0.0, position.y * (1.0 + 0.3 * jump), 0.0) + way * position.z;
+  vP = vec3(aPlace.x, 0.0, aPlace.y) + side * position.x * aGate.z * (1.0 + 0.16 * jump) + vec3(0.0, position.y * aGate.z * (1.0 + 0.3 * jump), 0.0) + way * position.z * aGate.z;
   vN = side * normal.x + vec3(0.0, normal.y, 0.0) + way * normal.z;
   gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.0);
 }`,
@@ -656,7 +656,7 @@ void main() {
 
   for (const [track, tint] of [
     [lane('loop'), 'vec3(1.0, 0.1, 0.42)'],
-    [lane('leap'), 'vec3(0.06, 0.62, 0.95)'],
+    [lane('leap', FORK.from + 0.02, THREE.MathUtils.lerp(FORK.from, FORK.until, CREST)), 'vec3(0.06, 0.62, 0.95)'],
     [lane('loop', RAMP.from, FLIP, RAMP.half), 'vec3(0.3, 0.85, 0.08)'],
   ] as const)
     group.add(

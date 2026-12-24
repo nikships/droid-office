@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Sound, Spot } from '../../concert/act';
-import { footprint, type Owner } from '../../concert/owner';
+import { bearing, footprint, type Owner } from '../../concert/owner';
 import type { Arrival } from '../../concert/seam';
 import { reflections } from '../../whitepill/stage/kit';
 import { look, release, type MakeAct } from '../act';
@@ -35,6 +35,13 @@ const HIT: readonly (readonly [beat: number, sound: Sound, strength: number, jol
   [JACKPOT, 'coin', 1, 0],
   [FLIP, 'launch', 1, 0],
 ];
+/** Where the owner's friends stand to watch: either side of the reader, and out of the light. */
+const WATCHING = [
+  [-2.9, 0.9],
+  [2.9, 0.9],
+  [-4.6, -1.2],
+  [4.6, -1.2],
+] as const;
 /** Seconds the table goes on swaying after somebody has jumped on it. */
 const SWAYS = 1.5;
 
@@ -149,7 +156,14 @@ export const accept: MakeAct = (kit) => {
     },
     squad(cue, owner) {
       const beat = beatOf(cue.time);
-      if (beat < LAUNCH - 0.4) return null;
+      if (beat < LAUNCH - 0.4) {
+        const settled = ramp(beat, 0.5, 2.2);
+        return owner.friends.map((_, i): Spot => {
+          const [x, z] = WATCHING[i % WATCHING.length];
+          const at = new THREE.Vector3(x, 0, z);
+          return { at, yaw: bearing(at, to.set(0, 0, beat < STAMPED.all ? -1.4 : -6)), settled };
+        });
+      }
       if (!packed(beat)) return 'away';
       const branch = way.branch(beat, owner);
       return owner.friends.map((_, i): Spot => {
@@ -222,8 +236,11 @@ export const accept: MakeAct = (kit) => {
         const won = ramp(beat, JACKPOT, JACKPOT + 0.4);
         // It leans in over the flippers as the ball comes down to them.
         const leans = ramp(beat, 13.6, 15);
-        group.scale.setScalar(PLAYER.scale * (1 + 0.12 * leans));
+        // On its toes to see over the loop, until the ball is out of it.
+        const peers = 1 - ramp(beat, 11.6, 13.2);
+        group.scale.setScalar(PLAYER.scale * (1 + 0.12 * leans + 0.14 * peers));
         group.position.copy(PLAYER.at);
+        group.position.y += 7 * peers;
         group.position.z -= 14 * leans;
         const press = ramp(beat, 14.3, 14.85) * (1 - ramp(beat, FLIP + 0.3, FLIP + 0.7));
         act = { move: won > 0 && beat < 14.2 ? 'jump' : 'groove', was: 'groove', blend: won, energy: 1, gaze: owner.eye, sun: 0.6, touch: { hand: 'right', at: park.button, amount: press } };

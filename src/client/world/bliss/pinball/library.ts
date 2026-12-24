@@ -17,7 +17,12 @@ const CLIMB = 0.42;
 /** The desk the headliner sits at: height of the top, and where its middle is. */
 export const TOPS = { y: 0.57, z: 0.66 } as const;
 
-const SUN = new THREE.Vector3(-0.27, 1, -0.24).normalize();
+/** Which of the windows under the dome has the sun in it, straight down on to the desk. */
+const LIT = 10;
+const LIT_AT = ((LIT + 0.5) * Math.PI * 2) / ROOM.bays;
+const SUN = new THREE.Vector3(Math.sin(LIT_AT) * ROOM.radius, TOP + 1.7, Math.cos(LIT_AT) * ROOM.radius).sub(new THREE.Vector3(0, 0.6, 0.35)).normalize();
+/** A brass lamp on every pillar of every floor. */
+const LAMP = { out: ROOM.radius - 0.6, up: 2.75 } as const;
 const vec = (v: THREE.Vector3) =>
   `vec3(${v
     .toArray()
@@ -45,19 +50,27 @@ float sunlit(vec3 p) {
   float arch = 2.5 + 0.9 * sqrt(max(1.0 - u * u / 0.09, 0.0));
   return smoothstep(0.3 + soft, 0.3 - soft, u) * smoothstep(-0.1, 0.1, h) * smoothstep(arch + 0.1, arch - 0.1, h);
 }
+/** The pools of light round the lamps on the pillars. */
+float lamps(vec3 p) {
+  float fold = (fract(atan(p.x, p.z) / 6.28318531 * ${ROOM.bays}.0 + 0.5) - 0.5) * ${((Math.PI * 2) / ROOM.bays).toFixed(5)};
+  float r = length(p.xz);
+  vec3 off = vec3(r * sin(fold), mod(p.y, ${ROOM.floor.toFixed(1)}) - ${LAMP.up.toFixed(2)}, r * cos(fold) - ${LAMP.out.toFixed(2)});
+  return step(p.y, ${TOP.toFixed(1)}) / (0.2 + 2.6 * dot(off, off));
+}
 /** How far up the wave of stamps has reached. */
 float approved(float y) { return smoothstep(-1.5, 3.5, (uBeat - ${STAMPED.all.toFixed(2)}) * ${(ROOM.floor / CLIMB).toFixed(2)} - y); }
 vec3 indoors(vec3 base, vec3 n, vec3 p, vec3 v, float metal) {
   float high = clamp(p.y / ${TOP.toFixed(1)}, 0.0, 1.0);
-  vec3 fill = mix(vec3(0.2, 0.25, 0.38), vec3(0.46, 0.55, 0.72), n.y * 0.5 + 0.5) * mix(0.62, 0.3, high) * mix(0.5, 1.0, uDay);
+  vec3 fill = mix(vec3(0.2, 0.25, 0.38), vec3(0.46, 0.55, 0.72), n.y * 0.5 + 0.5) * mix(0.78, 0.42, high) * mix(0.5, 1.0, uDay);
   // The room is warm where the sun has been bouncing about, cool in the shade.
   fill *= mix(vec3(1.0), vec3(1.3, 1.05, 0.72), uDay * 0.7);
   // Light off the sunny patch of floor.
   fill += vec3(0.34, 0.3, 0.22) * uDay * max(0.25 - 0.75 * n.y, 0.0) * exp(-p.y / 7.0);
-  vec3 sun = vec3(2.9, 2.25, 1.35) * mix(0.52, 1.0, smoothstep(0.0, 5.0, p.y)) * uDay * sunlit(p + n * 0.03) * max(dot(n, SUN), 0.0);
+  vec3 sun = vec3(3.6, 2.8, 1.65) * mix(0.72, 1.0, smoothstep(0.0, 5.0, p.y)) * uDay * sunlit(p + n * 0.03) * max(dot(n, SUN), 0.0);
   vec3 toLamp = vec3(-0.44, 0.92, 0.66) - p;
   float d = dot(toLamp, toLamp);
   vec3 lamp = vec3(1.0, 0.86, 0.55) * 0.32 * uLamp * (0.25 + 0.75 * max(dot(n, normalize(toLamp)), 0.0)) / (0.25 + 3.2 * d);
+  lamp += mix(vec3(1.0, 0.62, 0.24), vec3(0.62, 1.0, 0.3), approved(p.y)) * 0.85 * lamps(p);
   vec3 page = vec3(0.3, 1.0, 0.16) * uPage / (0.3 + 2.0 * dot(p - vec3(0.0, 0.7, 0.62), p - vec3(0.0, 0.7, 0.62)));
   float yes = approved(p.y);
   vec3 green = vec3(0.06, 0.2, 0.05) * yes;
@@ -127,7 +140,10 @@ void main() {
   float punch = since < 0.0 ? 0.0 : exp(-2.4 * since) * sin(min(since * 9.0, 3.14159));
   float yes = smoothstep(0.0, 0.05, since);
   vec3 out_ = vec3(sin(aBook.x), 0.0, cos(aBook.x)), along = vec3(cos(aBook.x), 0.0, -sin(aBook.x));
-  float deep = 0.02 + 0.05 * fract(aKind.w * 3.7) - 0.75 * punch;
+  // Until then a few of them pull themselves out and slide back in, as if somebody were looking for something.
+  float restless = step(0.93, fract(aKind.w * 13.7 + aBook.y * 3.1));
+  float asks = pow(max(sin(uBeat * 0.785398 + aKind.w * 91.0), 0.0), 3.0) * (1.0 - smoothstep(-0.6, 0.0, since));
+  float deep = 0.02 + 0.05 * fract(aKind.w * 3.7) - 0.75 * punch - 0.34 * restless * asks;
   vP = out_ * (${R.toFixed(1)} + deep + position.z * 0.28) + along * position.x * aBook.z + vec3(0.0, aBook.y + position.y * aBook.w, 0.0);
   vN = out_ * normal.z + along * normal.x + vec3(0.0, normal.y, 0.0);
   vAt = vec3(position.x + 0.5, position.y, position.z);
@@ -250,6 +266,42 @@ void main() {
   }
   // The back of the shelves, the drum the windows are in, and the dome.
   build.add(new THREE.CylinderGeometry(R + 0.36, R + 0.36, TOP, 96, 1, true), at(0, TOP / 2, 0), '#0a2b48');
+
+  const globes = new Float32Array(bays * floors * 3);
+  const arm = new THREE.CylinderGeometry(0.018, 0.026, 0.46, 8).rotateX(Math.PI / 2);
+  const collar = lathe(
+    [
+      [0.02, 0.1],
+      [0.05, 0.085],
+      [0.085, 0.05],
+      [0.08, 0.035],
+    ],
+    16,
+  );
+  for (let i = 0; i < bays * floors; i++) {
+    const a = (i % bays) * bay;
+    const y = Math.floor(i / bays) * H + LAMP.up;
+    globes.set([Math.sin(a) * LAMP.out, y, Math.cos(a) * LAMP.out], i * 3);
+    build.add(arm, at(Math.sin(a) * (R - 0.38), y + 0.12, Math.cos(a) * (R - 0.38), [0, a, 0]), BRASS, 1);
+    build.add(collar, at(Math.sin(a) * LAMP.out, y + 0.035, Math.cos(a) * LAMP.out), BRASS, 1);
+  }
+  group.add(
+    solid(
+      instanced(new THREE.SphereGeometry(0.14, 20, 14), bays * floors, { aAt: [globes, 3] }),
+      material(
+        air,
+        uniforms,
+        'attribute vec3 aAt; varying vec3 vN, vP; void main() { vN = normal; vP = position + aAt; gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.0); }',
+        /* glsl */ `varying vec3 vN, vP;
+${INDOORS}
+void main() {
+  if (gone(vP)) discard;
+  float core = max(dot(normalize(cameraPosition - vP), normalize(vN)), 0.0);
+  gl_FragColor = vec4(mix(vec3(1.0, 0.72, 0.34), vec3(0.6, 1.0, 0.34), approved(vP.y)) * (0.8 + 1.1 * core * core), 1.0);
+}`,
+      ),
+    ),
+  );
 
   const desk = forge();
   const WOOD = '#e9eff6';
@@ -554,7 +606,7 @@ void main() {
   // The dust hangs in slow curtains.
   float curtain = 0.72 + 0.28 * sin(vP.x * 1.7 + vBay + uBeat * 0.2) * sin(vP.z * 1.3 - uBeat * 0.16);
   float low = mix(0.5, 1.0, smoothstep(0.0, 9.0, vP.y));
-  gl_FragColor = vec4(vec3(1.0, 0.8, 0.46) * facing * facing * curtain * low * 0.3 * uDay, 1.0);
+  gl_FragColor = vec4(vec3(1.0, 0.8, 0.46) * facing * facing * curtain * low * (vBay == ${LIT}.0 ? 0.62 : 0.3) * uDay, 1.0);
 }`,
       { side: THREE.DoubleSide, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false },
     ),
@@ -562,7 +614,7 @@ void main() {
   dust.renderOrder = 20;
   group.add(dust);
 
-  const specks = 700;
+  const specks = 1500;
   const motes = instanced(new THREE.PlaneGeometry(1, 1), specks, {
     aAt: [new Float32Array(Array.from({ length: specks }, () => [(random() - 0.5) * 13, random() * 15, (random() - 0.5) * 13, random()]).flat()), 4],
   });
@@ -576,7 +628,7 @@ void main() {
   vP = aAt.xyz + 0.35 * vec3(sin(uBeat * 0.23 + aAt.w * 40.0), sin(uBeat * 0.19 + aAt.w * 70.0), cos(uBeat * 0.21 + aAt.w * 90.0));
   vAt = position.xy * 2.0;
   vec4 p = viewMatrix * vec4(vP, 1.0);
-  p.xy += position.xy * (0.012 + 0.016 * aAt.w);
+  p.xy += position.xy * (0.012 + 0.022 * aAt.w * aAt.w);
   vSize = smoothstep(0.6, 1.6, -p.z);
   gl_Position = projectionMatrix * p;
 }`,
