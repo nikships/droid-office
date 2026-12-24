@@ -4,13 +4,17 @@ import { bevelled } from '../saver/meters';
 import { instanced, material, solid, type Atmosphere } from '../saver/gloss';
 import { at, forge, lathe, sweep, TICK } from './forge';
 import { scoreboard } from './board';
-import { FLIP, FLIPPER, girth, HITS, JACKPOT, LAUNCH, PLAYER, RAMP, ringing, rolled, SLING, TARGETS, TOWERS } from './path';
+import { gates, rails } from './gates';
+import { lane, props } from './lanes';
+import { BALL, DOOR, DRAIN, FLIP, FLIPPER, FORK, HITS, JACKPOT, LAUNCH, LOOP, opened, PLAYER, RAMP, ringing, rolled, SLING, TARGETS, TOWERS } from './path';
 
 /** The table's playfield in metres. It runs from the library down to the flippers at +z. */
 export const FIELD = { x: 64, from: -34, until: 172, corner: 16 } as const;
 const WIDE = FIELD.x * 2;
 const LONG = FIELD.until - FIELD.from;
+/** Pixels to a metre of paint. The lamps are read from a metre up, so they get more. */
 const PX = 12;
+const LAMPS = 20;
 
 const PARK = /* glsl */ `
 uniform sampler2D tPool; uniform float uRing[${TOWERS.length}]; uniform float uWave, uWin, uKick, uBeat; uniform vec3 uBall;
@@ -50,8 +54,7 @@ type Spot = { x: number; z: number; clear: number };
 /** Ground that nothing rolls over, with how much room there is around it. */
 function plots(step: number, random: () => number): Spot[] {
   const track: THREE.Vector3[] = [];
-  for (let beat = 10; beat < FLIP; beat += 1 / 24) track.push(rolled(beat, new THREE.Vector3()));
-  for (let i = 0; i <= 40; i++) track.push(RAMP.getPointAt(i / 40));
+  for (const branch of ['loop', 'leap'] as const) for (let beat = LAUNCH + 0.3; beat < DRAIN; beat += 1 / 24) track.push(rolled(beat, new THREE.Vector3(), branch));
   const out: Spot[] = [];
   for (let x = -FIELD.x + 4; x < FIELD.x - 3; x += step)
     for (let z = FIELD.from + 4; z < FIELD.until - 22; z += step) {
@@ -59,9 +62,9 @@ function plots(step: number, random: () => number): Spot[] {
       let clear = Math.min(FIELD.x - 1 - Math.abs(p.x), p.z - FIELD.from - 1);
       for (const t of track) clear = Math.min(clear, Math.hypot(t.x - p.x, t.z - p.z) - 4.5);
       for (const t of TOWERS) clear = Math.min(clear, Math.hypot(t.x - p.x, t.z - p.z) - t.r * 1.2 - 3);
-      clear = Math.min(clear, Math.hypot(Math.max(0, Math.abs(p.x - TARGETS.x) - 2), Math.max(0, Math.abs(p.z - 117) - 15)) - 1);
+      clear = Math.min(clear, Math.hypot(Math.max(0, Math.abs(p.x - TARGETS.x) - 2), Math.max(0, Math.abs(p.z - TARGETS.z[2]) - 15)) - 1);
       clear = Math.min(clear, Math.hypot(Math.max(0, Math.abs(p.x - SLING.x) - 9.6), Math.max(0, Math.abs(p.z - SLING.z) - 13)) - 1);
-      if (p.z > 118) clear = Math.min(clear, Math.abs(p.x) - 42);
+      if (p.z > 112) clear = Math.min(clear, Math.abs(p.x) - 42);
       if (clear > 1.2) out.push({ ...p, clear });
     }
   return out;
@@ -69,15 +72,12 @@ function plots(step: number, random: () => number): Spot[] {
 
 function maps(lampposts: readonly Spot[], blocks: readonly { x: number; z: number; hx: number; hz: number }[]) {
   const path: THREE.Vector3[] = [];
-  for (let beat = 10; beat <= FLIP; beat += 1 / 32) path.push(rolled(beat, new THREE.Vector3()));
+  for (let beat = LAUNCH + 0.4; beat <= FLIP; beat += 1 / 32) if (beat < FORK.from || beat > FORK.until) path.push(rolled(beat, new THREE.Vector3()));
   const world = (c: CanvasRenderingContext2D, scale: number) => c.setTransform(scale, 0, 0, scale, FIELD.x * scale, -FIELD.from * scale);
   const road = (c: CanvasRenderingContext2D) => {
     c.beginPath();
     c.moveTo(0, 0);
-    c.lineTo(HITS[0].at.x, HITS[0].at.z);
     for (const { x, z } of path) c.lineTo(x, z);
-    c.lineTo(-8, 134);
-    c.lineTo(-30, 108);
   };
   const random = seeded(9);
   const ground = painted(WIDE * PX, LONG * PX, (c) => {
@@ -116,8 +116,8 @@ function maps(lampposts: readonly Spot[], blocks: readonly { x: number; z: numbe
     // A plaza in front of the flippers.
     c.fillStyle = '#29406f';
     c.beginPath();
-    c.moveTo(-42, 132);
-    c.lineTo(42, 132);
+    c.moveTo(-42, 126);
+    c.lineTo(42, 126);
     c.lineTo(42, 150);
     c.lineTo(9, 172);
     c.lineTo(-9, 172);
@@ -139,20 +139,20 @@ function maps(lampposts: readonly Spot[], blocks: readonly { x: number; z: numbe
       }
     }
   });
-  const glow = painted(WIDE * PX, LONG * PX, (c) => {
+  const glow = painted(WIDE * LAMPS, LONG * LAMPS, (c) => {
     c.fillStyle = '#000';
-    c.fillRect(0, 0, WIDE * PX, LONG * PX);
-    world(c, PX);
+    c.fillRect(0, 0, WIDE * LAMPS, LONG * LAMPS);
+    world(c, LAMPS);
     const tints = ['#ffe64a', '#7fe3f5', '#c4f04a', '#ffffff'];
     // Arrows down the road to every hit.
-    for (let beat = 10.12; beat < FLIP - 0.05; beat += 0.076) {
-      if ((beat * 2) % 1 < 0.2 || (beat * 2) % 1 > 0.84) continue;
+    for (let beat = LAUNCH + 0.5; beat < FLIP - 0.05; beat += 0.1) {
+      if ((beat > FORK.from && beat < FORK.until) || HITS.some((hit) => Math.abs(hit.beat - beat) < 0.08)) continue;
       const a = rolled(beat, new THREE.Vector3());
       const b = rolled(beat + 0.01, new THREE.Vector3());
       c.save();
       c.translate(a.x, a.z);
       c.rotate(Math.atan2(b.z - a.z, b.x - a.x));
-      c.fillStyle = tints[Math.floor((beat - 10) * 2) % 3];
+      c.fillStyle = tints[Math.floor(beat * 2) % 3];
       c.beginPath();
       c.moveTo(-1.3, -2.1);
       c.lineTo(0.5, -2.1);
@@ -193,7 +193,7 @@ function maps(lampposts: readonly Spot[], blocks: readonly { x: number; z: numbe
       for (let i = -row - 2; i <= row + 2; i++) {
         c.fillStyle = tints[row];
         c.beginPath();
-        c.arc(i * 4.6, 137 + row * 4.4 - Math.abs(i) * 0.7, 1.35, 0, Math.PI * 2);
+        c.arc(i * 4.6, 156 + row * 4.4 - Math.abs(i) * 0.7, 1.35, 0, Math.PI * 2);
         c.fill();
       }
   });
@@ -292,7 +292,7 @@ export function table(air: Atmosphere) {
   const lampposts = free(plots(11, random), 1.4)
     .filter(({ clear }) => clear < 9)
     .slice(0, 110);
-  const trees = free(plots(3.7, random), 1.7).filter(({ x, z }) => random() < 0.62 && lampposts.every((l) => Math.hypot(l.x - x, l.z - z) > 2));
+  const trees = free(plots(3.7, random), 1.7).filter(({ x, z, clear }) => clear > 3.4 && random() < 0.7 && lampposts.every((l) => Math.hypot(l.x - x, l.z - z) > 2));
 
   const { ground, glow, pool } = maps(lampposts, blocks);
   const uniforms = {
@@ -305,7 +305,8 @@ export function table(air: Atmosphere) {
     uKick: { value: 0 },
     uBeat: { value: 0 },
     uBall: { value: new THREE.Vector3() },
-    uGirth: { value: 1 },
+    uGirth: { value: BALL },
+    uOpen: { value: 0 },
   };
   const FLOOR = /* glsl */ `
 uniform sampler2D tGround, tGlow;
@@ -391,6 +392,7 @@ void main() {
       PLACED,
       /* glsl */ `varying vec3 vN, vP; varying vec4 vPaint;
 ${PARK}${TICK}
+uniform float uOpen;
 void main() {
   int id = int(vPaint.x + 0.5);
   vec4 tower = TOWER[id];
@@ -400,6 +402,7 @@ void main() {
   n = dot(n, v) < 0.0 ? -n : n;
   vec2 q = vP.xz - tower.xy;
   float on = awake(tower.xy + normalize(tower.xy + 1e-3) * tower.z);
+  if (id == 0 && q.y > 0.0 && abs(q.x) < ${DOOR.half.toFixed(2)} * uOpen && vP.y < ${DOOR.high.toFixed(2)}) discard;
   vec3 c;
   if (vPaint.y > 2.5) {
     c = neon(id) * (0.12 + on * (0.95 + 1.2 * ring)) + vec3(0.25) * on * pow(max(dot(n, v), 0.0), 3.0);
@@ -475,6 +478,9 @@ void main() {
   room = mix(room, vec3(0.35, 1.0, 0.2) * 1.4, min(green * 2.0, 1.0));
   vec3 pane = vec3(0.02, 0.05, 0.14) + studio(reflect(-v, n)) * 0.22 + room * lit * 0.95;
   c = mix(c, pane, band * bar);
+  // Every roof is edged with a tube of light, and it chases along with the arrows.
+  float tube = smoothstep(0.24, 0.12, abs(vP.y - vTall.x + 0.42)) * side;
+  c = mix(c, neon(int(mod(vTall.z * 47.0, 5.0)) + 1) * (0.5 + 0.55 * pow(0.5 + 0.5 * sin(vP.z * 0.16 - uBeat * 6.28318531), 3.0)) * awake(vP.xz) + vec3(0.08), tube);
   gl_FragColor = vec4(distant(c, toEye), 1.0);
 }`,
         { side: THREE.DoubleSide },
@@ -589,56 +595,89 @@ void main() { vec3 toEye = cameraPosition - vP; gl_FragColor = vec4(distant(park
   );
   const sling = new THREE.Shape(
     [
-      [SLING.x + 9.6, SLING.z + 11],
-      [SLING.x + 9.6, SLING.z - 11],
+      [SLING.x + SLING.half - 0.9, SLING.z + 11],
+      [SLING.x + SLING.half - 0.9, SLING.z - 11],
       [SLING.x - 3, SLING.z - 13],
       [SLING.x - 6, SLING.z - 2],
     ].map(([x, z]) => new THREE.Vector2(x, z)),
   );
   still.add(new THREE.ExtrudeGeometry(sling, { depth: 4.4, bevelEnabled: true, bevelSize: 0.5, bevelThickness: 0.5, bevelSegments: 3 }), at(0, 4.9, 0, [Math.PI / 2, 0, 0]), '#e6eef7');
-  still.add(new THREE.ExtrudeGeometry(sling, { depth: 1.2, bevelEnabled: true, bevelSize: 0.9, bevelThickness: 0.3, bevelSegments: 3 }), at(0, 3, 0, [Math.PI / 2, 0, 0]), '#b4e33f');
-  for (const t of [0.42, 0.6, 0.78, 0.96]) {
-    const p = RAMP.getPointAt(t);
-    still.add(new THREE.CylinderGeometry(0.5, 0.7, p.y, 10), at(p.x, p.y / 2, p.z), '#dfe8f2', 1);
-  }
+  still.add(new THREE.ExtrudeGeometry(sling, { depth: 1.2, bevelEnabled: true, bevelSize: 0.9, bevelThickness: 0.3, bevelSegments: 3 }), at(0, 3, 0, [Math.PI / 2, 0, 0]), '#3f8f0c', 2);
+  for (const p of props()) still.add(new THREE.CylinderGeometry(0.22, 0.34, p.y, 14), at(p.x, p.y / 2, p.z), '#dfe8f2', 1);
+  // The loop hangs in a frame that stands well clear of the road.
+  const crown = LOOP.radius * 2 + 1.3;
+  for (const side of [-1, 1]) still.add(new THREE.CylinderGeometry(0.24, 0.34, crown, 14), at(side * 5, crown / 2, LOOP.z), '#dfe8f2', 1);
+  still.add(new THREE.CapsuleGeometry(0.24, 10, 6, 14), at(0, crown, LOOP.z, [0, 0, Math.PI / 2]), '#dfe8f2', 1);
+  for (const rail of rails()) still.add(rail, at(0, 0, 0), '#dfe8f2', 1);
   group.add(solid(still.done(), paint));
 
-  const lane = sweep(RAMP.getSpacedPoints(80), [
-    [-3.5, 2.6],
-    [-3.3, 2.6],
-    [-3.1, 0.2],
-    [0, 0],
-    [3.1, 0.2],
-    [3.3, 2.6],
-    [3.5, 2.6],
-    [3.4, -0.4],
-    [-3.4, -0.4],
-    [-3.5, 2.6],
-  ]);
+  // Hoops of light over the road: each waits in its own colour, flares as the ball goes through, and stays green.
   group.add(
     solid(
-      lane,
+      gates(),
       material(
         air,
         uniforms,
-        'attribute vec2 aAlong; varying vec3 vN, vP; varying vec2 vAlong; void main() { vN = normal; vP = position; vAlong = aAlong; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }',
-        /* glsl */ `varying vec3 vN, vP; varying vec2 vAlong;
+        /* glsl */ `attribute vec4 aPlace; attribute vec2 aGate; varying vec3 vN, vP; varying float vSince, vWhich; uniform float uBeat;
+void main() {
+  vec3 way = vec3(aPlace.z, 0.0, aPlace.w), side = vec3(way.z, 0.0, -way.x);
+  vSince = uBeat - aGate.x; vWhich = aGate.y;
+  float jump = vSince < 0.0 ? 0.0 : exp(-5.0 * vSince) * sin(min(vSince * 14.0, 3.14159));
+  vP = vec3(aPlace.x, 0.0, aPlace.y) + side * position.x * (1.0 + 0.16 * jump) + vec3(0.0, position.y * (1.0 + 0.3 * jump), 0.0) + way * position.z;
+  vN = side * normal.x + vec3(0.0, normal.y, 0.0) + way * normal.z;
+  gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.0);
+}`,
+        /* glsl */ `varying vec3 vN, vP; varying float vSince, vWhich;
+${PARK}
+void main() {
+  vec3 toEye = cameraPosition - vP;
+  vec3 v = normalize(toEye), n = normalize(vN);
+  float which = mod(vWhich, 3.0);
+  vec3 tint = which < 0.5 ? vec3(1.0, 0.16, 0.5) : which < 1.5 ? vec3(0.1, 0.85, 1.0) : vec3(1.0, 0.8, 0.1);
+  float past = smoothstep(0.0, 0.04, vSince);
+  tint = mix(tint, vec3(0.36, 1.0, 0.16), past);
+  // The one about to be reached is the brightest.
+  float next = smoothstep(-0.7, 0.0, vSince) * (1.0 - past);
+  float core = pow(max(dot(n, v), 0.0), 1.5);
+  vec3 c = tint * awake(vP.xz) * (0.65 + 0.5 * next + 1.4 * past * exp(-3.0 * max(vSince, 0.0))) * (0.55 + 0.6 * core) + vec3(0.32) * core * core + studio(reflect(-v, n)) * 0.12;
+  c = mix(park(vec3(0.86, 0.9, 0.96), n, vP, v, 1.0), c, smoothstep(0.7, 0.76, vP.y));
+  gl_FragColor = vec4(distant(c, toEye), 1.0);
+}`,
+      ),
+    ),
+  );
+
+  for (const [track, tint] of [
+    [lane('loop'), 'vec3(1.0, 0.1, 0.42)'],
+    [lane('leap'), 'vec3(0.06, 0.62, 0.95)'],
+    [lane('loop', RAMP.from, FLIP, RAMP.half), 'vec3(0.3, 0.85, 0.08)'],
+  ] as const)
+    group.add(
+      solid(
+        track,
+        material(
+          air,
+          uniforms,
+          'attribute vec2 aAlong; varying vec3 vN, vP; varying vec2 vAlong; void main() { vN = normal; vP = position; vAlong = aAlong; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }',
+          /* glsl */ `varying vec3 vN, vP; varying vec2 vAlong;
 ${PARK}
 void main() {
   vec3 toEye = cameraPosition - vP;
   vec3 v = normalize(toEye), n = normalize(vN);
   n = dot(n, v) < 0.0 ? -n : n;
-  vec3 c = park(vec3(0.1, 0.55, 0.78), n, vP, v, 0.0);
-  float across = abs(vAlong.y - 0.3333) / 0.1111;
-  float arrow = across < 1.0 ? smoothstep(0.1, 0.04, abs(fract((vAlong.x + across * 2.4) / 8.0 - uBeat * 2.0) - 0.5) - 0.12) : 0.0;
-  c += vec3(0.75, 1.0, 0.3) * arrow * awake(vP.xz) * (0.35 + 1.5 * exp(-length(vP - uBall) / 14.0));
-  c += vec3(0.5, 0.95, 1.0) * smoothstep(1.7, 1.95, across) * step(across, 2.2) * 0.3 * awake(vP.xz);
+  float across = abs(vAlong.y);
+  vec3 c = park(${tint}, n, vP, v, 0.0) + ${tint} * 0.3;
+  // Rails of chrome, and arrows that run ahead of the ball.
+  c = mix(c, park(vec3(0.86, 0.9, 0.96), n, vP, v, 1.0), smoothstep(0.74, 0.78, across));
+  float arrow = smoothstep(0.1, 0.04, abs(fract(vAlong.x * 7.0 + across * 0.7 - uBeat * 4.0) - 0.5) - 0.14) * smoothstep(0.62, 0.55, across);
+  float ahead = vAlong.x - uBeat;
+  c += vec3(1.0, 0.95, 0.5) * arrow * (0.35 + 1.4 * smoothstep(1.2, 0.0, abs(ahead - 0.3)));
   gl_FragColor = vec4(distant(c, toEye), 1.0);
 }`,
-        { side: THREE.DoubleSide },
+          { side: THREE.DoubleSide },
+        ),
       ),
-    ),
-  );
+    );
 
   const paddle = () => {
     const [big, small] = [3.7, 2.2];
@@ -677,15 +716,26 @@ void main() {
     return { mesh, side };
   });
 
-  const card = forge();
-  card.add(bevelled(1.5, 8, 4.7, 0.3), at(0, 4, 0), '#f4f8ff');
-  card.add(bevelled(1.6, 2.4, 3.6, 0.2), at(0, 5.8, 0), '#2459d6');
-  card.add(bevelled(1.6, 2.4, 3.6, 0.2), at(0, 2.6, 0), '#2459d6');
-  for (const y of [5.8, 2.6]) card.add(bevelled(1.9, 0.4, 1.5, 0.12), at(0, y, 0), '#dfe8f2', 1);
-  const drawer = card.done();
-  const targets = TARGETS.z.map((z) => {
-    const mesh = solid(drawer, paint);
-    mesh.position.set(TARGETS.x + 0.2, 0, z);
+  const targets = TARGETS.z.map((z, i) => {
+    const [front, back] = [
+      ['#ff2f7d', '#ffd0e2'],
+      ['#ffc414', '#fff3c4'],
+      ['#22c93a', '#d6ffd2'],
+      ['#12b5f2', '#d2f4ff'],
+      ['#8a4dff', '#e6d9ff'],
+    ][i];
+    const card = forge();
+    card.add(bevelled(1.5, 8, 4.9, 0.3), at(0, 4, 0), front);
+    // A bullseye on its face, and a lamp in the middle of it.
+    for (const [r, color, metal] of [
+      [2, back, 0],
+      [1.45, front, 0],
+      [0.85, back, 2],
+    ] as const)
+      card.add(new THREE.CylinderGeometry(r, r, 0.12, 40), at(-0.78 - 0.05 * (2 - r), 4.7, 0, [0, 0, Math.PI / 2]), color, metal);
+    card.add(bevelled(1.56, 0.5, 4.96, 0.2), at(0, 7.3, 0), back, 2);
+    const mesh = solid(card.done(), paint);
+    mesh.position.set(TARGETS.x + 0.35, 0, z);
     group.add(mesh);
     return mesh;
   });
@@ -753,8 +803,8 @@ void main() {
   }
   // Whoever is playing leans over it, arms up, and larger than a round mirror would really show.
   if (r.z > 0.02 && uInside < 0.5) {
-    vec2 q = vP.xy + r.xy * (${(PLAYER.at.z - 2).toFixed(1)} - vP.z) / r.z;
-    q = vec2(abs(q.x), q.y - 12.0) / 2.3 + vec2(0.0, 12.0);
+    vec2 q = vP.xy + r.xy * (${(PLAYER.at.z - 5).toFixed(1)} - vP.z) / r.z;
+    q = vec2(abs(q.x), q.y - 12.0) / 3.6 + vec2(0.0, 12.0);
     float torso = length(max(abs(q - vec2(0.0, 11.0)) - vec2(4.4, 4.6), 0.0)) - 1.6;
     vec2 arm = q - vec2(6.4, 15.0), reach = vec2(5.0, 9.5);
     float limb = length(arm - reach * clamp(dot(arm, reach) / dot(reach, reach), 0.0, 1.0)) - 1.7;
@@ -777,7 +827,8 @@ vec3 thrown(vec4 dice, float since, float lift) {
   float a = dice.x * 6.28318531;
   float t = max(since - dice.z * 0.5, 0.0);
   float out_ = (14.0 + 44.0 * dice.y) * t;
-  vec3 p = vec3(sin(a) * out_ * 0.72, 31.0 + lift * (0.7 + 0.5 * dice.w) * t - 46.0 * t * t, cos(a) * out_ + 10.0 * t);
+  // It is thrown down the table after the ball, and comes down round it.
+  vec3 p = vec3(sin(a) * out_ * 0.72, 31.0 + lift * (0.7 + 0.5 * dice.w) * t - 46.0 * t * t, cos(a) * out_ + 78.0 * t);
   return p;
 }`;
   const burst = new THREE.Group();
@@ -840,38 +891,35 @@ void main() {
   const board = scoreboard(air);
   group.add(board.group);
 
-  const rolling = new THREE.Vector3();
   return {
     group,
     ball,
     /** The middle of the button the headliner presses. */
     button: new THREE.Vector3(13, 6.4, 169),
-    update(beat: number, kick: number, lift: number) {
-      board.update(beat, lift);
-      rolled(beat, rolling);
+    /** `rolling` is the middle of the owner's ball, and `flips` how far each flipper is up, right and left. */
+    update(beat: number, kick: number, rolling: THREE.Vector3, flips: readonly [number, number]) {
+      board.update(beat, 44);
       ball.position.copy(rolling);
-      ball.scale.setScalar(girth(beat));
-      ball.visible = beat < JACKPOT;
-      inside.value = 1 - THREE.MathUtils.smoothstep(rolling.y, 22, 31);
-      if (beat > LAUNCH + 1) inside.value = 0;
+      ball.scale.setScalar(BALL * THREE.MathUtils.smoothstep(beat, LAUNCH - 0.12, LAUNCH));
+      ball.visible = beat > LAUNCH - 0.12 && beat < DRAIN + 1;
+      inside.value = 1 - THREE.MathUtils.smoothstep(beat, LAUNCH + 0.35, LAUNCH + 0.6);
       uniforms.uBall.value.copy(rolling);
-      uniforms.uGirth.value = girth(beat);
+      uniforms.uOpen.value = opened(beat);
       uniforms.uBeat.value = beat;
       uniforms.uKick.value = kick;
-      uniforms.uWave.value = 210 * THREE.MathUtils.smoothstep(beat, 8.6, 10.6);
+      uniforms.uWave.value = 230 * THREE.MathUtils.smoothstep(beat, 7.6, 9.4);
       uniforms.uWin.value = beat < JACKPOT ? -1 : (beat - JACKPOT) * 150;
       burst.visible = beat > JACKPOT;
       ringing(beat, rings);
-      const swing = beat < FLIP ? 0 : beat < FLIP + 0.5 ? 1 - (1 - Math.min(1, (beat - FLIP) / 0.1)) ** 2 : 1 - THREE.MathUtils.smoothstep(beat, FLIP + 0.5, FLIP + 0.75);
       for (const { mesh, side } of flippers) {
-        const lean = FLIPPER.rest - FLIPPER.swing * swing;
+        const lean = FLIPPER.rest - FLIPPER.swing * flips[side > 0 ? 0 : 1];
         mesh.rotation.y = side > 0 ? Math.PI + lean : -lean;
       }
       targets.forEach((mesh, i) => {
-        const since = beat - 12 - Math.abs(i - 2) * 0.13;
+        const since = beat - JACKPOT - Math.abs(i - 2) * 0.13;
         mesh.position.y = -8.4 * THREE.MathUtils.clamp(since / 0.14, 0, 1) ** 2;
       });
-      pressed.position.y = 5 - 1.1 * swing;
+      pressed.position.y = 5 - 1.1 * Math.max(...flips);
     },
   };
 }

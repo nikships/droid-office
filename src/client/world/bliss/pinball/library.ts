@@ -3,6 +3,7 @@ import { seeded } from '../../whitepill/stage/kit';
 import { bevelled } from '../saver/meters';
 import { instanced, material, solid, type Atmosphere } from '../saver/gloss';
 import { at, forge, lathe, TICK } from './forge';
+import { DOOR, LAUNCH, opened } from './path';
 
 /** A round reading room, in metres, with the desk in the middle. */
 export const ROOM = { radius: 9, floor: 4.6, floors: 5, bays: 16, eye: 3 } as const;
@@ -22,7 +23,11 @@ const vec = (v: THREE.Vector3) =>
     .join(', ')})`;
 
 const INDOORS = /* glsl */ `
-uniform float uBeat, uDay, uLamp, uPage;
+uniform float uBeat, uDay, uLamp, uPage, uOpen;
+/** The way out, behind the desk, slides open to both sides. */
+bool gone(vec3 p) { return p.z < 0.0 && length(p.xz) > 7.5 && abs(p.x) < ${DOOR.half.toFixed(2)} * uOpen && p.y < ${DOOR.high.toFixed(2)}; }
+/** Lit from inside, so that it is plainly the way to go. */
+vec3 jamb(vec3 p) { return vec3(0.5, 1.6, 0.3) * uOpen * step(p.z, 0.0) * exp(-6.0 * abs(abs(p.x) - ${DOOR.half.toFixed(2)} * uOpen)) * step(p.y, ${(DOOR.high + 0.2).toFixed(2)}); }
 const vec3 SUN = ${vec(SUN)};
 /** 1 where the sun reaches through one of the windows under the dome. */
 float sunlit(vec3 p) {
@@ -71,7 +76,13 @@ vec3 indoors(vec3 base, vec3 n, vec3 p, vec3 v, float metal) {
 
 export function library(air: Atmosphere) {
   const random = seeded(37);
-  const uniforms = { uBeat: { value: 0 }, uDay: { value: 1 }, uLamp: { value: 1 }, uPage: { value: 0 }, uStamp: { value: new THREE.Vector3() }, uKick: { value: 0 } };
+  const uniforms = { uBeat: { value: 0 }, uDay: { value: 1 }, uLamp: { value: 1 }, uPage: { value: 0 }, uOpen: { value: 0 }, uSunk: { value: 0 }, uStamp: { value: new THREE.Vector3() }, uKick: { value: 0 } };
+  const sinking = (from: THREE.ShaderMaterial) => {
+    const out = from.clone();
+    out.uniforms = from.uniforms;
+    out.vertexShader = from.vertexShader.replace('void main() {', 'uniform float uSunk; void main() {').replace('vec4(position, 1.0)', 'vec4(position - vec3(0.0, uSunk, 0.0), 1.0)');
+    return out;
+  };
   const group = new THREE.Group();
   const { radius: R, floor: H, floors, bays } = ROOM;
   const bay = (Math.PI * 2) / bays;
@@ -127,6 +138,7 @@ vec3 cloth(float k) {
   return a * (0.45 + 0.6 * fract(k * 5.31));
 }
 void main() {
+  if (gone(vP)) discard;
   vec3 v = normalize(cameraPosition - vP);
   vec3 n = normalize(vN);
   vec3 base = cloth(vKind.x);
@@ -135,9 +147,12 @@ void main() {
   float line = fract(vAt.y * 11.0);
   float word = step(fract(sin(floor(vAt.y * 11.0) * 41.3 + vKind.x * 97.0) * 4371.5) * 0.7, 0.42);
   float print = spine * word * step(0.34, line) * step(line, 0.66) * step(0.24, vAt.x) * step(vAt.x, 0.76) * step(0.12, vAt.y) * step(vAt.y, 0.86);
-  float near = smoothstep(30.0, 9.0, length(cameraPosition - vP));
+  // Print finer than a pixel fades to the grey it would average out to.
+  float grain = fwidth(vAt.y);
+  float near = smoothstep(0.6, 0.2, grain * 11.0);
+  vec2 bands = clamp((0.022 - abs(vAt.yy - vec2(0.1, 0.9))) / max(grain, 1e-4) + 0.5, 0.0, 1.0) * min(1.0, 0.044 / max(grain, 1e-4));
   // Gilt: the title, and a pair of bands round every spine.
-  float gilt = max(print * near, spine * (step(abs(vAt.y - 0.9), 0.022) + step(abs(vAt.y - 0.1), 0.022)));
+  float gilt = max(print * near, spine * (bands.x + bands.y));
   base = mix(base, vec3(0.86, 0.66, 0.2) * (0.8 + 0.5 * max(dot(n, normalize(v + SUN)), 0.0)), gilt * 0.85);
   base = mix(vec3(0.75, 0.73, 0.66), base, max(spine, step(abs(n.y), 0.5)));
   float inside = smoothstep(0.03, -0.03, tick(vBay / 2.75) * 2.75);
@@ -146,7 +161,7 @@ void main() {
   float shade = 0.45 + 0.55 * smoothstep(1.0, 0.3, vAt.z) ;
   vec3 c = indoors(base, n, vP, v, 0.0) * shade;
   c += vKind.y * spine * (inside * vec3(0.55, 1.0, 0.42) * 0.85 + vec3(0.03, 0.22, 0.02) * 0.2);
-  c += vec3(0.35, 1.0, 0.22) * vKind.z * spine * (0.35 + 0.9 * inside);
+  c += vec3(0.35, 1.0, 0.22) * vKind.z * spine * (0.35 + 0.9 * inside) + jamb(vP);
   gl_FragColor = vec4(c, 1.0);
 }`,
       ),
@@ -298,11 +313,14 @@ void main() {
   vec3 v = normalize(cameraPosition - vP);
   vec3 n = normalize(vN);
   n = dot(n, v) < 0.0 ? -n : n;
-  gl_FragColor = vec4(indoors(vPaint.rgb, n, vP, v, vPaint.a), 1.0);
+  if (gone(vP)) discard;
+  gl_FragColor = vec4(indoors(vPaint.rgb, n, vP, v, vPaint.a) + jamb(vP), 1.0);
 }`,
     { side: THREE.DoubleSide },
   );
-  group.add(solid(build.done(), paint), solid(desk.done(), paint));
+  // The desk goes down through the floor, out of the way of what is coming.
+  const furniture = solid(desk.done(), sinking(paint));
+  group.add(solid(build.done(), paint), furniture);
 
   const vault = lathe(
     [
@@ -367,7 +385,7 @@ void main() {
   vec3 base = mix(vec3(0.74, 0.68, 0.56), vec3(0.6, 0.55, 0.46), star * 0.4);
   base = mix(base, vec3(0.03, 0.12, 0.34), max(ring, spear * 0.9));
   // The desk and whoever sits at it keep the sun off the floor.
-  float blob = 1.0 - 0.55 * smoothstep(0.35, -0.25, length(max(abs(vP.xz - vec2(0.0, 0.5)) - vec2(0.62, 0.42), 0.0)));
+  float blob = 1.0 - 0.55 * smoothstep(7.4, 6.9, uBeat) * smoothstep(0.35, -0.25, length(max(abs(vP.xz - vec2(0.0, 0.5)) - vec2(0.62, 0.42), 0.0)));
   vec3 c = indoors(base, vec3(0.0, 1.0, 0.0), vP, v, 0.0) * blob;
   vec3 down = reflect(-v, vec3(0.0, 1.0, 0.0));
   float f = 0.05 + 0.95 * pow(1.0 - max(v.y, 0.0), 5.0);
@@ -449,6 +467,7 @@ void main() {
       ),
     ),
   };
+  for (const mesh of [lit.page, lit.shade]) mesh.material = sinking(mesh.material as THREE.ShaderMaterial);
   group.add(lit.page, lit.shade);
 
   const seal = forge();
@@ -508,13 +527,13 @@ void main() {
   ray = normalize(ray);
   float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   float sum = 0.0;
-  for (int i = 0; i < 8; i++) {
-    float t = far * (float(i) + jitter) / 8.0;
+  for (int i = 0; i < 16; i++) {
+    float t = far * (float(i) + jitter) / 16.0;
     vec3 p = cameraPosition + ray * t;
     float mote = 0.75 + 0.25 * sin(p.x * 1.9 + uBeat * 0.21) * sin(p.y * 1.3 - uBeat * 0.17) * sin(p.z * 2.3 + 1.0);
     sum += sunlit(p) * mote * smoothstep(0.0, 1.2, t);
   }
-  gl_FragColor = vec4(vec3(1.0, 0.82, 0.5) * sum / 8.0 * far * 0.34 * mix(0.45, 1.0, smoothstep(1.4, 5.0, cameraPosition.y)) * uDay, 1.0);
+  gl_FragColor = vec4(vec3(1.0, 0.82, 0.5) * sum / 16.0 * far * 0.34 * mix(0.45, 1.0, smoothstep(1.4, 5.0, cameraPosition.y)) * uDay, 1.0);
 }`,
       { side: THREE.BackSide, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false },
     ),
@@ -557,7 +576,11 @@ void main() { gl_FragColor = vec4(vec3(1.0, 0.94, 0.8) * smoothstep(1.0, 0.2, le
       uniforms.uKick.value = kick;
       uniforms.uDay.value = 1 - 0.88 * THREE.MathUtils.smoothstep(beat, STAMPED.all, 7.6);
       uniforms.uPage.value = beat < STAMPED.page ? 0 : 0.1 + 0.75 * Math.exp(-2.4 * (beat - STAMPED.page));
-      uniforms.uStamp.value.copy(held);
+      uniforms.uOpen.value = opened(beat);
+      const sunk = 1.6 * THREE.MathUtils.smoothstep(beat, 6.9, 7.5);
+      uniforms.uSunk.value = sunk;
+      uniforms.uStamp.value.copy(held).y -= sunk;
+      group.visible = beat < LAUNCH + 1.3;
     },
   };
 }
