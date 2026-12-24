@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Owner } from '../../concert/owner';
+import type { Solid } from '../../concert/venue';
 import { beatAt, envelope, ramp } from '../score';
 import { flatAt } from './ground';
 import type { Gait } from './mouse';
@@ -11,7 +12,7 @@ const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const { clamp, lerp } = THREE.MathUtils;
 /** From its bed, straight across the letters, round the end of the keyboard and home along the front of the desk to a pad of notes it can jump off. */
 const ROAD = new THREE.CatmullRomCurve3(
-  [v(PEN.x, 0, PEN.z), v(9.4, 0, 4.1), v(3, 0, 4.0), v(-5, 0, 3.4), v(-12, 0, 3.6), v(-15.8, 0, 6), v(-12.6, 0, 9.3), v(-3, 0, 9.7), v(7, 0, 9.2), v(14.4, 0, 6), v(16.2, 0, 0.6), v(13.6, 0, -4.4)],
+  [v(PEN.heel, 0, PEN.z), v(9.4, 0, 4.1), v(3, 0, 4.0), v(-5, 0, 3.4), v(-12, 0, 3.6), v(-15.8, 0, 6), v(-12.6, 0, 9.3), v(-3, 0, 9.7), v(7, 0, 9.2), v(14.4, 0, 6), v(16.2, 0, 0.6), v(13.6, 0, -4.4)],
   false,
   'centripetal',
 );
@@ -20,6 +21,17 @@ const LONG = ROAD.getLength();
 /** Where it comes down: across the back of the monitor, so that there is room to sit in front of it. */
 const PARKED = { at: v(ROOF.x + 3.4, ROOF.y, ROOF.z - 1.75), yaw: -Math.PI / 2 } as const;
 const SPRING = 0.42;
+/** How long and wide it is to whoever walks into it, lying still. */
+const HULK = { ahead: 0.15 + 0.9, long: 3.55, wide: 1.95, tall: 2.3 } as const;
+export const ASLEEP: Solid = { x: PEN.heel - HULK.ahead * BOARD.scale, z: PEN.z, half: [HULK.long, HULK.wide], top: HULK.tall };
+export const LANDED: Solid = { x: PARKED.at.x - HULK.ahead * BOARD.scale, z: PARKED.at.z, half: [HULK.long, HULK.wide], top: ROOF.y + HULK.tall };
+/** Where it throws whoever rode it: on the front of the monitor, beside the headliner, with the whole desk below. */
+const THROWN_TO = v(ROOF.x + 1.3, ROOF.y, ROOF.z + 1.6);
+export function bucked(from: THREE.Vector3, out: THREE.Vector3) {
+  const up = 4.6;
+  const air = (up + Math.sqrt(up * up + 36 * Math.max(0, from.y - THROWN_TO.y))) / 18;
+  return out.set((THROWN_TO.x - from.x) / air, up, (THROWN_TO.z - from.z) / air);
+}
 
 const [at, ahead] = [v(0, 0, 0), v(0, 0, 0)];
 /** Metres along the road: it takes off hard and keeps a gallop. */
@@ -38,7 +50,7 @@ export function gait(time: number, soft: boolean): Gait & { flying: number } {
     const buck = envelope(time, T.bucks - 0.1, T.bucks + 0.14, T.bucks + 0.34, T.rides);
     const quiet = soft ? 0.35 : 1;
     return {
-      at: v(PEN.x + 0.9 * lunge + 1.4 * buck, 0, PEN.z + 0.03 * Math.sin(time * 70) * wake * quiet),
+      at: v(PEN.heel + 0.9 * lunge + 1.4 * buck, 0, PEN.z + 0.03 * Math.sin(time * 70) * wake * quiet),
       yaw: -Math.PI / 2 + 0.14 * lunge * quiet,
       rear: (0.12 * lunge + 0.62 * buck) * quiet,
       roll: 0.1 * Math.sin(time * 9) * buck * quiet,
@@ -107,7 +119,7 @@ export const pillion = (time: number, soft: boolean, out: THREE.Vector3) => {
 };
 
 /** Seconds the mouse can be ridden for. */
-export const RIDEABLE = [T.bucks + 0.1, T.roof + 0.15] as const;
+export const RIDEABLE = [T.bucks + 0.1, T.roof + 0.4] as const;
 const CATCH = 0.4;
 /** Whether they are on it at a moment, and since when. */
 export function rider(owner: Owner, tale: Tale) {

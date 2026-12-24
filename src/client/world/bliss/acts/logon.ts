@@ -5,7 +5,7 @@ import { mix } from '../../whitepill/stage/kit';
 import { look, type MakeAct, release } from '../act';
 import { CAPS, capNamed, KEY_TOP, SMALL, toOffice, TOP_AT } from '../desk/place';
 import { openRoom } from '../desk/room';
-import { openStage } from '../desk/stage';
+import { openStage, WELCOME } from '../desk/stage';
 import { buildGrab } from '../office/arrow';
 import { clearDesk, ownDesk } from '../office/desk';
 import { carried, LANDING, LIFT, sizeAt } from '../office/lift';
@@ -94,7 +94,7 @@ export const logon: MakeAct = async (kit) => {
         stage.group.scale.setScalar(SMALL);
         if (stage.group.visible) {
           clearDesk(set, own, ramp(time, PLUGGED(0), HOUR.bar3));
-          stage.reflect(room.mirrors[0], 1);
+          stage.reflect(room.mirrors[0], mix(1, WELCOME, ramp(time, LIFT.up, LIFT.dive + 0.3)));
           stage.rise(plugged);
           stage.sleep();
           stage.mouse.glow.visible = false;

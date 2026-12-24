@@ -1,4 +1,5 @@
-import type { Deed, Owner } from '../../concert/owner';
+import type { Owner } from '../../concert/owner';
+import { hopped } from './costar';
 import { CAPS, capNamed } from './place';
 import type { Tale } from './tale';
 import { T } from './times';
@@ -33,22 +34,26 @@ export function sunk({ down, up }: Press): number {
 }
 
 const [BACK, ENTER, CAPSLOCK, SHIFT, SHIFT2, TAB, BAR] = ['back', 'enter', 'caps', 'shift', 'shift ', 'tab', 'space'].map(capNamed);
-/** What that has typed, as a line on a screen would have it. */
+/** The key a friend came down on, out of the name `play` gave it. */
+export const friendly = (what = '') => Number(what.slice(what.indexOf(':') + 1));
+/** What everybody's feet have typed between them, as a line on a screen would have it. */
 export function typed(owner: Owner, tale: Tale): { line: string; sent: number } {
   let line = '';
   let sent = 0;
   let loud = false;
   let once = false;
-  const keys = owner.deeds.log.filter((deed: Deed) => deed.kind === 'key' && tale.age(deed) >= 0);
-  for (const { what } of keys) {
-    const key = Number(what);
+  // Friends keep off it until the owner has written something: before that it is the headliner's note to them.
+  const begun = owner.deeds.log.find(({ kind, what }) => kind === 'key' && Number(what) !== BAR)?.time ?? Infinity;
+  const keys = owner.deeds.log.filter(({ kind, time }) => kind === 'key' || (kind === 'friend' && time > begun)).map(({ time, kind, what }) => ({ time, key: kind === 'key' ? Number(what) : friendly(what) }));
+  const all = [...keys, ...hopped(tale.undone ? tale.kept : tale.t, owner)].filter((stroke) => tale.age(stroke) >= 0).sort((a, b) => a.time - b.time);
+  for (const { key } of all) {
     if (key === BACK) line = line.slice(0, -1);
     else if (key === ENTER) {
       line = '';
       sent++;
     } else if (key === CAPSLOCK) loud = !loud;
     else if (key === SHIFT || key === SHIFT2) once = true;
-    else if (key === BAR || key === TAB) line = line && `${line} `;
+    else if (key === BAR || key === TAB) line = line && `${line.trimEnd()} `;
     else {
       const { label } = CAPS[key];
       if (label.length > 1) continue;

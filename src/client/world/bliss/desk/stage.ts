@@ -168,7 +168,7 @@ async function build() {
     },
     /** The mouse asleep in its place, its tail in a lazy loop to the back of the monitor. */
     sleep(warmth = 1) {
-      mouse.pose({ at: v(PEN.x / BOARD.scale + 1, 0, PEN.z / BOARD.scale), yaw: -Math.PI / 2, fury: 0.02, warmth });
+      mouse.pose({ at: v(PEN.heel / BOARD.scale, 0, PEN.z / BOARD.scale), yaw: -Math.PI / 2, fury: 0.02, warmth });
       tail.through([v(PEN.x - 3.7, 0.55, PEN.z), v(9.4, 0.15, PEN.z - 0.6), v(8.2, 0.15, 0.6), v(9.6, 0.15, -1.4), v(7.4, 0.15, -4), v(5.2, 0.15, -8), v(1, 0.15, -10.6)]);
     },
     dispose() {
@@ -178,6 +178,8 @@ async function build() {
     },
   };
 }
+/** How much of the room's own light falls on the desk while somebody is being set down on it, in the office and just after. */
+export const WELCOME = 2.6;
 export type Stage = Awaited<ReturnType<typeof build>>;
 
 /** One machine a show, on the desk in the office and again round the owner once they are small enough to walk on it. */

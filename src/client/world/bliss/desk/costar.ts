@@ -3,7 +3,7 @@ import { bearing, footprint, type Owner } from '../../concert/owner';
 import type { Performance, Touch } from '../performer';
 import { type Cue, cueAt, ramp, timeOfBeat } from '../score';
 import { haulFrom } from './drag';
-import { paperAt, topAt } from './ground';
+import { MARK, paperAt, topAt } from './ground';
 import { BIN, CAPS, capNamed, KEY_SINK, KEY_TOP, ROOF } from './place';
 import { gait, onMouse } from './ride';
 import { type Tale, was } from './tale';
@@ -28,11 +28,15 @@ const ELBOW = 1.25;
 
 const print = footprint();
 const [p, q] = [v(0, 0, 0), v(0, 0, 0)];
-/** The key it is on from beat `n`: the one next to theirs, where they can see it. It holds still while they do. */
+/** What it hops out for somebody who has not moved off the space bar, a key a beat. Their own bounces put in the spaces. */
+const GREETS = ['U', 'O', 'K', 'M', '8', '8', '8'].map(capNamed);
+/** The first beat it hops on. */
+const HOPS = 18;
+/** The key it is on from beat `n`: the one next to theirs, where they can see it. */
 export function keyOn(n: number, owner: Owner): number {
-  if (n < 18) return WAITS;
+  if (n < HOPS) return WAITS;
   const then = owner.trail.when(timeOfBeat(n) - 0.34, print);
-  if (!then) return WAITS;
+  if (!then || Math.hypot(then.at.x - MARK.x, then.at.z - MARK.z) < 1.6) return GREETS[Math.min(n - HOPS, GREETS.length - 1)];
   const toward = (Math.round(then.yaw / (Math.PI / 4)) * Math.PI) / 4 - 0.5;
   const [x, z] = [then.at.x - Math.sin(toward) * 2.5, then.at.z - Math.cos(toward) * 2.5];
   let best = WAITS;
@@ -51,6 +55,16 @@ export function tread({ t, undone }: Tale, cue: Cue, owner: Owner) {
   if (t > T.wakes || undone) return null;
   const n = Math.floor(cue.beat);
   return { key: keyOn(n, owner), down: pressed(cue.beat - n), age: cue.beat - n };
+}
+
+/** The letters it has hopped on by a moment, as `typed` counts them: a key it stays on is one letter. */
+export function hopped(until: number, owner: Owner): { time: number; key: number }[] {
+  const list: { time: number; key: number }[] = [];
+  for (let n = HOPS; timeOfBeat(n) < Math.min(until, T.wakes); n++) {
+    const key = keyOn(n, owner);
+    if (key !== list.at(-1)?.key) list.push({ time: timeOfBeat(n), key });
+  }
+  return list;
 }
 
 /** What it is copying of them, a beat behind: how high it is, and whether it throws its arms about. */

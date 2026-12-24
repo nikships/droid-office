@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import type { Owner } from '../../concert/owner';
 import { ramp } from '../score';
+import type { Solid } from '../../concert/venue';
+import { PERCH } from './costar';
 import { flatAt, SCREEN, SOLIDS } from './ground';
+import { LANDED } from './ride';
 import { was } from './tale';
 import { T } from './times';
 
@@ -15,13 +18,17 @@ const print = { yaw: 0 };
 /** Somewhere flat enough for three fins: all of it on the desk, the keyboard or the monitor. */
 function fits(x: number, z: number, y: number) {
   const roof = SCREEN.top - 0.5 < y;
-  if (roof) return Math.abs(x - SCREEN.x) < SCREEN.half![0] - 0.9 && Math.abs(z - SCREEN.z) < SCREEN.half![1] - 0.9;
+  // Up there it shares the front of the monitor with the two who are sitting on it, and the mouse has the back.
+  if (roof) return Math.abs(x - SCREEN.x) < SCREEN.half![0] - 0.9 && Math.abs(z - SCREEN.z) < SCREEN.half![1] - 0.9 && gap(LANDED, x, z) > 1.1 && Math.hypot(x - PERCH.at.x, z - PERCH.at.z) > 2.9;
   if (Math.abs(x) > 24 || Math.abs(z) > 10.4) return false;
-  return SOLIDS.every((solid) => {
-    const gap = solid.half ? Math.max(Math.abs(x - solid.x) - Math.max(...solid.half), Math.abs(z - solid.z) - Math.max(...solid.half)) : Math.hypot(x - solid.x, z - solid.z) - solid.radius!;
-    return gap > WIDE;
-  });
+  return SOLIDS.every((solid) => gap(solid, x, z) > WIDE);
 }
+/** Metres between a point and the side of something, whichever way that is turned. */
+const gap = ({ x: sx, z: sz, half, radius = 0, yaw }: Solid, x: number, z: number) => {
+  if (!half) return Math.hypot(x - sx, z - sz) - radius;
+  const [wide, deep] = yaw ? [Math.max(...half), Math.max(...half)] : half;
+  return Math.max(Math.abs(x - sx) - wide, Math.abs(z - sz) - deep);
+};
 
 /** Where the rocket comes down: two metres from wherever they are standing, on the side they are looking at if there is room. */
 export function padFor(owner: Owner, out: THREE.Vector3): THREE.Vector3 {
@@ -37,7 +44,7 @@ export function padFor(owner: Owner, out: THREE.Vector3): THREE.Vector3 {
       const [x, z] = [spot.x - Math.sin(a) * away, spot.z - Math.cos(a) * away];
       if (fits(x, z, y || 0)) return out.set(x, high ? y : Math.max(0, flatAt(x, z)), z);
     }
-  return out.set(clamp(spot.x + AWAY, -20, 20), 0, 9.6);
+  return high ? out.set(SCREEN.x + 4.9, y, SCREEN.z + 2) : out.set(clamp(spot.x + AWAY, -20, 20), 0, 9.6);
 }
 
 /** Metres above the pad, the speed there and how hard the engine burns. */

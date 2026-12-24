@@ -40,7 +40,7 @@ export const MUG = { x: -19, z: -4, scale: 3.4 } as const;
 export const LAMP = { x: 20, z: -7, scale: 2.6 } as const;
 export const NOTES = { x: 9.6, z: -7.2, scale: 3.4, yaw: -0.32 } as const;
 export const RUBBER = { x: -22.3, z: 3.2, scale: 3.4, yaw: 1.25 } as const;
-/** Where the mouse sleeps. */
-export const PEN = { x: 14.6, z: 2.4 } as const;
+/** Where the mouse sleeps, by its middle and by its heel. */
+export const PEN = { x: 14.6, z: 2.4, heel: 18 } as const;
 /** A waste-paper basket on the floor, off the left end of the desk. */
 export const BIN = { x: -35.5, z: 1.5, radius: 7.6, base: 5.6, floor: DESK.floor + 0.5, rim: DESK.floor + 12 } as const;

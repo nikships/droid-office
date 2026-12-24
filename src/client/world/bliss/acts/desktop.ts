@@ -9,12 +9,13 @@ import { costar, PERCH, taken, THROWN, tread } from '../desk/costar';
 import { boxed, haulFrom, told } from '../desk/drag';
 import { BED, flatAt, MARK, paperAt, SOLIDS } from '../desk/ground';
 import { BIN, BOARD, capAt, CAPS, KEY_SINK, KEY_TOP, LAMP, MONITOR, SPACE, toOffice } from '../desk/place';
-import { gait, onMouse, RIDEABLE, ridden, rider, swept } from '../desk/ride';
+import { ASLEEP, bucked, gait, LANDED, onMouse, RIDEABLE, ridden, rider, swept } from '../desk/ride';
+import { buildPane, type Held, paneAt, SENT } from '../desk/pane';
 import { openRoom } from '../desk/room';
-import { openStage } from '../desk/stage';
+import { openStage, WELCOME } from '../desk/stage';
 import { nightAt, type Tale, tale, was } from '../desk/tale';
 import { T } from '../desk/times';
-import { presses, sunk, typed } from '../desk/typing';
+import { friendly, presses, sunk, typed } from '../desk/typing';
 import { BLOWS, flight, nearness, padFor, ripple } from '../desk/visit';
 import { buildBasket } from '../ex/basket';
 import { buildKey } from '../ex/keys';
@@ -31,8 +32,9 @@ const { clamp } = THREE.MathUtils;
 const toDesk = toOffice.clone().invert();
 /** What a key of the top row is worth: the further along, the higher it throws. The last few reach the top of the monitor. */
 const THROWS = CAPS.filter(({ row }) => row === 0).map((_, i) => 8 + i * 1.15);
-/** The space bar throws a little harder each time it is landed on without a rest. */
-const BOUNCES = [11.5, 14, 16.5] as const;
+/** What a jump off the space bar is worth against one off the desk, more each time it is made without a rest. */
+const BOUNCES = [1.8, 2.2, 2.6] as const;
+const DIVE = 11.5;
 const HEART = { at: v(0, 24, -9), size: 11 } as const;
 /** How big the box is round two of them, against the one that was drawn round the owner alone. */
 const BOTH = 1.55;
@@ -49,6 +51,7 @@ export const desktop: MakeAct = async (kit) => {
   const smoke = buildSmoke(night, { pad: v(0, 0, 0), heart: HEART.at, size: HEART.size, facing: v(0, -0.45, 1).normalize() });
   const basket = buildBasket();
   const grab = buildGrab(kit);
+  const pane = buildPane();
   const keys = [buildKey('Ctrl', 19), buildKey('Z', 13)];
   const scene = new THREE.Scene();
 
@@ -64,7 +67,7 @@ export const desktop: MakeAct = async (kit) => {
   const bulb = new THREE.PointLight('#ffce8a', 0, 60, 1.3);
   bulb.position.set(LAMP.x - 2.25 * LAMP.scale, 5.2 * LAMP.scale, LAMP.z + 1.1 * LAMP.scale);
   const screen = new THREE.PointLight('#7db8ff', 0, 40, 1.2);
-  screen.position.set(MONITOR.x, 6.4, MONITOR.z + 3.4);
+  screen.position.set(MONITOR.x, 6.4, MONITOR.z + 7.5);
   const jetLight = new THREE.PointLight('#ffd9b0', 0, 70, 1.5);
   const depths = new THREE.PointLight('#8fb8ff', 0, 30, 1.2);
   depths.position.set(BIN.x + 3, BIN.rim - 1, BIN.z + 3);
@@ -83,14 +86,17 @@ export const desktop: MakeAct = async (kit) => {
     group.rotation.set(0.05 - 0.09 * i, 0, 0.06 - 0.1 * i);
     scene.add(group);
   }
-  scene.add(room.group, night.dome, roof.group, pad, plume, basket.group, grab.group, hung.group, sun, sun.target, sky, bulb, screen, jetLight, depths);
+  scene.add(room.group, night.dome, roof.group, pad, plume, basket.group, grab.group, hung.group, pane.group, sun, sun.target, sky, bulb, screen, jetLight, depths);
   const grade = look({ film: 0, bloom: 0.36, grain: 0.012, vignette: 0.16, saturation: 1.12 });
 
   const [spot, away, eye] = [v(0, 0, 0), v(0, 0, 0), v(0, 0, 0)];
   const print = footprint();
+  const held: Held = { at: v(0, 0, 0), yaw: 0, half: new THREE.Vector2() };
   const downs = new Float32Array(CAPS.length);
   const lights = new Float32Array(CAPS.length);
   const landing = v(0, 0, 0);
+  /** Whoever dances opposite them at the end. */
+  const partner = v(MARK.x, MARK.y + 1, MARK.z - 2.5);
 
   /** How far down every key is and how brightly it is lit, by whoever is on it. */
   function keyboard(cue: Cue, owner: Owner, story: Tale) {
@@ -103,12 +109,11 @@ export const desktop: MakeAct = async (kit) => {
     for (const press of presses(owner, story)) put(press.key, sunk(press), press.up < 0 ? 1.15 : 1.15 * Math.exp(-1.5 * press.up));
     const his = tread(story, cue, owner);
     if (his) put(his.key, his.down, 1.2 * Math.exp(-2.2 * his.age));
-    if (story.t < T.wakes)
-      for (const { at, present } of owner.friends)
-        if (present > 0.6 && at.y < KEY_TOP + 0.12) {
-          const key = capAt(at.x, at.z);
-          if (key >= 0) put(key, 0.75, 0.8);
-        }
+    for (const deed of owner.deeds.log) {
+      if (deed.kind !== 'friend') continue;
+      const age = story.age(deed);
+      if (age >= 0 && age < 1.5) put(friendly(deed.what), sunk({ key: 0, down: age, up: age - 0.22, force: 1 }), 0.8 * Math.exp(-2 * age));
+    }
     // The mouse gallops straight across them, and the rocket shakes the lot.
     if (story.t > T.rides && story.t < T.leaps) {
       const now = gait(story.t, cue.soft);
@@ -126,7 +131,10 @@ export const desktop: MakeAct = async (kit) => {
   const fence = { x: BIN.x, z: BIN.z, radius: BED.reach };
   const thrown: Solid[] = THROWN.map(({ at, half }) => ({ x: at.x, z: at.z, half, top: at.y }));
   const standing: Solid = { x: 0, z: 0, radius: 0, top: 6.6 };
-  const outside = [...SOLIDS, standing];
+  /** The mouse is in nobody's way while it sleeps, nor while it runs, since it takes them with it. */
+  const abed = [...SOLIDS, ASLEEP];
+  const parked = [...SOLIDS, LANDED];
+  const visited = [...parked, standing];
   const onDesk = (x: number, z: number) => {
     const ground = flatAt(x, z);
     const key = ground === KEY_TOP ? capAt(x, z) : -1;
@@ -156,7 +164,8 @@ export const desktop: MakeAct = async (kit) => {
     // The same spot on the same desk, seen by somebody it has become a landscape to.
     arrive: (_, owner) => ({ at: owner.at.clone().applyMatrix4(toDesk), yaw: owner.yaw, from: { at: owner.at.clone(), yaw: owner.yaw } }),
     focus({ time }, out) {
-      if (time > T.binned && time < T.home) return out.copy(THROWN[0].at);
+      if (time >= T.home) return out.copy(partner);
+      if (time > T.binned) return out.copy(THROWN[0].at);
       if (time > T.touch - 1 && time < T.draws) return out.set(ROOFTOP.x, ROOFTOP.y, ROOFTOP.z);
       return out.set(MONITOR.x, 5, MONITOR.z);
     },
@@ -166,6 +175,12 @@ export const desktop: MakeAct = async (kit) => {
       keyboard(cue, owner, story);
       venue.ground = deep ? paperAt : onDesk;
       venue.bounds = deep && !story.undoing ? fence : undefined;
+      const { at } = owner;
+      venue.jump = 1;
+      if (!deep && at.y < KEY_TOP + 0.1 && capAt(at.x, at.z) === SPACE) {
+        const again = owner.deeds.log.filter(({ kind, time, at: from }) => kind === 'jump' && cue.time - time < 4 && capAt(from.x, from.z) === SPACE).length;
+        venue.jump = BOUNCES[Math.min(again, 2)];
+      }
       if (deep) for (const [i, key] of thrown.entries()) key.top = THROWN[i].at.y - 0.3 * struck(i, story.t);
       const { height } = flight(story.t);
       const landed = !story.undone && story.t > T.touch - 0.4 && height < 3;
@@ -173,7 +188,7 @@ export const desktop: MakeAct = async (kit) => {
         padFor(owner, landing);
         Object.assign(standing, { x: landing.x, z: landing.z, radius: 1.25 * ramp(story.t, T.touch - 0.4, T.touch), top: landing.y + 6.6 });
       }
-      venue.solids = deep ? thrown : landed ? outside : SOLIDS;
+      venue.solids = deep ? thrown : landed ? visited : story.undone || story.t < T.wakes ? abed : story.t > T.roof + 0.25 ? parked : SOLIDS;
       return venue;
     },
     play(cue, owner) {
@@ -184,6 +199,10 @@ export const desktop: MakeAct = async (kit) => {
         if (once(owner, 'undo', time)) host.sound('whoosh', 1);
         body.hold(was(owner, story.t, spot));
         return;
+      }
+      if (time >= SENT.off && once(owner, 'sent', time)) {
+        host.sound('pop', 1);
+        host.sound('whoosh', 1);
       }
       if (story.undone && once(owner, 'home', time)) {
         host.sound('chime', 1);
@@ -211,6 +230,15 @@ export const desktop: MakeAct = async (kit) => {
       if (time > T.draws && time < T.drags && once(owner, 'boxed', time)) host.sound('click', 0.8);
 
       const mounted = rider(owner, story);
+      if (mounted && time >= T.roof) {
+        // It stops dead, and they do not.
+        deeds.note('dismount', time, at);
+        bucked(at, away);
+        body.launch(away.x, away.y, away.z);
+        body.shake(0.5);
+        host.sound('launch', 0.7);
+        return;
+      }
       if (mounted) {
         body.hold(ridden(mounted.at, mounted.time, time, cue.soft, spot));
         return;
@@ -252,15 +280,27 @@ export const desktop: MakeAct = async (kit) => {
           const up = THROWS[key];
           body.launch(run.x * 0.6 + (MONITOR.x - at.x) * 0.12, up, up > 17 ? -3.1 : run.z * 0.4);
           host.sound('launch', up / 22);
-        } else if (key === SPACE && fresh) {
-          const again = deeds.log.filter(({ kind, time: when }) => kind === 'sprung' && time - when < 4).length;
-          // The first time it is the dive that lands, and all of it goes straight back up.
-          const kept = time < T.lands + 0.5 ? 0 : 0.7;
-          body.launch(run.x * kept, BOUNCES[Math.min(again, 2)], run.z * kept);
-          deeds.note('sprung', time, at);
-          host.sound('bounce', 1);
         }
-      } else if (key < 0 && on >= 0) deeds.note('lift', time, at);
+      } else if (key < 0 && on >= 0) {
+        deeds.note('lift', time, at);
+        const jump = deeds.last('jump');
+        if (on === SPACE && jump && time - jump.time < 0.1) host.sound('bounce', 1);
+      }
+      if (key === SPACE) {
+        // The dive goes straight back up. After that it gives less every time, until it is asked: a jump they are holding goes first.
+        const dives = time < T.lands + 0.1 && once(owner, 'dived', time);
+        const up = dives ? DIVE : landed && time - landed.time > 0.02 && time - landed.time < 0.08 ? 0.7 * landed.strength : 0;
+        if (up > 2) {
+          const { x, z } = owner.velocity;
+          body.launch(dives ? 0 : x * 0.7, up, dives ? 0 : z * 0.7);
+          host.sound('bounce', Math.min(1, up / 8));
+        }
+      }
+      for (const [i, friend] of owner.friends.entries()) {
+        const under = friend.present > 0.6 && Math.abs(friend.at.y - KEY_TOP) < 0.12 ? capAt(friend.at.x, friend.at.z) : -1;
+        const trod = deeds.log.findLast(({ kind, what }) => (kind === 'friend' || kind === 'friendless') && what?.startsWith(`${i}:`));
+        if (under >= 0 ? !(trod?.kind === 'friend' && friendly(trod.what) === under) : trod?.kind === 'friend') deeds.note(under >= 0 ? 'friend' : 'friendless', time, friend.at, undefined, 0.5, `${i}:${under}`);
+      }
     },
     press(cue, owner) {
       const { time } = cue;
@@ -307,6 +347,15 @@ export const desktop: MakeAct = async (kit) => {
       }
       return null;
     },
+    gate({ time }, owner, _, gate) {
+      paneAt(time, owner, held);
+      gate.at.copy(held.at);
+      gate.half.copy(held.half);
+      gate.normal.set(Math.sin(held.yaw), 0, Math.cos(held.yaw));
+      gate.glow.set('#bfe0ff').multiplyScalar(0.8);
+      gate.width = 0.05;
+      if (time < SENT.off) gate.half.setScalar(0);
+    },
     update(cue, owner) {
       const { soft } = cue;
       const story = tale(cue, owner);
@@ -315,6 +364,7 @@ export const desktop: MakeAct = async (kit) => {
       scene.add(performer.group, ex.group, stage.group);
       stage.group.position.set(0, 0, 0);
       stage.group.scale.setScalar(1);
+      stage.group.visible = true;
       stage.mouse.glow.visible = true;
       const dark = nightAt(story);
       const day = 1 - dark;
@@ -335,13 +385,15 @@ export const desktop: MakeAct = async (kit) => {
       night.uniforms.uSkyGain.value = 1.4 + 0.25 * told0.mid;
       night.uniforms.uFlash.value.setRGB(0.1, 0.12, 0.2).multiplyScalar(flash * 0.4);
       sun.color.setRGB(mix(0.5, 1, day), mix(0.68, 0.93, day), mix(1, 0.8, day));
-      sun.intensity = mix(0.85, 2.5, day);
-      sky.intensity = mix(0.3, 1.1, day);
-      bulb.intensity = 95 * lamp * mix(1, 0.7, day);
-      screen.intensity = mix(16, 95 + 26 * told0.kick, dark);
+      // They arrive in the light of the office, and the sun comes up on them as they leave the space bar.
+      const risen = undone ? 1 : ramp(t, T.lands, T.lands + 0.55);
+      sun.intensity = mix(0.85, mix(ARRIVING.sun, 2.5, risen), day);
+      sky.intensity = mix(0.3, mix(ARRIVING.sky, 1.1, risen), day);
+      bulb.intensity = 95 * lamp * mix(1, 0.7, day) * risen;
+      screen.intensity = mix(16 * risen, 70 + 20 * told0.kick, dark);
       scene.environment = room.mirrors[dark > 0.5 ? 1 : 0];
-      scene.environmentIntensity = mix(1.1, 0.8, day);
-      stage.reflect(room.mirrors[dark > 0.5 ? 1 : 0], mix(1.5, 1, day));
+      scene.environmentIntensity = mix(1.1, mix(ARRIVING.air, 0.8, risen), day);
+      stage.reflect(room.mirrors[dark > 0.5 ? 1 : 0], mix(1.5, mix(WELCOME, 1, risen), day));
       depths.intensity = 0;
       grade.bloom = mix(0.3, 0.5, dark);
       grade.hands.setRGB(mix(0.34, 1, day), mix(0.46, 1, day), mix(0.8, 1, day)).lerp(WARM, Math.min(1, flash * 0.8));
@@ -360,12 +412,14 @@ export const desktop: MakeAct = async (kit) => {
         const asleep = 0.1 + 0.22 * told0.kick;
         return [downs[i] + 0.8 * hit(x, z), Math.max(lights[i], beat, ring, dark * asleep, 0.9 * Math.abs(hit(x, z)))];
       });
-      stage.monitor.show(typed(owner, story).line.slice(-9), told0.beat);
+      stage.monitor.show(typed(owner, story).line.trimStart().slice(-9), told0.beat, time >= SENT.off);
+      pane.show(time, owner);
 
       // The mouse, and its tail in somebody's hands.
       const [tail0, tail1] = [v(0, 0, 0), v(0, 0, 0)];
       const him = costar(cue, owner, story, { near: tail0, far: tail1 });
       const { group } = performer;
+      if (undone) partner.copy(him.at).y += 1.1;
       group.position.copy(him.at);
       group.rotation.copy(him.turn);
       group.scale.setScalar(1);
@@ -493,6 +547,8 @@ export const desktop: MakeAct = async (kit) => {
     },
   };
 };
+/** What the sun, the sky and the room give in the frame that has to look like the office. */
+const ARRIVING = { sun: 0.12, sky: 0.2, air: 0.6 } as const;
 const ROOFTOP = v(PERCH.at.x, PERCH.at.y + 1, PERCH.at.z);
 const WARM = new THREE.Color(1.5, 1.1, 0.75);
 const NIGHT = new THREE.Color('#24469c');
