@@ -15,8 +15,8 @@ export type HandsOn = {
     at: THREE.Vector3 /** Turned from where the owner looks. */;
     yaw: number;
     roll: number;
-    apart: number /** A rope for each hand, not a rail across. */;
-    upright?: boolean /** A click moves the thing, and the hands with it. */;
+    apart: number /** A rope for each hand, not a rail across, and the way up it when it leans. */;
+    upright?: boolean | THREE.Vector3 /** A click moves the thing, and the hands with it. */;
     works?: boolean;
   } | null;
   /** What a click just did, and with which hand. */
@@ -45,6 +45,9 @@ const FIRM: ReadonlySet<Grip> = new Set(['hang', 'hold', 'steer', 'push']);
 /** How much of looking up and down the hands stay out of, when the place doesn't say where the thing is. */
 const LEVEL: Record<(typeof GRIPS)[number], number> = { free: 0, fly: 0.12, fall: 0.2, hang: 0.85, hold: 0.55, steer: 0.55, push: 0.35 };
 const HANDS_LENS = 55;
+/** From the middle of what a fist is closed round to its wrist, and half the height of a fist. */
+const CLOSED = new THREE.Vector3(0, 0.031, 0.047);
+const FIST = 0.047;
 /** Past an arm's length a hand lets go. */
 const ARM = 0.72;
 
@@ -137,7 +140,7 @@ export class HandGrips {
   private beat = 0;
   /** How much of them is in the air, on nothing. */
   private airy = 0;
-  private near = { at: new THREE.Vector3(), yaw: 0, roll: 0, apart: 0.36, upright: false, known: 0 };
+  private near = { at: new THREE.Vector3(), yaw: 0, roll: 0, apart: 0.36, upright: false, up: new THREE.Vector3(0, 1, 0), known: 0 };
   private showing = false;
 
   /** Whether any of it shows, so an office with no show in it pays nothing. */
@@ -178,7 +181,8 @@ export class HandGrips {
     if (on?.handle) {
       const { at, yaw, roll, apart, upright = false } = on.handle;
       this.near.at.copy(at);
-      Object.assign(this.near, { yaw, roll, apart, upright, known: near(this.near.known, 1, 14) });
+      Object.assign(this.near, { yaw, roll, apart, upright: !!upright, known: near(this.near.known, 1, 14) });
+      this.near.up.copy(upright instanceof THREE.Vector3 ? upright : Y);
     } else if (on && FIRM.has(on.grip)) this.near.known = near(this.near.known, 0, 9);
     this.strain = near(this.strain, walking(on), 5);
     this.haste = near(this.haste, still ? 0 : smoothstep(Math.hypot(speed?.x ?? 0, speed?.z ?? 0), 5.5, 7.5), 5);
@@ -348,20 +352,30 @@ export class HandGrips {
     pose.at.applyQuaternion(level);
     pose.turn.premultiply(level);
     if (known < 1e-3) return;
-    const { at, apart } = this.near;
+    const { at, apart, up } = this.near;
+    const upright = grip === 'hold' && this.near.upright;
     const seen = Math.tan(degToRad(HANDS_LENS / 2)) / Math.tan(degToRad(lens / 2));
     heading.setFromAxisAngle(Y, yaw);
     if (grip === 'steer') real.set(real.x, real.y + 0.235, 0).multiplyScalar(apart / 0.37);
     else real.set((side * apart) / 2, 0, 0);
+    if (upright && apart < 0.15) real.set(0, 0, 0);
+    real.applyQuaternion(heading);
+    aimed.premultiply(heading);
+    if (upright) {
+      // Round the rope itself, whichever way it leans, with the thumbs up.
+      along.copy(X).applyQuaternion(aimed);
+      aimed.premultiply(level.setFromUnitVectors(along, palm.copy(up).multiplyScalar(-side)));
+      if (apart < 0.15) real.addScaledVector(up, side * FIST);
+    }
     // The wrist sits this far back from what the palm is on.
-    if (grip === 'push') real.z += 0.05;
-    else real.add(palm.set(0, 0.02, 0.055).applyQuaternion(aimed));
+    if (grip === 'push') real.add(palm.set(0, 0, 0.05).applyQuaternion(heading));
+    else real.add(palm.copy(CLOSED).applyQuaternion(aimed));
     level.setFromAxisAngle(X, -pitch);
-    real.applyQuaternion(heading).add(at).applyQuaternion(level);
+    real.add(at).applyQuaternion(level);
     real.x *= seen;
     real.y *= seen;
     pose.at.lerp(real, known);
-    pose.turn.slerp(aimed.premultiply(heading).premultiply(level), known);
+    pose.turn.slerp(aimed.premultiply(level), known);
   }
 
   /** Loose cloth and loose fingers in the wind. */
@@ -425,4 +439,5 @@ export class HandGrips {
 const walking = (on: HandsOn | null) => (on ? clamp(Math.hypot(on.speed.x, on.speed.z) / 3, 0, 1) : 0);
 const real = new THREE.Vector3();
 const palm = new THREE.Vector3();
+const along = new THREE.Vector3();
 const aimed = new THREE.Quaternion();

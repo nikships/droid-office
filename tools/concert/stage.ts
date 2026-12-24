@@ -244,7 +244,7 @@ window.stage = { ready: false, duration: 0, bot: () => undefined, seek: () => un
           seek(from, 0);
           let place = show.here;
           body.eye(was);
-          let { rescues } = body;
+          let { rescues, cuts } = body;
           let blocked = 0;
           for (let n = 0; clock.currentTime < to - 1e-3; n++) {
             play(Math.min(to, clock.currentTime + STEP));
@@ -253,6 +253,8 @@ window.stage = { ready: false, duration: 0, bot: () => undefined, seek: () => un
             if (![...eye.toArray(), ...body.velocity.toArray(), body.yaw].every(Number.isFinite)) say(`${act.id}: the owner is nowhere`);
             if (body.rescues > rescues) say(`${act.id}: fell out of the world near ${owner.at.toArray().map((v) => v.toFixed(1))}`);
             rescues = body.rescues;
+            if (n > 0 && body.cuts > cuts) say(`${act.id}: cut ${eye.distanceTo(was).toFixed()} m away onto its ride`);
+            cuts = body.cuts;
             // A seek puts them down by a ride, and the first frame puts them on it.
             if (n > 0 && show.here === place && eye.distanceTo(was) > body.velocity.length() * STEP * 1.6 + 0.12 * body.size) say(`${act.id}: the view jumped ${eye.distanceTo(was).toFixed(2)} m in a frame`);
             if (body.velocity.length() > 90 * body.size) say(`${act.id}: moving at ${body.velocity.length().toFixed()} m/s, ${body.velocity.toArray().map((v) => v.toFixed())}, to ${owner.at.toArray().map((v) => v.toFixed(2))}`);

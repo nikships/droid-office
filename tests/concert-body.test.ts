@@ -309,6 +309,41 @@ test('nobody can walk off an edge they were not meant to, and whoever falls out 
   assert.ok(Math.hypot(body.pos.x, body.pos.z) < 5.5 && body.pos.y >= 0, `lost at ${body.pos.toArray()}`);
 });
 
+test('a launch is felt in the frame after the place asks for it, once, and comes down where it was sent', () => {
+  for (const size of SIZES)
+    for (const soft of [false, true])
+      for (const [x, y, high] of [
+        [12, 0, 4],
+        [-5, 3, 1.5],
+        [8, -6, 2],
+      ]) {
+        const to = new THREE.Vector3(x, y, -9).multiplyScalar(size);
+        // Whatever is under them until they are nearly there, they land on the thing itself.
+        const place: Venue = { size, ground: (px, pz) => (Math.hypot(px - to.x, pz - to.z) < 1.2 * size ? to.y : -30 * size), edge: 'fall' };
+        const body = new Body(soft);
+        body.place(new THREE.Vector3(), 0, size);
+        body.lob(to, high * size);
+        const [launches, landings]: [number[], THREE.Vector3[]] = [[], []];
+        live(body, place, 3, go(), () => {
+          for (const { kind, strength } of body.cues) {
+            if (kind === 'launch') launches.push(strength);
+            if (kind === 'land') landings.push(body.pos.clone());
+          }
+        });
+        assert.equal(launches.length, 1, `${launches.length} launches at size ${size}`);
+        assert.ok(launches[0] > 5, `${launches[0]}`);
+        assert.ok(
+          landings.length === 1 && landings[0].distanceTo(to) < 0.3 * size,
+          `size ${size}, soft ${soft}: ${landings.map((at) =>
+            at
+              .divideScalar(size)
+              .toArray()
+              .map((v) => v.toFixed(2)),
+          )} for ${x}, ${y}, -9`,
+        );
+      }
+});
+
 test('a ride carries the body, and letting go keeps its speed', () => {
   const body = new Body();
   body.place(new THREE.Vector3());
@@ -351,6 +386,7 @@ test('a ride takes hold of somebody a little way off without a jump, also in the
   cut.step(DT, go(), FLOOR);
   assert.ok(cut.pos.z < -299, 'far away is a cut, and nobody flies there');
   assert.ok(cut.velocity.length() < 1e-6, 'and the way there is not a speed');
+  assert.equal(cut.cuts, 1, 'and it can be told');
   live(cut, FLOOR, 1, go());
   assert.ok(cut.pos.z > -301, `let go at once they stay there, not at ${cut.pos.z}`);
 });

@@ -28,6 +28,8 @@ const START = 13;
 const STOP = 15;
 /** What steering in the air can add to their speed in a second, in owner sizes a second. */
 const STEER = 26;
+/** Share of its sideways speed the air takes from a thrown body in a second. */
+const AIR = 0.3;
 /** Seconds a jump can be asked for too soon, before the feet are down, and too late, after they ran off an edge. */
 const EARLY = 0.13;
 const LATE = 0.1;
@@ -74,9 +76,10 @@ export class Body {
   running = false;
   /**
    * What the owner's hands ask for, also while something carries the body: a ride decides for itself what to make of it.
-   * `way` is where the legs would go in the place's own axes, at most 1 long.
+   * `way` is where the legs would go in the place's own axes, at most 1 long. `hop` is the jump key going down, and not
+   * still being held from before.
    */
-  readonly wish = { ahead: 0, right: 0, run: false, jump: false, way: new THREE.Vector3() };
+  readonly wish = { ahead: 0, right: 0, run: false, jump: false, hop: false, way: new THREE.Vector3() };
   /** Seconds since the feet left the ground. */
   air = 0;
   size = 1;
@@ -86,10 +89,14 @@ export class Body {
   stride = 0;
   /** Cleared at the start of every step. */
   readonly cues: BodyCue[] = [];
+  /** Thrown by the place since the last step, which is when it is felt and heard. */
+  private thrown: BodyCue | null = null;
   /** Where it last stood on something. */
   readonly safe = new THREE.Vector3();
   /** Times it had to be put back after falling out of the world. A place that ever does this is broken. */
   rescues = 0;
+  /** Times a ride started too far away to take hold of them, and they were simply put on it. */
+  cuts = 0;
   /** How far moving ground and rides have carried it since it was put down. */
   readonly carried = new THREE.Vector3();
   /** What it stands on, when that is a solid. */
@@ -137,6 +144,8 @@ export class Body {
   /** In a new place since the last step. */
   private fresh = false;
   private grip = 0;
+  /** Share of the office's gravity that pulls them down on foot here. */
+  private weight = 1;
   private held = false;
   private under = Number.NaN;
   private lift = 0;
@@ -177,6 +186,7 @@ export class Body {
     this.facing = yaw;
     this.under = Number.NaN;
     this.held = false;
+    this.thrown = null;
     this.caught = Infinity;
     this.grounded = true;
     this.legs.set(0, 0, 0);
@@ -218,7 +228,27 @@ export class Body {
     this.kicks = 0;
     this.held = false;
     this.under = Number.NaN;
-    this.cues.push({ kind: 'launch', strength: Math.hypot(x, y, z) / this.size });
+    this.thrown = { kind: 'launch', strength: Math.hypot(x, y, z) / this.size };
+  }
+
+  /**
+   * Throws the body so that it comes down at `to`, rising `high` metres above the higher of the two ends on the way. For
+   * places on foot. Whoever steers on the way lands somewhere else.
+   */
+  lob(to: THREE.Vector3, high = 2 * this.size) {
+    const { pos } = this;
+    const pull = GRAVITY * this.weight * this.size;
+    const top = Math.max(pos.y, to.y) + high * (this.soft ? 0.5 : 1);
+    const up = Math.sqrt(2 * pull * (top - pos.y));
+    const time = up / pull + Math.sqrt((2 * (top - to.y)) / pull);
+    // What the air takes off them by the time they are down.
+    const share = AIR / (1 - Math.exp(-AIR * time));
+    const [x, z] = [(to.x - pos.x) * share, (to.z - pos.z) * share];
+    this.launch(0, 0, 0);
+    this.push.set(x, 0, z);
+    this.glide.set(x, up, z);
+    this.rise = up;
+    this.thrown = { kind: 'launch', strength: Math.hypot(x, up, z) / this.size };
   }
 
   /** Shoves without lifting the feet: a shockwave, a shoulder. */
@@ -247,6 +277,8 @@ export class Body {
     this.yaw = input.yaw;
     this.pitch = input.pitch;
     if (dt <= 0) return;
+    if (this.thrown) this.cues.push(this.thrown);
+    this.thrown = null;
     this.clock += dt;
     const mode = venue.mode ?? 'walk';
     if (mode !== this.mode && this.mode === 'walk') {
@@ -256,6 +288,7 @@ export class Body {
     }
     this.mode = mode;
     this.asked = input.jump && !this.pressing ? 0 : this.asked + dt;
+    this.wish.hop = input.jump && !this.pressing;
     this.pressing = input.jump;
     this.wall.ago += dt;
     const size = venue.size ?? 1;
@@ -331,6 +364,7 @@ export class Body {
       if (!this.held || this.caught === Infinity) {
         this.short.subVectors(this.pos, this.holding);
         if (this.short.length() > REACH * this.size) {
+          this.cuts++;
           // How far a cut takes them is not a speed.
           this.carried.add(this.pos).sub(this.holding);
           this.before.copy(this.holding);
@@ -394,6 +428,7 @@ export class Body {
   private walk(dt: number, input: Input, venue: Venue) {
     const { size } = this;
     const gravity = GRAVITY * (venue.gravity ?? 1) * size;
+    this.weight = venue.gravity ?? 1;
     const top = (input.run ? RUN : WALK) * (venue.pace ?? 1) * size;
     const slick = clamp((this.on ? (this.on.slick ?? venue.slick) : venue.slick) ?? 0, 0, 1);
 
@@ -492,7 +527,7 @@ export class Body {
   private steer(dt: number, top: number) {
     const { push, left } = this;
     const { way } = this.wish;
-    push.sub(left).multiplyScalar(Math.exp(-dt * (this.leapt && !this.moving ? 2.2 : 0.3)));
+    push.sub(left).multiplyScalar(Math.exp(-dt * (this.leapt && !this.moving ? 2.2 : AIR)));
     if (this.moving) {
       const share = way.length();
       const [nx, nz] = [way.x / share, way.z / share];

@@ -72,7 +72,21 @@ What a place can do with it:
 - Give `fly` and `fall` both `bounds` or `keep`, and `between`.
 - Never drop somebody onto nothing. Whoever walks out of the set meets a soft fence, scenery with a reason, or a way back that is fun.
 
+`body.launch(x, y, z)` throws them at a speed. **`body.lob(to, high)` throws them so that they come down at a point**, `high` metres over the higher end on the way, at any size, gravity and in reduced motion: use it on foot instead of working out a speed. Either one is heard, noted as the deed `launch` and cheered by the friends in the same frame, so don't play the `launch` sound yourself.
+
 `body.cues` and the deeds of the same names say what it did this frame: `step`, `jump`, `land`, `launch`, `bounce`, `bump`. Their sounds play by themselves.
+
+### Rides
+
+`rides.ts` has the things people expect to be able to jump on. `--show yard --act rides` has one of each, and its few lines in `tools/concert/yard.ts` are the example to copy. Where somebody is on one follows from the deed of getting on and the clock, so `update`, `grip` and `prompt` may ask as well as `play`, and a seek shows the same thing.
+
+- **A line**: `new Line(points, closed)` runs smoothly through some points. `at(metres, out)`, `way(metres, out)` and `nearest(point)` say where it is, and `curve` is the same line for a `TubeGeometry`.
+- **A rail to grind and a wire to zip along**: a `Rail` is `{ line, kind, how: 'grind' | 'zip', speed, way, reach }`. `ride(rail, cue, owner)` in `play` does all of it: whoever jumps onto it or up at it is taken along, comes to `speed` whatever they arrived with, hops off with Space, and keeps the speed at the end. It returns `'on'`, `'riding'` or `'off'` for the sound and the sparks. `riding(rail, owner, time)` says how far along they are, and `holding(rail, owner, cue)` is the `grip`. The hands on a zip are 0.56 of their sizes in front of the owner and level with the wire, so draw the bar at `holding(…).at`.
+- **A rope to swing on**: a `Rope` is `{ top, length, kind, reach }`, with `swing` in `play`, `swinging` for drawing it (`hands`, and `up` along the rope) and `clinging` for `grip`. W pulls, once each way at the bottom of the swing, and Space lets go with a little more speed than they had.
+- **A pad**: `{ at, radius, to, high, kind }` and `pad(…)` in `play` throws whoever stands on it to `to`, on the next kick, or at once while the drums are out. `sprung` is how far to draw it out.
+- **A slide**: `trough(line, wide, deep, beside)` is a `ground` for the venue. With `slick: 1` it takes people down by itself and its sides turn them round the bends. Bends want to be wide and `deep` about half of `wide`, or they fly out. Where a slide passes over itself, give each turn a trough of its own.
+
+Give every ride a `kind` of its own: it is the name of its deeds, with `-off` for getting off and `-pull` on a rope. Nobody is taken by a ride while their feet are on the ground, so put a rail where a jump reaches it.
 
 ### Hands
 
@@ -87,12 +101,12 @@ Arms have elbows, and no pose covers more than about 12% of the picture, at 16:1
 | Grip | For |
 | --- | --- |
 | `hang` | Both hands on something overhead: a bar, a rope, a glider. |
-| `hold` | A rail, a lap bar, reins, the edge of a basket. With `upright`, the two ropes of a swing. |
+| `hold` | A rail, a lap bar, reins, the edge of a basket. With `upright`, the two ropes of a swing, or a single one. |
 | `steer` | A wheel or handlebars. |
 | `push` | Flat hands on something heavy. |
 | `fly`, `fall`, `free` | What the body does by itself. Ask for one only to overrule it. |
 
-Return the name alone and the hands go to a good place in front of the eyes, which is enough when the thing is out of sight. **When the thing can be seen, return a `Handle`**, `{ grip, at, yaw, apart, roll, upright, works }`, and they are on it: `at` is midway between the hands (the hub of a wheel) in the place's own metres, `yaw` the way somebody faces who has hold of it, `apart` the gap between the hands in the owner's sizes, `roll` how far a wheel is turned, `upright` that there is a rope or a post for each hand instead of one rail, `works` that a click moves the thing itself (a stamp, a lever), so the hands go down with it and do not reach out. They stay there while the owner looks around, and let go past 0.7 of the owner's sizes from the eyes, so put the thing within reach: a bar 0.6 above the eyes and 0.4 ahead, a rail 0.35 below them and 0.45 ahead. Return null, or stop returning it, and they come away by themselves. Every change is blended.
+Return the name alone and the hands go to a good place in front of the eyes, which is enough when the thing is out of sight. **When the thing can be seen, return a `Handle`**, `{ grip, at, yaw, apart, roll, upright, works }`, and they are on it: `at` is midway between the hands (the hub of a wheel) in the place's own metres, `yaw` the way somebody faces who has hold of it, `apart` the gap between the hands in the owner's sizes, `roll` how far a wheel is turned, `upright` that there is a rope or a post for each hand instead of one rail (the way up it, as a vector, when it leans, and with `apart` 0 both hands are on the same one), `works` that a click moves the thing itself (a stamp, a lever), so the hands go down with it and do not reach out. They stay there while the owner looks around, and let go past 0.7 of the owner's sizes from the eyes, so put the thing within reach: a bar 0.32 above the eyes and 0.56 ahead, where they can see their hands on it, a rail 0.35 below them and 0.45 ahead. Return null, or stop returning it, and they come away by themselves. Every change is blended.
 
 `look.hands` is the light on them, from the side of `focus`. Set it to what the place is lit with, or they look pasted on.
 
@@ -173,7 +187,7 @@ Places set in it go through `concert/office/`: `set.ts` borrows the room and its
 - `check` sets thirteen kinds of owner loose, from one who stands still to six who run about at random, and fails when anyone falls out, is teleported, moves absurdly or makes the place throw an error. Run it over every second of a place and the seams either side.
 - `bench` for frame time, draw calls and triangles.
 - `play` prints a URL to walk through it yourself.
-- `--show yard` is a place no show has: plain ground with one of everything the engine offers, to try it out and to copy from (`tools/concert/yard.ts`). Its acts are `yard`, `tiny` and `giant` (the same at 0.02 and 50 times the size) and `crush`, the middle of a crowd.
+- `--show yard` is a place no show has: plain ground with one of everything the engine offers, to try it out and to copy from (`tools/concert/yard.ts`). Its acts are `yard`, `rides` (one of each, a bar apart), `tiny` and `giant` (the yard at 0.02 and 50 times the size) and `crush`, the middle of a crowd.
 - `--grip hang` puts the owner's hands in a grip in any place.
 - `--act help,windows` loads two neighbours and shows the seam. `--soft` is reduced motion. `--bot "W@0-2,Space@1,Click@2"` plays exact keys.
 
