@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { WALL_HEIGHT } from '../../../../shared/layout';
 import { MONO, SANS } from '../../../fonts';
 import { beveledBox } from '../../toon';
+import type { Stand } from './places';
 
 export const CARD = { width: 5, height: 3.1, depth: 0.2 } as const;
 
@@ -119,7 +120,7 @@ export class EndingCard {
   private readonly dust: THREE.Mesh;
   private readonly puff = { age: { value: -1 }, light: { value: new THREE.Color(1, 0.8, 0.6) } };
 
-  constructor(at: { x: number; z: number }) {
+  constructor() {
     const front = new THREE.Mesh(
       new THREE.PlaneGeometry(CARD.width - 0.22, CARD.height - 0.22),
       new THREE.ShaderMaterial({
@@ -162,7 +163,6 @@ export class EndingCard {
     frame.position.y = CARD.height / 2;
     this.card.add(frame, front);
     this.card.rotation.y = Math.PI / 2;
-    this.card.position.set(at.x, 0, at.z);
 
     const jag = new THREE.Shape();
     for (let i = 0; i < 26; i++) {
@@ -178,7 +178,7 @@ export class EndingCard {
         fragmentShader: 'varying vec3 p; void main() { float d = length(p.xz / vec2(1.2, 3.1)); gl_FragColor = vec4(mix(vec3(3.4, 2.7, 1.7), vec3(1.5, 0.75, 0.3), d), 1.0); }',
       }),
     );
-    this.hole.position.set(at.x, WALL_HEIGHT - 0.75, at.z);
+    this.hole.position.y = WALL_HEIGHT - 0.75;
 
     this.rubble = new THREE.InstancedMesh(new THREE.TetrahedronGeometry(1, 0), new THREE.MeshToonMaterial({ color: '#c4c9d4' }), CHUNKS);
     this.rubble.frustumCulled = false;
@@ -208,9 +208,8 @@ export class EndingCard {
             float out1 = 1.0 - exp(-3.2 * t);
             bool above = seed.w > 0.7;
             vec3 p = above ? vec3(cos(a) * 1.2, ${(WALL_HEIGHT - 1).toFixed(1)} - t * (0.8 + seed.y), sin(a) * 2.8) : vec3(cos(a) * (0.7 + 3.0 * seed.y) * out1 - 0.4, 0.2 + seed.z * 0.7 * out1, sin(a) * (2.2 + 3.0 * seed.y) * out1);
-            p += vec3(${at.x.toFixed(2)}, 0.0, ${at.z.toFixed(2)});
             vFade = smoothstep(0.0, 0.05, age) * exp(-t * (2.6 + seed.z)) * 0.34;
-            vec4 view = viewMatrix * vec4(p, 1.0);
+            vec4 view = modelViewMatrix * vec4(p, 1.0);
             view.xy += position.xy * (0.7 + 2.3 * out1 * (0.5 + seed.z));
             gl_Position = projectionMatrix * view;
           }`,
@@ -230,8 +229,11 @@ export class EndingCard {
   }
 
   private readonly pose = new THREE.Object3D();
-  /** `since` seconds from the instant it touches the floor; negative while it falls. */
-  show(since: number, light: THREE.Color) {
+  /** `since` seconds from the instant it touches the floor at `spot`; negative while it falls. */
+  show(since: number, spot: Stand, light: THREE.Color) {
+    this.group.position.set(spot.x, 0, spot.z);
+    // Built facing +x.
+    this.group.rotation.y = spot.yaw - Math.PI / 2;
     const fall = 0.17;
     this.group.visible = since > -fall;
     if (!this.group.visible) return;
@@ -256,7 +258,7 @@ export class EndingCard {
       const ground = 0.05;
       const rest = down < ground;
       const size = early > 0 ? 0.05 + hash(i, 6) ** 3 * 0.2 : 0;
-      this.pose.position.set(this.card.position.x + x * (1 + a * 1.6) + (x < 0 ? -0.5 : 0.5), Math.max(ground, down), this.card.position.z + z * (0.7 + 0.3 * Math.min(1, a)));
+      this.pose.position.set(x * (1 + a * 1.6) + (x < 0 ? -0.5 : 0.5), Math.max(ground, down), z * (0.7 + 0.3 * Math.min(1, a)));
       const spin = rest ? 0 : a * (4 + hash(i, 4) * 9);
       this.pose.rotation.set(hash(i, 5) * 6 + spin, hash(i, 7) * 6, spin * 0.7);
       this.pose.scale.set(size, size * 0.5, size * 0.8);
