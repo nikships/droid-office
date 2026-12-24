@@ -215,14 +215,15 @@ export class Body {
     const here = this.foot.y;
     if (this.grounded && Number.isFinite(here) && Number.isFinite(this.under)) {
       const speed = (here - this.under) / dt;
-      if (here > this.pos.y - 1e-4) {
-        this.lift = speed;
-        this.pos.y = here;
-      } else if (this.lift > 3 * size && speed < this.lift - gravity * dt * 1.5) {
+      // A smooth crest slows down faster than a body can long before it falls away, and the feet leave it there.
+      if (this.lift > 3 * size && speed < this.lift - gravity * dt * 1.5) {
         this.rise = Math.min(this.lift, 26 * size) * (this.soft ? 0.5 : 1);
         this.grounded = false;
         this.cues.push({ kind: 'launch', strength: this.rise });
         this.lift = 0;
+      } else if (here > this.pos.y - 1e-4) {
+        this.lift = speed;
+        this.pos.y = here;
       }
     }
     if (this.grounded && this.on?.moves) {
