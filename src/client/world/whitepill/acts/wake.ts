@@ -5,6 +5,7 @@ import { flare, Outside, Shafts } from '../../concert/office/light';
 import { borrowSet, type Lamp, type Spot } from '../../concert/office/set';
 import { type Gaze, gazeAt, Shift } from '../../concert/office/shift';
 import { footprint, type Owner } from '../../concert/owner';
+import { breathe } from '../../concert/turns';
 import type { Solid, Venue } from '../../concert/venue';
 import { look, type MakeAct, release } from '../act';
 import { Beam, HANGING } from '../office/beam';
@@ -76,31 +77,34 @@ export const wake: MakeAct = async (kit) => {
   const outside = new Outside();
   const shafts = new Shafts();
   const shift = new Shift(set, undefined, host.workers);
+  await breathe();
   const socks = new Socks(props.Sock, PAIRS);
-  set.begin();
-  let beam: Beam;
-  try {
-    beam = new Beam(host.renderer, scene, [...EYES, SUN]);
-  } finally {
-    set.end();
-  }
+  const beam = await Beam.make(host, scene, [...EYES, SUN], (work) => {
+    set.begin();
+    try {
+      work();
+    } finally {
+      set.end();
+    }
+  });
   const washing = new Washing(beam);
   const leaving = [...walls(set), outside.group];
   // The pictures of the walls are taken in the light they will fall in.
-  set.begin();
-  set.lease.add(scene, screens.group, outside.group);
-  outside.show({ sun: 1, height: 0.15 });
-  screens.show(20, 1, (screen) => ({ page: screen.desk < 0 ? PAGE.cash : PAGE.off, age: 9 }));
-  set.mood({ overhead: 1, air: new THREE.Color(0.5, 0.36, 0.22), bulbs: 0.8, glow: 0, daylight: 0 });
-  set.light([], []);
-  let box: GiftBox;
-  try {
-    box = new GiftBox(host.renderer, set, leaving, beyond.texture);
-  } finally {
-    set.end();
-    // Handing the scene back took them out of the group they came from.
-    cargo.group.add(screens.group);
-  }
+  const box = await GiftBox.make(host, set, leaving, beyond.texture, (work) => {
+    set.begin();
+    try {
+      set.lease.add(scene, screens.group, outside.group);
+      outside.show({ sun: 1, height: 0.15 });
+      screens.show(20, 1, (screen) => ({ page: screen.desk < 0 ? PAGE.cash : PAGE.off, age: 9 }));
+      set.mood({ overhead: 1, air: new THREE.Color(0.5, 0.36, 0.22), bulbs: 0.8, glow: 0, daylight: 0 });
+      set.light([], []);
+      work();
+    } finally {
+      set.end();
+      // Handing the scene back took them out of the group they came from.
+      cargo.group.add(screens.group);
+    }
+  });
   const fan = findFan(set.room);
   const glare = flare('#ff9a3c');
   const guests = new THREE.Group();

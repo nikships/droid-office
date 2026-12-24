@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { FLOOR, JUKEBOX, LOFT } from '../../../../shared/layout';
 import { borrowSet, type Lamp, type Spot } from '../../concert/office/set';
 import { Shift } from '../../concert/office/shift';
+import { breathe } from '../../concert/turns';
 import type { Venue } from '../../concert/venue';
 import { look, type MakeAct, release } from '../act';
 import { buildFlotilla, FLEET_CREW } from '../colony/flotilla';
@@ -44,15 +45,18 @@ export const unfold: MakeAct = async (kit) => {
   const spray = buildSpray(colony.noise);
   const soil = buildSpray(colony.noise, SOIL);
   const fleet = await buildFlotilla();
-  const islands = new Islands(set, gone, cargo.beyond.texture, colony.noise);
+  await breathe();
+  const islands = await Islands.make(set, gone, cargo.beyond.texture, colony.noise);
   const crew = await Wavers.make(
     host.renderer,
     set.desks.length + STRAYS.length + FLEET_CREW,
     host.workers.map((w) => w.color),
   );
-  const wonders = buildWonders(colony.air);
+  const wonders = await buildWonders(colony.air);
+  await breathe();
   const rush = buildRush();
   const plough = buildPlough(colony.air);
+  await breathe();
   const pill = titlePill(TITLE, PILL.radius, PILL.length);
   /** What stands in the colony and not on the deck. */
   const ashore = new THREE.Group();
