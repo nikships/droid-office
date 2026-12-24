@@ -60,6 +60,23 @@ Both places stand on the same ground: metres from the middle of the park, north 
 - **What belongs to the swing** (`swing/`): the dusk sky, the cloud over the park with its side and canopy, the canal with its quays, lamps, railing and park gate, and the drops. `city` can borrow any of it; the cloud has to be gone before anybody lands in the park.
 - **The skyline.** `buildSkyline` takes `uWake`, seconds since its windows started coming on. Leave it out and they are all on.
 
+### The way through `city`
+
+Beats count from 0 at bar 53. The owner comes in facing north and the park is behind them, so the giant is what turns the place round: it comes from where they look, and takes them where they have to go.
+
+| Beats | You | The place |
+| --- | --- | --- |
+| 0–3 | fall between the lit towers and steer for an awning. | The headliner falls beside you, and grows as it drops away up the avenue. The riders from the swing fall all round you. |
+| 3 "windows" | hit a striped awning on the market bridge over the canal, whatever height you let go from: the pull is worked out from it. | It throws you back up, and the first floor of windows goes out level with you. |
+| 3–8 | bounce from awning to awning, or off a car roof on the quay, and land running. A click closes a whole façade. | Dark spreads from **where you landed**, a floor to a half beat, and a star comes on for every window. The headliner lands in the canal at its full height, as tall as the towers. |
+| 8–11 "Go touch the grass" | run with everybody, or up on to the hand. | The doors open and the street fills. The giant takes two steps down the canal on the kicks, kneels, and lays a hand along the bridge. |
+| 11–15 | ride the palm, and walk about on it. Whoever stayed in the street is thrown over the gate by the giant's last step, with everyone round them. | It stands up and carries you south over the bridge and the park gate in two strides, with the street running along below. |
+| 15–18.9 "Close all your windows" | are set down in the grass. Your shoes stay at the kerb. | One lit window is left in the city. The giant picks it out and holds it between two fingers, right above you. |
+| 18.9 "windows" | close it with a click. It closes on the word if you leave it. | Dark, and then the Milky Way in one breath. |
+| 21–32 "Bliss is a real place" | lie down, or walk about barefoot. | A ring of workers in the grass looks up, a shooting star goes over on "real", and it gets quieter until one small warm light is left ahead. |
+
+Budget: a median under 6 ms at 1728×1117 and twice the pixels. Rooms and the people in them are only drawn behind windows near the owner, far towers are one plain mesh, and the water mirrors the place only while the owner is over it.
+
 ## Acts as they were filmed
 
 The story, the pictures and the words each place grew out of. Delete a row when its place is done.

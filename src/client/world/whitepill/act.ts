@@ -4,7 +4,7 @@ import type { Crowd } from './crowd';
 import type { Performer } from './performer';
 import type { Pyro } from './pyro';
 
-export { lens, look, release, type Act, type Look, type Standing } from '../concert/act';
+export { lens, look, release, unculled, type Act, type Look, type Standing } from '../concert/act';
 
 /** Print colours of the record sleeve: wheat, poppy, two capsules and a white pill. */
 export const PALETTE = {
