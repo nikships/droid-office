@@ -464,6 +464,8 @@ export const desktop: MakeAct = async (kit) => {
       gate.at.copy(held.at);
       gate.half.copy(held.half);
       gate.normal.set(Math.sin(held.yaw), 0, Math.cos(held.yaw));
+      // It has two sides till it is in front of them: whoever is behind the screen it comes off has not been through it.
+      if (time < SENT.near && gate.normal.dot(eye.copy(owner.eye).sub(held.at)) < 0) gate.normal.negate();
       gate.glow.set('#bfe0ff').multiplyScalar(0.8);
       gate.width = 0.05;
       if (time < SENT.off) gate.half.setScalar(0);
@@ -503,8 +505,8 @@ export const desktop: MakeAct = async (kit) => {
       sun.color.setRGB(mix(0.5, 1, day), mix(0.68, 0.93, day), mix(1, 0.8, day));
       // They arrive in the light of the office, and the sun comes up on them as they leave the space bar.
       const risen = undone ? 1 : ramp(t, T.lands, T.lands + 0.55);
-      sun.intensity = mix(0.85, mix(ARRIVING.sun, 2.5, risen), day);
-      sky.intensity = mix(0.3, mix(ARRIVING.sky, 1.1, risen), day);
+      sun.intensity = mix(0.85, mix(ARRIVING.sun, 2.15, risen), day);
+      sky.intensity = mix(0.3, mix(ARRIVING.sky, 0.95, risen), day);
       lit.color.set('#ffce8a');
       lit.decay = 1.4;
       lit.position.copy(BULB);
@@ -577,7 +579,10 @@ export const desktop: MakeAct = async (kit) => {
             const { at: mid, yaw } = reins(owner.at, now);
             for (const side of [-0.19, 0.19]) held.push(v(mid.x + Math.cos(yaw) * side, mid.y, mid.z - Math.sin(yaw) * side));
           }
-          stage.tail.through([nose, onMouse(now, 0.05, 0.42, 1.0, v(0, 0, 0)), tail0, tail1, ...held, onMouse(now, 0.62, 0.3, -0.5, v(0, 0, 0)), back(1.4, 1.1, 0.4), back(4, 0.4, 0.3), back(7.5, 0.2, 0.1), back(12, 0.1, 0)]);
+          stage.tail.through(
+            [nose, onMouse(now, 0.05, 0.42, 1.0, v(0, 0, 0)), tail0, tail1, ...held, onMouse(now, 0.62, 0.3, -0.5, v(0, 0, 0)), back(1.4, 1.1, 0.4), back(4, 0.4, 0.3), back(7.5, 0.2, 0.1), back(12, 0.1, 0)],
+            held.length ? owner.eye : undefined,
+          );
         } else {
           // Over the back of the desk after it, to the plug it never came out of.
           const low = Math.max(nose.y, -9);

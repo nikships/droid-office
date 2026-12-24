@@ -3,7 +3,7 @@ import { release } from '../act';
 import { shared } from '../shared';
 import { lidAt } from './ground';
 import { buildKeyboard } from './keyboard';
-import { buildCord, loadParts } from './kit';
+import { braid, buildCord, loadParts } from './kit';
 import { buildMouse } from './mouse';
 import { BOARD, DESK, LAMP, MONITOR, MUG, NOTES, PEN, RUBBER } from './place';
 import { fittings } from './set';
@@ -76,6 +76,8 @@ function slab() {
 }
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+/** Half as thick as the mouse's tail. */
+const CORD = 0.15;
 
 /** The machine on the owner's own desk, in the metres of somebody five centimetres to the metre: a car park with a cinema at the end of it. */
 async function build() {
@@ -133,7 +135,7 @@ async function build() {
     [22.6, 7.9, -1.2],
   ])
     stand('pin', ['gel', 'metal'], { x, z, scale: 2.6, yaw });
-  const tail = buildCord(150, 0.15, set.material.dark);
+  const tail = buildCord(180, CORD, braid(CORD));
   set.group.add(tail.mesh);
   group.add(set.group);
   const skins = new Set<THREE.MeshStandardMaterial>();
