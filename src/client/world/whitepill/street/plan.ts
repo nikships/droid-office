@@ -137,14 +137,31 @@ export function sites(owner: Owner | null, time: number): Site[] {
 }
 
 /** Where the wheat makes way, newest first, as each site is taken. */
-export function clearings(all: readonly Site[], time: number, most: number) {
-  const found: { x: number; z: number; radius: number }[] = [];
+export function clearings(all: readonly Site[], time: number, most: number, first: readonly { x: number; z: number; radius: number }[] = []) {
+  const found = [...first];
   for (const site of [...all].reverse()) {
     const open = Math.min(1, Math.max(0, (time - site.since) / 0.5));
     const { covers, clears = [] } = stop(site.name);
     for (const { x, z, r } of placed([...clears, ...covers], site)) if (found.length < most && open > 0) found.push({ x, z, radius: (r + 1) * open });
   }
   return found;
+}
+
+/** Half the width of the street between two monuments. */
+export const ROAD = 4.2;
+/** The street as far as it has got: off the raft and on from site to site, running out to each as it is taken. */
+export function road(all: readonly Site[], time: number) {
+  const points = [{ x: RAFT.x, z: 2 }];
+  for (const site of all) {
+    const from = points.at(-1)!;
+    const k = Math.min(1, max(0, (time - site.since) / 0.8));
+    const run = 1 - (1 - k) ** 3;
+    points.push({ x: from.x + (site.x - from.x) * run, z: from.z + (site.z - from.z) * run });
+    if (site.name !== 'dominoes') continue;
+    const far = 74 * run;
+    points.push({ x: site.x - sin(site.yaw) * far, z: site.z - cos(site.yaw) * far });
+  }
+  return points;
 }
 
 /** Chooses the sites that are due. For `play`. */

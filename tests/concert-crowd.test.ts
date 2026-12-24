@@ -1,8 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import * as THREE from 'three';
+import { Body, STILL, type Input } from '../src/client/world/concert/body';
 import { colourful, dressed } from '../src/client/world/concert/crowd/crowd';
 import { surveyed } from '../src/client/world/concert/crowd/ground';
+import { newRegard, regard, stepAside } from '../src/client/world/concert/crowd/regard';
 import { seat } from '../src/client/world/concert/crowd/seating';
+import { newOwner, watch } from '../src/client/world/concert/owner';
+import { RADIUS } from '../src/client/player';
+import type { Cue } from '../src/client/world/concert/score';
 
 test('a lawn keeps its clearing, faces nobody into anybody and seats everyone', () => {
   const seats = seat('lawn', 2400, 6);
@@ -50,4 +56,122 @@ test('a front row keeps every worker colour and is never short of others', () =>
   assert.deepEqual(wear('#8b95a5', '#e0913f').slice(0, 1), ['#e0913f']);
   const full = [...strangers].reverse();
   assert.deepEqual(wear(...full), full);
+});
+
+const DT = 1 / 60;
+/** Somebody on a level floor with a crowd about them, a frame at a time. */
+function among(size = 1) {
+  const body = new Body();
+  const owner = newOwner(body);
+  body.place(new THREE.Vector3(), 0, size);
+  watch(owner, body);
+  let time = 10;
+  const note = () => owner.trail.note({ time, at: owner.at, yaw: owner.yaw, size: owner.size, grounded: owner.grounded, flying: body.flying, stride: body.stride, carried: body.carried });
+  note();
+  return {
+    body,
+    owner,
+    get time() {
+      return time;
+    },
+    live(seconds: number, input: Partial<Input> = {}) {
+      for (let i = 0; i < Math.round(seconds / DT); i++) {
+        time += DT;
+        body.step(DT, { ...STILL, ...input }, { ground: () => 0, size });
+        watch(owner, body);
+        note();
+        for (const { kind, strength } of body.cues) owner.deeds.note(kind, time, owner.at, owner.ahead, strength);
+      }
+    },
+    seen: (soft = false) => regard(newRegard(), { time } as Cue, owner, (at) => at, soft),
+  };
+}
+
+test('a crowd makes room for the owner and nobody is put on top of anybody', () => {
+  const me = among();
+  me.live(0.5);
+  const known = me.seen();
+  for (let angle = 0; angle < 6.3; angle += 0.3) {
+    let last = 0;
+    for (let far = 0.05; far < 8; far += 0.1) {
+      const at = stepAside(known, { x: Math.sin(angle) * far, z: Math.cos(angle) * far });
+      const away = Math.hypot(at.x, at.z);
+      assert.ok(away > 0.85, `${away.toFixed(2)} m from the owner`);
+      assert.ok(away > last, 'whoever stood behind still does');
+      last = away;
+    }
+    assert.ok(last - 7.95 < 0.05, 'and somebody far off never moves');
+  }
+});
+
+test('a lane opens the way the owner walks, and closes behind them', () => {
+  const me = among();
+  me.live(1.5, { ahead: 1 });
+  const known = me.seen();
+  const beside = (ahead: number) => {
+    const at = stepAside(known, { x: 0.15, z: me.owner.at.z - ahead });
+    return Math.abs(at.x);
+  };
+  assert.ok(beside(1.4) > RADIUS, `${beside(1.4)} ahead of them`);
+  assert.ok(beside(7) < 0.2 && beside(-7) < 0.2, 'nobody else has to move');
+});
+
+test('a crowd jumps with the owner, but nobody can follow them into the sky', () => {
+  const me = among();
+  me.live(0.5);
+  me.live(0.3, { jump: true });
+  assert.ok(me.seen().hops[0] > 0.7);
+  me.live(1.5);
+  assert.equal(Math.max(...me.seen().hops), 0);
+  me.body.launch(0, 17, 0);
+  me.live(1.4);
+  assert.ok(me.owner.at.y > 4);
+  assert.equal(me.seen().hops[0], 0);
+});
+
+test('people clear the spot somebody is falling on, feel them land, and close in again', () => {
+  const me = among();
+  me.live(0.3);
+  const usual = me.seen().me.w;
+  me.live(0.4, { jump: true });
+  me.live(0.6);
+  assert.equal(me.seen().landings[0].w, 0, 'an ordinary jump moves nobody');
+  me.body.launch(0, 17, 0);
+  me.live(0.9);
+  assert.equal(me.seen().me.w, 0, 'nobody makes room for somebody eight metres up');
+  while (me.owner.at.y > 1) me.live(DT);
+  const coming = me.seen().me.w;
+  assert.ok(coming > usual + 0.5, `${coming} before they land`);
+  me.live(0.3);
+  const { landings, me: room } = me.seen();
+  assert.ok(landings[0].w > 0.4 && room.w > usual + 0.5);
+  assert.ok(me.seen(true).landings[0].w < landings[0].w / 2, 'and less with reduced motion');
+  me.live(3);
+  assert.ok(Math.abs(me.seen().me.w - usual) < 0.01);
+});
+
+test('dancing on one spot gets a circle to dance in, and walking off gives it up', () => {
+  const me = among();
+  me.live(3);
+  assert.equal(me.seen().round.x, 0);
+  me.owner.deeds.note('emote', me.time, me.owner.at, me.owner.ahead, 1, 'dance');
+  me.live(3);
+  const { round, me: room, emoted } = me.seen();
+  assert.ok(round.x > 0.9 && room.w > 2, `${room.w} m of floor`);
+  assert.equal(emoted.x, 4);
+  me.live(2.5, { ahead: 1 });
+  assert.ok(me.seen().round.x < 0.1);
+});
+
+test('what a crowd knows is worked out from the trail and the clock, whoever asks and however often', () => {
+  const me = among();
+  me.live(1, { ahead: 1 });
+  me.live(0.3, { jump: true, ahead: 1 });
+  const first = me.seen();
+  me.seen();
+  assert.deepEqual(me.seen(), first);
+  assert.deepEqual(
+    regard(newRegard(), { time: me.time } as Cue, undefined, (at) => at),
+    newRegard(),
+  );
 });

@@ -7,6 +7,7 @@ import { buildGate, buildRunners } from '../monuments/race';
 import { cheer, jog, type Pose } from '../monuments/troupe';
 import type { Cue } from '../score';
 import { clamp01, mix, seeded } from '../stage/kit';
+import { PANICKED, panic } from './panic';
 import { local } from './plan';
 import { GATE, type Street } from './shape';
 import { ON } from './times';
@@ -57,6 +58,7 @@ export function buildStart(assets: Assets) {
       const since = time - street.tape;
       gate.show(cue, ease(time, ON.race - 0.1, 0.7), ease(time, ON.end, 0.5), since);
 
+      const { run: flee, bearing } = panic(street, site, owner, time);
       for (const [i, runner] of field.entries()) {
         const run = clamp01((time - ON.start + 0.6 - runner.late) / 3.1);
         const wide = ease(run, 0, 0.45);
@@ -64,8 +66,10 @@ export function buildStart(assets: Assets) {
         const x = mix(mix(runner.from.x, runner.lane, wide), runner.to.x, home);
         const z = mix(runner.from.z, runner.to.z, run);
         const done = ease(run, 0.93, 0.07);
-        const pose: Pose = done > 0.5 ? cheer(cue.beat + runner.step, 1) : jog(cue.beat * 2 + runner.step, 1);
-        runners.set(i, { x, y: 0, z, turn: PI * (1 - done), size: runner.size }, pose);
+        feet.set(x, 0, z);
+        const scared = flee(feet, runner.late * 0.5);
+        const pose: Pose = scared > 0 ? { ...jog(cue.beat * 2 + runner.step, 1), ...PANICKED } : done > 0.5 ? cheer(cue.beat + runner.step, 1) : jog(cue.beat * 2 + runner.step, 1);
+        runners.set(i, { x: feet.x, y: 0, z: feet.z, turn: mix(PI * (1 - done), bearing, scared), size: runner.size }, pose);
       }
 
       // Whoever has not come to the tape by the word has it brought to them.
@@ -78,10 +82,13 @@ export function buildStart(assets: Assets) {
       const spent = ease(since, 0.35, 0.5);
       for (const side of [-1, 1]) {
         const z = mid.z + off * 5.5 * exp(-off * 1.6);
+        feet.set(mid.x + side * (HALF + 0.3), 0, z);
+        const scared = flee(feet, 0.1);
+        const carrying: Pose = { ...jog(cue.beat * 2, brought > 0 && brought < 1 ? 1 : 0.15), [side < 0 ? 'armL' : 'armR']: [-0.9, 0, side * 0.5] };
         runners.set(
           FIELD + (side + 1) / 2,
-          { x: mid.x + side * (HALF + 0.3), y: 0, z, turn: mix(0, -side * 0.7, spent), size: 1.25 },
-          since > 0.4 ? cheer(cue.beat, 1) : { ...jog(cue.beat * 2, brought > 0 && brought < 1 ? 1 : 0.15), [side < 0 ? 'armL' : 'armR']: [-0.9, 0, side * 0.5] },
+          { x: feet.x, y: 0, z: feet.z, turn: mix(mix(0, -side * 0.7, spent), bearing, scared), size: 1.25 },
+          scared > 0 ? { ...jog(cue.beat * 2, 1), ...PANICKED } : since > 0.4 ? cheer(cue.beat, 1) : carrying,
         );
         for (let n = 0; n <= CUTS / 2; n++) {
           // Taut from hand to hand, then each half whips free of the middle.

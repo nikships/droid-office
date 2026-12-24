@@ -1,4 +1,5 @@
 import type * as THREE from 'three';
+import type { EmoteId } from '../../../shared/emotes';
 import type { Net } from '../../net';
 import type { store, words } from '../../state';
 import type { PlayerController } from '../../player';
@@ -52,6 +53,8 @@ export type WorldInteractionHost = {
   readonly trip: boolean;
   showJukebox(): void;
   renderWake(): void;
+  /** The owner has just done an emote. */
+  emoted(id: EmoteId): void;
 };
 export type AimedHit = { it: Interactable; near: boolean; hit: THREE.Intersection };
 export type Hint = { k: string; parts: () => (HTMLElement | string)[] };

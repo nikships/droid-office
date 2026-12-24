@@ -5,7 +5,7 @@ import { $, h, toast } from '../../ui/dom';
 import { EmoteWheel } from '../../ui/emotes';
 import { armMoves } from './hints';
 import type { WorldInteractionHost } from './types';
-export function createEmoteControls(host: Pick<WorldInteractionHost, 'me' | 'hands' | 'player' | 'sidearm'>) {
+export function createEmoteControls(host: Pick<WorldInteractionHost, 'me' | 'hands' | 'player' | 'sidearm' | 'emoted'>) {
   const { me, hands, player, sidearm } = host;
   const { gunTrick, wandSpell } = sidearm;
   const emoteLimit = new EmoteBucket();
@@ -22,7 +22,7 @@ export function createEmoteControls(host: Pick<WorldInteractionHost, 'me' | 'han
       if (now - emoteWarnedAt > 3000) void ((emoteWarnedAt = now), toast('Easy there, one emote at a time', 'warn'));
       return;
     }
-    void (me.emote(id), hands.emote(id), popEmoji(id));
+    void (me.emote(id), hands.emote(id), popEmoji(id), host.emoted(id));
   }
   function emoteOrTrick(i: number) {
     if (sidearm.gunOut && sidearm.drawnArm === 'wand') {

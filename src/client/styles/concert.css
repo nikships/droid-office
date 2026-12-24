@@ -4,6 +4,11 @@
 /* The office goes on around the ticket, and its HUD steps aside only once the show has the owner. */
 #app.in-concert > :is(#hud, #fps, .jb-soundcloud) { display: none; }
 .concert { position: absolute; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; color: #fff8ea; user-select: none; }
+.concert { transition: opacity 500ms ease; }
+.concert.leaving { opacity: 0; }
+.concert-call { position: absolute; top: max(var(--space-5), env(safe-area-inset-top)); right: max(var(--space-5), env(safe-area-inset-right)); display: flex; align-items: center; gap: var(--space-2); max-width: min(320px, 40vw); padding: 5px 6px 5px 14px; border-radius: 999px; background: #120d14b8; font: 500 var(--text-body)/1.4 var(--font-sans); opacity: 0; transition: opacity 400ms ease; }
+.concert-call > span:first-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.concert-call.on { opacity: 1; }
 .concert-dot { position: absolute; left: 50%; top: 50%; width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px; border-radius: 50%; background: #fff8ea; box-shadow: 0 0 3px #120d14cc; opacity: .7; }
 .concert-prompt { position: absolute; top: calc(50% + 34px); left: 50%; max-width: min(420px, calc(100% - 32px)); padding: 5px 14px; transform: translate(-50%, 6px); border-radius: 999px; background: #120d14b8; font: 500 var(--text-body)/1.4 var(--font-sans); text-align: center; opacity: 0; transition: opacity 180ms ease, transform 180ms ease; }
 .concert-prompt.on { opacity: 1; transform: translate(-50%, 0); }
@@ -14,7 +19,7 @@
 .concert-keys > span { display: inline-flex; align-items: center; gap: var(--space-2); }
 @keyframes concert-keys { 0% { opacity: 0; } 8%, 90% { opacity: 1; } 100% { opacity: 0; } }
 
-.concert-ticket { position: absolute; right: max(var(--space-5), env(safe-area-inset-right)); bottom: max(var(--space-5), env(safe-area-inset-bottom)); z-index: 4; display: flex; align-items: center; gap: var(--space-4); width: min(440px, calc(100% - 40px)); padding: var(--space-3); border: 1px solid #fff8ea26; border-radius: var(--radius-lg); background: #120d14eb; color: #fff8ea; box-shadow: var(--shadow-window); }
+.concert-ticket { position: absolute; left: max(var(--space-5), env(safe-area-inset-left)); bottom: max(var(--space-5), env(safe-area-inset-bottom)); z-index: 4; display: flex; align-items: center; gap: var(--space-4); width: min(440px, calc(100% - 40px)); padding: var(--space-3); border: 1px solid #fff8ea26; border-radius: var(--radius-lg); background: #120d14eb; color: #fff8ea; box-shadow: var(--shadow-window); }
 .concert-ticket-art { flex: none; width: 104px; }
 .concert-ticket-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-1); }
 .concert-ticket-main > strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 700 var(--text-body)/1.3 var(--font-title); }
@@ -24,8 +29,6 @@
 
 .concert-set > .list-row { width: 100%; text-align: left; }
 .concert-number { font: 500 var(--text-small)/1 var(--font-mono); font-variant-numeric: tabular-nums; }
-.concert-afterglow { position: absolute; inset: 0; z-index: 5; background: #000; pointer-events: none; animation: concert-up 900ms cubic-bezier(.4, 0, .7, 1) forwards; }
-@keyframes concert-up { to { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   .concert-prompt { transform: translate(-50%, 0); transition: opacity 180ms ease; }
   .concert-place > span { animation-name: concert-keys; }

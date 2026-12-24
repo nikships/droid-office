@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import type { Owner } from '../../concert/owner';
+import { footprint, lately, type Owner } from '../../concert/owner';
 import type { Solid, Venue } from '../../concert/venue';
 import { look, PALETTE, release, type MakeAct } from '../act';
-import { type Heave, heaveAt, MAX_RINGS } from '../colony/heave';
+import { blocksAt, type Heave, heaveAt, MAX_RINGS } from '../colony/heave';
 import { envelope, ramp, sung, timeOfBar, timeOfBeat, type Cue } from '../score';
 import { answers } from '../pyro/answer';
 import { buildBlocks } from '../stage/blocks';
@@ -18,11 +18,19 @@ import { perform, type Routine } from '../stage/routine';
 
 /** Fifteen storeys tall over the field, and nearer to four once it has come down to them. */
 const GIANT = 46 / 1.8;
-const NEAR = 32 / 1.8;
+const NEAR = 34 / 1.8;
 /** How far it goes up with the field, so that whoever is on top still has all of it over them. */
 const MOUND = 15;
-/** Metres in front of the owner that it kneels down. Its face ends up over halfway to them. */
-const KNEEL = 19;
+/** Metres in front of the owner that it kneels down, so that its hand and its face are in one look, and how far its knee sinks into the wheat. */
+const KNEEL = 25;
+const SINK = 3;
+/** Whoever comes this close is noticed: it steps back until they are `ROOM` away and goes down on a knee, face to face. */
+const CLOSE = [23, 35] as const;
+const ROOM = 33;
+const UPSTAGE = 24;
+/** Its middle standing up, and its face once it is down, at scale 1. */
+const BODY = new THREE.Vector3(0, 1.05, 0);
+const FACE = new THREE.Vector3(0, 0.82, 0.5);
 /** The middle of its open palm once it kneels, at scale 1. */
 const PALM = new THREE.Vector3(-0.16, 0.37, 0.85);
 /** Beats before the last bar line that the white pill starts to open, and beats after it that they are through. */
@@ -39,6 +47,8 @@ const WIDTH = 12;
 const TALL = 2.3;
 const FIRST = 4 * (39 - 1);
 const LAST = 4 * (50 - 1);
+/** Beats the kick takes over a metre. */
+const EACH = 1 / (SPEED * (timeOfBeat(FIRST + 1) - timeOfBeat(FIRST)));
 
 /** How high the crowd's hands are, and how fast they pass somebody along. */
 const HANDS = 1.55;
@@ -177,6 +187,7 @@ export const chorus1: MakeAct = (kit) => {
   const pillars: Solid[] = [-CAPSULES, CAPSULES].map((x) => ({ x, z: -12, radius: CAPSULE, top: 6 * CAPSULE }));
   const standing = [...pillars, feet];
   const venue: Venue = {
+    footing: 'grass',
     // Hands only hold somebody who came down on them. Whoever is walking has the crowd step aside.
     ground(x, z, y) {
       const base = heaveAt(land, x, z);
@@ -186,8 +197,8 @@ export const chorus1: MakeAct = (kit) => {
     },
     solids: standing,
     drift,
-    // Inside this the valley floor is level.
-    bounds: { x: 0, z: 36, radius: 44 },
+    // Inside this the valley floor is level, and nobody gets under the headliner once it has stepped back.
+    bounds: { x: 0, z: 42, radius: 39 },
     lens: 62,
   };
   /** Whether they are on the crowd's hands, or in the air over them. */
@@ -204,12 +215,47 @@ export const chorus1: MakeAct = (kit) => {
     [-0.09, 0.75, 0.2],
     [0.1, 0.75, 0.18],
   ].map(([x, y, z]) => ({ on: new THREE.Vector3(x, y, z), at: new THREE.Vector3(), yaw: 0, settled: 0, size: 1.5, pose: 'stand' as const }));
+  const print = footprint();
+  const lingered = new THREE.Vector3();
+  /** How near they have been over the last moments, 0 to 1, and round about where. It takes its time to notice, and to get up. */
+  function company({ time }: Cue, { at, trail }: Owner) {
+    let near = 0;
+    lingered.set(0, 0, 0);
+    lately(time, 1.7, (then, weight) => {
+      const spot = trail.when(then, print)?.at ?? at;
+      near += weight * (1 - ramp(Math.hypot(spot.x, spot.z), CLOSE[0], CLOSE[1]));
+      lingered.addScaledVector(spot, weight);
+    });
+    return near;
+  }
+  /** How far it has stepped back to have them in front of it, and how far down it is for them. */
+  function beside(cue: Cue, owner: Owner) {
+    const near = company(cue, owner) * ramp(cue.time, T.skynet, T.up);
+    const across = Math.min(ROOM, Math.abs(lingered.x));
+    return { near, back: near * THREE.MathUtils.clamp(Math.sqrt(ROOM * ROOM - across * across) - lingered.z, 0, UPSTAGE) };
+  }
+  /** The land as it is now. The kick starts at its foot, wherever that has got to. */
+  function heaved(cue: Cue, owner: Owner) {
+    land = heaveOf(cue);
+    land.z = -beside(cue, owner).back;
+    return land;
+  }
   /** It comes down on one knee in front of them, wherever in the field they are. */
-  function knelt({ time }: Cue, { at }: Owner) {
+  function knelt(cue: Cue, owner: Owner) {
+    const { time } = cue;
+    const { at } = owner;
+    const { near, back } = beside(cue, owner);
     const down = ramp(time, T.im - 0.3, T.white + 0.9);
-    const away = Math.max(0.01, Math.hypot(at.x, at.z));
-    const stride = ((away - KNEEL) * down) / away;
-    return { x: at.x * stride, y: mix(risen(time, soft) * MOUND, Math.max(0, at.y - 1), down), z: at.z * stride, yaw: Math.atan2(at.x, at.z) * down, scale: mix(GIANT, NEAR, down) };
+    // Straight towards them or straight back from them, and never over their heads.
+    const away = Math.max(0.01, Math.hypot(at.x, at.z + back));
+    const stride = ((away - KNEEL) / away) * down;
+    const x = at.x * stride;
+    const z = -back + (at.z + back) * stride;
+    // Up with the hill for whoever is on it, and no higher than suits somebody who stayed at the foot of it.
+    const up = mix(risen(time, soft) * MOUND, THREE.MathUtils.clamp((lingered.y * MOUND) / PEAK, 0, MOUND) - SINK, near);
+    const y = mix(up, Math.max(0, blocksAt(heaved(cue, owner), at.x, at.z)) - SINK, down);
+    const yaw = Math.atan2(mix(lingered.x, at.x, down) - x, mix(lingered.z, at.z, down) - z) * Math.max(near, down);
+    return { x, y, z, yaw, scale: mix(GIANT, NEAR, down), near, down, back };
   }
   /** The white pill grows out of the open hand, comes to them and parts in the middle, and there is somewhere else inside. */
   function offer(cue: Cue, owner: Owner) {
@@ -240,7 +286,7 @@ export const chorus1: MakeAct = (kit) => {
   function update(cue: Cue, owner: Owner) {
     const { time } = cue;
     scene.add(kit.colony.group, giant, kit.crowd.group, kit.pyro.group);
-    land = heaveOf(cue);
+    heaved(cue, owner);
     const open = ramp(time, T.skynet - 0.1, T.up + 0.3) * (1 - 0.85 * envelope(time, T.folding - 0.25, T.folding - 0.12, T.folding, T.folding + 0.18));
     const gold = ramp(time, T.folding, T.socks + 0.5);
     rise.update(open, gold, cue.kick);
@@ -253,7 +299,7 @@ export const chorus1: MakeAct = (kit) => {
       path: 0,
       clear,
       heave: land,
-      ripple: { x: 0, z: 0, radius: land.rings[0].radius, strength: land.rings[0].height },
+      ripple: { x: 0, z: land.z, radius: land.rings[0].radius, strength: land.rings[0].height },
     });
     scene.environmentIntensity = mix(mix(0.3, 0.85, gold), 0.4, hush);
 
@@ -283,13 +329,13 @@ export const chorus1: MakeAct = (kit) => {
     twist(red, T.red, -1);
     twist(blue, T.blue, 1);
 
-    const { x, y, z, yaw, scale } = knelt(cue, owner);
+    const { x, y, z, yaw, scale, near } = knelt(cue, owner);
     giant.scale.setScalar(scale);
     giant.position.set(x, y + mix(-50, 0, pop(clamp01((time - T.start + 0.3) / 1.6))), z);
     giant.rotation.set(0, yaw, 0);
     if (time > T.red - 0.2 && time < T.im) gaze.set(time < T.blue - 0.1 ? -CAPSULES : CAPSULES, 30, 0);
     else gaze.copy(owner.eye);
-    kit.performer.update(cue, { ...perform(ROUTINE, time), gaze });
+    kit.performer.update(cue, { ...perform(ROUTINE, time), gaze, over: { move: 'crouch', most: near * (1 - ramp(time, T.im - 0.3, T.im + 0.4)) } });
     giant.updateMatrixWorld();
     offer(cue, owner);
 
@@ -304,7 +350,7 @@ export const chorus1: MakeAct = (kit) => {
       // Whoever is right in front of them leaves a gap to see it through.
       lane: { to: sight.set(giant.position.x, 0, giant.position.z).sub(owner.at).setY(0).normalize().multiplyScalar(11).add(owner.at), radius: 0.8, wide: 0, level: true },
       // They crouch as the kick reaches them and leave the ground on its crest.
-      surge: { delay: 1 / (SPEED * (timeOfBeat(FIRST + 1) - T.start)), lead: 0.3 },
+      surge: { delay: EACH, lead: 0.3 + EACH * land.z },
     });
     kit.pyro.update(cue, {
       beams: 0.55 + 0.45 * hush,
@@ -329,16 +375,26 @@ export const chorus1: MakeAct = (kit) => {
     update,
     spawn(cue) {
       land = heaveOf(cue);
+      land.z = 0;
       return { at: new THREE.Vector3(0, venue.ground(0, 46, 100), 46), yaw: 0 };
     },
     // Out of the balloon and down onto the crowd, as the first kick sets off towards them.
     arrive: () => ({ at: new THREE.Vector3(0, 14, 46), yaw: 0 }),
-    focus: (cue, out) => (cue.time < T.pill ? out.set(0, 27 + 1.3 * MOUND * risen(cue.time, soft), 0) : out.copy(door.at)),
+    focus(cue, out, owner) {
+      const { x, y, z, yaw, scale, near, down } = knelt(cue, owner);
+      out.lerpVectors(BODY, FACE, Math.max(near, down)).multiplyScalar(scale).applyAxisAngle(UP, yaw);
+      out.set(out.x + x, out.y + y, out.z + z);
+      if (cue.time < T.pill - 0.2) return out;
+      // From its face to what it is holding out, and from that to what is inside.
+      offer(cue, owner);
+      return out.lerp(door.at, 0.45 * ramp(cue.time, T.pill - 0.2, T.pill + 0.5) + 0.55 * ramp(cue.beat, LAST - 2.4, LAST - 0.6));
+    },
     venue(cue, owner) {
-      land = heaveOf(cue);
+      heaved(cue, owner);
       grounded = owner.grounded;
       // Its feet are somewhere else once it bends down.
       venue.solids = cue.time < T.im ? standing : pillars;
+      feet.z = knelt(cue, owner).z;
       // On the blocks they stand on their own feet, and for the white pill everybody stands still.
       held = 1 - ramp(cue.time, T.most - 0.8, T.most - 0.1);
       const away = Math.max(0.01, Math.hypot(owner.at.x, owner.at.z));
@@ -354,8 +410,7 @@ export const chorus1: MakeAct = (kit) => {
         if (heard(beat + 1)) host.sound('spark', 1);
       }
       if (soft || !body.cues.some(({ kind }) => kind === 'jump')) return;
-      land = heaveOf(cue);
-      const { heights } = land.blocks;
+      const { heights } = heaved(cue, owner).blocks;
       const block = Math.floor(at.x / FIELD.width + FIELD.count / 2);
       if (risen(cue.time, soft) > 0.3 && Math.abs(at.z - FIELD.z) < FIELD.depth / 2 && heights[block] > 0.5) {
         // One jump is one block, the way they are looking, or up towards the middle.
@@ -366,7 +421,7 @@ export const chorus1: MakeAct = (kit) => {
         return;
       }
       // Jumping just as the kick arrives goes with it, far over everybody's heads.
-      const away = Math.hypot(at.x, at.z);
+      const away = Math.hypot(at.x, at.z - land.z);
       const wave = land.rings.find(({ radius, height }) => height > 0.4 && Math.abs((away - radius) / SPEED - 0.04) < 0.16);
       if (wave) body.launch(velocity.x, wave.height > 1 ? 17 : 12, velocity.z);
     },

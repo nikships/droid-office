@@ -22,6 +22,8 @@ export type Performance = {
   gaze?: THREE.Vector3;
   /** Holds the white pill between finger and thumb. */
   pill?: boolean;
+  /** A move laid over the dance, for something the owner set off. */
+  over?: Dance['over'];
 };
 
 /** The headliner is a droid whose head is the white pill: 1.8 m tall at scale 1, feet at the origin, facing +z. Scale the group for the giant. */
@@ -55,8 +57,8 @@ export async function buildPerformer(soft: boolean): Promise<Performer> {
   return {
     group,
     pill,
-    update(cue, { move, was, blend = 1, energy = 0.6, sing = true, gaze, pill: holding = false }) {
-      const dance: Dance = { move, was, blend, energy, soft: soft || cue.soft, pinch: holding };
+    update(cue, { move, was, blend = 1, energy = 0.6, sing = true, gaze, pill: holding = false, over }) {
+      const dance: Dance = { move, was, blend, energy, soft: soft || cue.soft, pinch: holding, over };
       const pose = poseAt(cue.time, dance);
       const ago = (links: number) => rig.carriage(poseAt(cue.time - TRAIL * links, dance));
       const push = cue.driving && !dance.soft ? energy : 0.25 * energy;
