@@ -3,7 +3,7 @@ import { seeded } from '../stage/kit';
 import type { Quarry } from './materials';
 
 /** The ring of dust something heavy throws up when it lands, in units of its own footprint. */
-export function dust(quarry: Quarry, width: number, depth: number, count = 54, seed = 3) {
+export function dust(quarry: Pick<Quarry, 'keep' | 'sky'>, width: number, depth: number, count = 54, seed = 3) {
   const random = seeded(seed);
   const geometry = new THREE.PlaneGeometry(1, 1);
   const from = new Float32Array(count * 4);

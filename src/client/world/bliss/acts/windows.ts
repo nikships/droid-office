@@ -99,6 +99,9 @@ export const windows: MakeAct = async (kit) => {
   lamps.position.set(foot.x, foot.y + 26, foot.z - 60);
   lamps.target.position.copy(foot);
   scene.add(lamps, lamps.target);
+  // As many lights as the hill brings, so nothing that is falling past needs another shader when it arrives.
+  const unlit = new THREE.Group().add(new THREE.DirectionalLight('#000', 0), new THREE.HemisphereLight('#000', '#000', 0));
+  scene.add(unlit);
 
   const grade = look({ bloom: 0.5, bloomThreshold: 1.05, vignette: 0.24, saturation: 1.12 });
   const sun = new THREE.Vector3();
@@ -358,6 +361,7 @@ export const windows: MakeAct = async (kit) => {
       const falls = time < LAND + 1.7;
       const freed = outside ? emptied(owner) : [];
       canyon.visible = falls;
+      unlit.visible = !outside;
       const gone = falls ? shut.flatMap(({ time: at }, i) => (time >= at + 0.1 && time < at + 1.5 ? [{ at: new THREE.Vector3().setFromMatrixPosition(fallers.pose(i, time, m)), age: time - at - 0.1 }] : [])) : [];
       const taken = deeds.all('wall').map(({ id, at, time: when }) => ({ id, at, time: when }));
       const gusts = soft
@@ -469,7 +473,6 @@ export const windows: MakeAct = async (kit) => {
             .slice(-4)
             .map(({ at, time: when, strength }) => ({ at, radius: 0.5, age: time - when, bright: Math.min(1.6, 0.5 + 0.08 * strength) })),
         ];
-        const sees = time > T.clears;
         hill.update(cue, {
           hour: 1,
           wind: 0.5,
@@ -480,7 +483,7 @@ export const windows: MakeAct = async (kit) => {
           stood: owner.grounded ? { at: owner.at, radius: 0.55 } : undefined,
           mist: hidden > 0 ? { color: mist.color, thick: mist.thick * hidden } : undefined,
           indoors,
-          shadow: sees ? { at: spot.set(foot.x, foot.y, foot.z - 10).clone(), reach: 46 } : undefined,
+          shadow: time > SHUT ? { at: spot.set(foot.x, foot.y, foot.z - 10).clone(), reach: 46 } : undefined,
         });
         sun.copy(hill.sun.position).sub(hill.sun.target.position).normalize();
         turf.update(time - LAND, sprouts, indoors);

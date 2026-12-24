@@ -13,6 +13,7 @@ import { borrowCargo, CASH, DOWN, OPENS } from '../office/cargo';
 import { CARD } from '../office/card';
 import { facing, HUNT, lines, type Marcher, marcher, paced, PAIRS, stood, sweep } from '../office/hunt';
 import { type Bell, bellAt, DEEP, STEPS } from '../office/money';
+import { Haunted, SAYS } from '../office/haunted';
 import { inTheWay, landing, type Stand } from '../office/places';
 import { beside, cardSolids, fallen, leaning, pushed, type Tip } from '../office/topple';
 import { LID, WASHER } from '../office/rotary';
@@ -106,9 +107,16 @@ export const wake: MakeAct = async (kit) => {
     }
   });
   const fan = findFan(set.room);
+  const haunted = new Haunted();
+  haunted.seats(screens.list);
+  /** The notes that float off the jukebox while it plays. It is not in the mood. */
+  const notes: THREE.Object3D[] = [];
+  set.room.traverse((node) => {
+    if ((node.userData.interact as { kind?: string } | undefined)?.kind === 'jukebox') node.traverse((part) => void (part instanceof THREE.Sprite && notes.push(part)));
+  });
   const glare = flare('#ff9a3c');
   const guests = new THREE.Group();
-  guests.add(outside.group, shafts.mesh, shift.droids.group, socks.mesh, glare.mesh, washing.group, box.group, beam.group);
+  guests.add(outside.group, shafts.mesh, shift.droids.group, socks.mesh, glare.mesh, washing.group, box.group, beam.group, haunted.mesh);
 
   const red = new THREE.Color('#ff1206');
   const ember = new THREE.Color(1, 0.03, 0.01);
@@ -128,12 +136,60 @@ export const wake: MakeAct = async (kit) => {
   const spots: Spot[] = Array.from({ length: 16 }, () => ({ at: new THREE.Vector3(), toward: new THREE.Vector3(), reach: 4, color: new THREE.Color(), power: 0 }));
   const lamps: Lamp[] = Array.from({ length: 4 }, () => ({ at: new THREE.Vector3(), reach: 20, color: new THREE.Color(), power: 0 }));
   const grade = look({ film: 0, bloom: 0.45, grain: 0.02, vignette: 0.25 });
+  /** What the jukebox says, and from when. */
+  const SPEECH = [
+    [T.woke, SAYS.you],
+    [T.up, SAYS.behind],
+    [T.socks, SAYS.hide],
+    [T.back, SAYS.found],
+    [T.wake, SAYS.morning],
+    [T.ending, SAYS.ending],
+    [T.universal, SAYS.jackpot],
+  ] as const;
+  const SPOKEN = [new THREE.Color('#ff2a14'), new THREE.Color('#ff9a4a'), new THREE.Color('#46d28c')] as const;
+  const spoken = { color: SPOKEN[0] as THREE.Color, power: 0, near: 0 };
+  /** Whoever is still at the jukebox has their back to everything, so the glass shows it to them and the screen tells them. */
+  function haunt(t: number, kick: number, owner: Owner, eye: { place: THREE.Vector3; lit: number; caught: number }, dawn: number, turned: number) {
+    haunted.mesh.visible = t > T.dark && t < T.bar9;
+    spoken.power = 0;
+    if (!haunted.mesh.visible) return;
+    for (const note of notes) if (note.visible) set.lease.hide(note);
+    const { uniforms: u } = haunted.mesh.material;
+    let i = SPEECH.length - 1;
+    while (i >= 0 && t < SPEECH[i][0]) i--;
+    const closing = ramp(t, T.sinks, T.sinks + 0.5);
+    u.page.value = i < 0 || closing > 0 ? SAYS.off : SPEECH[i][1];
+    u.was.value = i > 0 ? SPEECH[i - 1][1] : SAYS.off;
+    u.age.value = i < 0 ? 0 : t - SPEECH[i][0];
+    u.shut.value = i < 0 ? t - T.dark : closing;
+    u.cover.value = ramp(t, T.dark, T.dark + 0.14) * (1 - ramp(t, T.drops, DOWN));
+    u.time.value = t;
+    u.kick.value = kick;
+    u.lit.value = eye.lit;
+    u.open.value = ramp(t, T.opens, T.opens + 0.32);
+    u.caught.value = eye.caught;
+    u.eye.value.copy(eye.place);
+    u.sun.value.set(-17.4, mix(1.1, 2.75, ramp(t, T.wake, T.ending)), -3);
+    u.dawn.value = dawn;
+    u.day.value = ramp(t, T.universal, T.universal + 0.8);
+    for (const [n, { seat }] of set.desks.entries()) haunted.stare(n, to.setFromMatrixPosition(seat.matrixWorld).setY(1.25), turned * (1 - u.day.value));
+    if (i < 0 || closing > 0) return;
+    spoken.color = SPOKEN[t < T.wake ? 0 : t < T.universal ? 1 : 2];
+    const fresh = Math.exp(-u.age.value * 5);
+    spoken.power = (0.75 + 0.35 * kick + 1.2 * fresh) * (1 - 0.6 * dawn);
+    const [dx, dz] = [haunted.at.x - owner.at.x, haunted.at.z - owner.at.z];
+    const away = Math.hypot(dx, dz);
+    spoken.near = (1 - ramp(away, 1.2, 4.5)) * ramp((dx * -Math.sin(owner.yaw) + dz * -Math.cos(owner.yaw)) / Math.max(0.3, away), 0, 0.7);
+  }
 
   const eyeFor = (owner: Owner) => {
     stood(owner, T.dark, from);
     return Math.hypot(from.x - EYES[0].x, from.z - EYES[0].z) < NEAR ? 1 : 0;
   };
-  const linesFor = (owner: Owner) => lines(stood(owner, T.folding - 0.05, from), EYES[eyeFor(owner)]);
+  const linesFor = (owner: Owner) => {
+    const eye = EYES[eyeFor(owner)];
+    return lines(stood(owner, T.folding - 0.05, from), eye);
+  };
   const cluttered = inTheWay(solids, CARD.height);
   /** Where it came down for everybody who has been here. The search is long and asked for many times a frame, and they stood where they stood. */
   const found = new WeakMap<Owner, { x: number; z: number; yaw: number; eye: number; spot: Stand }>();
@@ -212,7 +268,7 @@ export const wake: MakeAct = async (kit) => {
     return drop * (1 - ramp(time, T.dropped + 0.02 + i * 0.03, T.dropped + 0.3 + i * 0.03));
   };
 
-  function pose({ time: t, soft }: Cue, owner: Owner) {
+  function pose({ time: t, soft, kick }: Cue, owner: Owner) {
     const { lease } = set;
     lease.add(scene, guests, cargo.group);
     const place = eyeFor(owner);
@@ -330,6 +386,7 @@ export const wake: MakeAct = async (kit) => {
       };
     });
 
+    haunt(t, kick, owner, { place: eye, lit, caught }, dawn, turned);
     socks.mesh.visible = t > T.folding && t < T.universal + 3;
     if (socks.mesh.visible)
       for (let i = 0; i < PAIRS; i++) {
@@ -361,6 +418,7 @@ export const wake: MakeAct = async (kit) => {
       s.reach = reach;
       s.power = power;
     };
+    lamp(haunted.at, haunted.facing, 4.2, spoken.color, spoken.power * 1.6);
     for (const screen of screens.list) {
       const on = t < T.wake ? ramp(t, T.woke + 0.05, T.woke + 0.3) * mix(0.5, 0.05, ramp(t, T.woke + 0.35, T.folding)) : cashAt > 0 ? ramp(cashAt, 0, 0.3) * 2 : 0.6;
       lamp(screen.at, screen.facing, screen.desk < 0 ? 7 : 3.6, t < T.wake ? red : light.set(cashAt > 0 ? '#46d28c' : '#ffca8a'), on);
@@ -382,7 +440,8 @@ export const wake: MakeAct = async (kit) => {
       grade.hands
         .setRGB(0.1, 0.11, 0.16)
         .lerp(tint.setRGB(1.5, 0.16, 0.1), caught)
-        .lerp(tint.setRGB(1, 0.86, 0.72), dawn);
+        .lerp(tint.setRGB(1, 0.86, 0.72), dawn)
+        .lerp(tint.copy(spoken.color).multiplyScalar(0.9), 0.75 * Math.min(1, spoken.power) * spoken.near * (1 - dawn));
   }
 
   /** Where each friend tends to be as the washing comes down: metres on towards the eye, and to the right of that. */
@@ -466,6 +525,19 @@ export const wake: MakeAct = async (kit) => {
     },
     play({ time }, owner) {
       const { deeds, body, at } = owner;
+      // The bass throws them back off the jukebox, or its screen would be all they saw of this.
+      if (time >= T.up && time < T.up + 0.2 && !deeds.last('kicked')) {
+        const [dx, dz] = [at.x - JUKEBOX.x, at.z - JUKEBOX.z];
+        const away = Math.max(0.3, Math.hypot(dx, dz));
+        deeds.note('kicked', time, at);
+        if (away < 2.6 && body.grounded) {
+          const [x, z] = [Math.min(-0.75, dx / away), dz / away];
+          const long = Math.hypot(x, z);
+          body.lob(to.set(JUKEBOX.x + (x / long) * 3.9, 0, JUKEBOX.z + (z / long) * 3.9), 0.2);
+          body.shake(0.5);
+          host.sound('bump', 1);
+        }
+      }
       if (time >= T.dropped && time < T.dropped + 0.5 && !deeds.last('card')) {
         const spot = cardFor(owner);
         deeds.note('card', time, at);

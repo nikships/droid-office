@@ -52,6 +52,8 @@ const DASH = 16;
 /** Metres a second a falling body settles at, and how fast it can slip sideways. */
 const TERMINAL = 38;
 const SLIP = 13;
+/** Sizes a second. Ground that sinks no faster than this takes the feet down with it, and faster than this it is gone. */
+const GIVES = 28;
 /** How far under the last ground a body counts as fallen out of the world. */
 const LOST = 24;
 /** The most the ground can come up in one frame and still be ground, in owner sizes. */
@@ -445,7 +447,7 @@ export class Body {
       } else if (here > this.pos.y - 1e-4 * size) {
         this.lift = speed;
         this.pos.y = here;
-      } else if (speed < 0 && this.under - here <= STEP * size && this.pos.y - here <= (STEP + 0.05) * size) {
+      } else if (speed < 0 && this.under - here <= Math.max(STEP, GIVES * dt) * size && this.pos.y - here <= (Math.max(STEP, GIVES * dt) + 0.05) * size) {
         // Ground that gives way takes the eyes down with it. Only stairs are smoothed.
         this.pos.y += here - this.under;
         this.lift = 0;
@@ -548,6 +550,8 @@ export class Body {
   private jump(venue: Venue): boolean {
     const { size, wall } = this;
     const up = JUMP_V * size * (venue.jump ?? 1);
+    // Whatever has hold of the feet keeps them, or a held key would let go of ground that sinks.
+    if (this.grounded && up <= 0) return false;
     const late = this.slipped && this.air < LATE && this.asked < LATE;
     if (this.grounded ? this.pressing || this.asked < EARLY : late) {
       const lifted = Math.max(0, Math.min(this.lift, 12 * size)) * 0.6;

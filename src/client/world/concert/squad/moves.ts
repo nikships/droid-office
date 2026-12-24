@@ -101,8 +101,10 @@ export type Mood = {
   /** A landing they feel in their knees. */
   braced: number;
   emote: { what: string; amount: number; since: number } | null;
-  pose: 'stand' | 'sit' | 'hang' | 'hold' | 'fly';
+  pose: 'stand' | 'sit' | 'hang' | 'hold' | 'cling' | 'fly';
   posed: number;
+  /** Feet above hands, for somebody clinging. */
+  tip?: number;
 };
 
 const ARMS = ['liftL', 'wideL', 'bendL', 'liftR', 'wideR', 'bendR'] as const;
@@ -291,6 +293,13 @@ const SEATS: Record<Exclude<Mood['pose'], 'stand' | 'fly'>, (s: Stance, m: Mood)
     s.set({ liftL: -3.05, liftR: -3.05, wideL: 0.1, wideR: 0.1, bendL: -0.05, bendR: -0.05, pitch: swing * sin(t), roll: 0.06 * sin(t * 0.7), stretch: 1.03 });
     s.set({ footOnL: -0.08 - 0.1 * sin(t - 0.6), footOnR: -0.08 - 0.1 * sin(t - 0.9), footUpL: 0.04, footUpR: 0.02, toeL: 0.7, toeR: 0.7 });
   },
+  cling(s, m) {
+    const calm = m.soft ? 0.35 : 1;
+    const t = m.time + m.dice * 11;
+    s.set({ liftL: -2.95, liftR: -2.95, wideL: 0.1, wideR: 0.1, bendL: -0.08, bendR: -0.08, stretch: 1.05, headPitch: -0.7 });
+    s.set({ pitch: 1.38 + (m.tip ?? 0) + calm * (0.13 * sin(t * 3.1) + 0.05 * sin(t * 7.7)), roll: 0.2 * calm * sin(t * 2.3) });
+    s.set({ footUpL: 0.05 + 0.07 * calm * sin(t * 11), footUpR: 0.05 - 0.07 * calm * sin(t * 11), footOnL: -0.05, footOnR: -0.02, toeL: 1.1, toeR: 1.1 });
+  },
   hold(s, m) {
     s.set({ liftL: -1.3, liftR: -1.3, wideL: 0.05, wideR: 0.05, bendL: -0.45, bendR: -0.45, dip: 0.05 + 0.03 * m.kick, lean: 0.16, footOnL: 0.09, footOnR: -0.12 });
   },
@@ -329,7 +338,7 @@ export function hold(s: Stance, m: Mood) {
     s.blend(seat, m.posed);
   }
   // From here on, only what the arms and head are free to do.
-  const busy = m.pose === 'hang' || m.pose === 'hold' ? m.posed : 0;
+  const busy = m.pose === 'hang' || m.pose === 'hold' || m.pose === 'cling' ? m.posed : 0;
   const free = (1 - busy) * (1 - 0.5 * m.aloft);
   if (m.pointing > 0) aim(s, m.thereYaw, m.therePitch, m.thereYaw > 0, m.pointing * free * (1 - moving * 0.7));
   if (m.waving > 0) {
@@ -354,6 +363,7 @@ const SHIN = FOOT_LOCAL_L.length();
 const THIGH_REST = Math.atan2(-SHIN_LOCAL_L.z, -SHIN_LOCAL_L.y);
 const SHIN_REST = Math.atan2(-FOOT_LOCAL_L.z, -FOOT_LOCAL_L.y);
 const euler = new THREE.Euler();
+const palm = new THREE.Vector3();
 const turning = new THREE.Matrix4();
 const root = new THREE.Matrix4();
 const trunk = new THREE.Matrix4();
@@ -378,6 +388,25 @@ export const ROWS = 3;
 function write(out: Float32Array, who: number, bone: number, { elements: e }: THREE.Matrix4) {
   const at = (who * BONES + bone) * ROWS * 4;
   for (let row = 0; row < 3; row++) for (let column = 0; column < 4; column++) out[at + row * 4 + column] = e[column * 4 + row];
+}
+
+/** Where the hands of somebody clinging are from where they are: up, and ahead. */
+export const CLING = { up: 0.85, on: 0.87 } as const;
+const PALMS = [
+  [BONE.foreL, PIVOT.forearmL],
+  [BONE.foreR, PIVOT.forearmR],
+] as const;
+/** Moves a droid whose bones are worked out so that its hands are at `to`, and says how far that was. */
+export function pin(out: Float32Array, who: number, to: THREE.Vector3, k: number, moved: THREE.Vector3): THREE.Vector3 {
+  moved.set(0, 0, 0);
+  for (const [bone, { x, y, z }] of PALMS) {
+    const at = (who * BONES + bone) * ROWS * 4;
+    const row = (n: number) => out[at + n * 4] * x + out[at + n * 4 + 1] * (y - 0.3) + out[at + n * 4 + 2] * z + out[at + n * 4 + 3];
+    moved.add(palm.set(row(0), row(1), row(2)));
+  }
+  moved.multiplyScalar(-0.5).add(to).multiplyScalar(k);
+  for (let bone = 0; bone < BONES; bone++) for (let n = 0; n < 3; n++) out[(who * BONES + bone) * ROWS * 4 + n * 4 + 3] += moved.getComponent(n);
+  return moved;
 }
 
 /** Where every part of a droid ends up, standing at `at` facing `yaw`, which counts as the owner's does. */

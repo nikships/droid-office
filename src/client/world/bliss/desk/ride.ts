@@ -206,8 +206,10 @@ export function rider(owner: Owner, tale: Tale) {
 }
 /** Hauled in along the cord first, then in the saddle. */
 export function ridden(from: THREE.Vector3, since: number, time: number, soft: boolean, out: THREE.Vector3) {
+  // The further off they were roped, the longer it takes to haul them in.
+  const long = 1 + 0.05 * Math.max(0, pillion(since, soft, out).distanceTo(from) - 6);
   pillion(time, soft, out);
-  const k = clamp((time - since) / (soft ? CATCH.soft : CATCH.hard), 0, 1);
+  const k = clamp((time - since) / ((soft ? CATCH.soft : CATCH.hard) * long), 0, 1);
   if (k >= 1) return out;
   const ease = k * k * (3 - 2 * k);
   spot.copy(out);

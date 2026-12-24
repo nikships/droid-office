@@ -22,6 +22,12 @@ export async function drained(gl: WebGL2RenderingContext, signal?: AbortSignal) 
   }
 }
 
+const castersIn = (scene: THREE.Object3D) => {
+  const lights: THREE.Object3D[] = [];
+  scene.traverseVisible((item) => void ((item as THREE.Light).isLight && item.castShadow && lights.push(item)));
+  return lights;
+};
+
 /** Whatever changes the shader of a material without the material or the object changing. */
 function lighting(scene: THREE.Object3D, shadows: boolean, screen: boolean): string {
   let key = `${shadows}${screen}${(scene as THREE.Scene).fog?.name ?? ''}${(scene as THREE.Scene).environment?.uuid ?? ''}`;
@@ -41,6 +47,8 @@ export function rehearsal(renderer: THREE.WebGLRenderer, signal?: AbortSignal) {
   const met = new WeakSet<Program>();
   const linked = new WeakMap<THREE.Object3D, Map<THREE.Material, string>>();
   const held = new Set<THREE.Material>();
+  /** The scenes that had shadows when they were last posed. */
+  const shaded = new WeakSet<THREE.Object3D>();
   const scratch = new THREE.WebGLRenderTarget(1, 1);
   let queue: Job[] = [];
   let behind: Promise<void> = Promise.resolve();
@@ -49,15 +57,26 @@ export function rehearsal(renderer: THREE.WebGLRenderer, signal?: AbortSignal) {
   function hooked(run: () => void, may: (job: Omit<Job, 'key'>, key: string) => boolean) {
     const { render, renderBufferDirect } = renderer;
     const nest: { scene: THREE.Object3D; key: string }[] = [];
+    let blank = false;
     renderer.render = (scene, camera) => {
       nest.push({ scene, key: lighting(scene, renderer.shadowMap.enabled, renderer.getRenderTarget() === null) });
+      const casters = renderer.shadowMap.enabled && !shaded.has(scene) ? castersIn(scene) : [];
       try {
+        // Shadows are drawn by the count of shadows in the frame before, so the first of them take a shader that none do after.
+        if (casters.length) {
+          blank = true;
+          for (const light of casters) light.castShadow = false;
+          render.call(renderer, scene, camera);
+          for (const light of casters) light.castShadow = true;
+          blank = false;
+        }
         render.call(renderer, scene, camera);
       } finally {
         nest.pop();
       }
     };
     renderer.renderBufferDirect = (camera, scene, geometry, material, object, group) => {
+      if (blank) return;
       const { scene: around, key } = nest[nest.length - 1];
       const job = { object, material, scene: around, camera, screen: renderer.getRenderTarget() === null, shadows: renderer.shadowMap.enabled };
       if (may(job, key)) renderBufferDirect.call(renderer, camera, scene, geometry, material, object, group);
@@ -127,19 +146,25 @@ export function rehearsal(renderer: THREE.WebGLRenderer, signal?: AbortSignal) {
 
   async function draw(run: () => void) {
     const drawn = new Map<THREE.Object3D, Set<THREE.Material>>();
+    const scenes = new Set<THREE.Object3D>();
     for (let stuck = 0; stuck < STUCK; ) {
       const until = performance.now() + SLICE;
       const fresh: Job[] = [];
       let missed = false;
       hooked(run, (job, key) => {
         if (drawn.get(job.object)?.has(job.material)) return false;
+        scenes.add(job.scene);
         const linkable = ready(job, key);
         if (!linkable) ask(job, key);
         if (!linkable || (fresh.length && performance.now() > until)) return !(missed = true);
         fresh.push({ ...job, key });
+        held.delete(job.material);
         return true;
       });
-      if (!missed) return;
+      if (!missed) {
+        for (const scene of scenes) shaded[castersIn(scene).length ? 'add' : 'delete'](scene);
+        return;
+      }
       for (const { object, material } of fresh) {
         if (!drawn.has(object)) drawn.set(object, new Set());
         drawn.get(object)!.add(material);
@@ -162,7 +187,7 @@ export function rehearsal(renderer: THREE.WebGLRenderer, signal?: AbortSignal) {
     },
     /**
      * Links the shaders of pictures that are painted while the show is built, by painting them once with nothing drawn.
-     * They stay linked until the rehearsal is over, so the real painting finds them.
+     * They stay linked until the rehearsal is over, so the real painting finds them, and after it if a pose has worn them too.
      */
     async paints(run: () => void) {
       hooked(run, (job, key) => {
