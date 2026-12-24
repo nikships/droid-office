@@ -8,7 +8,7 @@ import { buildHung, SINK } from '../desk/copies';
 import { costar, ELBOW, faceAt, LEAN, PERCH, pulled, struck, taken, THROWN, tread } from '../desk/costar';
 import { buildLitter } from '../desk/litter';
 import { boxed, haulFrom, told } from '../desk/drag';
-import { BED, BOTTOM, flatAt, lidAt, MARK, paperAt, SCREEN, SOLIDS } from '../desk/ground';
+import { BED, BOTTOM, flatAt, lidAt, MARK, paperAt, PEN_IN, SCREEN, SOLIDS, STUCK } from '../desk/ground';
 import { BIN, BOARD, capAt, CAPS, KEY_SINK, KEY_TOP, LAMP, MONITOR, SPACE, toOffice, TURNED } from '../desk/place';
 import { amid, ASLEEP, bucked, gait, GONE, headFor, lobbed, onMouse, reins, RIDEABLE, ridden, rider, swept } from '../desk/ride';
 import { buildPane, type Held, paneAt, SENT } from '../desk/pane';
@@ -24,6 +24,7 @@ import { buildNight } from '../ex/night';
 import { buildRocket } from '../ex/rocket';
 import { buildRoof } from '../ex/roof';
 import { buildSmoke } from '../ex/smoke';
+import { inTheShade, shadeOf } from '../ex/wire';
 import { ALONE, buildGrab, hanging } from '../office/arrow';
 import { HEADED } from '../office/lift';
 import { type Cue, cueAt, ramp } from '../score';
@@ -53,12 +54,21 @@ export const desktop: MakeAct = async (kit) => {
   const roof = buildRoof(night);
   const rocket = buildRocket();
   const smoke = buildSmoke(night, { pad: v(0, 0, 0), heart: HEART.at, size: HEART.size, facing: v(0, -0.5, 1).normalize() });
-  // Nothing lies on the two keys, nor between them and whoever is dropped there.
-  const basket = buildBasket([{ x: 0, z: 0, radius: 3.5 }, ...THROWN.map(({ at, half }) => ({ x: (at.x - BIN.x) / BED.scale, z: (at.z - BIN.z) / BED.scale, radius: half[0] / BED.scale }))], (BOTTOM.y - BED.y) / BED.scale);
+  const shade = shadeOf(v(BIN.x, BED.y, BIN.z), BED.scale);
+  // Nothing lies on the two keys, and nothing is more than ankle deep where feet go.
+  const basket = buildBasket((x, z, size) => {
+    const [wx, wz] = [BIN.x + x * BED.scale, BIN.z + z * BED.scale];
+    const round = size * BED.scale;
+    let top = Infinity;
+    if (Math.hypot(wx - PEN_IN.x, wz - PEN_IN.z) < PEN_IN.radius + round + 0.35) top = paperAt(wx, wz) + 0.22;
+    for (const { at, half } of THROWN) if (Math.abs(wx - at.x) < half[0] + round && Math.abs(wz - at.z) < half[1] + round) top = Math.min(top, BOTTOM.y);
+    return (top - BED.y) / BED.scale;
+  }, shade);
   const litter = buildLitter(basket);
   const grab = buildGrab(kit);
   const pane = buildPane();
   const keys = [buildKey('Ctrl', 19), buildKey('Z', 13)];
+  for (const skin of keys.flatMap(({ skins }) => skins)) inTheShade(skin, shade);
   const scene = new THREE.Scene();
 
   const sun = new THREE.DirectionalLight('#fff3dc', 2.4);
@@ -73,7 +83,7 @@ export const desktop: MakeAct = async (kit) => {
   // A light costs every pixel whether it is on or not, so the lamp, the rocket and the bin take turns with one, and the mouse and the laptops with another.
   const lit = new THREE.PointLight('#ffce8a', 0, 70, 1.4);
   const BULB = v(LAMP.x - 2.25 * LAMP.scale, 5.2 * LAMP.scale, LAMP.z + 1.1 * LAMP.scale);
-  const DEPTHS = v(BIN.x - 1, 5, BIN.z + 9);
+  const DEPTHS = v(BIN.x + 3, BIN.rim + 3.2, BIN.z + 12);
   const small = roof.glow;
   const screen = new THREE.PointLight('#7db8ff', 0, 40, 1.2);
   screen.position.set(MONITOR.x, 6.4, MONITOR.z + 7.5);
@@ -142,7 +152,6 @@ export const desktop: MakeAct = async (kit) => {
     }
   }
 
-  const fence = { x: BIN.x, z: BIN.z, radius: BED.reach };
   /** The top of the monitor has a kerb while there is something to see from it: feet stop there and a jump goes over. */
   const kerb = { x: SCREEN.x, z: SCREEN.z - 0.5, radius: SCREEN.half![0] - 0.75 };
   const standing: Solid = { x: 0, z: 0, radius: 0, top: 6.6 };
@@ -187,9 +196,11 @@ export const desktop: MakeAct = async (kit) => {
       const { time } = cue;
       if (time >= SENT.off) return out.copy(paneAt(time, owner, held).at);
       if (time >= T.home || time < T.wakes) return out.copy(partner);
-      if (time >= T.binned && time < T.undo) return out.lerpVectors(THROWN[0].at, THROWN[1].at, 0.5);
+      if (time >= T.binned && time < T.undo) return out.copy(BOTH_KEYS);
       // All of the way there, and all of the way back out of it.
-      if (time >= T.back) return out.set(BIN.x, BIN.rim, BIN.z);
+      if (time >= T.back) {
+        return out.lerpVectors(BOTH_KEYS, MOUTH, time < T.binned ? 1 : ramp(owner.at.y, BOTTOM.y + 1.5, BIN.rim + 4));
+      }
       if (time < T.roof) {
         headFor(owner);
         const now = gait(time, cue.soft);
@@ -215,7 +226,7 @@ export const desktop: MakeAct = async (kit) => {
       for (const i of [0, 1]) down[i] = Math.max(struck(i, story.time), stood === i && owner.grounded ? 0.3 : 0);
       venue.ground = deep ? inThere : onDesk;
       venue.footing = deep && stood < 0 ? 'soft' : 'floor';
-      venue.bounds = deep && !story.undoing ? fence : undefined;
+      venue.bounds = deep && !story.undoing ? PEN_IN : undefined;
       const { at } = owner;
       const watching = !story.undone && story.t > T.roof && story.t < T.drags && upstairs(at) && at.y < lidAt(at.x, at.z) + 0.5;
       if (watching) venue.bounds = kerb;
@@ -231,7 +242,7 @@ export const desktop: MakeAct = async (kit) => {
         Object.assign(standing, { x: landing.x, z: landing.z, radius: 1.25 * ramp(story.t, T.touch - 0.4, T.touch), top: landing.y + 6.6 });
       }
       const abed = (story.undone || story.t < T.wakes) && !amid(ASLEEP, at);
-      venue.solids = deep ? NOTHING : landed ? visited : abed ? asleep : SOLIDS;
+      venue.solids = deep ? (story.undoing ? NOTHING : STICKING) : landed ? visited : abed ? asleep : SOLIDS;
       return venue;
     },
     play(cue, owner) {
@@ -665,19 +676,22 @@ export const desktop: MakeAct = async (kit) => {
       const deep = !undone && t > T.back;
       basket.group.visible = true;
       litter.show(cue, owner, story);
+      shade.uCast.value = deep ? ramp(t, T.back, T.draws) : 0;
       if (deep) {
         lit.color.set('#ffdcae');
-        lit.position.copy(DEPTHS);
+        // It swings, and the shadow of the wire goes to and fro over everything in there.
+        lit.position.copy(DEPTHS).x += (soft ? 0.5 : 1.6) * Math.sin((t - T.binned) * 2.1);
+        shade.uLamp.value.copy(lit.position);
         // Off to one side of the way in, and with a long reach, or it would burn whoever goes past it.
         lit.decay = 1;
-        lit.intensity = 62 * ramp(t, T.back, T.draws);
+        lit.intensity = 80 * ramp(t, T.back, T.draws);
       }
       for (const [i, { group: key, plastic }] of keys.entries()) {
         const since = time - (i ? T.z : T.control);
         key.visible = !undone;
         key.position.copy(THROWN[i].at).y -= 8.4 * THROWN_KEY - 0.1 + 0.3 * down[i];
         const waiting = ramp(t, T.binned, T.binned + 0.3) * 0.35 * (0.5 + 0.5 * Math.sin(told0.beat * Math.PI * 2));
-        plastic.emissiveIntensity = deep ? 0.05 + waiting + (since > 0 ? 1.4 * Math.exp(-3 * since) : 0) : 0.03;
+        plastic.emissiveIntensity = deep ? 0.05 + waiting + (since > 0 ? 0.7 * Math.exp(-3 * since) : 0) : 0.03;
       }
       grade.split = 0;
     },
@@ -693,6 +707,11 @@ export const desktop: MakeAct = async (kit) => {
   };
 };
 const NOTHING: readonly Solid[] = [];
+const STICKING: readonly Solid[] = [STUCK];
+/** Over the two of them, about as high as whoever jumps on them. */
+const BOTH_KEYS = v(0, 0, 0)
+  .lerpVectors(THROWN[0].at, THROWN[1].at, 0.5)
+  .setY(BOTTOM.y + 1.7);
 /** The middle of the bin's rim. */
 const MOUTH = v(BIN.x, BIN.rim, BIN.z);
 /** What the sun, the sky and the room give in the frame that has to look like the office. */
