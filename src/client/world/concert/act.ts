@@ -25,6 +25,8 @@ export type Host = {
   workers: readonly { name: string; color: string }[];
   /** Plays a sound for something the owner just did. Call it from `play` and `press` only: `update` also runs in rehearsal. */
   sound(kind: Sound, strength?: number): void;
+  /** Set while the show is rehearsed and a draw may leave things out. A picture painted once and kept has to be painted again after it. */
+  readonly rehearsing?: boolean;
 };
 
 /** How the finished frame is graded. Acts may change it per frame. */
