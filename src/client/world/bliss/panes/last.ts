@@ -103,7 +103,7 @@ export async function buildLast(foot: THREE.Vector3, light: PaneLight, troupe: T
     fit.box([0.05, 2.3, 1.5], [side * (size.width / 2 - 0.04), 2.2, -1.05], { color: '#eaf3ff', glow: 0.55 }, 0.02);
     for (let i = 0; i < 15; i++) fit.box([0.09, 0.012, 1.56], [side * (size.width / 2 - 0.1), 1.12 + i * 0.155, -1.05], { color: '#ffffff', gloss: 0.4 }, 0.004, [0, 0, side * 0.6]);
   }
-  for (const x of [-3.15, -1.05, 1.05, 3.15]) for (let i = 0; i < 3; i++) fit.box([1.05, 0.06, 1.5], [x, size.height - 0.02, -1.4 - i * 2.35], { color: '#fbfdff', glow: 2.1 }, 0.02);
+  for (const x of [-3.15, -1.05, 1.05, 3.15]) for (let i = 0; i < 3; i++) fit.box([1.05, 0.06, 1.5], [x, size.height - 0.02, -1.4 - i * 2.35], { color: '#fbfdff', glow: 1.35 }, 0.02);
   const long = 1.42;
   const middle = -3.7;
   fit.prop('conference-table', [0, 0, middle], Math.PI / 2, long, 0.8);

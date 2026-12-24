@@ -49,6 +49,8 @@ void main() {
     here: { value: new THREE.Vector3() },
     /** How far the paper has fallen, and how much of it is about. */
     fallen: { value: 0 },
+    /** How far a draught has carried it, towards +z. */
+    blown: { value: 0 },
     much: { value: 1 },
     gusts: { value: Array.from({ length: GUSTS }, () => new THREE.Vector4(0, 0, 0, -1)) },
   };
@@ -59,7 +61,7 @@ void main() {
       uniforms: { ...uniforms, ...wind },
       vertexShader: /* glsl */ `
 attribute vec4 seed;
-uniform float time, fallen, much;
+uniform float time, fallen, much, blown;
 uniform vec3 here;
 uniform vec4 gusts[${GUSTS}];
 varying vec3 vWorld, vN;
@@ -74,6 +76,7 @@ void main() {
   // The same few hundred sheets are always the ones round the owner, and each falls at a speed of its own.
   vec3 c = seed.xyz * box + vec3(sin(t * 0.9 + seed.x * 30.0), 0.0, cos(t * 0.7 + seed.y * 30.0)) * 1.4;
   c.y -= fallen * (0.42 + 0.4 * seed.w);
+  c.z += blown * (0.6 + 0.8 * seed.w);
   c = here + mod(c - here, box) - box * 0.5;
   float spin = t * 3.4 + seed.z * 40.0;
   for (int i = 0; i < ${GUSTS}; i++) {
@@ -124,8 +127,8 @@ void main() {
   return {
     dome,
     loose,
-    /** `fallen` is how far the owner has come down, `much` the share of the paper still in the air, `up` how far the canyon's own sky has been drawn up. */
-    update(cue: Cue, eye: THREE.Vector3, fallen: number, much: number, up: number, gusts: readonly { at: THREE.Vector3; age: number }[]) {
+    /** `fallen` is how far the owner has come down, `much` the share of the paper still in the air, `up` how far the canyon's own sky has been drawn up, and `blown` how far a draught has taken the paper. */
+    update(cue: Cue, eye: THREE.Vector3, fallen: number, much: number, up: number, gusts: readonly { at: THREE.Vector3; age: number }[], blown: number) {
       dome.position.copy(eye);
       dome.visible = up < 1;
       lifted.value = up;
@@ -133,6 +136,7 @@ void main() {
       wind.time.value = cue.time;
       wind.here.value.copy(eye);
       wind.fallen.value = fallen;
+      wind.blown.value = blown;
       wind.much.value = much;
       wind.gusts.value.forEach((slot, i) => {
         const gust = gusts[i];

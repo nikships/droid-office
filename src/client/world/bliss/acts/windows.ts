@@ -48,6 +48,8 @@ const ROUND = [
 ] as const;
 /** Where they come down, in front of the famous hill. */
 const SITE = { x: 4, z: 64 } as const;
+/** The air that comes out of the last window: its strongest in metres a second, and how far off it is first felt and then full. */
+const DRAUGHT = { speed: 9.5, from: 35, to: 27 } as const;
 /** Steering room in the canyon, and how close to the middle the draught through the hall pulls everybody. */
 const ROOM = 14;
 const HALL_ROOM = { x: 11, z: 5.4 } as const;
@@ -194,10 +196,12 @@ export const windows: MakeAct = async (kit) => {
         return Object.assign(venue, flying, { solids: undefined, keep: (at: THREE.Vector3) => keep(at, k) });
       }
       const solids = time < SHUT + 0.3 ? [wall, ...fallen.solids(time, emptied(owner))] : time < DOWN ? field : time < meadow.flips ? [...field, ...giant] : giant;
+      const near = 1 - ramp(owner.at.z - last.z, DRAUGHT.to, DRAUGHT.from);
+      drift.set(0, 0, DRAUGHT.speed * near * ramp(time, LAND, LAND + 0.6) * (1 - ramp(time, SHUT - 0.1, SHUT)));
       return Object.assign(venue, {
         mode: 'walk',
         gravity: 1,
-        drift: undefined,
+        drift,
         keep: undefined,
         bounds: { x: foot.x, z: foot.z, radius: 80 },
         lens: time < SHUT ? 70 : 60,
@@ -365,7 +369,7 @@ export const windows: MakeAct = async (kit) => {
       // Nobody sees the sky until the last window is shut.
       const lifted = ramp(time, T.clears, T.clears + 0.55);
       const hidden = 1 - lifted;
-      air.update(cue, eye, height(B(0), soft) - up + 1.2 * Math.max(0, time - LAND), lerp(1, 0.4, ramp(time, LAND, LAND + 0.8)) * (1 - ramp(time, SHUT + 0.2, SHUT + 1.2)), lifted, gusts);
+      air.update(cue, eye, height(B(0), soft) - up + 1.2 * Math.max(0, time - LAND), lerp(1, 0.4, ramp(time, LAND, LAND + 0.8)) * (1 - ramp(time, SHUT + 0.2, SHUT + 1.2)), lifted, gusts, 6.5 * Math.max(0, Math.min(time, SHUT) - LAND));
       if (falls) {
         shaft.update(cue, eye, taken, gusts);
         const dived = Array.from({ length: 8 }, (_, i) => deeds.log.find(({ kind, what }) => kind === 'dive' && what === String(i))?.time);
