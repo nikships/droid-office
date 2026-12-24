@@ -143,7 +143,7 @@ export const desktop: MakeAct = async (kit) => {
   const visited = [...SOLIDS, standing];
   const onDesk = (x: number, z: number, y: number) => {
     const lid = lidAt(x, z);
-    if (y > lid - 0.6) return lid;
+    if (Number.isFinite(lid) && y > lid - 0.6) return lid;
     const ground = flatAt(x, z);
     const key = ground === KEY_TOP ? capAt(x, z) : -1;
     return key < 0 ? ground : KEY_TOP - KEY_SINK * downs[key];
