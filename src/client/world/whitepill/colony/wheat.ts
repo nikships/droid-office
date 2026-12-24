@@ -197,10 +197,10 @@ varying float vWild;
 ${AIR_GLSL}
 void main() {
   // The patch of blades travels with the camera over the unrolled hull, but each blade keeps its place in the field.
-  float turn = atan(cameraPosition.x, HULL - cameraPosition.y);
-  float altitude = HULL - length(vec2(cameraPosition.x, HULL - cameraPosition.y));
-  vec2 middle = vec2(turn * HULL, cameraPosition.z);
-  vec2 ahead = -vec2(viewMatrix[0][2] * cos(turn) + viewMatrix[1][2] * sin(turn), viewMatrix[2][2]);
+  float turn = atan(landEye.x, HULL - landEye.y);
+  float altitude = HULL - length(vec2(landEye.x, HULL - landEye.y));
+  vec2 middle = vec2(turn * HULL, landEye.z);
+  vec2 ahead = -vec2(modelViewMatrix[0][2] * cos(turn) + modelViewMatrix[1][2] * sin(turn), modelViewMatrix[2][2]);
   vec2 center = middle + ahead * tile * 0.42;
   vec2 root = center + mod(spot.xy * tile - center + tile * 0.5, tile) - tile * 0.5;
   vec2 rim = abs(root - center) / tile;
@@ -278,7 +278,7 @@ void main() {
   vGust = gust * wind + wave;
   vMap = uv;
   vWild = wild;
-  gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(vWorld, 1.0);
 }`;
 const fragment = /* glsl */ `
 varying vec3 vWorld;
@@ -296,7 +296,7 @@ void main() {
   float part = vForm.z;
   vec3 field = texture2D(landMap, vMap, 3.0).rgb;
   vec3 color = mix(vec3(0.50, 0.28, 0.10), mix(vec3(0.74, 0.50, 0.19), field, 0.4), smoothstep(0.05, 0.75, h));
-  float close = 1.0 - smoothstep(4.0, 11.0, distance(vWorld, cameraPosition));
+  float close = 1.0 - smoothstep(4.0, 11.0, distance(vWorld, landEye));
   if (part > 0.5 && part < 1.5) color = mix(field, vec3(0.94, 0.58, 0.24), 0.25 + 0.5 * seed) * (0.88 + 0.3 * smoothstep(0.75, 1.0, h));
   if (part > 0.5 && part < 1.5 && close > 0.0) {
     // Two staggered rows of grains, each lit at its shoulder.
@@ -317,11 +317,11 @@ void main() {
   color = moonlit(color * (0.86 + 0.28 * vForm.w));
   float sun = sunAt(vShade) * cloudShade(vWorld.xz);
   // Light sinks into the crop: ears are in the sun, stems stand in each other's plum shade.
-  float depth = part > 4.5 ? 0.9 : mix(smoothstep(0.05, 0.85, h), 1.0, smoothstep(15.0, 90.0, distance(vWorld, cameraPosition)));
+  float depth = part > 4.5 ? 0.9 : mix(smoothstep(0.05, 0.85, h), 1.0, smoothstep(15.0, 90.0, distance(vWorld, landEye)));
   vec3 n = normalize(vec3((seed - 0.5) * 0.9, 1.0, (vForm.w - 0.5) * 0.9));
   vec3 light = lit(n, vWorld, sun * (0.22 + 0.78 * depth));
   light *= mix(0.6, 1.0, depth);
-  vec3 dir = normalize(vWorld - cameraPosition);
+  vec3 dir = normalize(vWorld - landEye);
   float through = pow(max(dot(dir, normalize(vec3(-0.12, 0.05, -1.0))), 0.0), 4.0) * depth;
   float petal = step(2.5, part) * step(part, 3.5);
   vec3 c = color * light + color * (blazeColor * through * (0.42 + petal * 0.7) + keyColor * pow(max(dot(dir, keyDir), 0.0), 3.0) * 0.5) * sun;
@@ -374,9 +374,9 @@ export function buildWheat(u: AirUniforms, soft: boolean): THREE.Group {
     });
     const mesh = new THREE.Mesh(geometry, material);
     mesh.frustumCulled = false;
-    mesh.onBeforeRender = (_renderer, _scene, camera) => {
-      const { elements } = camera.matrixWorld;
-      geometry.instanceCount = RADIUS - Math.hypot(elements[12], RADIUS - elements[13]) - liftedMost() < ring.ceiling[1] ? side * side : 0;
+    mesh.onBeforeRender = () => {
+      const { x, y } = u.landEye.value;
+      geometry.instanceCount = RADIUS - Math.hypot(x, RADIUS - y) - liftedMost() < ring.ceiling[1] ? side * side : 0;
     };
     group.add(mesh);
   }
