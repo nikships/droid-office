@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { footprint, type Owner } from '../../concert/owner';
 import { cellOf, DESK_LAMP, GRID } from '../office/nightfloor';
-import { ramp, sung, timeOfBar } from '../score';
+import { ramp, sung, timeOfBar, timeOfBeat } from '../score';
 import { hemOf } from './blanket';
 
 const BUILT = 'Somebody built a Macrohard';
@@ -31,7 +31,7 @@ export const T = {
 const { clamp, lerp } = THREE.MathUtils;
 
 /** Where the warm air off the machine sets the owner down, out of the pinball's drain. */
-export const SET_DOWN = new THREE.Vector3(0, 0, 10.5);
+export const SET_DOWN = new THREE.Vector3(0, 0, 8.8);
 /** They come in this fast, both forwards and down, and the air takes this long to take most of it off them. */
 const FALLING = 52;
 const SOFTENS = 0.25;
@@ -127,16 +127,37 @@ export const LETS_GO = 0.68;
 const OFFERED = T.macrohard + 0.3;
 const ALONE = T.floor - 0.08;
 const BESIDE = 1.9;
-const CALLED = 3.4;
+const CALLED = 7;
+/** Whoever has come this near, and isn't leaving, is taken the rest of the way. */
+const DRAWN = 5.8;
+const DRAWING = 1.15;
+const apart = ({ at }: Owner) => Math.hypot(at.x - BED.x, at.z - BED.z);
+/** Whether the owner starts on the last few steps to the bed right now. */
+export function draws(time: number, owner: Owner, clicked = false): boolean {
+  if (time < OFFERED || time > ALONE - 0.6 || owner.deeds.last('hem') || owner.deeds.last('drawn')) return false;
+  if (clicked) return apart(owner) < CALLED;
+  const { x, z } = owner.velocity;
+  const near = apart(owner);
+  return near < DRAWN && (x * (BED.x - owner.at.x) + z * (BED.z - owner.at.z)) / near > -0.8;
+}
+/** Where those steps have taken them, or null for somebody who isn't on them. */
+export function drawn(time: number, owner: Owner, out: THREE.Vector3): THREE.Vector3 | null {
+  const from = owner.deeds.last('drawn');
+  if (!from || owner.deeds.last('hem')) return null;
+  const k = clamp((time - from.time) / DRAWING, 0, 1);
+  return beside(0, out).lerp(from.at, 1 - k * k * (3 - 2 * k));
+}
 /** Whether the owner takes the other end of the blanket right now. */
-export function takes(time: number, owner: Owner, clicked = false): boolean {
-  if (time < OFFERED || time > ALONE || owner.deeds.last('hem')) return false;
-  return Math.hypot(owner.at.x - BED.x, owner.at.z - BED.z) < (clicked ? CALLED : BESIDE);
+export function takes(time: number, owner: Owner): boolean {
+  if (time < OFFERED || owner.deeds.last('hem')) return false;
+  const from = owner.deeds.last('drawn');
+  return from ? time >= from.time + DRAWING : time <= ALONE && apart(owner) < BESIDE;
 }
 /** When the blanket started up, and how much of the way it has gone. */
 export function blanket(time: number, owner: Owner) {
   const deed = owner.deeds.last('hem');
-  const from = deed?.time ?? ALONE;
+  const coming = owner.deeds.last('drawn');
+  const from = deed?.time ?? (coming ? coming.time + DRAWING : ALONE);
   return { from, shared: !!deed, k: clamp((time - from) / PULL, 0, 1) };
 }
 
@@ -164,7 +185,10 @@ export const DESKS: readonly { at: THREE.Vector3; row: number; lamp: THREE.Vecto
 const deep = (row: number) => (row >= 0 ? row : GRID.behind - row);
 /** The light goes away from the owner down the room, and comes back out of it to them. */
 export const comesOn = (row: number) => T.lift + 0.25 + deep(row) * 0.08;
-const goesOut = (row: number) => lerp(T.anymore, T.mirror - 0.3, 1 - deep(row) / GRID.rows);
+/** They go out in waves, one every half beat, from the far end of the room up to the owner. */
+const WAVES = 6;
+const HALF = timeOfBeat(0.5) - timeOfBeat(0);
+const goesOut = (row: number) => T.mirror - HALF * (2 + Math.round((WAVES * deep(row)) / GRID.rows));
 const PASSED = 2.5;
 const AIMED = Math.cos(0.3);
 const FAR = 16;
@@ -192,6 +216,35 @@ export function switches(time: number, owner: Owner, clicked = false): number[] 
   }
   return found;
 }
+
+/** The desk that stands across the aisle, and the middle of the box on it. */
+export const SPARE = new THREE.Vector3(0, 0, -6.35);
+export const BOX = new THREE.Vector3(0, 0.72, SPARE.z);
+const HANDY = 1.35;
+const OFFERS = 3.4;
+/** Whether the owner takes the box right now: by walking up to it, or with a click from a little further. */
+export function packs(time: number, owner: Owner, clicked = false): boolean {
+  if (time < T.shift || time > T.mirror - 0.5 || owner.deeds.last('box')) return false;
+  return Math.hypot(owner.at.x - BOX.x, owner.at.z - BOX.z) < (clicked ? OFFERS : HANDY);
+}
+const TAKING = 0.45;
+/** Where the box is, and which way it is turned: on the desk, in the owner's arms, or let go of when the floor turns black. */
+export function boxAt(time: number, owner: Owner, out: THREE.Vector3): number {
+  out.copy(BOX);
+  const taken = owner.deeds.last('box');
+  if (!taken) return 0.12;
+  const dropped = T.mirror - 0.3;
+  const seen = time > dropped ? owner.trail.seen(dropped, print) : null;
+  const { at, yaw } = seen ?? owner;
+  const k = clamp((time - taken.time) / TAKING, 0, 1);
+  const fallen = Math.max(0, time - dropped);
+  held.set(at.x - Math.sin(yaw) * 0.54, at.y + 1.07 - 4.9 * fallen * fallen, at.z - Math.cos(yaw) * 0.54);
+  out.lerp(held, k * k * (3 - 2 * k)).y += 0.12 * Math.sin(Math.PI * k);
+  return lerp(0.12, 0, k) + Math.atan2(Math.sin(yaw), Math.cos(yaw)) * k;
+}
+const held = new THREE.Vector3();
+/** Whether it is in their arms. */
+export const carries = (time: number, owner: Owner) => time < T.mirror - 0.3 && time > (owner.deeds.last('box')?.time ?? Infinity) + 0.1;
 
 /** Seconds in which the two of them change sides. */
 const SWAPS = 1.05;

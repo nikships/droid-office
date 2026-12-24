@@ -738,9 +738,14 @@ export class Body {
     const z = bounds.z + (dz / away) * to;
     // Never up against a wall and into it: there they simply stop.
     under(venue, x, z, this.pos.y, this.size, this.foot, Infinity);
-    const stopped = this.grounded && this.foot.y > this.pos.y + STEP * this.size;
+    const up = this.grounded ? this.foot.y - this.pos.y : 0;
+    const stopped = up > STEP * this.size;
     this.pos.x = stopped ? this.before.x : x;
     this.pos.z = stopped ? this.before.z : z;
+    // A stair they are led up or down is a stair, not ground that moved under them.
+    if (stopped || Math.abs(up) <= 0.06 * this.size || up < -STEP * this.size) return;
+    this.smooth -= up;
+    this.pos.y = this.under = this.foot.y;
   }
 
   private sway(dt: number, input: Input, venue: Venue) {

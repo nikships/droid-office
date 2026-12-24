@@ -87,6 +87,14 @@ export function typeface(): Promise<string> {
   return face;
 }
 
+/** Things out of the wash, each drawn in a square from 0 to 1. They have the places after the last digit. */
+const WASHING: readonly string[] = [
+  'M.33 .09C.4 .17 .6 .17 .67 .09L.86 .17L.985 .4L.83 .5L.755 .4L.755 .93L.245 .93L.245 .4L.17 .5L.015 .4L.14 .17Z',
+  'M.3 .05L.62 .05L.62 .5C.62 .56 .66 .6 .72 .63L.86 .7C.97 .76 .95 .93 .8 .95L.58 .95C.5 .95 .43 .92 .37 .87C.31 .82 .3 .76 .3 .68Z',
+];
+export const SHIRT = GLYPHS.length;
+export const SOCK = SHIRT + 1;
+
 export type Lettering = { texture: THREE.DataTexture; dispose(): void };
 /** One bold capital or digit per cell, as distances, so ink and cut edges stay sharp at any size. */
 export async function lettering(): Promise<Lettering> {
@@ -99,6 +107,12 @@ export async function lettering(): Promise<Lettering> {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'alphabetic';
   for (const [i, glyph] of [...GLYPHS].entries()) ctx.fillText(glyph, ((i % COLUMNS) + 0.5) * CELL, (Math.floor(i / COLUMNS) + 0.85) * CELL);
+  for (const [i, outline] of WASHING.entries()) {
+    const n = GLYPHS.length + i;
+    ctx.setTransform(CELL, 0, 0, CELL, (n % COLUMNS) * CELL, Math.floor(n / COLUMNS) * CELL);
+    ctx.fill(new Path2D(outline));
+  }
+  ctx.resetTransform();
   const texture = distanceTexture(await distances(ctx), canvas.width, canvas.height, REACH);
   return { texture, dispose: () => texture.dispose() };
 }
