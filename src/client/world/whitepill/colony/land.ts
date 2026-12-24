@@ -320,7 +320,7 @@ void main() {
   float iris = 1.0 - smoothstep(0.33, 0.336, r);
   float petal = smoothstep(0.02, 0.0, abs(fract(turn * 12.0 + r * 1.4) - 0.5) / 12.0 * r);
   vec3 light = mix(blazeColor, vec3(1.0, 0.95, 0.84), exp(-r * r * 16.0) * 0.8) * (1.2 + 1.5 * exp(-r * r * 30.0));
-  light = mix(light, vec3(0.55, 0.6, 1.0) * (0.35 + 1.7 * exp(-r * r * 60.0)) * moon, night);
+  light = mix(light, vec3(0.55, 0.6, 1.0) * (0.35 + 1.7 * exp(-r * r * 60.0)) * moon * moon, night);
   c = mix(c, light * (1.0 - petal * 0.35), iris);
   c = mix(c, stone * (shadeColor + axisColor + keyColor), smoothstep(0.012, 0.008, abs(r - 0.345)) * 0.7);
   gl_FragColor = vec4(c, 1.0);
