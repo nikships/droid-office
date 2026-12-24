@@ -46,6 +46,8 @@ export const ON = {
   being: sung(JOB, 'being'),
   computer: sung(JOB, 'computer'),
   nine: sung(JOB, 'nine'),
+  /** Down off the last throw, through the lampshade and onto the night table. */
+  table: timeOfBeat(257),
   punch: timeOfBeat(258),
   wink: timeOfBeat(259.5),
   cord: timeOfBeat(261),
@@ -55,7 +57,7 @@ export const ON = {
 /** The car is on its way over the wall from here, and whatever stands where it will drive gets out of its way. */
 export const CALLED = ON.drive - 0.55;
 
-/** The bedside table comes up while they are still on their way up themselves. */
+/** The clock and its droid are on their way across the night table while the owner is still in the air. */
 export const CLOCK = ON.being - 0.25;
 
 export const BEAT = timeOfBeat(233) - timeOfBeat(232);
