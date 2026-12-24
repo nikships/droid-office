@@ -17,6 +17,8 @@ const ELBOWS = 0.7;
 const WINDOW = 0.6;
 /** How far behind where they mean to be the owner can leave them, in owner sizes. */
 const SLACK = 1.1;
+/** A fence round the owner closer than this, in owner sizes, is theirs alone, or there would be no room for anybody. */
+const OUTSIDE = 3.8;
 /** Half the width of the view towards the focus that they keep out of, in radians. */
 const VIEW = 0.36;
 /** Which way from the owner's own, in radians to the right, how far, and how high in the air, in owner sizes. */
@@ -322,7 +324,7 @@ export class Squad {
     if (Math.hypot(out.x - from.x - dx, out.z - from.z - dz) > 0.8 * size) return false;
     const { x, z } = out;
     const { bounds } = venue;
-    if (bounds && Math.hypot(x - bounds.x, z - bounds.z) > bounds.radius) return false;
+    if (bounds && Math.hypot(x - bounds.x, z - bounds.z) > Math.max(bounds.radius, OUTSIDE * size)) return false;
     under(venue, x, z, foot.y, size, foot, 0.6);
     if (Math.abs(foot.y - high) > 0.75 * size) return false;
     spot.x = x;
