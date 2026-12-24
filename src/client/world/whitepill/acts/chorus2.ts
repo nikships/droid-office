@@ -323,7 +323,7 @@ export const chorus2: MakeAct = (kit) => {
         center: foot,
         colors: [PALETTE.white, PALETTE.gold, PALETTE.poppy, PALETTE.sky],
         light: 0.2,
-        answers: answers(owner, cue, venue),
+        answers: answers(owner, cue),
       });
       kit.crowd.update(cue, { shape: 'ring', present: ramp(time, T.kick, T.kick + 1.2), hype: 0.9, lights: 0.8, clear: 58, owner });
     }
@@ -421,7 +421,6 @@ export const chorus2: MakeAct = (kit) => {
       }
       if (now(T.im - 0.3)) deeds.note('turned', time, to.set(at.x, fired(owner).foot.y + topOf(soft), at.z), owner.ahead, owner.yaw);
       if (now(T.drop)) host.sound('whoosh', 1);
-      for (const { beat } of answers(owner, cue, venue)) if (now(timeOfBeat(beat))) host.sound('pop', 0.6);
     },
     squad(cue, owner) {
       const { time } = cue;
