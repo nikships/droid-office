@@ -14,7 +14,7 @@ const HEAPS = [
 const CALM = 11;
 const { smoothstep } = THREE.MathUtils;
 
-const dice = (i: number, j: number, seed: number) => {
+export const dice = (i: number, j: number, seed: number) => {
   const n = Math.sin(i * 127.1 + j * 311.7 + seed * 74.7) * 43758.5453;
   return n - Math.floor(n);
 };
@@ -30,9 +30,10 @@ function crown(x: number, z: number, seed: number) {
     }
   return Math.max(0, 1 - near);
 }
-/** The mound with no billows on it. */
-function mound(x: number, z: number) {
-  const q = Math.sqrt(Math.hypot(((x - PARK.x) / PARK.wide) ** 2, ((z - PARK.z) / PARK.deep) ** 2));
+/** The mound with no billows on it. It draws back at the head of the avenue, where the swings go over its lip. */
+export function mound(x: number, z: number) {
+  const notch = z < START.z ? 0.05 * Math.exp(-((x / 21) ** 4)) : 0;
+  const q = notch * smoothstep(START.z - z, 0, 8) + Math.sqrt(Math.hypot(((x - PARK.x) / PARK.wide) ** 2, ((z - PARK.z) / PARK.deep) ** 2));
   return DECK * (1 - smoothstep(q, 0.9, 1));
 }
 /** Height of the cloud. It lies quieter where the owner stands. */
@@ -150,7 +151,7 @@ function curls() {
 }
 
 /** How cloud looks in this light, for the bank and for whatever else is made of it. */
-const CLOUD_GLSL = /* glsl */ `
+export const CLOUD_GLSL = /* glsl */ `
 uniform vec3 uSun, uAir, uHigh;
 vec3 cloudy(vec3 n, vec3 eye, float crease, float sun, float high) {
   float face = dot(n, uSun);
@@ -162,6 +163,11 @@ vec3 cloudy(vec3 n, vec3 eye, float crease, float sun, float high) {
   vec3 c = shade * mix(1.0, 0.42, crease) + vec3(1.18, 0.5, 0.3) * lit * mix(1.0, 0.62, crease) + vec3(1.3, 0.62, 0.36) * through;
   return c;
 }`;
+
+/** The sun is so low that the city keeps it off the foot of the bank, where the street lamps are. */
+export const REACHED_GLSL = /* glsl */ `
+float reached(vec3 p, float high) { return smoothstep(9.0, 27.0, p.y + 7.0 * (high - 0.5) + 2.5 * sin(p.x * 0.07 + 1.0)); }
+vec3 footlit(vec3 p, vec3 n) { return vec3(1.0, 0.52, 0.2) * (0.1 + 0.62 * max(0.0, -n.y) + 0.16 * max(0.0, -n.z)) * smoothstep(21.0, 0.0, p.y); }`;
 
 export async function buildBank() {
   const texture = curls();
@@ -199,6 +205,7 @@ varying vec2 vLight;
 uniform sampler2D tCurls;
 uniform vec4 uGlow;
 ${CLOUD_GLSL}
+${REACHED_GLSL}
 void main() {
   vec3 to = vAt - cameraPosition;
   float far = length(to);
@@ -215,9 +222,9 @@ void main() {
   }
   n = normalize(n - bump * 2.4);
   float crease = clamp(smoothstep(0.75, 1.9, vLight.x) + 0.55 * (0.62 - high), 0.0, 1.0);
-  vec3 c = cloudy(n, to / far, crease, vLight.y, clamp(vAt.y / 34.0, 0.0, 1.0));
+  vec3 c = cloudy(n, to / far, crease, vLight.y * reached(vAt, high), clamp(vAt.y / 34.0, 0.0, 1.0));
   // The street lamps under it, and whatever is shining on it from close by.
-  c += vec3(1.0, 0.6, 0.26) * 0.5 * smoothstep(17.0, 0.0, vAt.y) * (0.6 + 0.4 * n.y);
+  c += footlit(vAt, n);
   float near = length(vAt - uGlow.xyz);
   c += vec3(1.0, 0.86, 0.72) * uGlow.w * exp(-near * near * 0.16) * (0.5 + 0.5 * n.y);
   c = mix(c, uAir + vec3(0.2, 0.09, 0.05), 0.75 * (1.0 - exp(-max(0.0, far - 30.0) / 260.0)));
@@ -229,9 +236,9 @@ void main() {
   return { mesh, uniforms, texture };
 }
 
-/** What the ropes come down out of: a heap of cloud over the avenue, higher than any of the towers. */
-export function buildCanopy(texture: THREE.Texture, y: number, z: number) {
-  const ball = new THREE.IcosahedronGeometry(1, 24);
+/** A ball of cloud about one across, `fine` being how many times each side of it is cut. */
+export function billow(fine: number) {
+  const ball = new THREE.IcosahedronGeometry(1, fine);
   const place = ball.getAttribute('position');
   for (let i = 0; i < place.count; i++) {
     const [px, py, pz] = [place.getX(i), place.getY(i), place.getZ(i)];
@@ -241,6 +248,12 @@ export function buildCanopy(texture: THREE.Texture, y: number, z: number) {
     place.setXYZ(i, px * out, py * out, pz * out);
   }
   ball.computeVertexNormals();
+  return ball;
+}
+
+/** What the ropes come down out of: a heap of cloud over the avenue, higher than any of the towers. */
+export function buildCanopy(texture: THREE.Texture, y: number, z: number) {
+  const ball = billow(24);
   const COUNT = 46;
   const material = new THREE.ShaderMaterial({
     uniforms: { uSun: { value: SUNSET }, uAir: { value: AIR.air }, uHigh: { value: AIR.high }, tCurls: { value: texture } },

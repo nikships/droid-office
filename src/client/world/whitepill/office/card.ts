@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { WALL_HEIGHT } from '../../../../shared/layout';
 import { MONO, SANS } from '../../../fonts';
 import { beveledBox, toonUnique } from '../../toon';
@@ -120,6 +121,7 @@ export class EndingCard {
   private readonly strips: THREE.Mesh;
   private readonly rubble: THREE.InstancedMesh;
   private readonly dust: THREE.Mesh;
+  private readonly struts: THREE.Mesh;
   private readonly puff = { age: { value: -1 }, light: { value: new THREE.Color(1, 0.8, 0.6) } };
 
   /** `beyond` is the picture of what is over the roof. */
@@ -164,7 +166,11 @@ export class EndingCard {
     });
     const frame = new THREE.Mesh(beveledBox(CARD.width, CARD.height, CARD.depth, 0.06), gold);
     frame.position.y = CARD.height / 2;
-    this.card.add(frame, front);
+    // Two legs hang down its back, and catch it when it goes over.
+    const long = 0.66;
+    this.struts = new THREE.Mesh(mergeGeometries([-1.3, 1.3].map((x) => beveledBox(0.16, long, 0.07, 0.02).translate(x, -long / 2, 0))), gold);
+    this.struts.position.set(0, CARD.height * 0.76, -CARD.depth / 2 - 0.05);
+    this.card.add(frame, front, this.struts);
     this.card.rotation.y = Math.PI / 2;
 
     // Out of true all the way round, as sheet metal tears.
@@ -272,8 +278,8 @@ export class EndingCard {
   }
 
   private readonly pose = new THREE.Object3D();
-  /** `since` seconds from the instant it touches the floor at `spot`; negative while it falls. `lift` is how far the floor has risen there, and `roofed` whether there is still a ceiling to have a hole in. */
-  show(since: number, spot: Stand, light: THREE.Color, lift: number, roofed: boolean) {
+  /** `since` seconds from the instant it touches the floor at `spot`; negative while it falls. `lift` is how far the floor has risen there, `roofed` whether there is still a ceiling to have a hole in, and `lean` how far it has been pushed over. */
+  show(since: number, spot: Stand, light: THREE.Color, lift: number, roofed: boolean, lean = 0) {
     this.group.position.set(spot.x, 0, spot.z);
     // Built facing +x.
     this.group.rotation.y = spot.yaw - Math.PI / 2;
@@ -287,7 +293,8 @@ export class EndingCard {
     this.hole.visible = this.strips.visible = roofed;
     this.card.position.y = drop * WALL_HEIGHT + lift;
     this.card.rotation.set(0, Math.PI / 2, rock * 0.055 + 0.012, 'YXZ');
-    this.card.rotateX(-0.05 + Math.exp(-5 * t) * Math.sin(t * 14) * 0.06);
+    this.card.rotateX(-lean + (lean ? 0 : -0.05 + Math.exp(-5 * t) * Math.sin(t * 14) * 0.06));
+    this.struts.rotation.x = Math.max(0, lean);
     const squash = Math.exp(-9 * t) * Math.sin(t * 34) * 0.05 * Number(since > 0);
     this.card.scale.set(1 + squash, 1 - squash, 1);
     this.gloss.sweep.value = -0.4 + ((since - 0.18) / 0.75) * 2.2;

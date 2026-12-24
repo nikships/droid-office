@@ -25,8 +25,11 @@ export type Handle = {
   apart?: number;
   /** How far a wheel is turned, in radians, clockwise. */
   roll?: number;
-  /** For 'hold': a rope or a post for each hand, instead of one rail across. */
-  upright?: boolean;
+  /**
+   * For 'hold': a rope or a post for each hand, instead of one rail across. When it leans, the way up it. With `apart`
+   * under 0.15 it is a single rope, one hand over the other.
+   */
+  upright?: boolean | THREE.Vector3;
   /** A click works the thing itself, a stamp or a lever, so the hands go with it and do not reach out. */
   works?: boolean;
 };

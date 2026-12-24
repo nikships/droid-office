@@ -13,9 +13,11 @@ const FLEET = [
   const { x, y, z } = passing(it.bar);
   return { ...it, x: x + it.x, y: y + it.y, z, time: timeOfBar(it.bar) };
 });
-const CREW = 9;
+const CREW = 6;
+/** Nobody gets nearer than thirty metres, so a few desks do for an office. */
+const DESKS = 4;
 export const FLEET_CREW = FLEET.length * CREW;
-const SPOTS = Array.from({ length: CREW }, (_, i) => ({ x: ((i % 3) - 1) * 4.6 + (i % 2) * 1.1, z: -11 + Math.floor(i / 3) * 8.5 + (i % 2) }));
+const SPOTS = Array.from({ length: CREW }, (_, i) => ({ x: ((i % 3) - 1) * 4.6 + (i % 2) * 1.1, z: -9 + Math.floor(i / 3) * 12 + (i % 2) }));
 
 /** Stands in the colony. `afloat` brings the colony to where the deck is. */
 export async function buildFlotilla() {
@@ -24,6 +26,9 @@ export async function buildFlotilla() {
   const fleet = FLEET.map(() => {
     const copy = raft.group.clone();
     copy.matrixAutoUpdate = false;
+    copy.traverse((node) => {
+      if (node instanceof THREE.InstancedMesh) node.count = Math.min(node.count, DESKS);
+    });
     group.add(copy);
     return copy;
   });
@@ -34,7 +39,7 @@ export async function buildFlotilla() {
       for (const [i, it] of FLEET.entries()) {
         const hull = fleet[i];
         const since = time - it.time;
-        hull.visible = since > -4.5 && since < 5;
+        hull.visible = since > -3.4 && since < 2.4;
         if (!hull.visible) continue;
         o.position.set(it.x - Math.sin(it.turn) * it.pace * since, it.y + 0.8 * Math.sin(time * 0.7 + i * 2), it.z - Math.cos(it.turn) * it.pace * since);
         o.rotation.set(0.02 * Math.sin(time * 0.6 + i), it.turn, 0.05 * Math.sin(time * 0.8 + i * 1.7));

@@ -3,6 +3,7 @@ import type { Handle, Spot } from '../../concert/act';
 import { colourful } from '../../concert/crowd/crowd';
 import type { Owner } from '../../concert/owner';
 import type { Venue } from '../../concert/venue';
+import { GRAVITY } from '../../../player';
 import { costume, Troupe } from '../../whitepill/monuments/troupe';
 import { openQuarry } from '../../whitepill/monuments/materials';
 import { look, type MakeAct } from '../act';
@@ -14,6 +15,7 @@ import { ANCHOR, buildArc, START, T, WATER } from '../swing/arc';
 import { bankAt, buildBank, buildCanopy } from '../swing/bank';
 import { buildCanal, WAKES } from '../swing/canal';
 import { buildDrops, type Skim } from '../swing/drops';
+import { buildFace } from '../swing/face';
 import { AIR, buildDusk, SUNSET } from '../swing/dusk';
 import { AIRTIME, leapt, lift, pumped, seatAt, sway } from '../swing/ride';
 import { buildRiders, RIDERS } from '../swing/riders';
@@ -31,10 +33,17 @@ const ABREAST = [
   [3.9, -7.4, 0.1],
   [-4, -8.6, 0.08],
 ] as const;
-/** The headliner rides backwards in front of them, to see their face. */
+/** The headliner rides backwards in front of them, to see their face, and once, down at the water, right beside them with a hand out. */
 const AHEAD = { x: 1.7, early: 0.085, size: 1.25 } as const;
+const BESIDE = { x: 1.24, early: 0.009, from: T.water - 0.5, until: T.water + 0.62 } as const;
+const beside = (time: number) => ramp(time, BESIDE.from, BESIDE.from + 0.36) * (1 - ramp(time, BESIDE.until - 0.42, BESIDE.until));
+const early = (time: number) => THREE.MathUtils.lerp(AHEAD.early, BESIDE.early, beside(time));
+/** Where the two hands meet, from the owner's eyes. */
+const MEET = new THREE.Vector3(0.27, -0.09, -0.78);
 /** Everything that falls at the end falls at this many metres a second squared. */
 const PULL = 42;
+/** Somebody who comes in faster than this, in metres a second, is stood on the cloud over so many seconds, behind the white. */
+const CAUGHT = { speed: 9, over: 0.5 } as const;
 /** Metres above the seat that hands take hold of the ropes. */
 const HANDS = 1.2;
 /** How deep a foot has to go to leave a wake. */
@@ -49,6 +58,7 @@ export const happy: MakeAct = async (kit) => {
   const arc = buildArc(soft);
   const bank = await buildBank();
   const canopy = buildCanopy(bank.texture, ANCHOR.y, ANCHOR.z - 8);
+  const face = buildFace(bank.texture);
   const canal = buildCanal(dusk.sky, soft);
   const town = {
     uBeat: { value: -1 },
@@ -60,6 +70,7 @@ export const happy: MakeAct = async (kit) => {
     uAir: { value: AIR.air },
     uHigh: { value: AIR.high },
     uHole: { value: 0 },
+    uWake: { value: 0 },
   };
   const skyline = buildSkyline(town);
   const quarry = openQuarry(host.renderer);
@@ -76,7 +87,7 @@ export const happy: MakeAct = async (kit) => {
   behind.position.set(0.4, 0.5, 1).multiplyScalar(100);
   const sun = new THREE.DirectionalLight('#ff9656', 2.6);
   sun.position.copy(SUNSET).multiplyScalar(100);
-  scene.add(dusk.dome, bank.mesh, canopy, canal.group, skyline.mesh, people.mesh, ropes.ropes, ropes.seats, drops.mesh, tries.line, above, behind, sun);
+  scene.add(dusk.dome, bank.mesh, face, canopy, canal.group, skyline.mesh, people.mesh, ropes.ropes, ropes.seats, drops.mesh, tries.line, above, behind, sun);
   const grade = look({ exposure: 1, bloom: 0.75, bloomThreshold: 0.95, vignette: 0.22, saturation: 1.1 });
 
   const spot = new THREE.Vector3();
@@ -108,9 +119,10 @@ export const happy: MakeAct = async (kit) => {
     if (!wet) return [];
     const across = sway(deeds, wet.from, soft);
     const along = (x: number, z: number, late: number): Skim => ({ x, from: wet.from + late, until: wet.until + late, z: wet.z + z, speed: wet.speed });
-    return [along(across, 0, 0), along(AHEAD.x + across, 0, -AHEAD.early), ...ABREAST.map(([x, z, late]) => along(x + across * 0.8, z, late))];
+    return [along(across, 0, 0), along(BESIDE.x + across, 0, -early(wet.from)), ...ABREAST.map(([x, z, late]) => along(x + across * 0.8, z, late))];
   };
 
+  const slapping = (time: number) => time > BESIDE.from + 0.12 && time < BESIDE.until - 0.1;
   const riding = (time: number) => time >= T.scoop && time < T.help;
   const seated = ({ deeds }: Owner) => deeds.log.find(({ kind }) => kind === 'seat');
   const airborne = ({ deeds }: Owner, time: number) => time - (deeds.last('leap')?.time ?? -Infinity) < AIRTIME;
@@ -122,7 +134,13 @@ export const happy: MakeAct = async (kit) => {
     out.size = size;
     out.slack = ramp(time, T.silence - 0.15, T.silence + 0.7);
     out.loose = loose;
+    out.pulse = undefined;
     return out;
+  };
+  /** Let go of with whatever way the ride had on it, they stop rising exactly when everything starts to fall. */
+  const crests = (deeds: Owner['deeds']) => {
+    const height = (time: number) => seatAt(arc, deeds, time, soft, spot).y + leapt(deeds, time, soft);
+    return Math.max(0.02, (height(T.help) - height(T.help - 0.02)) / 0.02 / (T.falls - T.help) / GRAVITY);
   };
   const fallen = (time: number) => (PULL / 2) * Math.max(0, time - T.falls) ** 2;
   /** Where a friend has their feet. They go where the owner's weight takes the ride, only not quite as far. */
@@ -162,16 +180,22 @@ export const happy: MakeAct = async (kit) => {
     },
     venue({ time }, owner) {
       if (time < T.scoop) return Object.assign(venue, { mode: 'walk', gravity: 0.72, drift: undefined, bounds: { x: START.x, z: START.z, radius: 8 }, pace: 1, lens: 64, edge: 'stop', footing: 'soft', ground: bankAt } as const);
-      if (time < T.falls) return Object.assign(venue, { mode: 'fly', gravity: 1, drift: undefined, bounds: { x: 0, z: top.z, radius: 26 }, pace: 0.5, lens: time < T.drop ? 66 : 76, footing: 'soft', ground: bankAt } as const);
+      if (time < T.help) return Object.assign(venue, { mode: 'fly', gravity: 1, drift: undefined, bounds: { x: 0, z: top.z, radius: 26 }, pace: 0.5, lens: time < T.drop ? 66 : 76, footing: 'soft', ground: bankAt } as const);
       const out = owner.at.z - top.z;
       drift.set(0, 0, -0.4 * out);
-      return Object.assign(venue, { mode: 'fall', gravity: PULL / 18, drift, bounds: { x: 0, z: top.z, radius: 26 }, pace: 0.6, lens: 76, ground: bankAt } as const);
+      return Object.assign(venue, { mode: 'fall', gravity: time < T.falls ? crests(owner.deeds) : PULL / GRAVITY, drift, bounds: { x: 0, z: top.z, radius: 26 }, pace: 0.6, lens: 76, ground: bankAt } as const);
     },
     play({ time }, owner, dt) {
       const { deeds, body, at, velocity } = owner;
       const now = (moment: number) => time >= moment && time - dt < moment;
       if (time < T.scoop) {
         const speed = Math.hypot(velocity.x, velocity.z);
+        if (!deeds.last('came')) deeds.note('came', time, at, velocity, speed);
+        const came = deeds.last('came');
+        if (came && came.strength > CAUGHT.speed && time - came.time < CAUGHT.over) {
+          body.hold(spot.set(START.x, bankAt(START.x, START.z), START.z));
+          return;
+        }
         const last = deeds.last('strum');
         const where = speed > 0.8 && (!last || time - last.time > 0.14) ? touching(tries.places, owner) : null;
         if (where !== null && (!last || Math.abs(Number(last.what) - where) > 0.0025 || time - last.time > 0.5)) {
@@ -231,11 +255,19 @@ export const happy: MakeAct = async (kit) => {
         host.sound('chime', 0.6);
         return true;
       }
+      if (slapping(time) && !deeds.last('five')) {
+        deeds.note('five', time, spot.copy(eye).add(MEET), ahead);
+        host.sound('pop', 1);
+        host.sound('chime', 0.9);
+        owner.body.shake(0.35);
+        return true;
+      }
       deeds.note('call', time, eye, ahead);
       host.sound('squeak', 0.7);
       return true;
     },
     prompt({ time }, { deeds }) {
+      if (slapping(time)) return deeds.last('five') ? null : 'Click for a high five';
       if (time > T.drop + 0.1 && time < T.water + 0.7 && pumped(deeds, time) < 0.15) return 'Hold W to swing higher';
       if (time > T.water + 0.2 && time < T.silence - 0.2 && !deeds.last('leap')) return 'Space to let go';
       if (time > T.silence + 0.2 && time < T.falls - 0.2 && wet && !deeds.last('ping')) return 'Click to touch the water';
@@ -250,7 +282,7 @@ export const happy: MakeAct = async (kit) => {
       seatAt(arc, owner.deeds, time, soft, spot);
       const { at, top: end } = hang(own, spot, 0, 0, 1, time, 0);
       const up = there.subVectors(end, at).normalize();
-      return { grip: 'hold', upright: true, at: at.clone().addScaledVector(up, HANDS), yaw: 0, apart: SEAT.half * 2 };
+      return { grip: 'hold', upright: up.clone(), at: at.clone().addScaledVector(up, HANDS), yaw: 0, apart: SEAT.half * 2 };
     },
     update(cue: Cue, owner: Owner) {
       const { time } = cue;
@@ -262,7 +294,11 @@ export const happy: MakeAct = async (kit) => {
       // The owner's own swing. Its ropes are the wire itself, so there are none until it has finished turning into them.
       const pump = deeds.all('pump').findLast(({ strength }) => strength > 0.4);
       const pulsed = pump ? time - pump.time : 9;
-      hang(own, seat, 0, 0, 1, time, 5 * letGo * letGo).pulse = [pulsed * 46, pulsed < 3 ? Math.exp(-pulsed * 1.6) : 0];
+      const five = deeds.last('five');
+      const met = five ? time - five.time : 9;
+      const fresh = Math.min(pulsed, met);
+      const pulse = [fresh * 46, fresh < 3 ? (met < pulsed ? 0.45 : 1) * Math.exp(-fresh * 1.6) : 0] as const;
+      hang(own, seat, 0, 0, 1, time, 5 * letGo * letGo).pulse = pulse;
       ropes.set(OWN, time < T.drop - 0.02 ? null : own);
       tries.update(cue, owner, own);
       const comes = time > T.scoop - 0.3;
@@ -280,12 +316,15 @@ export const happy: MakeAct = async (kit) => {
       group.scale.setScalar(AHEAD.size);
       spot.set(stand.x + 3.4, 0, stand.z - 1.6);
       spot.y = bankAt(spot.x, spot.z);
-      arc.at(Math.min(time + AHEAD.early, T.end), there);
-      there.x += AHEAD.x + 0.85 * sway(deeds, time, soft);
+      const near = beside(time);
+      arc.at(Math.min(time + early(time), T.end), there);
+      const across = lerp(AHEAD.x, BESIDE.x, near);
+      there.x += across + lerp(0.85, 1, near) * sway(deeds, time, soft);
       there.y += 0.95 * lift(deeds, time, soft);
       // Ahead by a few metres while there is no speed to be ahead by.
-      there.z -= 4.6 * (1 - ramp(time, T.happy, T.water)) + 5.4 * ramp(time, T.water + 0.4, T.silence);
-      const place = hang(other, there, AHEAD.x, -4, AHEAD.size, time, 0);
+      there.z -= (4.6 * (1 - ramp(time, T.happy, T.water)) + 5.4 * ramp(time, T.water + 0.4, T.silence)) * (1 - near);
+      const place = hang(other, there, across, -4 * (1 - near), AHEAD.size, time, 0);
+      place.pulse = met < 3 ? pulse : undefined;
       ropes.set(LEADER, comes ? place : null);
       group.position.lerpVectors(spot, there, takes);
       group.position.y += 5 * takes * (1 - takes) + adrift * (0.5 + 0.2 * Math.sin(time * 1.1)) - gone;
@@ -299,6 +338,14 @@ export const happy: MakeAct = async (kit) => {
         touch[i].at.copy(place.at).addScaledVector(up, 1.5 * AHEAD.size);
         // He faces the other way, so his left is on the owner's right.
         touch[i].at.x += side * SEAT.half * AHEAD.size;
+        // The hand nearest the owner comes out to meet theirs, and flies up when they have.
+        touch[i].grip = 1;
+        if (side > 0 || near <= 0) continue;
+        const out = near * (1 - ramp(met, 0.45, 0.8));
+        there.copy(owner.eye).add(MEET);
+        there.y += 0.5 * Math.sin(Math.min(met / 0.45, 1) * Math.PI) * Number(met < 0.45);
+        touch[i].at.lerp(there, out);
+        touch[i].grip = 1 - out;
       }
       performer.update(cue, {
         move: time < T.scoop ? 'present' : 'float',
@@ -316,7 +363,7 @@ export const happy: MakeAct = async (kit) => {
       ropes.commit(time);
 
       const skims = skimsOf(owner);
-      drops.update(cue, owner, skims, lift(deeds, time, soft));
+      drops.update(cue, owner, skims, lift(deeds, time, soft), five);
       canal.uniforms.uTime.value = time;
       for (let i = 0; i < WAKES; i++) {
         const skim = skims[i];
@@ -324,6 +371,7 @@ export const happy: MakeAct = async (kit) => {
         canal.uniforms.uWakes.value[i].set(skim?.x ?? 0, skim ? skim.from + skim.z / skim.speed : 0, skim?.speed ?? 1, skim ? (i ? 0.7 : 1) : 0);
       }
       town.uTime.value = time;
+      town.uWake.value = time - T.trophy + 1.7;
       town.uKick.value = cue.kick;
 
       const trod = deeds.log.filter(({ kind, time: when }) => (kind === 'land' || kind === 'jump') && when < T.scoop).slice(-4);
@@ -337,10 +385,11 @@ export const happy: MakeAct = async (kit) => {
     },
     dispose() {
       for (const part of [dusk, canal, ropes, drops, tries, people, quarry]) part.dispose();
-      for (const mesh of [bank.mesh, canopy, skyline.mesh]) {
+      for (const mesh of [bank.mesh, face, canopy, skyline.mesh]) {
         mesh.geometry.dispose();
         mesh.material.dispose();
       }
+      face.dispose();
       canopy.dispose();
       bank.texture.dispose();
       scene.clear();

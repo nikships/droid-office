@@ -72,7 +72,7 @@ export function buildKeyboard(parts: Parts) {
   KEYS.forEach(({ units }, i) => state.setXYZW(i, units, 0, 0, i));
   geometry.setAttribute('keyState', state);
   const atlas = legends();
-  const material = new THREE.MeshStandardMaterial({ vertexColors: true, color: '#c9ccd2', roughness: 0.46, envMapIntensity: 0.7 });
+  const material = new THREE.MeshStandardMaterial({ vertexColors: true, color: '#b0b5c0', roughness: 0.46, envMapIntensity: 0.7 });
   const vertex = (shader: THREE.WebGLProgramParametersWithUniforms) => {
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 keyState;\nvarying vec4 vKey;\nvarying vec3 vCap;').replace(
       '#include <begin_vertex>',

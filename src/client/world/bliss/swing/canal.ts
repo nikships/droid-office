@@ -150,6 +150,49 @@ void main() {
   return plane;
 }
 
+/** Iron, and the lamps on it: `aGlow` is 1 for the glass. */
+const iron = (uniforms: Record<string, THREE.IUniform>) =>
+  new THREE.ShaderMaterial({
+    uniforms,
+    vertexShader: 'attribute float aGlow; varying vec3 vAt, vN; varying float vGlow; void main() { vGlow = aGlow; vN = normal; vec4 w = instanceMatrix * vec4(position, 1.0); vAt = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+    fragmentShader: /* glsl */ `
+varying vec3 vAt, vN; varying float vGlow; uniform vec3 uAir, uHigh;
+${HAZE}
+void main() {
+  vec3 to = vAt - cameraPosition;
+  vec3 n = normalize(vN);
+  float f = max(0.0, -dot(n, normalize(to)));
+  vec3 iron = vec3(0.04, 0.05, 0.07) * (0.5 + n.y * 0.5) + uAir * pow(1.0 - f, 3.0) * 0.4 + vec3(1.0, 0.6, 0.28) * 0.12 * smoothstep(2.4, 4.0, vAt.y);
+  vec3 lit = mix(vec3(1.0, 0.58, 0.24) * 1.6, vec3(1.0, 0.86, 0.6) * 4.6, f * f);
+  gl_FragColor = vec4(hazed(mix(iron, lit, vGlow), length(to) * mix(1.0, 0.4, vGlow)), 1.0);
+}`,
+  });
+const glowing = (geometry: THREE.BufferGeometry, glow: number) => {
+  geometry.deleteAttribute('uv');
+  geometry.setAttribute('aGlow', new THREE.BufferAttribute(new Float32Array(geometry.getAttribute('position').count).fill(glow), 1));
+  return geometry;
+};
+
+/** The park's own railing, at the foot of the cloud that has filled it, and its gate at the head of the canal. */
+const PARK = { z: CANAL.mouth - 0.4, gate: 19.5, bay: 4.4, bays: 23, tall: 2.3 } as const;
+function railing(uniforms: Record<string, THREE.IUniform>) {
+  const { bay, bays, tall, gate, z } = PARK;
+  const box = (w: number, h: number, d: number, x: number, y: number) => glowing(new THREE.BoxGeometry(w, h, d).translate(x, y, 0), 0);
+  const parts = [box(bay, 0.09, 0.09, 0, 0.35), box(bay, 0.09, 0.09, 0, tall - 0.3), box(0.22, tall + 0.25, 0.22, bay / 2, tall / 2 + 0.12), glowing(new THREE.SphereGeometry(0.17, 12, 8).translate(bay / 2, tall + 0.4, 0), 0)];
+  for (let x = -bay / 2 + 0.22; x < bay / 2 - 0.1; x += 0.31) parts.push(box(0.05, tall, 0.05, x, tall / 2));
+  const fence = new THREE.InstancedMesh(mergeGeometries(parts), iron(uniforms), bays * 2);
+  const globes = new THREE.InstancedMesh(glowing(new THREE.SphereGeometry(0.62, 20, 14), 1), fence.material, 2);
+  const m = new THREE.Matrix4();
+  for (const side of [0, 1]) {
+    const out = side ? 1 : -1;
+    for (let i = 0; i < bays; i++) fence.setMatrixAt(i * 2 + side, m.makeTranslation(out * (gate + 1 + (i + 0.5) * bay), WATER + 0.5, z));
+    globes.setMatrixAt(side, m.makeTranslation(out * gate, WATER + 7.4, z));
+  }
+  for (const part of parts) part.dispose();
+  fence.frustumCulled = globes.frustumCulled = false;
+  return [fence, globes];
+}
+
 function lamps(uniforms: Record<string, THREE.IUniform>) {
   const post = new THREE.LatheGeometry(
     [
@@ -165,33 +208,7 @@ function lamps(uniforms: Record<string, THREE.IUniform>) {
     12,
   );
   const globe = new THREE.SphereGeometry(0.36, 16, 12).translate(0, LAMPS.tall, 0);
-  for (const [geometry, glow] of [
-    [post, 0],
-    [globe, 1],
-  ] as const) {
-    geometry.deleteAttribute('uv');
-    geometry.setAttribute('aGlow', new THREE.BufferAttribute(new Float32Array(geometry.getAttribute('position').count).fill(glow), 1));
-  }
-  const solid = new THREE.InstancedMesh(
-    mergeGeometries([post, globe]),
-    new THREE.ShaderMaterial({
-      uniforms,
-      vertexShader:
-        'attribute float aGlow; varying vec3 vAt, vN; varying float vGlow; void main() { vGlow = aGlow; vN = normal; vec4 w = instanceMatrix * vec4(position, 1.0); vAt = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-      fragmentShader: /* glsl */ `
-varying vec3 vAt, vN; varying float vGlow; uniform vec3 uAir, uHigh;
-${HAZE}
-void main() {
-  vec3 to = vAt - cameraPosition;
-  vec3 n = normalize(vN);
-  float f = max(0.0, -dot(n, normalize(to)));
-  vec3 iron = vec3(0.04, 0.05, 0.07) * (0.5 + n.y * 0.5) + uAir * pow(1.0 - f, 3.0) * 0.4 + vec3(1.0, 0.6, 0.28) * 0.12 * smoothstep(2.4, 4.0, vAt.y);
-  vec3 lit = mix(vec3(1.0, 0.58, 0.24) * 1.6, vec3(1.0, 0.86, 0.6) * 4.6, f * f);
-  gl_FragColor = vec4(hazed(mix(iron, lit, vGlow), length(to) * mix(1.0, 0.4, vGlow)), 1.0);
-}`,
-    }),
-    LAMPS.count * 2,
-  );
+  const solid = new THREE.InstancedMesh(mergeGeometries([glowing(post, 0), glowing(globe, 1)]), iron(uniforms), LAMPS.count * 2);
   post.dispose();
   globe.dispose();
   const m = new THREE.Matrix4();
@@ -216,16 +233,22 @@ export function buildCanal(sky: { tDusk: THREE.IUniform }, soft: boolean) {
     new THREE.ShaderMaterial({
       uniforms,
       vertexShader: 'varying vec3 vAt, vN; void main() { vN = normal; vec4 w = instanceMatrix * vec4(position, 1.0); vAt = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-      fragmentShader: `varying vec3 vAt, vN; uniform vec3 uAir, uHigh; ${HAZE} void main() { float lamp = 0.5 + 0.5 * cos((vAt.z - ${CANAL.mouth.toFixed(1)}) / ${LAMPS.apart.toFixed(1)} * 6.2831853 + 3.1415926); vec3 c = vec3(0.36, 0.35, 0.4) * (uHigh * 1.2 + uAir * 0.7 + vec3(1.0, 0.6, 0.28) * (0.1 + 0.9 * lamp * lamp) * (0.25 + max(0.0, vN.y))); gl_FragColor = vec4(hazed(c, length(vAt - cameraPosition)), 1.0); }`,
+      fragmentShader: `varying vec3 vAt, vN; uniform vec3 uAir, uHigh; ${HAZE} void main() { float lamp = 0.5 + 0.5 * cos((vAt.z - ${CANAL.mouth.toFixed(1)}) / ${LAMPS.apart.toFixed(1)} * 6.2831853 + 3.1415926); vec3 c = vec3(0.36, 0.35, 0.4) * (uHigh * 1.2 + uAir * 0.7 + vec3(1.0, 0.6, 0.28) * (0.1 + 0.9 * lamp * lamp) * (0.25 + max(0.0, vN.y)) + vec3(1.0, 0.6, 0.28) * 0.8 * smoothstep(1.0, 7.0, vAt.y)); gl_FragColor = vec4(hazed(c, length(vAt - cameraPosition)), 1.0); }`,
     }),
-    3,
+    7,
   );
   const long = CANAL.mouth - CANAL.end;
   const m = new THREE.Matrix4();
   for (const side of [0, 1]) kerbs.setMatrixAt(side, m.makeScale(0.7, 1, long).setPosition((side ? 1 : -1) * (CANAL.half + 0.3), WATER + 0.3, (CANAL.mouth + CANAL.end) / 2));
   kerbs.setMatrixAt(2, m.makeScale(CANAL.half * 2 + 1.3, 1, 0.7).setPosition(0, WATER + 0.3, CANAL.mouth + 0.3));
+  // The gate is two piers of the same stone, each with a cap.
+  for (const side of [0, 1]) {
+    const x = (side ? 1 : -1) * PARK.gate;
+    kerbs.setMatrixAt(3 + side, m.makeScale(1.7, 6 / 0.72, 1.7).setPosition(x, WATER + 3.5, PARK.z));
+    kerbs.setMatrixAt(5 + side, m.makeScale(2.2, 0.6, 2.2).setPosition(x, WATER + 6.7, PARK.z));
+  }
   kerbs.frustumCulled = false;
-  group.add(streets(uniforms), plane, kerbs, lamps(uniforms));
+  group.add(streets(uniforms), plane, kerbs, lamps(uniforms), ...railing(uniforms));
   return {
     group,
     uniforms,

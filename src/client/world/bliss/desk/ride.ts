@@ -115,10 +115,8 @@ export function gait(time: number, soft: boolean): Gait & { flying: number } {
   const k = clamp((time - T.leaps) / (T.roof - T.leaps), 0, 1);
   const [from, to] = [Math.atan2(ahead.x, ahead.z), PARKED.yaw];
   if (k >= 1) return skid(time - T.roof, soft);
-  // It clears the edge of the monitor by a good metre before it comes down on it.
-  const y = lerp(start.y, PARKED.at.y, k) + 4 * k * (1 - k) * 4.6;
   return {
-    at: v(lerp(start.x, PARKED.at.x, k), y, lerp(start.z, PARKED.at.z, ramp(k, 0, 1))),
+    at: leap(start, k, v(0, 0, 0)),
     yaw: from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * ramp(k, 0, 0.8),
     rear: (0.75 * (1 - k) ** 1.5 - 0.3 * k ** 3 * (1 - k) * 4) * ramp(k, 0, 0.3),
     roll: 0,
@@ -128,6 +126,35 @@ export function gait(time: number, soft: boolean): Gait & { flying: number } {
     flying: 1,
   };
 }
+/** From the pad of notes onto the monitor. It clears the edge of it by a good metre before it comes down. */
+const leap = (from: THREE.Vector3, k: number, out: THREE.Vector3) => out.set(lerp(from.x, PARKED.at.x, k), lerp(from.y, PARKED.at.y, k) + 4 * k * (1 - k) * 4.6, lerp(from.z, PARKED.at.z, ramp(k, 0, 1)));
+const JUMPS = 15;
+/** A spot on the way it has come, `back` metres behind it and `side` metres to its left, and which way it was going there. */
+export function trodden(time: number, back: number, side: number, out: THREE.Vector3): number {
+  const long = way.getLength();
+  const far = (time < T.leaps ? gone(time) : long + JUMPS * clamp((time - T.leaps) / (T.roof - T.leaps), 0, 1)) - back;
+  const u = clamp(far / long, 0, 1);
+  way.getTangentAt(clamp(u, 0.002, 0.998), ahead);
+  way.getPointAt(u, out);
+  if (far < 0) out.addScaledVector(ahead, far);
+  if (far > long) leap(at.copy(out), (far - long) / JUMPS, out);
+  const flat = Math.hypot(ahead.x, ahead.z);
+  const [dx, dz] = [ahead.x / flat, ahead.z / flat];
+  out.x += dz * side;
+  out.z -= dx * side;
+  // Up onto the keys and down again over a stride, not in one step.
+  if (far <= long) out.y = (under(out.x + dx * 0.5, out.z + dz * 0.5) + under(out.x, out.z) + under(out.x - dx * 0.5, out.z - dz * 0.5)) / 3;
+  return Math.atan2(dx, dz);
+}
+/** Whoever comes along holds on to the tail and skis behind, each on their own line. */
+export function skier(i: number, time: number, soft: boolean, out: THREE.Vector3): number {
+  const beat = beatAt(time);
+  const weave = (i % 2 ? -1 : 1) * (0.6 + (soft ? 0.1 : 0.35) * Math.sin(beat * Math.PI * 0.5 + i * 1.9));
+  const yaw = trodden(time, TOWED + i * 2.1, weave, out);
+  if (!soft) out.y += 0.22 * Math.max(0, Math.sin(beat * Math.PI + i * 2.2)) ** 2;
+  return yaw;
+}
+const TOWED = 3.7;
 /** Over the crown sideways, nose round to the back, down the slope and off it. */
 function skid(since: number, soft: boolean): Gait & { flying: number } {
   const k = clamp(since / SKID.lasts, 0, 1);

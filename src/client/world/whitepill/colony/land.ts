@@ -122,6 +122,7 @@ void main() {
   float standing = 1.0;
   float cut = 0.0;
   if (valley > 0.0) { standing = standingAt(vWorld.xz); cut = mownAt(vWorld.xz); }
+  float laid = drawnAt(vWorld);
   float crop = wheat * standing * (1.0 - cut);
 
   color *= 0.84 + 0.32 * broad.g;
@@ -179,6 +180,7 @@ void main() {
     color = mix(color, stubble, cut);
     if (mownReveal > 0.0) color *= 1.0 - 0.55 * cut * (1.0 - mownAt(vWorld.xz + keyDir.xz * 1.7));
   }
+  color = mix(color, vec3(0.97, 0.86, 0.62), laid * 0.85);
   float outside = valley > 0.0 ? roadAt(vWorld.xz) : 1.0;
   if (outside < 0.1) {
     // Setts in rows, in diamonds of two colours, inside a pale kerb with a red line let in beside it.
@@ -215,6 +217,7 @@ void main() {
   // Wheat between the eye and the sun glows through.
   float through = pow(max(dot(dir, normalize(vec3(-0.12, 0.05, -1.0))), 0.0), 4.0);
   c += color * blazeColor * through * crop * 0.35 * sun;
+  c += color * lampsAt(vWorld, n, 0.0);
 
   if (data.g > 0.02) {
     float t = clock * 0.35;
@@ -236,6 +239,7 @@ void main() {
     float fresnel = 0.12 + 0.88 * pow(1.0 - max(dot(-dir, up), 0.0), 4.0);
     vec3 deep = vec3(0.02, 0.21, 0.27) * (shadeColor + axisColor + keyColor * 0.8);
     vec3 water = mix(deep, mix(paneColor, airColor(r), 0.45) * 0.9, fresnel) + (axisColor * 2.2 + blazeColor * 0.4) * lineLevel * streak + keyColor * glint * 5.0 * sun;
+    if (lake.z > 0.0) water += vec3(1.0, 0.62, 0.2) * rippleAt(vWorld.xz) * lakeAt(vWorld.xz) * (0.7 + 0.9 * abs(wave.x));
     // Close in, the bed shows through the shallows and the water breaks white along the bank.
     float shore = lap * (1.0 - smoothstep(0.55, 0.98, data.g));
     water = mix(water, color * vec3(0.5, 0.78, 0.74) * (shadeColor + axisColor + keyColor * sun * 0.7), shore * 0.55 * (1.0 - fresnel));

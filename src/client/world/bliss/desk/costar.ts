@@ -19,10 +19,10 @@ const HAUL = v(4.5, KEY_TOP, 2.4);
 /** Side by side in the middle of the monitor, turned a little to whoever is thrown down at the end of it, who can see them both that way. */
 export const PERCH = { at: v(ROOF.x - 0.5, ROOF.y, ROOF.z + 1.25), yaw: 0.8, him: v(0.5, 0, -0.06), ex: v(-0.44, 1.66, 0) } as const;
 for (const seat of [PERCH.him, PERCH.ex]) seat.applyAxisAngle(v(0, 1, 0), PERCH.yaw);
-/** The two keys somebody threw away, on the paper. */
+/** The two keys somebody threw away. They lie on the slope of the paper with their faces to whoever is dropped at the bottom of it, who can walk up onto them. */
 export const THROWN = [
-  { at: v(BIN.x - 2.9, 0, BIN.z + 1.6), half: [1.1, 1.62] },
-  { at: v(BIN.x - 2.8, 0, BIN.z - 1.35), half: [1.1, 1.1] },
+  { at: v(BIN.x - 2.9, BOTTOM.y + 0.95, BIN.z + 1.6), half: [1.1, 1.62] },
+  { at: v(BIN.x - 2.8, BOTTOM.y + 0.95, BIN.z - 1.35), half: [1.1, 1.1] },
 ] as const;
 /** How far back they lean. */
 export const LEAN = 0.46;
@@ -35,10 +35,10 @@ export function faceAt(i: number, x: number, z: number, paper: number): number {
   if (inside <= 0) return paper;
   return lerp(paper, Math.max(paper, at.y - RISE - Math.tan(LEAN) * dx), ramp(inside, 0, 0.3));
 }
+/** From the middle of one to its upper end. */
+const FURTHER = v(-0.66, 0.66 * Math.tan(LEAN), 0);
 /** Where feet go on each. */
-const STANDS = THROWN.map(({ at }) => v(at.x + OUT, at.y - RISE, at.z));
-// They lie on the slope with their faces to whoever is dropped at the bottom of it, who can walk up onto them.
-for (const { at } of THROWN) at.y = BOTTOM.y + 0.95;
+const STANDS = THROWN.map(({ at }, i) => v(at.x + OUT, at.y - RISE, at.z + (i ? 0.3 : -0.6)));
 /** Beside them, in their box, on their right. */
 export const ELBOW = 1.25;
 
@@ -268,11 +268,9 @@ function played(cue: Cue, owner: Owner, tale: Tale, tail: { near: THREE.Vector3;
   }
   // It gets up out of the paper, finds the two keys and jumps on them: Ctrl on the word, and Z on the letter.
   const [ctrl, z] = STANDS.map((stand) => {
-    // Whoever is standing on one already is left half of it.
+    // Whoever is standing on one already is left the near half of it, and has the other in front of them.
     const near = was(owner, T.control, q).sub(stand);
-    const at = stand.clone();
-    if (Math.hypot(near.x, near.z) < 1) at.z += near.z > 0 ? -0.8 : 0.8;
-    return at;
+    return Math.hypot(near.x, near.z) < 1.3 ? stand.clone().add(FURTHER) : stand.clone();
   });
   const landed = v(BIN.x, 0, BIN.z).add(beside);
   landed.y = paperAt(landed.x, landed.z);
