@@ -120,6 +120,20 @@ test('they jump when the owner jumps, one after another, and land again', () => 
   assert.ok(squad.friends.every(({ at }) => Math.abs(at.y) < 1e-3));
 });
 
+test('at a fence they stand along it at the owner’s sides, whether the owner walked there or began there', () => {
+  const pen: Venue = { ground: () => 0, bounds: { x: 0, z: 20, radius: 20 } };
+  for (const z of [0, 20]) {
+    const { squad, owner } = outing(pen, 9, (time) => (time < 6 ? { ahead: 1, run: true } : {}), undefined, { at: new THREE.Vector3(0, 0, z) });
+    assert.ok(owner.at.z < 0.1, `never reached the fence from ${z}`);
+    for (const [i, { at, present }] of squad.friends.entries()) {
+      const off = Math.abs(wrap(Math.atan2(owner.at.x - at.x, owner.at.z - at.z)));
+      assert.equal(present, 1, `${i} is missing, having set off from ${z}`);
+      assert.ok(off < 2.2, `${i} is behind the owner at ${off}, having set off from ${z}`);
+      assert.ok(Math.hypot(at.x, at.z - 20) < 20.8, `${i} is over the fence at ${at.toArray()}`);
+    }
+  }
+});
+
 test('over a bridge too narrow for five they come in single file, and nobody treads on air', () => {
   const bridge: Venue = { ground: (x, z) => (Math.abs(x) < 0.7 || z > -2 || z < -30 ? 0 : -Infinity) };
   let crossing = 0;

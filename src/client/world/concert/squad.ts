@@ -287,13 +287,29 @@ export class Squad {
       return;
     }
     const level = step.floor + last.carried.y - step.carried.y;
-    for (const share of [1, 0.7, 0.45])
-      if (this.walkable(venue, from, (dx + moved.x) * share, (dz + moved.z) * share, level, size)) {
-        spot.away = away * size * share;
-        spot.x -= dx * share;
-        spot.z -= dz * share;
-        return;
+    const { bounds } = venue;
+    for (const share of [1, 0.7, 0.45]) {
+      let x = from.x + (dx + moved.x) * share;
+      let z = from.z + (dz + moved.z) * share;
+      let [px, pz] = [dx * share, dz * share];
+      const fence = bounds ? Math.max(bounds.radius, OUTSIDE * size) : Infinity;
+      const out = bounds ? Math.hypot(x - bounds.x, z - bounds.z) : 0;
+      if (bounds && out > fence) {
+        // Along the inside of the fence to the owner's side, not off to the back because the front is shut.
+        const nx = bounds.x + ((x - bounds.x) * fence) / out;
+        const nz = bounds.z + ((z - bounds.z) * fence) / out;
+        px += nx - x;
+        pz += nz - z;
+        x = nx;
+        z = nz;
       }
+      if (!this.walkable(venue, from, x - from.x, z - from.z, level, size)) continue;
+      spot.away = Math.hypot(px, pz);
+      if (spot.away > 1e-3 * size) spot.toward = Math.atan2(-px, -pz);
+      spot.x -= px;
+      spot.z -= pz;
+      return;
+    }
     // No room beside them: in single file, exactly where they walked.
     const back = trail.along(step.path - 1.25 - 1.15 * i, early);
     const file = back ? ahead.copy(early.at).add(last.carried).sub(early.carried) : from;
@@ -324,7 +340,7 @@ export class Squad {
     if (Math.hypot(out.x - from.x - dx, out.z - from.z - dz) > 0.8 * size) return false;
     const { x, z } = out;
     const { bounds } = venue;
-    if (bounds && Math.hypot(x - bounds.x, z - bounds.z) > Math.max(bounds.radius, OUTSIDE * size)) return false;
+    if (bounds && Math.hypot(x - bounds.x, z - bounds.z) > Math.max(bounds.radius, OUTSIDE * size) + 1e-3 * size) return false;
     under(venue, x, z, foot.y, size, foot, 0.6);
     if (Math.abs(foot.y - high) > 0.75 * size) return false;
     spot.x = x;
