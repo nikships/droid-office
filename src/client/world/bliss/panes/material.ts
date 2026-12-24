@@ -6,12 +6,12 @@ import { TRIM } from './shape';
 
 export const GUSTS = 4;
 /** How many times its own height away a room turns from a place into a picture. */
-export const CARD = { near: 5.7, far: 6.5 } as const;
+export const CARD = { near: 9, far: 10.5 } as const;
 /** `cards` can only draw windows further off than that, and is a fraction of the work. */
 export type Finish = 'clear' | 'cards' | 'solid';
 export const AIR = /* glsl */ `
 vec3 air(vec3 v) {
-  vec3 c = v.y > 0.0 ? mix(haze, zenith, pow(v.y, 0.7)) : mix(haze, ground, smoothstep(0.0, 0.75, -v.y));
+  vec3 c = v.y > 0.0 ? mix(haze, zenith, pow(v.y, 0.7)) : mix(haze, ground, smoothstep(0.72, 1.0, -v.y));
   float s = max(dot(v, sun), 0.0);
   return c + sunColor * hazeSun * (pow(s, 8.0) * 0.45 + pow(s, 60.0) * 0.8);
 }`;

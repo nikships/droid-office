@@ -396,7 +396,8 @@ export class Body {
     if (this.pos.y <= this.foot.y) this.land(this.foot.y);
   }
 
-  private fence(dt: number, { bounds }: Venue) {
+  private fence(dt: number, venue: Venue) {
+    const { bounds } = venue;
     if (!bounds || this.held) return;
     const dx = this.pos.x - bounds.x;
     const dz = this.pos.z - bounds.z;
@@ -406,8 +407,13 @@ export class Body {
     const before = Math.hypot(this.before.x - bounds.x, this.before.z - bounds.z);
     const to = Math.max(bounds.radius, before - WALK * 1.5 * this.size * dt);
     if (away <= to) return;
-    this.pos.x = bounds.x + (dx / away) * to;
-    this.pos.z = bounds.z + (dz / away) * to;
+    const x = bounds.x + (dx / away) * to;
+    const z = bounds.z + (dz / away) * to;
+    // Never up against a wall and into it: there they simply stop.
+    under(venue, x, z, this.pos.y, this.size, this.foot, Infinity);
+    const stopped = this.grounded && this.foot.y > this.pos.y + STEP * this.size;
+    this.pos.x = stopped ? this.before.x : x;
+    this.pos.z = stopped ? this.before.z : z;
   }
 
   private sway(dt: number, input: Input, { lens = LENS, tip = this.mode === 'walk' ? 0 : TIP }: Venue) {

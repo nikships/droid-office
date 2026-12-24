@@ -5,6 +5,7 @@ import { instanced, material, solid, type Atmosphere } from '../saver/gloss';
 import { at, forge, lathe, sweep, TICK } from './forge';
 import { scoreboard } from './board';
 import { gates, rails } from './gates';
+import { wires } from './wires';
 import { lane, props } from './lanes';
 import { BALL, DOOR, DRAIN, FLIP, FLIPPER, FORK, HITS, JACKPOT, LAUNCH, LOOP, opened, PLAYER, RAMP, ringing, rolled, SLING, TARGETS, TOWERS } from './path';
 
@@ -464,7 +465,7 @@ void main() {
   vec3 v = normalize(toEye), n = normalize(vN);
   float side = step(abs(n.y), 0.5);
   float paint = floor(vTall.z * 6.0);
-  vec3 shell = paint < 1.0 ? vec3(0.8, 0.87, 0.95) : paint < 2.0 ? vec3(0.1, 0.32, 0.86) : paint < 3.0 ? vec3(0.16, 0.62, 0.74) : paint < 4.0 ? vec3(0.9, 0.82, 0.3) : paint < 5.0 ? vec3(0.86, 0.32, 0.5) : vec3(0.42, 0.7, 0.16);
+  vec3 shell = paint < 1.0 ? vec3(0.8, 0.87, 0.95) : paint < 2.0 ? vec3(0.1, 0.32, 0.86) : paint < 3.0 ? vec3(0.05, 0.62, 0.9) : paint < 4.0 ? vec3(1.0, 0.76, 0.1) : paint < 5.0 ? vec3(0.98, 0.16, 0.44) : vec3(0.34, 0.8, 0.08);
   vec3 c = park(shell, n, vP, v, 0.0);
   float floors = floor(vTall.x / 1.9);
   float y = vP.y / vTall.x * floors;
@@ -476,7 +477,9 @@ void main() {
   float lit = step(0.42 - 0.42 * min(green * 3.0, 1.0), dice) * awake(vP.xz);
   vec3 room = mix(vec3(1.0, 0.84, 0.48), vec3(0.62, 0.9, 1.0), step(0.86, dice)) * (0.5 + 0.7 * fract(dice * 7.7));
   room = mix(room, vec3(0.35, 1.0, 0.2) * 1.4, min(green * 2.0, 1.0));
-  vec3 pane = vec3(0.02, 0.05, 0.14) + studio(reflect(-v, n)) * 0.22 + room * lit * 0.95;
+  // Deep glass: the room behind it is brightest at its ceiling, and the sky slides over the front.
+  float hang = smoothstep(0.24, 0.84, fract(y));
+  vec3 pane = vec3(0.02, 0.06, 0.2) + studio(reflect(-v, n)) * (0.26 + 0.5 * pow(1.0 - max(dot(n, v), 0.0), 3.0)) + room * lit * (0.45 + 1.0 * hang * hang);
   c = mix(c, pane, band * bar);
   // Every roof is edged with a tube of light, and it chases along with the arrows.
   float tube = smoothstep(0.24, 0.12, abs(vP.y - vTall.x + 0.42)) * side;
@@ -507,7 +510,7 @@ void main() {
   const shapes = Array.from({ length: 3 }, (_, k) => {
     const tree = forge();
     tree.add(new THREE.CylinderGeometry(0.14, 0.22, 1.6, 6), at(0, 0.8, 0), '#8a96a8');
-    for (let i = 0; i < 2 + k; i++) tree.add(new THREE.IcosahedronGeometry(1.35 - 0.22 * i, 1), at(0.5 * Math.sin(i * 2.4 + k), 2.1 + i * 0.75, 0.5 * Math.cos(i * 2.4 + k), [i, k, 0], [1, 0.86, 1]), ['#2f9a34', '#4fae2c', '#1f7a3a'][k]);
+    for (let i = 0; i < 2 + k; i++) tree.add(new THREE.SphereGeometry(1.35 - 0.22 * i, 22, 16), at(0.5 * Math.sin(i * 2.4 + k), 2.1 + i * 0.75, 0.5 * Math.cos(i * 2.4 + k), [i, k, 0], [1, 0.86, 1]), ['#2f9a34', '#4fae2c', '#1f7a3a'][k]);
     return tree.done();
   });
   shapes.forEach((shape, k) => {
@@ -522,7 +525,7 @@ void main() {
 void main() { vP = position * aAt.z + vec3(aAt.x, 0.0, aAt.y); vN = normal; vPaint = aPaint; gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.0); }`,
           /* glsl */ `varying vec3 vN, vP; varying vec4 vPaint;
 ${PARK}
-void main() { vec3 toEye = cameraPosition - vP; gl_FragColor = vec4(distant(park(vPaint.rgb * (0.55 + 0.16 * vP.y), normalize(vN), vP, normalize(toEye), 0.0), toEye), 1.0); }`,
+void main() { vec3 toEye = cameraPosition - vP; vec3 v = normalize(toEye), n = normalize(vN); vec3 c = park(vPaint.rgb * (0.6 + 0.24 * vP.y), n, vP, v, 0.0) + vPaint.rgb * vec3(0.7, 1.0, 0.3) * pow(1.0 - max(dot(n, v), 0.0), 2.0) * 0.8 + studio(reflect(-v, n)) * 0.07; gl_FragColor = vec4(distant(c, toEye), 1.0); }`,
         ),
       ),
     );
@@ -531,7 +534,7 @@ void main() { vec3 toEye = cameraPosition - vP; gl_FragColor = vec4(distant(park
   const still = forge();
   for (const { x, z } of lampposts) {
     still.add(new THREE.CylinderGeometry(0.1, 0.16, 5, 6), at(x, 2.5, z), '#c9d6e6', 1);
-    still.add(new THREE.SphereGeometry(0.55, 10, 8), at(x, 5.3, z), '#fff0b8', 2);
+    still.add(new THREE.SphereGeometry(0.5, 24, 16), at(x, 5.3, z), '#fff0b8', 2);
   }
   // The rail round the playfield, and the cabinet it stands in.
   const edge: THREE.Vector3[] = [];
@@ -601,7 +604,9 @@ void main() { vec3 toEye = cameraPosition - vP; gl_FragColor = vec4(distant(park
       [SLING.x - 6, SLING.z - 2],
     ].map(([x, z]) => new THREE.Vector2(x, z)),
   );
-  still.add(new THREE.ExtrudeGeometry(sling, { depth: 4.4, bevelEnabled: true, bevelSize: 0.5, bevelThickness: 0.5, bevelSegments: 3 }), at(0, 4.9, 0, [Math.PI / 2, 0, 0]), '#e6eef7');
+  still.add(new THREE.ExtrudeGeometry(sling, { depth: 4.4, bevelEnabled: true, bevelSize: 0.5, bevelThickness: 0.5, bevelSegments: 3 }), at(0, 4.9, 0, [Math.PI / 2, 0, 0]), '#1c56cc');
+  // Lamps along the face the ball comes off, over the rubber.
+  for (let i = -4; i <= 4; i++) still.add(new THREE.SphereGeometry(0.42, 20, 14), at(SLING.x + SLING.half - 0.45, 4, SLING.z + i * 2.3), ['#ffd23e', '#ff4f92', '#4fd8ff'][(i + 6) % 3], 2);
   still.add(new THREE.ExtrudeGeometry(sling, { depth: 1.2, bevelEnabled: true, bevelSize: 0.9, bevelThickness: 0.3, bevelSegments: 3 }), at(0, 3, 0, [Math.PI / 2, 0, 0]), '#3f8f0c', 2);
   for (const p of props()) still.add(new THREE.CylinderGeometry(0.22, 0.34, p.y, 14), at(p.x, p.y / 2, p.z), '#dfe8f2', 1);
   // The loop hangs in a frame that stands well clear of the road.
@@ -609,6 +614,8 @@ void main() { vec3 toEye = cameraPosition - vP; gl_FragColor = vec4(distant(park
   for (const side of [-1, 1]) still.add(new THREE.CylinderGeometry(0.24, 0.34, crown, 14), at(side * 5, crown / 2, LOOP.z), '#dfe8f2', 1);
   still.add(new THREE.CapsuleGeometry(0.24, 10, 6, 14), at(0, crown, LOOP.z, [0, 0, Math.PI / 2]), '#dfe8f2', 1);
   for (const rail of rails()) still.add(rail, at(0, 0, 0), '#dfe8f2', 1);
+  const over = wires();
+  for (const part of over.parts) still.add(part, at(0, 0, 0), '#eaf4ff', 1);
   group.add(solid(still.done(), paint));
 
   // Hoops of light over the road: each waits in its own colour, flares as the ball goes through, and stays green.
@@ -831,6 +838,11 @@ vec3 thrown(vec4 dice, float since, float lift) {
   vec3 p = vec3(sin(a) * out_ * 0.72, 31.0 + lift * (0.7 + 0.5 * dice.w) * t - 46.0 * t * t, cos(a) * out_ + 78.0 * t);
   return p;
 }`;
+  const marble = forge();
+  marble.add(new THREE.SphereGeometry(1, 24, 18), at(0, 0, 0), '#ffffff', 1);
+  const beads = marble.done();
+  const running = Array.from({ length: over.count }, () => solid(beads, paint));
+  group.add(...running);
   const burst = new THREE.Group();
   burst.add(
     solid(
@@ -911,6 +923,9 @@ void main() {
       uniforms.uWin.value = beat < JACKPOT ? -1 : (beat - JACKPOT) * 150;
       burst.visible = beat > JACKPOT;
       ringing(beat, rings);
+      running.forEach((mesh, i) => {
+        over.ball(i, beat, mesh.position);
+      });
       for (const { mesh, side } of flippers) {
         const lean = FLIPPER.rest - FLIPPER.swing * flips[side > 0 ? 0 : 1];
         mesh.rotation.y = side > 0 ? Math.PI + lean : -lean;

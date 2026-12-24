@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Handle } from '../../concert/act';
 import type { Deed, Owner } from '../../concert/owner';
 import { seeded } from '../../whitepill/stage/kit';
 import { bevelled } from '../saver/meters';
@@ -175,8 +176,34 @@ void main() {
     out.quaternion.setFromRotationMatrix(face.makeBasis(right, across, lying));
     out.position.copy(from).addScaledVector(ahead, 0.66).addScaledVector(UP, -0.5);
   };
+  /** Puts the owner's stamp where it is now: over its corner of the page, or down on the middle of it. */
+  const poise = (time: number, owner: Owner, eyes: THREE.Vector3, since: number) => {
+    desk(eyes, owner.yaw, own);
+    const lift = since < DOWN ? 1 - (since / DOWN) ** 2 : smoothstep(since, DOWN + 0.07, DOWN + 0.3);
+    own.quaternion.setFromRotationMatrix(face.makeBasis(right, lying, across.negate()));
+    aside = 0.17 * lift;
+    own.position
+      .addScaledVector(lying, 0.012 + 0.07 * lift + 0.012 * Math.sin(time * 2.2))
+      .addScaledVector(right, aside)
+      .addScaledVector(ahead, 0.13 * lift);
+  };
+  let aside = 0;
+  const handle: Handle = { grip: 'hold', at: new THREE.Vector3(), yaw: 0, apart: 0.4, works: true };
+
   return {
     group,
+    /** One hand on the stamp's knob, the other on the edge of the page. */
+    hands(time: number, owner: Owner): Handle {
+      const last = owner.deeds.last('press');
+      poise(time, owner, owner.eye, last ? time - last.time : 99);
+      handle.yaw = owner.yaw;
+      handle.apart = aside + PAGE.wide / 2;
+      handle.at
+        .copy(own.position)
+        .addScaledVector(lying, own.scale.y)
+        .addScaledVector(right, -handle.apart / 2);
+      return handle;
+    },
     /** `under` is where the owner stood when the last stamp made up its mind. */
     update(beat: number, time: number, owner: Owner, presses: readonly Deed[], under: THREE.Vector3) {
       uniforms.uBeat.value = beat;
@@ -215,13 +242,7 @@ void main() {
       });
 
       own.visible = reading && shown > 0;
-      desk(eye, owner.yaw, own);
-      const lift = since < DOWN ? 1 - (since / DOWN) ** 2 : smoothstep(since, DOWN + 0.07, DOWN + 0.3);
-      own.quaternion.setFromRotationMatrix(face.makeBasis(right, lying, across.negate()));
-      own.position
-        .addScaledVector(lying, 0.012 + 0.07 * lift + 0.012 * Math.sin(time * 2.2))
-        .addScaledVector(right, 0.17 * lift)
-        .addScaledVector(ahead, 0.13 * lift);
+      poise(time, owner, eye, since);
 
       const x = THREE.MathUtils.clamp((beat - FALLS) / (LAUNCH - FALLS), 0, 1);
       last.visible = beat > FALLS;
