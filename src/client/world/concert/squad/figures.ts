@@ -34,6 +34,7 @@ export function buildFigures(friends: readonly Friend[], bones: Float32Array, tr
     /** Where each shadow lies, and how dark it is. */
     uPrint: { value: friends.map(() => new THREE.Vector4()) },
     uWide: { value: friends.map(() => 1) },
+    uSolid: { value: friends.map(() => 1) },
     uTrim: { value: new THREE.Color(trim) },
     uLight: { value: new THREE.Color(1, 1, 1) },
     /** Towards the brightest thing about. */
@@ -51,11 +52,12 @@ export function buildFigures(friends: readonly Friend[], bones: Float32Array, tr
     vertexShader: /* glsl */ `
 uniform vec4 uBones[${count * BONES * ROWS}];
 uniform vec3 uSkin[${count}], uTrim;
-uniform float uKick;
+uniform float uKick, uSolid[${count}];
 attribute vec4 aPaint, aJoint;
 varying vec3 vPaint, vGlow, vNormalW, vAt;
-varying float vGloss, vDeep;
+varying float vGloss, vDeep, vSolid;
 void main() {
+  vSolid = uSolid[gl_InstanceID];
   int bone = (gl_InstanceID * ${BONES} + int(aJoint.x + 0.5)) * ${ROWS};
   vec4 a = uBones[bone], b = uBones[bone + 1], c = uBones[bone + 2];
   vec4 p = vec4(position, 1.0);
@@ -77,8 +79,11 @@ void main() {
     fragmentShader: /* glsl */ `
 uniform vec3 uLight, uFrom;
 varying vec3 vPaint, vGlow, vNormalW, vAt;
-varying float vGloss, vDeep;
+varying float vGloss, vDeep, vSolid;
+// Every other dot, and then fewer: nothing has to be sorted, and nobody shows their own insides.
+float weave(vec2 at) { return fract(52.9829189 * fract(dot(floor(at), vec2(0.06711056, 0.00583715)))); }
 void main() {
+  if (vSolid < 0.999 && weave(gl_FragCoord.xy) >= vSolid) discard;
   vec3 n = normalize(vNormalW), eye = normalize(cameraPosition - vAt), from = normalize(uFrom);
   float facing = clamp(dot(n, eye), 0.0, 1.0);
   float day = smoothstep(-0.35, 0.85, dot(n, from));
@@ -149,9 +154,10 @@ void main() { float d = 1.0 - dot(vAt, vAt); if (d <= 0.0) discard; gl_FragColor
       uniforms.uFrom.value.copy(from).transformDirection(group.matrix);
       uniforms.uKick.value = kick;
       figures.forEach(({ friend, floor, crown }, i) => {
-        const { at, size, present } = friend;
+        const { at, size, present, solid } = friend;
+        uniforms.uSolid.value[i] = solid;
         const up = (at.y - floor) / size;
-        const dark = Number.isFinite(floor) ? (0.6 * present) / (1 + 2.2 * Math.max(0, up)) : 0;
+        const dark = Number.isFinite(floor) ? (0.6 * present * solid) / (1 + 2.2 * Math.max(0, up)) : 0;
         uniforms.uPrint.value[i].set(at.x, floor, at.z, dark < 0.02 ? 0 : dark);
         uniforms.uWide.value[i] = size * present * (0.95 + 0.3 * Math.min(4, Math.max(0, up)));
         const { tag, wide } = tags[i];
@@ -160,7 +166,7 @@ void main() { float d = 1.0 - dot(vAt, vAt); if (d <= 0.0) discard; gl_FragColor
         tag.position.set(at.x, crown + (0.03 + 0.12 * (1 - ramp(far, 1.8, 4.5))) * size, at.z);
         // A little smaller on the glass with every step away, and fainter: a name is for whoever is close.
         tag.scale.copy(wide).multiplyScalar(size * Math.min(0.62, 0.3 + far / 12));
-        const shown = ramp(far, GONE, READ) * (1 - 0.5 * ramp(far, 4, 9)) * present;
+        const shown = ramp(far, GONE, READ) * (1 - 0.5 * ramp(far, 4, 9)) * present * solid;
         tag.material.opacity = shown;
         tag.visible = shown > 0.01;
       });

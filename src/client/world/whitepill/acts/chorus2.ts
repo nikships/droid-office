@@ -361,7 +361,6 @@ export const chorus2: MakeAct = (kit) => {
         deeds.note('shell', time, to.set(at.x - Math.sin(a) * off, at.y + deep, at.z - Math.cos(a) * off), gaze.set(Math.cos(lie) * Math.cos(tilt), Math.sin(tilt), Math.sin(lie) * Math.cos(tilt)), shell);
         host.sound('pop', landed ? 0.35 : 0.7);
       }
-      for (const { beat } of answers(owner, cue)) if (now(timeOfBeat(beat))) host.sound('pop', 0.6);
     },
     squad(cue, owner) {
       const { time } = cue;
