@@ -8,9 +8,9 @@ import { buildHung, SINK } from '../desk/copies';
 import { costar, ELBOW, faceAt, LEAN, PERCH, pulled, struck, taken, THROWN, tread } from '../desk/costar';
 import { buildLitter } from '../desk/litter';
 import { boxed, haulFrom, told } from '../desk/drag';
-import { BED, BOTTOM, flatAt, lidAt, MARK, paperAt, PEN_IN, SCREEN, SOLIDS, STUCK } from '../desk/ground';
+import { BED, BOTTOM, cornered, flatAt, lidAt, MARK, paperAt, PEN_IN, SCREEN, SOLIDS, STALL, STUCK } from '../desk/ground';
 import { BIN, BOARD, capAt, CAPS, KEY_SINK, KEY_TOP, LAMP, MONITOR, SPACE, toOffice, TURNED } from '../desk/place';
-import { amid, ASLEEP, bucked, gait, GONE, headFor, lobbed, onMouse, reins, RIDEABLE, ridden, rider, skier, swept, trodden } from '../desk/ride';
+import { amid, ASLEEP, gait, GONE, headFor, onMouse, reins, RIDEABLE, ridden, rider, skier, swept, trodden } from '../desk/ride';
 import { buildPane, type Held, paneAt, SENT } from '../desk/pane';
 import { openRoom } from '../desk/room';
 import { openStage, WELCOME } from '../desk/stage';
@@ -117,8 +117,6 @@ export const desktop: MakeAct = async (kit) => {
   const downs = new Float32Array(CAPS.length);
   const lights = new Float32Array(CAPS.length);
   const landing = v(0, 0, 0);
-  /** Whether Space was down a frame ago: a ride is left by pressing it, not by still holding it. */
-  let asked = false;
   const [bed, p] = [v(0, 0, 0), v(0, 0, 0)];
   /** Whoever dances opposite them at the end. */
   const partner = v(MARK.x, MARK.y + 1, MARK.z - 2.5);
@@ -274,8 +272,7 @@ export const desktop: MakeAct = async (kit) => {
         // They last stood in the bin. The next place is hung level with that, and has to be level with the desk.
         body.safe.copy(stand(owner, story, spot)).y = 0;
         if (dropped(owner, story) && !cue.soft) {
-          lobbed(at, stand(owner, story, spot), 3.4, away);
-          body.launch(away.x, away.y, away.z);
+          body.lob(stand(owner, story, spot), 0.32);
           return;
         }
       }
@@ -320,19 +317,14 @@ export const desktop: MakeAct = async (kit) => {
       if (mounted && time >= T.roof) {
         // It stops dead, and they do not.
         deeds.note('dismount', time, at);
-        bucked(at, away);
-        body.launch(away.x, away.y, away.z);
+        body.lob(STALL, 0.7);
         body.shake(0.5);
-        host.sound('launch', 0.7);
         return;
       }
-      const asks = body.wish.jump && !asked;
-      asked = body.wish.jump;
-      if (mounted && asks && time - mounted.time > 0.5) {
+      if (mounted && body.wish.hop && time - mounted.time > 0.5) {
         deeds.note('dismount', time, at);
         const run = owner.velocity;
         body.launch(run.x * 0.7, 9, run.z * 0.7);
-        host.sound('launch', 0.6);
         return;
       }
       if (mounted) {
@@ -377,7 +369,6 @@ export const desktop: MakeAct = async (kit) => {
           // The top row is springs.
           const up = THROWS[key];
           body.launch(run.x * 0.6 + (MONITOR.x - at.x) * 0.12, up, up > 17 ? -3.1 : run.z * 0.4);
-          host.sound('launch', up / 22);
         }
       } else if (key < 0 && on >= 0) {
         deeds.note('lift', time, at);
@@ -429,8 +420,10 @@ export const desktop: MakeAct = async (kit) => {
       headFor(owner);
       const story = tale(cue, owner);
       const { t } = story;
-      if (story.undone || t < T.rides) return null;
       const spots: (Spot | null)[] = [];
+      const { into, places } = cornered(owner.at);
+      const along = () => (into > 0 ? places.map((at) => ({ at, yaw: bearing(at, owner.at), settled: into })) : null);
+      if (story.undone || t < T.rides) return along();
       const above = upstairs(was(owner, Math.min(t, T.back), spot));
       const flies = above ? T.back : T.drags - 0.1;
       if (t > flies) {
@@ -483,7 +476,7 @@ export const desktop: MakeAct = async (kit) => {
         }
         return spots;
       }
-      return null;
+      return along();
     },
     gate({ time }, owner, _, gate) {
       paneAt(time, owner, held);
