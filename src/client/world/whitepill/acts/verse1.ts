@@ -221,7 +221,6 @@ export const verse1: MakeAct = async (kit) => {
       });
       const bounced = owner.deeds.last('awning');
       dressing.show(time, street.all, Math.max(Math.min(0.8, Math.max(0, (0.72 - light.day) * 2.5)), doom, night), bounced ? { at: bounced.at, since: time - bounced.time } : null);
-      folk.show(cue, owner, street, heave && ((x, z) => heaveAt(heave, x, z)));
       if (seat('race', start.group, street, owner, time)) start.show(cue, owner, street);
       digit.show(cue, street);
       if (seat('years', stair.group, street, owner, time)) stair.show(cue, owner, street);
@@ -235,6 +234,7 @@ export const verse1: MakeAct = async (kit) => {
       cup.loose.position.y = cup.far.position.y;
       cup.flags.visible = false;
       if (street.cup && time < AT.absolutely + 1) cup.show(cue, owner, street);
+      folk.show(cue, owner, street, heave && ((x, z) => heaveAt(heave, x, z)));
       turn.show(cue, owner, street, doom, night);
       for (const [material, full] of days) material.envMapIntensity = full * mix(mix(1, 0.3, doom), 0.14, night);
       if (street.stage && time > AT.tonight + 0.2) {

@@ -71,8 +71,11 @@ export const turned = (yaw: number, v: THREE.Vector3): THREE.Vector3 => v.set(v.
 
 const placed = (discs: readonly Disc[], { x, z, yaw }: Frame): Disc[] => discs.map((c) => ({ x: x + c.x * cos(yaw) + c.z * sin(yaw), z: z - c.x * sin(yaw) + c.z * cos(yaw), r: c.r }));
 const covered = (name: StopName, frame: Frame) => placed(stop(name).covers, frame);
-/** The ball at rest in the net, in the goal's own metres. */
-const IN_NET: readonly Disc[] = [{ x: 0, z: -3, r: 5 }];
+/** The ball at rest and the 0 in goal, in the goal's own metres. */
+const IN_NET: readonly Disc[] = [
+  { x: 0, z: -3, r: 5 },
+  { x: -10.8, z: 1.6, r: 3 },
+];
 /** Metres two sites may overlap before the older one makes way. */
 const FOLD = 2.5;
 const clash = (a: Disc, b: Disc) => max(0, a.r + b.r - hypot(a.x - b.x, a.z - b.z));
@@ -87,7 +90,7 @@ export function choose(name: StopName, at: { x: number; z: number }, yaw: number
   const old = [...built].filter(([other]) => other !== 'dominoes').map(([other, frame]) => covered(other, frame));
   const them = { x: at.x + speed.x * wait * 0.9, z: at.z + speed.z * wait * 0.9, r: 2.2 };
   const cup = built.get('cup');
-  const ball = cup && name === 'dominoes' ? placed(IN_NET, goalFor(cup)) : [];
+  const goalmouth = cup && name === 'dominoes' ? placed(IN_NET, goalFor(cup)) : [];
   let best: Frame = { x: at.x, z: at.z, yaw };
   let least = Infinity;
   for (const turn of TURNS)
@@ -99,7 +102,7 @@ export function choose(name: StopName, at: { x: number; z: number }, yaw: number
       let cost = abs(turn - bend) * 3 + (stretch - 1) * 6;
       const discs = covered(name, frame);
       for (const disc of discs) cost += (max(0, abs(disc.x) + disc.r * 0.8 - LEVEL) + max(0, disc.z + disc.r * 0.8 - SHORE)) * 2 + clash(disc, them) * 3;
-      for (const other of ball) for (const disc of discs) cost += clash(disc, other) * 0.4;
+      for (const other of goalmouth) for (const disc of discs) cost += clash(disc, other) * 0.4;
       // Whatever has had its moment folds away, so a clear site is worth only a glance to the side.
       for (const other of old) if (other.some((mine) => discs.some((disc) => clash(mine, disc) > FOLD))) cost += 0.7;
       if (cost < least) [least, best] = [cost, frame];

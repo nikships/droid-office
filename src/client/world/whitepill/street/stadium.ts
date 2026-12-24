@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { PALETTE } from '../act';
 import type { Quarry } from '../monuments/materials';
-import { ease, max } from '../monuments/motion';
+import { ease, max, PI } from '../monuments/motion';
 import { painted, pop, seeded } from '../stage/kit';
 import type { Seated } from './folk';
 import { PITCH, TIERS } from './shape';
@@ -11,6 +11,56 @@ const LONG = PITCH.near - PITCH.back;
 const BOARDS = ['P(GOAL) = 1', 'DRINK MORE WATER', 'FIFTEEN HOURS', 'CALL YOUR MUM', 'NO PAPERCLIPS', 'HUMANS WELCOME', 'GO SPORTS', 'ZERO DOOM'];
 const SCORES = ['YOU 0   ZERO 0', 'YOU 1   ZERO 0', 'SISTER 1   ZERO 0'];
 const [WIDE, TALL] = [1024, 2048];
+const POSTERS = [
+  ['TODAY', 'EVERYBODY', 'v NOBODY', '#c4362a', '#fff6e2'],
+  ['LOST', 'ONE', 'APOCALYPSE', '#f2c14a', '#22160f'],
+  ['WAY IN', 'ALL WAYS', 'EVERYONE', '#1f6d5e', '#fff6e2'],
+  ['SOCKS', 'FOLDED', 'WHILE U WAIT', '#14365f', '#fff6e2'],
+  ['HALF TIME', 'FREE PIES', 'ALL OF THEM', '#fff6e2', '#c4362a'],
+] as const;
+
+/** What the backs of the stands are papered with, twenty-two metres of it. */
+const hoarding = () =>
+  painted(2048, 512, (c) => {
+    const random = seeded(1954);
+    for (let i = 0; i < 32; i++) {
+      c.fillStyle = i % 2 ? '#e9dcbc' : '#3f8078';
+      c.fillRect(i * 64, 0, 65, 512);
+      c.fillStyle = 'rgba(40, 24, 10, 0.28)';
+      c.fillRect(i * 64, 0, 3, 512);
+    }
+    for (let i = 0; i < 900; i++) {
+      c.fillStyle = `rgba(48, 28, 12, ${0.03 + 0.07 * random()})`;
+      c.fillRect(random() * 2048, random() * 512, 2, 20 + random() * 90);
+    }
+    c.fillStyle = '#b8432f';
+    c.fillRect(0, 0, 2048, 42);
+    c.fillStyle = '#6b4a2c';
+    c.fillRect(0, 476, 2048, 36);
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    for (const [i, [over, name, under, back, ink]] of POSTERS.entries()) {
+      c.save();
+      c.translate(205 + i * 410, 258);
+      c.rotate((random() - 0.5) * 0.07);
+      c.fillStyle = 'rgba(30, 18, 8, 0.35)';
+      c.fillRect(-138, -178, 288, 372);
+      c.fillStyle = back;
+      c.fillRect(-144, -186, 288, 372);
+      c.strokeStyle = c.fillStyle = ink;
+      c.lineWidth = 6;
+      c.strokeRect(-130, -172, 260, 344);
+      for (const [text, y, size] of [
+        [over, -118, 46],
+        [name, -8, 84],
+        [under, 112, 46],
+      ] as const) {
+        c.font = `900 ${size}px "Arial Narrow", Arial, sans-serif`;
+        c.fillText(text, 0, y, 238);
+      }
+      c.restore();
+    }
+  });
 
 function grass() {
   return painted(WIDE, TALL, (c) => {
@@ -37,13 +87,13 @@ function grass() {
     box(PITCH.half - 1.4, 0, PITCH.near - 1.4);
     box(18.6, 0, 17);
     box(10, 0, 7);
-    const ring = (out: number, r: number, from = 0, to = Math.PI * 2) => {
+    const ring = (out: number, r: number, from = 0, to = PI * 2) => {
       const [cx, cy] = at(0, out);
       c.beginPath();
       c.ellipse(cx, cy, r * x, r * y, 0, from, to);
       c.stroke();
     };
-    ring(17, 7, 0, Math.PI);
+    ring(17, 7, 0, PI);
     ring(PITCH.spot, 9);
   });
 }
@@ -70,7 +120,7 @@ export function buildStadium(quarry: Quarry, audience: (seats: readonly Seated[]
   // It lies a hand's breadth over the paving.
   turf.polygonOffset = true;
   turf.polygonOffsetFactor = turf.polygonOffsetUnits = -2;
-  const pitch = new THREE.Mesh(new THREE.PlaneGeometry(PITCH.half * 2, LONG).rotateX(-Math.PI / 2).translate(0, 0.04, -LONG / 2), turf);
+  const pitch = new THREE.Mesh(new THREE.PlaneGeometry(PITCH.half * 2, LONG).rotateX(-PI / 2).translate(0, 0.04, -LONG / 2), turf);
   pitch.position.z = PITCH.near;
   pitch.receiveShadow = true;
   group.add(pitch);
@@ -85,6 +135,10 @@ export function buildStadium(quarry: Quarry, audience: (seats: readonly Seated[]
   };
   const { count, rise, run, from, near, far } = TIERS;
   const middle = (near + far) / 2;
+  const papered = quarry.keepTexture(hoarding());
+  papered.wrapS = THREE.RepeatWrapping;
+  papered.repeat.x = 3;
+  const paper = quarry.paint({ baked: false, map: papered, roughness: 0.85, envMapIntensity: 0.3 });
   const random = seeded(1966);
   const coats = [PALETTE.poppy, PALETTE.gold, PALETTE.sky, PALETTE.white, PALETTE.orange, PALETTE.mint].map((c) => new THREE.Color(c).toArray());
   const stands = [-1, 1].map((side) => {
@@ -98,7 +152,7 @@ export function buildStadium(quarry: Quarry, audience: (seats: readonly Seated[]
       if (t < 2) continue;
       for (let z = far + 0.8; z < near - 0.4; z += 1.12) {
         if ((z - far) % 11 < 1.1 || random() < 0.08) continue;
-        seats.push({ x: x - side * run * 0.1, y: top, z: z + 0.25 * random(), yaw: (-side * Math.PI) / 2, size: 1.1 + 0.15 * random(), coat: coats[Math.floor(random() * coats.length)], late: random() });
+        seats.push({ x: x - side * run * 0.1, y: top, z: z + 0.25 * random(), yaw: (-side * PI) / 2, size: 1.1 + 0.15 * random(), coat: coats[Math.floor(random() * coats.length)], late: random() });
       }
     }
     const high = count * rise;
@@ -108,7 +162,9 @@ export function buildStadium(quarry: Quarry, audience: (seats: readonly Seated[]
     const stand = new THREE.Group();
     const seating = new THREE.Mesh(mergeGeometries(parts), painter);
     seating.castShadow = seating.receiveShadow = true;
-    stand.add(seating, audience(seats));
+    const behind = new THREE.Mesh(new THREE.PlaneGeometry(near - far, high + 1.1).rotateY((side * PI) / 2).translate(back + side * 0.11, (high + 1.1) / 2, middle), paper);
+    behind.receiveShadow = true;
+    stand.add(seating, behind, audience(seats));
     group.add(stand);
     return stand;
   });
@@ -125,7 +181,7 @@ export function buildStadium(quarry: Quarry, audience: (seats: readonly Seated[]
   const place = new THREE.Matrix4();
   for (let i = 0; i < row * 2; i++) {
     const side = i < row ? -1 : 1;
-    boards.setMatrixAt(i, place.makeRotationY((-side * Math.PI) / 2).setPosition(side * (from - 0.3), 0, far + ((i % row) + 0.5) * each));
+    boards.setMatrixAt(i, place.makeRotationY((-side * PI) / 2).setPosition(side * (from - 0.3), 0, far + ((i % row) + 0.5) * each));
   }
   boards.frustumCulled = false;
   boards.receiveShadow = true;
