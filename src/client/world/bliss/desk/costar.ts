@@ -59,7 +59,7 @@ const HOPS = 18;
 /** How far in front of them it keeps: near enough to dance with, and far enough to be seen from hat to boots. */
 const AHEAD = 4.6;
 /** The key it is on from beat `n`: on ahead of them, whichever way they look, where they can see it. */
-export function keyOn(n: number, owner: Owner): number {
+function keyOn(n: number, owner: Owner): number {
   if (n < HOPS) return WAITS;
   const then = owner.trail.when(timeOfBeat(n) - 0.34, print);
   if (!then || Math.hypot(then.at.x - MARK.x, then.at.z - MARK.z) < 1.6) return GREETS[Math.min(n - HOPS, GREETS.length - 1)];

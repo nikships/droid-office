@@ -264,4 +264,3 @@ export function buildLitter({ paper, round, page }: ReturnType<typeof buildBaske
   }
 }
 const Z = v(0, 0, 1);
-export type Litter = ReturnType<typeof buildLitter>;
