@@ -1,310 +1,498 @@
 import * as THREE from 'three';
-import { photograph } from '../../concert/focus';
-import { lens, look, release, type MakeAct } from '../act';
-import { buildKeyboard, KEYS, keyNamed, TOP, TRAVEL } from '../desk/keyboard';
-import { loadParts, reflections } from '../desk/kit';
-import { buildMouse } from '../desk/mouse';
-import { buildSet, EDGE } from '../desk/set';
-import { beatAt, envelope, ramp, sung, timeOfBar, timeOfBeat, type Cue } from '../score';
+import type { Spot } from '../../concert/act';
+import { bearing, footprint, type Owner } from '../../concert/owner';
+import type { Solid, Venue } from '../../concert/venue';
+import { mix } from '../../whitepill/stage/kit';
+import { look, type MakeAct, release } from '../act';
+import { buildHung } from '../desk/copies';
+import { costar, PERCH, taken, THROWN, tread } from '../desk/costar';
+import { boxed, haulFrom, told } from '../desk/drag';
+import { BED, flatAt, MARK, paperAt, SOLIDS } from '../desk/ground';
+import { BIN, BOARD, capAt, CAPS, KEY_SINK, KEY_TOP, LAMP, MONITOR, SPACE, toOffice } from '../desk/place';
+import { gait, onMouse, RIDEABLE, ridden, rider, swept } from '../desk/ride';
+import { openRoom } from '../desk/room';
+import { openStage } from '../desk/stage';
+import { nightAt, type Tale, tale, was } from '../desk/tale';
+import { T } from '../desk/times';
+import { presses, sunk, typed } from '../desk/typing';
+import { BLOWS, flight, nearness, padFor, ripple } from '../desk/visit';
+import { buildBasket } from '../ex/basket';
+import { buildKey } from '../ex/keys';
+import { buildNight } from '../ex/night';
+import { buildRocket } from '../ex/rocket';
+import { buildRoof } from '../ex/roof';
+import { buildSmoke } from '../ex/smoke';
+import { buildGrab } from '../office/arrow';
+import { LIFT } from '../office/lift';
+import { type Cue, cueAt, ramp } from '../score';
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
-const { lerp, clamp } = THREE.MathUtils;
+const { clamp } = THREE.MathUtils;
+const toDesk = toOffice.clone().invert();
+/** What a key of the top row is worth: the further along, the higher it throws. The last few reach the top of the monitor. */
+const THROWS = CAPS.filter(({ row }) => row === 0).map((_, i) => 8 + i * 1.15);
+/** The space bar throws a little harder each time it is landed on without a rest. */
+const BOUNCES = [11.5, 14, 16.5] as const;
+const HEART = { at: v(0, 24, -9), size: 11 } as const;
+/** How big the box is round two of them, against the one that was drawn round the owner alone. */
+const BOTH = 1.55;
+const THROWN_KEY = 0.17;
 
-/** Beat zero of the act. */
-const ONE = 16;
-/** One key a beat. From the second one it is typing. */
-const STEPS = ['space', 'H', 'I', 'space', 'B', 'L', 'I', 'S', 'S'] as const;
-const FIRST = ONE - 1;
-const SPELLS = STEPS.indexOf('B');
-const LET = sung('Let go', 'Let');
-const GO = sung('Let go', 'go');
-const MOUSE = sung('Let go', 'mouse');
-const TAKE = sung('Let go', 'take');
-const TUG = timeOfBar(7);
-const RIDE = timeOfBar(8);
-const JUMP = timeOfBar(8.5);
-const LEAP = timeOfBeat(31);
+export const desktop: MakeAct = async (kit) => {
+  const { host, performer, ex } = kit;
+  const stage = await openStage(kit);
+  const room = await openRoom(kit);
+  const hung = await buildHung();
+  const night = buildNight();
+  const roof = buildRoof(night);
+  const rocket = buildRocket();
+  const smoke = buildSmoke(night, { pad: v(0, 0, 0), heart: HEART.at, size: HEART.size, facing: v(0, -0.45, 1).normalize() });
+  const basket = buildBasket();
+  const grab = buildGrab(kit);
+  const keys = [buildKey('Ctrl', 19), buildKey('Z', 13)];
+  const scene = new THREE.Scene();
 
-const steps = STEPS.map((label, i) => ({ key: keyNamed(label), beat: FIRST + i }));
-const land = (i: number) => {
-  const { x, z, units } = KEYS[steps[clamp(i, 0, steps.length - 1)].key];
-  return v(units > 5 ? (i <= 0 ? -0.55 : 0.2) : x, 0, z - 0.06);
-};
-/** How far down the key under the feet is, `f` beats after they landed on it. */
-const pressed = (f: number) => (f < -0.04 ? 0 : ramp(f, -0.04, 0.03) * (1 - ramp(f, 0.24, 0.42)));
+  const sun = new THREE.DirectionalLight('#fff3dc', 2.4);
+  sun.position.set(-16, 46, 14);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 24, bottom: -24, near: 1, far: 110 });
+  sun.shadow.bias = -0.0006;
+  sun.shadow.normalBias = 0.05;
+  sun.shadow.radius = 3;
+  const sky = new THREE.HemisphereLight('#cfe4ff', '#8a6a4c', 1.1);
+  const bulb = new THREE.PointLight('#ffce8a', 0, 60, 1.3);
+  bulb.position.set(LAMP.x - 2.25 * LAMP.scale, 5.2 * LAMP.scale, LAMP.z + 1.1 * LAMP.scale);
+  const screen = new THREE.PointLight('#7db8ff', 0, 40, 1.2);
+  screen.position.set(MONITOR.x, 6.4, MONITOR.z + 3.4);
+  const jetLight = new THREE.PointLight('#ffd9b0', 0, 70, 1.5);
+  const depths = new THREE.PointLight('#8fb8ff', 0, 30, 1.2);
+  depths.position.set(BIN.x + 3, BIN.rim - 1, BIN.z + 3);
 
-const typed = (beat: number) =>
-  steps
-    .filter((step) => beat > step.beat - 0.02)
-    .map((_, i) => (STEPS[i] === 'space' ? ' ' : STEPS[i].toLowerCase()))
-    .join('')
-    .trimStart();
+  const pad = new THREE.Group();
+  pad.add(rocket.group);
+  const plume = new THREE.Group();
+  plume.add(smoke.mesh);
+  roof.group.position.copy(PERCH.at);
+  roof.group.rotation.y = Math.PI;
+  basket.group.position.set(BIN.x, BED.y, BIN.z);
+  basket.group.scale.setScalar(BED.scale);
+  for (const [i, { group }] of keys.entries()) {
+    group.position.copy(THROWN[i].at).y -= 8.4 * THROWN_KEY - 0.1;
+    group.scale.setScalar(THROWN_KEY);
+    group.rotation.set(0.05 - 0.09 * i, 0, 0.06 - 0.1 * i);
+    scene.add(group);
+  }
+  scene.add(room.group, night.dome, roof.group, pad, plume, basket.group, grab.group, hung.group, sun, sun.target, sky, bulb, screen, jetLight, depths);
+  const grade = look({ film: 0, bloom: 0.36, grain: 0.012, vignette: 0.16, saturation: 1.12 });
 
-function hop(beat: number, soft: boolean) {
-  const i = clamp(Math.floor(beat) - FIRST, 0, steps.length - 1);
-  const f = beat - (FIRST + i);
-  const [a, b] = [land(i), land(i + 1)];
-  const q = clamp((f - 0.24) / 0.76, 0, 1);
-  const far = a.distanceTo(b);
-  const at = a.lerp(b, q);
-  at.y = TOP - TRAVEL * pressed(f) + 4 * q * (1 - q) * (0.12 + 0.2 * far) * (soft ? 0.5 : 1);
-  return { at, i, q, far };
-}
+  const [spot, away, eye] = [v(0, 0, 0), v(0, 0, 0), v(0, 0, 0)];
+  const print = footprint();
+  const downs = new Float32Array(CAPS.length);
+  const lights = new Float32Array(CAPS.length);
+  const landing = v(0, 0, 0);
 
-/** How he comes in: where he stands, his pose and the camera on him. `logon` plays the same moments on a laptop, so the mix between them is one shot. */
-export function entrance(cue: Cue) {
-  const { at, i, q, far } = hop(cue.beat, cue.soft);
-  // The longest leap of all is worth a spin.
-  const twirl = i === STEPS.lastIndexOf('I') && !cue.soft ? Math.PI * 2 * ramp(q, 0, 1) : 0;
-  const lean = land(i + 1).x - land(i).x;
-  const yaw = lerp(0.35, 0.12, ramp(cue.beat, 19.5, 20.5)) + twirl + 0.5 * Math.sign(lean) * Math.min(1, far) * Math.sin(Math.PI * q) * (twirl ? 0 : 1);
-  const k = cue.soft ? 0.5 : clamp((cue.time - timeOfBar(5) + 0.9) / (timeOfBar(6) - timeOfBar(5) + 0.9), 0, 1);
-  const up = cue.soft ? 0.15 : 0.55 * (at.y - TOP);
-  return {
-    at,
-    from: land(0).setY(TOP),
-    yaw,
-    pose: { move: 'jump', was: 'groove', blend: ramp(cue.beat, ONE - 1.4, ONE - 0.9), energy: 0.9 } as const,
-    eye: v(lerp(1.9, 1.5, k), 0.62 + 0.4 * up, lerp(4.6, 4.2, k)),
-    target: v(lerp(0.1, 0.3, k), 1.0 + up, 0.3),
-    fov: 38,
+  /** How far down every key is and how brightly it is lit, by whoever is on it. */
+  function keyboard(cue: Cue, owner: Owner, story: Tale) {
+    downs.fill(0);
+    lights.fill(0);
+    const put = (key: number, down: number, lit: number) => {
+      downs[key] = Math.abs(down) > Math.abs(downs[key]) ? down : downs[key];
+      lights[key] = Math.max(lights[key], lit);
+    };
+    for (const press of presses(owner, story)) put(press.key, sunk(press), press.up < 0 ? 1.15 : 1.15 * Math.exp(-1.5 * press.up));
+    const his = tread(story, cue, owner);
+    if (his) put(his.key, his.down, 1.2 * Math.exp(-2.2 * his.age));
+    if (story.t < T.wakes)
+      for (const { at, present } of owner.friends)
+        if (present > 0.6 && at.y < KEY_TOP + 0.12) {
+          const key = capAt(at.x, at.z);
+          if (key >= 0) put(key, 0.75, 0.8);
+        }
+    // The mouse gallops straight across them, and the rocket shakes the lot.
+    if (story.t > T.rides && story.t < T.leaps) {
+      const now = gait(story.t, cue.soft);
+      onMouse(now, 0, 0, 0, spot);
+      const [s, c] = [Math.sin(now.yaw), Math.cos(now.yaw)];
+      for (const [i, { x, z }] of CAPS.entries()) {
+        const [dx, dz] = [x - spot.x, z - spot.z];
+        const [side, along] = [dx * c - dz * s, dx * s + dz * c];
+        if (Math.abs(side) < 1.6 && along < 3.4 && along > -13) put(i, along > -3.4 ? 1 : 0, along > -3.4 ? 1.2 : 1.2 * Math.exp((along + 3.4) / 3));
+      }
+    }
+  }
+
+  const venue: Venue & { solids: readonly Solid[] } = { ground: flatAt, solids: SOLIDS, near: 0.05, far: 4000 };
+  const fence = { x: BIN.x, z: BIN.z, radius: BED.reach };
+  const thrown: Solid[] = THROWN.map(({ at, half }) => ({ x: at.x, z: at.z, half, top: at.y }));
+  const standing: Solid = { x: 0, z: 0, radius: 0, top: 6.6 };
+  const outside = [...SOLIDS, standing];
+  const onDesk = (x: number, z: number) => {
+    const ground = flatAt(x, z);
+    const key = ground === KEY_TOP ? capAt(x, z) : -1;
+    return key < 0 ? ground : KEY_TOP - KEY_SINK * downs[key];
   };
-}
+  const inBin = (story: Tale) => story.t >= T.binned && !story.undone;
+  /** How far down the two keys in the bin are. */
+  const struck = (i: number, t: number) => {
+    const since = t - (i ? T.z : T.control);
+    return since < 0 ? 0 : (1 - Math.exp(-40 * since)) * (0.45 + 0.55 * Math.exp(-5 * since) * Math.cos(20 * since));
+  };
 
-const PEN = v(6.7, 0, 1.0);
-/** It is hauled in a beat at a time, and on the word it takes nearly all of that back. */
-const HEAVES = [24, 25, 26, 27].map(timeOfBeat);
-const hauled = (time: number) => HEAVES.reduce((sum, at) => sum + 0.34 * ramp(time, at - 0.02, at + 0.16), 0);
-const strain = (time: number) => HEAVES.reduce((sum, at) => sum + envelope(time, at - 0.08, at + 0.04, at + 0.1, at + 0.34), 0);
-
-/** The mouse from the moment it is ridden: a gallop along the front of the desk, a leap, and the air. */
-function gallop(time: number, soft: boolean) {
-  const speed = 11.6;
-  const start = -5.9;
-  const t = time - RIDE;
-  const fly = time - LEAP;
-  const lift = EDGE - 0.35;
-  // It hangs at the top of the leap on the bar line.
-  const air = Math.max(0, fly);
-  const x = fly < 0 ? lift + fly * speed : lift + speed * (0.62 * (1 - Math.exp(-air / 0.62)));
-  const beat = beatAt(time);
-  const stride = beat * 2;
-  const f = stride - Math.floor(stride);
-  const bound = soft ? 0.05 : 0.2;
-  const y = fly < 0 ? bound * 4 * f * (1 - f) : 3.3 * air - 2.6 * air * air;
-  const rear = fly < 0 ? (soft ? 0.05 : 0.2) * Math.cos(Math.PI * 2 * f) : 0.42 * Math.exp(-air * 1.2) - 0.16 * air;
-  return { at: v(Math.max(start, x) - 0.9, Math.max(0, y), 2.75 + 0.22 * Math.sin(t * 2.4)), rear, roll: (soft ? 0.03 : 0.1) * Math.sin(Math.PI * stride), fly, f };
-}
-
-export const desktop: MakeAct = async ({ host, performer, soft }) => {
-  const world = new THREE.Scene();
-  const parts = await loadParts();
-  const set = buildSet(parts, soft);
-  const keyboard = buildKeyboard(parts);
-  const mouse = buildMouse(set);
-  world.add(set.group, keyboard.group);
-  const light = reflections(host.renderer);
-  world.environment = light.texture;
-  world.environmentIntensity = 0.75;
-  const camera = photograph(host, world);
-  const grade = look({ bloom: 0.5, bloomThreshold: 1.15, saturation: 1.1, vignette: 0.42, exposure: 1.05 });
-  const saddle = new THREE.Quaternion();
-  const shot = { aperture: 1, tilt: 0, hold: 0.3 };
-  const gaze = v(0, 0, 0);
-  const point = v(0, 0, 0);
-
-  function dance(cue: Cue) {
-    const { at, yaw, pose } = entrance(cue);
-    const { group } = performer;
-    group.position.copy(at);
-    group.rotation.set(0, yaw, 0);
-    group.scale.setScalar(1);
-    performer.update(cue, { ...pose, room: 0.5, sun: 0.75 });
-    mouse.pose({ at: PEN.clone().add(v(2.26, 0, 0)), yaw: -Math.PI / 2, warmth: 1, fury: 0.02 + 0.1 * ramp(cue.time, LET - 1.2, LET) * (0.5 + 0.5 * Math.sin(cue.time * 9)) });
-    set.tail.through([mouse.nose, v(4.6, 0.06, 1.0), v(3.8, 0.06, 1.7), v(3.5, 0.06, 0.6), v(3.7, 0.06, -1.6), v(2.4, 0.06, -2.8), v(0, 0.06, -3.4)]);
-  }
-
-  function rope(cue: Cue) {
-    const { time } = cue;
-    const quiet = cue.soft ? 0.35 : 1;
-    const wake = ramp(time, LET - 0.06, LET + 0.08);
-    const lunge = envelope(time, GO - 0.03, GO + 0.13, GO + 0.34, MOUSE - 0.05);
-    const buck = envelope(time, MOUSE - 0.1, MOUSE + 0.14, MOUSE + 0.36, MOUSE + 0.56);
-    const kick = time > MOUSE + 0.5 ? Math.exp(-7 * (time - MOUSE - 0.5)) * Math.sin((time - MOUSE - 0.5) * 24) : 0;
-    const shiver = 0.012 * Math.sin(time * 70) * wake * quiet;
-    mouse.pose({
-      at: PEN.clone().add(v(2.26 - hauled(time) + 0.3 * lunge + 0.7 * buck, 0, shiver)),
-      yaw: -Math.PI / 2 + (0.16 * lunge - 0.1 * buck) * quiet,
-      rear: (0.14 * lunge + 0.72 * buck + 0.12 * Math.abs(kick)) * quiet,
-      roll: 0.12 * Math.sin(time * 9) * buck * quiet,
-      fury: wake * (0.45 + 0.25 * lunge + 0.5 * buck),
-      flare: Math.max(0.35 * lunge, buck) + 0.3 * Math.abs(kick),
-      wheel: time * 14 * wake,
-      warmth: 1 - ramp(time, TUG, MOUSE + 0.1),
-    });
-    // It digs in, is dragged, and then runs up the slack and jumps.
-    const vault = clamp((time - (TAKE - 0.05)) / (RIDE - TAKE + 0.05), 0, 1);
-    const heave = strain(time);
-    const stand = v(3.85 - 0.12 * heave + 0.2 * lunge + 0.7 * buck, 0, 1.0);
-    const { group } = performer;
-    const ground = stand.clone();
-    group.position.copy(ground.lerp(v(6.55, 0.62, 1.0), ramp(vault, 0, 1)));
-    group.position.y += 1.7 * vault * (1 - vault) * (1 - 0.3 * vault);
-    group.rotation.set((-0.16 - 0.16 * heave - 0.2 * buck) * (1 - ramp(vault, 0, 0.3)), Math.PI / 2, 0, 'YXZ');
-    group.scale.setScalar(1);
-    group.updateMatrixWorld(true);
-    const [near, far] = [group.localToWorld(v(0.03, 1.02, 0.52)), group.localToWorld(v(-0.03, 0.99, 0.36))];
-    const hold = 1 - ramp(vault, 0.05, 0.3);
-    performer.update(cue, {
-      move: vault > 0 ? 'jump' : 'haul',
-      was: 'haul',
-      blend: ramp(vault, 0, 0.25),
-      energy: 1,
-      room: 0.5,
-      storm: 0.55 * buck,
-      sun: 0.5 + 0.5 * vault,
-      gaze: gaze.copy(mouse.nose),
-      touch: [
-        { hand: 'left', at: near, amount: hold, grip: 1 },
-        { hand: 'right', at: far, amount: hold, grip: 1 },
-      ],
-    });
-    const taut = Math.min(1, Math.max(lunge, buck, heave));
-    const held = performer.hands.left.clone().lerp(v(4.9, 0.06, 1.25), 1 - hold);
-    const middle = mouse.nose.clone().lerp(held, 0.5);
-    middle.y = Math.max(0.06, middle.y - 0.42 * (1 - taut) + 0.02);
-    set.tail.through([
-      mouse.nose,
-      middle,
-      held,
-      performer.hands.right.clone().lerp(v(4.3, 0.06, 0.8), 1 - hold),
-      v(3.0 + 0.4 * taut, lerp(0.06, 0.5, hold), 1.15),
-      v(2.95, 0.06, 1.75),
-      v(3.55, 0.06, 2.15),
-      v(3.9, 0.06, 1.6),
-      v(3.3, 0.06, 1.3),
-      v(3.3, 0.06, -0.8),
-      v(2.4, 0.06, -2.8),
-      v(0, 0.06, -3.4),
-    ]);
-    keyboard.press((_, i) => [0, lit(cue.beat, i)]);
-  }
-
-  function run(cue: Cue) {
-    const { at, rear, roll, fly, f } = gallop(cue.time, cue.soft);
-    mouse.pose({ at, yaw: Math.PI / 2, rear, roll, fury: 0.85 + 0.15 * cue.voice, flare: fly > 0 ? 0.9 : 0.25 + 0.5 * f, wheel: -cue.time * 30 });
-    const { group } = performer;
-    mouse.saddle.getWorldPosition(group.position);
-    mouse.saddle.getWorldQuaternion(saddle);
-    group.quaternion.copy(saddle);
-    group.scale.setScalar(1);
-    group.updateMatrixWorld(true);
-    performer.update(cue, { move: 'ride', energy: fly > 0 ? 0.55 : 1, room: 0.5, sun: 1, touch: { hand: 'left', at: group.localToWorld(point.set(0.02, 0.36, 0.42)), amount: 1, grip: 1 } });
-    const hand = performer.hands.left;
-    const loop = mouse.body.localToWorld(v(0.16, 0.6, 1.12));
-    const back = (distance: number, y: number, side: number) => v(at.x - distance, Math.max(0.06, at.y * Math.exp(-distance * 0.35) + y), at.z + side + 0.35 * Math.sin(cue.time * 11 - distance * 1.5) * Math.min(1, distance * 0.3));
-    set.tail.through([
-      mouse.nose,
-      mouse.body.localToWorld(v(0.05, 0.27, 1.34)),
-      loop,
-      hand.clone(),
-      mouse.body.localToWorld(v(0.42, 0.72, -0.55)),
-      back(0.7, 0.42, 0.42),
-      back(2.2, 0.2, 0.3),
-      back(4.2, 0.1, 0.1),
-      back(6.6, 0.05, -0.2),
-      back(9.4, 0, 0),
-    ]);
-    keyboard.press((_, i) => [0, lit(cue.beat, i)]);
-  }
-
-  /** A key flares when it is stood on. The ones that spell the word stay lit. */
-  function lit(beat: number, key: number) {
-    let most = 0;
-    steps.forEach((step, i) => {
-      const age = beat - step.beat;
-      if (step.key === key && age > -0.04) most = Math.max(most, 1.35 * Math.exp(-2.6 * Math.max(0, age - 0.95)), i >= SPELLS ? 0.8 : 0);
-    });
-    return most;
-  }
-  function type(cue: Cue) {
-    const { i, q } = hop(cue.beat, cue.soft);
-    const since = cue.beat - (FIRST + i);
-    const under = KEYS[steps[i].key];
-    keyboard.press((key, n) => {
-      // Each landing sends a ring of light out through the keys round it.
-      const away = Math.hypot(key.x - (under.units > 5 ? performer.group.position.x : under.x), key.z - under.z);
-      const ring = Math.exp(-(((away - since * 2.6) / 0.3) ** 2)) * Math.exp(-2.4 * since) * (since > 0 ? 0.42 : 0);
-      return [n === steps[i].key ? pressed(since) : 0, Math.max(lit(cue.beat, n), ring * (q < 1 ? 1 : 0))];
-    });
-  }
+  const once = (owner: Owner, kind: string, time: number, at = owner.at, strength = 1) => {
+    if (owner.deeds.last(kind)) return false;
+    owner.deeds.note(kind, time, at, owner.ahead, strength);
+    return true;
+  };
 
   return {
     id: 'desktop',
-    scene: camera.scene,
+    scene,
     look: grade,
-    update(cue) {
-      world.add(performer.group);
-      set.update(cue.time);
-      set.monitor.show(typed(cue.beat), cue.beat);
-      if (cue.time < TUG) {
-        dance(cue);
-        type(cue);
-      } else if (cue.time < RIDE) rope(cue);
-      else run(cue);
+    spawn({ time }) {
+      const at = time < T.drags || time >= T.home ? MARK.clone() : told(time, v(0, 0, 0));
+      return { at, yaw: 0 };
     },
-    camera(cue, view) {
-      const { time } = cue;
-      const at = performer.group.position;
-      const through = (from: number, to: number) => (cue.soft ? 0.5 : clamp((time - from) / (to - from), 0, 1));
-      let target: THREE.Vector3;
-      if (time < timeOfBar(6)) {
-        const opening = entrance(cue);
-        view.position.copy(opening.eye);
-        target = opening.target;
-        lens(view, opening.fov);
-        Object.assign(shot, { aperture: 0.62, tilt: 0, hold: 0.35 });
-      } else if (time < TUG) {
-        const k = through(timeOfBar(6), TUG);
-        view.position.set(lerp(1.5, 0.6, k), lerp(3.9, 3.5, k), lerp(3.8, 4.1, k));
-        target = v(lerp(0.4, -0.2, k), 0.55, -0.15);
-        lens(view, 40);
-        Object.assign(shot, { aperture: 1.25, tilt: 0.55, hold: 0.45 });
-      } else if (time < RIDE) {
-        const k = through(TUG, RIDE);
-        const up = cue.soft ? 0.2 : 0.5 * at.y;
-        // From over the print of the hand that let go, down to where the pulling is.
-        const drop = cue.soft ? 0.6 : ramp(time, TUG + 0.1, MOUSE - 0.05);
-        view.position.set(lerp(8.7, 5.0, drop), lerp(3.1, 0.74, drop) + 0.3 * up, lerp(5.6, 7.6, drop) - 0.7 * k);
-        target = v(lerp(6.1, 5.2, drop), lerp(0.5, 0.88, drop) + up, 1.0);
-        lens(view, 37);
-        Object.assign(shot, { aperture: 1.0, tilt: 0, hold: 0.45 });
-      } else if (time < JUMP) {
-        const x = cue.soft ? lerp(at.x, 1.5, 0.3) : at.x;
-        view.position.set(x + 1.9, 0.75, 7.6);
-        target = v(x + 0.55, 0.98, 2.7);
-        lens(view, 34);
-        Object.assign(shot, { aperture: 1.05, tilt: 0, hold: 0.4 });
-      } else {
-        const k = through(JUMP, timeOfBar(9.25));
-        // Down past the edge, looking back up: the lamp is the moon it jumps over.
-        view.position.set(lerp(15.6, 16.6, k), lerp(0.35, -0.35, k), lerp(6.6, 7.4, k));
-        const chase = cue.soft ? 0.5 : ramp(time, LEAP - 0.35, LEAP + 0.35);
-        target = v(lerp(9.0, at.x - 0.5, chase), lerp(1.7, at.y + 0.5, chase), 2.4);
-        lens(view, 36);
-        Object.assign(shot, { aperture: 0.9, tilt: 0, hold: 0.6 });
+    // The same spot on the same desk, seen by somebody it has become a landscape to.
+    arrive: (_, owner) => ({ at: owner.at.clone().applyMatrix4(toDesk), yaw: owner.yaw, from: { at: owner.at.clone(), yaw: owner.yaw } }),
+    focus({ time }, out) {
+      if (time > T.binned && time < T.home) return out.copy(THROWN[0].at);
+      if (time > T.touch - 1 && time < T.draws) return out.set(ROOFTOP.x, ROOFTOP.y, ROOFTOP.z);
+      return out.set(MONITOR.x, 5, MONITOR.z);
+    },
+    venue(cue, owner) {
+      const story = tale(cue, owner);
+      const deep = inBin(story);
+      keyboard(cue, owner, story);
+      venue.ground = deep ? paperAt : onDesk;
+      venue.bounds = deep && !story.undoing ? fence : undefined;
+      if (deep) for (const [i, key] of thrown.entries()) key.top = THROWN[i].at.y - 0.3 * struck(i, story.t);
+      const { height } = flight(story.t);
+      const landed = !story.undone && story.t > T.touch - 0.4 && height < 3;
+      if (landed) {
+        padFor(owner, landing);
+        Object.assign(standing, { x: landing.x, z: landing.z, radius: 1.25 * ramp(story.t, T.touch - 0.4, T.touch), top: landing.y + 6.6 });
       }
-      view.lookAt(target);
-      const ahead = target.clone().sub(view.position).normalize();
-      camera.focus({ distance: Math.max(1, performer.globe.center.clone().add(at).multiplyScalar(0.5).sub(view.position).dot(ahead)), ...shot });
+      venue.solids = deep ? thrown : landed ? outside : SOLIDS;
+      return venue;
+    },
+    play(cue, owner) {
+      const { time } = cue;
+      const { body, deeds, at } = owner;
+      const story = tale(cue, owner);
+      if (story.undoing) {
+        if (once(owner, 'undo', time)) host.sound('whoosh', 1);
+        body.hold(was(owner, story.t, spot));
+        return;
+      }
+      if (story.undone && once(owner, 'home', time)) {
+        host.sound('chime', 1);
+        host.sound('pop', 1);
+      }
+      if (time >= T.drags && time < T.binned) {
+        if (once(owner, 'taken', time)) host.sound('whoosh', 1);
+        if (time > T.drops && once(owner, 'dropped', time)) host.sound('jump', 0.6);
+        body.hold(haulFrom(taken(owner)).at(time, spot));
+        return;
+      }
+      if (inBin(story)) {
+        if (once(owner, 'binned', time)) {
+          host.sound('rustle', 1);
+          host.sound('thud', 0.6);
+          body.shake(0.7);
+        }
+        for (const [i, word] of [T.control, T.z].entries())
+          if (time > word && once(owner, i ? 'z' : 'ctrl', time, THROWN[i].at)) {
+            host.sound('press', 1);
+            body.shake(0.35 + 0.25 * i);
+          }
+        return;
+      }
+      if (time > T.draws && time < T.drags && once(owner, 'boxed', time)) host.sound('click', 0.8);
+
+      const mounted = rider(owner, story);
+      if (mounted) {
+        body.hold(ridden(mounted.at, mounted.time, time, cue.soft, spot));
+        return;
+      }
+      const left = deeds.last('dismount');
+      if (time < T.leaps && !(left && time - left.time < 1.2) && swept(at, time, cue.soft)) {
+        deeds.note('mount', time, at);
+        host.sound('thud', 0.7);
+        host.sound('whoosh', 0.8);
+        return;
+      }
+
+      if (!story.undone)
+        for (const [i, { at: when, force, lift }] of BLOWS.entries()) {
+          if (time < when || time > when + 0.3 || !once(owner, `blow${i}`, when)) continue;
+          padFor(owner, landing);
+          away.copy(at).sub(landing).setY(0);
+          const gap = away.length();
+          away.divideScalar(Math.max(gap, 0.01));
+          const near = nearness(gap);
+          host.sound(i ? 'launch' : 'thud', 1);
+          host.sound('shatter', 0.35);
+          body.shake(2.6 * near);
+          if (lift) body.launch(away.x * force * near, lift * near, away.z * force * near);
+          else body.shove(away.x * force * near, away.z * force * near);
+        }
+
+      const key = body.grounded && at.y < KEY_TOP + 0.05 && at.y > KEY_TOP - KEY_SINK - 0.1 ? capAt(at.x, at.z) : -1;
+      const last = deeds.log.findLast(({ kind }) => kind === 'key' || kind === 'lift');
+      const on = last?.kind === 'key' ? Number(last.what) : -1;
+      const landed = deeds.last('land');
+      const fresh = landed && time - landed.time < 0.06 && !(last && last.time > landed.time);
+      if (key >= 0 && (key !== on || fresh)) {
+        deeds.note('key', time, at, owner.ahead, fresh ? Math.min(2, landed.strength / 6) : 0.6, String(key));
+        host.sound('click', fresh ? 0.9 : 0.5);
+        const run = owner.velocity;
+        if (CAPS[key].row === 0) {
+          // The top row is springs.
+          const up = THROWS[key];
+          body.launch(run.x * 0.6 + (MONITOR.x - at.x) * 0.12, up, up > 17 ? -3.1 : run.z * 0.4);
+          host.sound('launch', up / 22);
+        } else if (key === SPACE && fresh) {
+          const again = deeds.log.filter(({ kind, time: when }) => kind === 'sprung' && time - when < 4).length;
+          // The first time it is the dive that lands, and all of it goes straight back up.
+          const kept = time < T.lands + 0.5 ? 0 : 0.7;
+          body.launch(run.x * kept, BOUNCES[Math.min(again, 2)], run.z * kept);
+          deeds.note('sprung', time, at);
+          host.sound('bounce', 1);
+        }
+      } else if (key < 0 && on >= 0) deeds.note('lift', time, at);
+    },
+    press(cue, owner) {
+      const { time } = cue;
+      const story = tale(cue, owner);
+      if (rider(owner, story)) {
+        owner.deeds.note('dismount', time, owner.at);
+        return true;
+      }
+      if (time < RIDEABLE[0] || time > T.leaps) return false;
+      onMouse(gait(time, cue.soft), 0, 0.3, 0, spot);
+      if (spot.distanceTo(owner.at) > 16) return false;
+      owner.deeds.note('mount', time, owner.at);
+      host.sound('whoosh', 0.9);
+      return true;
+    },
+    prompt(cue, owner) {
+      const { time } = cue;
+      if (rider(owner, tale(cue, owner))) return time < T.leaps - 0.3 ? 'Click to jump off' : null;
+      if (time < RIDEABLE[0] || time > T.leaps) return null;
+      onMouse(gait(time, cue.soft), 0, 0.3, 0, spot);
+      return spot.distanceTo(owner.at) < 16 ? 'Click to rope the mouse' : null;
+    },
+    grip(cue, owner) {
+      const story = tale(cue, owner);
+      if (story.undoing) return 'fall';
+      if (cue.time > T.drags && cue.time < T.drops) return 'hang';
+      if (cue.time > T.drops && cue.time < T.binned) return 'fall';
+      return rider(owner, story) ? 'hold' : owner.grounded ? 'free' : 'fall';
+    },
+    squad(cue, owner) {
+      const story = tale(cue, owner);
+      const { t } = story;
+      if (story.undone || t < T.rides) return null;
+      const spots: (Spot | null)[] = [];
+      if (rider(owner, story)) {
+        // Two of them hang on behind. The others run after it.
+        const now = gait(t, cue.soft);
+        for (const [side, back] of [
+          [0.2, -0.72],
+          [-0.05, -0.86],
+        ])
+          spots.push({ at: onMouse(now, side, 0.52, back, v(0, 0, 0)), yaw: now.yaw + Math.PI, settled: ramp(t, T.rides + 0.2, T.rides + 0.7), pose: 'hold' });
+        return spots;
+      }
+      return null;
+    },
+    update(cue, owner) {
+      const { soft } = cue;
+      const story = tale(cue, owner);
+      const { t, time, undone, undoing } = story;
+      const told0 = undoing ? { ...cueAt(t, soft), voice: cue.voice } : cue;
+      scene.add(performer.group, ex.group, stage.group);
+      stage.group.position.set(0, 0, 0);
+      stage.group.scale.setScalar(1);
+      stage.mouse.glow.visible = true;
+      const dark = nightAt(story);
+      const day = 1 - dark;
+      const lamp = 1 - ramp(t, T.dark - 0.02, T.dark + 0.02) * (undone ? 0 : 1);
+
+      // The room round the desk, and the light in it.
+      room.uniforms.night.value = dark;
+      room.uniforms.day.value = day;
+      room.uniforms.time.value = t;
+      const { height, speed, thrust } = flight(t);
+      const comes = !undone && t > T.touch - 1.35 && height < 500;
+      const near = comes ? Math.exp(-height / 26) : 0;
+      const flash = comes ? thrust * near * (soft ? 0.35 : 1) : 0;
+      room.uniforms.flash.value.setRGB(1.5, 1.05, 0.7).multiplyScalar(flash * 0.7);
+      night.dome.visible = dark > 0.01;
+      const scroll = Math.floor(told0.beat * 2) + ramp(told0.beat * 2 - Math.floor(told0.beat * 2), 0, 0.45);
+      night.uniforms.uScroll.value = soft ? told0.beat : scroll;
+      night.uniforms.uSkyGain.value = 1.4 + 0.25 * told0.mid;
+      night.uniforms.uFlash.value.setRGB(0.1, 0.12, 0.2).multiplyScalar(flash * 0.4);
+      sun.color.setRGB(mix(0.5, 1, day), mix(0.68, 0.93, day), mix(1, 0.8, day));
+      sun.intensity = mix(0.85, 2.5, day);
+      sky.intensity = mix(0.3, 1.1, day);
+      bulb.intensity = 95 * lamp * mix(1, 0.7, day);
+      screen.intensity = mix(16, 95 + 26 * told0.kick, dark);
+      scene.environment = room.mirrors[dark > 0.5 ? 1 : 0];
+      scene.environmentIntensity = mix(1.1, 0.8, day);
+      stage.reflect(room.mirrors[dark > 0.5 ? 1 : 0], mix(1.5, 1, day));
+      depths.intensity = 0;
+      grade.bloom = mix(0.3, 0.5, dark);
+      grade.hands.setRGB(mix(0.34, 1, day), mix(0.46, 1, day), mix(0.8, 1, day)).lerp(WARM, Math.min(1, flash * 0.8));
+
+      // What is on the desk.
+      stage.rise(() => 1);
+      keyboard(told0, owner, story);
+      const hit = (x: number, z: number) => (comes && !undone ? ripple(t, Math.hypot(x - landing.x, z - landing.z)) : 0);
+      if (comes || t > T.touch) padFor(owner, landing);
+      const wave = undone ? time - T.home : -1;
+      const middle = undone ? was(owner, story.kept, spot) : spot;
+      stage.keyboard.press((_, i) => {
+        const { x, z, row } = CAPS[i];
+        const beat = row === 0 && t < T.dark ? 0.16 : 0;
+        const ring = wave >= 0 && wave < 2 ? Math.exp(-(((Math.hypot(x - middle.x, z - middle.z) - wave * 22) / 1.6) ** 2)) : 0;
+        const asleep = 0.1 + 0.22 * told0.kick;
+        return [downs[i] + 0.8 * hit(x, z), Math.max(lights[i], beat, ring, dark * asleep, 0.9 * Math.abs(hit(x, z)))];
+      });
+      stage.monitor.show(typed(owner, story).line.slice(-9), told0.beat);
+
+      // The mouse, and its tail in somebody's hands.
+      const [tail0, tail1] = [v(0, 0, 0), v(0, 0, 0)];
+      const him = costar(cue, owner, story, { near: tail0, far: tail1 });
+      const { group } = performer;
+      group.position.copy(him.at);
+      group.rotation.copy(him.turn);
+      group.scale.setScalar(1);
+      group.updateMatrixWorld(true);
+      group.localToWorld(tail0.set(0.03, 1.02, 0.52));
+      group.localToWorld(tail1.set(-0.03, 0.99, 0.36));
+      performer.update(him.cue, him.act);
+      const idle = undone || t < T.wakes;
+      if (idle) stage.sleep(undone ? 0 : 1);
+      else {
+        const now = gait(t, soft);
+        stage.mouse.pose({ ...now, at: spot.copy(now.at).divideScalar(BOARD.scale) });
+        const nose = stage.mouse.nose;
+        if (t < T.rides) {
+          const slack = v(0, 0, 0).lerpVectors(nose, tail0, 0.5);
+          slack.y = Math.max(KEY_TOP + 0.2, slack.y - 0.35);
+          stage.tail.through([nose, slack, tail0, tail1, v(3.2, KEY_TOP + 0.4, 2.7), v(2.2, KEY_TOP + 0.15, 1.2), v(4.2, KEY_TOP + 0.15, -0.6), v(5.2, 0.2, -3.4), v(3.6, 0.15, -9), v(1, 0.15, -10.6)]);
+        } else if (t < T.roof + 0.2) {
+          const back = (far: number, up: number, side: number) => {
+            onMouse(now, side, 0, -0.9, spot);
+            const [s, c] = [Math.sin(now.yaw), Math.cos(now.yaw)];
+            const [x, z] = [spot.x - s * far + 0.5 * Math.sin(t * 11 - far) * Math.min(1, far * 0.2) * c, spot.z - c * far];
+            return v(x, Math.max(0.16, now.at.y * Math.exp(-far * 0.22) + up, (Math.abs(x - BOARD.x) < 9.6 && Math.abs(z - BOARD.z) < 4.4 ? KEY_TOP : 0) + 0.15), z);
+          };
+          stage.tail.through([nose, onMouse(now, 0.05, 0.42, 1.0, v(0, 0, 0)), tail0, tail1, onMouse(now, 0.4, 0.6, -0.6, v(0, 0, 0)), back(1.4, 1.1, 0.4), back(4, 0.4, 0.3), back(7.5, 0.2, 0.1), back(12, 0.1, 0)]);
+        } else stage.tail.through([nose, v(nose.x - 1.6, nose.y + 0.5, nose.z), v(nose.x - 2.6, nose.y - 2.4, nose.z - 0.6), v(-9.9, 5, -9.2), v(-9.6, 1, -10.4), v(-5, 0.15, -11.2)]);
+      }
+
+      // The two of them on the monitor, with their machines.
+      roof.group.visible = !undone && t > T.roof - 0.1 && t < T.draws + 0.3;
+      const sprung = ramp(t, T.roof - 0.1, T.roof + 0.35) * (1 - ramp(t, T.back, T.draws));
+      roof.group.scale.set(1, Math.max(0.001, sprung), 1);
+      roof.screen.uType.value = (told0.beat * 0.5) % 1;
+      roof.glow.intensity = roof.group.visible ? 2.2 * sprung : 0;
+
+      // Him, who came and took it.
+      pad.visible = comes;
+      jetLight.intensity = 0;
+      if (comes) {
+        pad.position.copy(landing);
+        const facing = was(owner, Math.min(t, T.touch), eye);
+        pad.rotation.y = Math.atan2(facing.x - landing.x, facing.z - landing.z);
+        const down = t - T.touch;
+        rocket.update({
+          height,
+          speed,
+          door: ramp(t, T.touch + 0.14, T.touch + 0.34) * (1 - ramp(t, T.boards + 0.16, T.boards + 0.32)),
+          thrust,
+          squash: 1 - (soft ? 0.04 : 0.15) * Math.exp(-Math.max(0, down) * 7) * Math.cos(down * 17) * Number(down >= 0),
+          time: t,
+        });
+        jetLight.position.copy(landing).y += Math.max(1.4, height);
+        jetLight.intensity = thrust * (160 + 3 * Math.min(height, 40) ** 1.7) * (soft ? 0.5 : 1);
+      }
+      plume.visible = !undone && t > T.touch - 0.12 && t < T.drags + 1;
+      if (plume.visible) {
+        plume.position.copy(landing);
+        was(owner, Math.min(t, T.lifts), eye);
+        plume.rotation.y = Math.atan2(eye.x - landing.x, eye.z - landing.z);
+        plume.updateMatrixWorld(true);
+        const camera = plume.worldToLocal(eye.copy(owner.eye));
+        const jet = v(0, Math.max(0.2, Math.min(height, 400)), 0);
+        if (t < T.touch + 0.6) smoke.update({ age: Math.max(0, t - T.touch + 0.12) * 0.7, heart: 0, loose: 0, jet: v(0, 0.6, 0), power: thrust, camera, time: t });
+        else smoke.update({ age: t - T.lifts, heart: ramp(t, T.heart - 0.36, T.heart), loose: Math.max(0, t - T.loose), jet, power: thrust * Math.exp(-(t - T.lifts) * 0.4), camera, time: t });
+      }
+
+      // The arrow: letting go, in love, gone, and back.
+      ex.studio.sky.set('#a9d2ff').lerp(NIGHT, dark);
+      ex.studio.ground.set('#6b5a48').lerp(NIGHT, dark * 0.8);
+      ex.studio.key.set('#ffffff').multiplyScalar(mix(0.9, 1.5, day));
+      ex.studio.glow.set('#5f8fd8').multiplyScalar(mix(0.4, 0.25, day));
+      grab.group.visible = false;
+      if (undone) {
+        ex.group.position.set(MONITOR.x + 2.4, 15.4 + (soft ? 0 : 0.5 * Math.sin(cue.beat * Math.PI)), MONITOR.z - 2);
+        ex.group.scale.setScalar(4);
+        ex.update(cue, { mood: 'dance', energy: 1 });
+      } else if (t < T.lands + 1.2) {
+        const from = owner.trail.when(LIFT.up, print)?.at ?? MARK;
+        const gone = t - T.lands;
+        grab.show(cue, { at: owner.at, size: 1, toward: from === MARK ? 0 : bearing(from, MARK), drawn: 1, away: 0, light: 1 - ramp(gone, 0, 0.22), gone: 26 * Math.max(0, gone - 0.04) ** 1.5 });
+        ex.group.visible = gone < 1;
+      } else if (t > T.roof + 0.2 && t < T.boards + 0.2) {
+        const come = ramp(t, T.roof + 0.2, T.roof + 0.75);
+        const seat = v(0, 0, 0).copy(PERCH.at).add(PERCH.ex);
+        const hop = clamp((t - T.touch - 0.1) / (T.boards + 0.02 - T.touch), 0, 1);
+        pad.updateMatrixWorld(true);
+        const door = hop > 0 ? rocket.doorway(v(0, 0, 0)) : seat;
+        const f = (hop * 2) % 1;
+        ex.group.position.copy(seat).lerp(door, hop).y += hop > 0 && hop < 1 ? Math.sin(Math.PI * f) * 1.6 : 9 * (1 - come);
+        ex.group.scale.setScalar(1.9 * (1 - 0.8 * ramp(t, T.boards + 0.02, T.boards + 0.16)));
+        ex.group.rotation.set(0, Math.PI * (1 - come) * 2, hop > 0 ? -0.8 : -0.6);
+        const looks = ramp(t, T.looks, T.looks + 0.4);
+        ex.update(told0, { mood: hop > 0 || looks > 0.5 ? 'hover' : 'swoon', was: 'swoon', blend: hop > 0 ? 1 : looks, energy: 0.55 });
+      } else if (t > T.back - 0.1 && t < T.drops + 0.9) {
+        was(owner, Math.min(t, T.drags), spot);
+        const at = t < T.drags ? spot.clone() : haulFrom(taken(owner)).at(Math.min(t, T.drops), v(0, 0, 0));
+        const seen = owner.trail.when(T.draws, print)?.yaw ?? 0;
+        const side = seen - Math.PI / 2 + 0.6;
+        at.add(v(-Math.sin(side) * 0.6, -0.1, -Math.cos(side) * 0.6));
+        const loose = Math.max(0, t - T.drops);
+        grab.show(told0, { at, size: BOTH, toward: Math.PI / 2, drawn: boxed(t), away: 14 * (1 - ramp(t, T.back - 0.1, T.draws)) ** 2, light: 1 - ramp(loose, 0, 0.12), gone: 14 * loose ** 1.3 });
+      } else ex.group.visible = false;
+
+      // The bin, with the two keys somebody threw away in it.
+      const deep = !undone && t > T.draws;
+      basket.group.visible = true;
+      depths.intensity = deep ? 120 * ramp(t, T.drops - 0.3, T.binned) : 0;
+      for (const [i, { group: key, plastic }] of keys.entries()) {
+        const since = t - (i ? T.z : T.control);
+        key.visible = !undone;
+        key.position.copy(THROWN[i].at).y -= 8.4 * THROWN_KEY - 0.1 + 0.3 * struck(i, t);
+        const waiting = ramp(t, T.binned, T.binned + 0.3) * 0.35 * (0.5 + 0.5 * Math.sin(told0.beat * Math.PI * 2));
+        plastic.emissiveIntensity = deep ? 0.05 + waiting + (since > 0 ? 1.4 * Math.exp(-3 * since) : 0) : 0.03;
+      }
+      hung.show(cue, owner, story);
+      grade.split = 0;
     },
     dispose() {
-      performer.group.removeFromParent();
-      keyboard.dispose();
-      release(world);
-      set.grain.dispose();
-      light.dispose();
-      camera.dispose();
+      grab.dispose();
+      hung.dispose();
+      for (const group of [stage.group, room.group]) group.removeFromParent();
+      release(scene);
+      room.dispose();
+      stage.dispose();
     },
   };
 };
+const ROOFTOP = v(PERCH.at.x, PERCH.at.y + 1, PERCH.at.z);
+const WARM = new THREE.Color(1.5, 1.1, 0.75);
+const NIGHT = new THREE.Color('#24469c');

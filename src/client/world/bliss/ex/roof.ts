@@ -166,52 +166,8 @@ export function buildRoof(night: Night) {
     group.add(machine);
   }
 
-  // Tar paper after rain. The puddles reflect the sky itself.
-  const wet = {
-    ...night.uniforms,
-    uLaptop: { value: 1 },
-    uJet: { value: new THREE.Vector4(0, 1, 0, 0) },
-    uJetColour: { value: new THREE.Color('#ffffff') },
-    uShade: { value: Array.from({ length: 3 }, () => new THREE.Vector4(0, 0, 0, 0)) },
-  };
-  const deck = new THREE.Mesh(
-    new THREE.PlaneGeometry(40, 34).rotateX(-Math.PI / 2).translate(0, 0, 13.4),
-    new THREE.ShaderMaterial({
-      uniforms: wet,
-      vertexShader: 'varying vec3 vW; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-      fragmentShader: /* glsl */ `
-      varying vec3 vW;
-      uniform float uLaptop; uniform vec4 uJet, uShade[3]; uniform vec3 uJetColour;
-      ${night.sky}
-      void main() {
-        vec3 eye = normalize(vW - cameraPosition);
-        vec2 p = vW.xz;
-        float grit = nNoise(p * 60.0) * 0.6 + nNoise(p * 23.0) * 0.4;
-        float seam = smoothstep(0.03, 0.0, abs(fract(p.x / 1.9 + 0.5) - 0.5) * 1.9);
-        float pool = smoothstep(0.46, 0.56, nFbm(p * 0.42 + 2.0) + 0.05 * grit);
-        vec3 base = mix(vec3(0.020, 0.034, 0.085), vec3(0.034, 0.052, 0.120), grit) * (1.0 - 0.45 * seam) * (1.0 - 0.45 * pool);
-        vec3 to = vec3(0.0, 0.78, -0.45) - vW;
-        float d = dot(to, to);
-        base += base * vec3(0.55, 1.10, 1.70) * uLaptop * 2.4 * max(to.y / sqrt(d), 0.0) / (0.25 + d);
-        vec3 jet = uJet.xyz - vW;
-        float e = dot(jet, jet);
-        base += (base * 2.0 + 0.012) * uJetColour * uJet.w * 26.0 * max(jet.y / sqrt(e), 0.05) / (1.2 + e);
-        float shade = 1.0;
-        for (int i = 0; i < 3; i++) shade *= 1.0 - 0.75 * uShade[i].w * exp(-dot(p - uShade[i].xy, p - uShade[i].xy) / (uShade[i].z * uShade[i].z + 1e-4));
-        vec2 ripple = (vec2(nNoise(p * 9.0), nNoise(p * 9.0 + 40.0)) - 0.5) * mix(0.16, 0.012, pool);
-        vec3 r = normalize(vec3(eye.x + ripple.x, abs(eye.y) + 0.02, eye.z + ripple.y));
-        float f = 0.04 + 0.96 * pow(1.0 - clamp(-eye.y, 0.0, 1.0), 5.0);
-        vec3 mirror = codeSky(r, mix(9.0, 0.6, pool));
-        mirror += uJetColour * uJet.w * 3.0 * pow(max(dot(r, normalize(jet)), 0.0), mix(8.0, 90.0, pool));
-        vec3 c = base * shade + mirror * f * mix(0.35, 1.0, pool) * mix(1.0, shade, 0.6);
-        gl_FragColor = vec4(c, 1.0);
-      }`,
-    }),
-  );
-  group.add(deck);
-
   const glow = new THREE.PointLight('#a8e4ff', 1.6, 6, 1.7);
   glow.position.set(-0.12, 1.0, -0.78);
   group.add(glow);
-  return { group, glow, screen: screenUniforms, wet };
+  return { group, glow, screen: screenUniforms };
 }
