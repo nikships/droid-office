@@ -1,14 +1,15 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Owner } from '../../../concert/owner';
-import { FINISHES, painted, type PaintBox, type Patch } from '../../abundance/paint';
+import { FINISHES, painted, type Model, type PaintBox, type Patch } from '../../abundance/paint';
 import { buildRack } from '../../abundance/rack';
 import { flurry } from '../../monuments/flurry';
 import { ease } from '../../monuments/motion';
 import type { Cue } from '../../score';
 import { clamp01, mix, painted as canvas, pop, seeded } from '../../stage/kit';
 import { facing, TAU, type People, type Person } from '../people';
-import { ON } from '../times';
+import { CLOCK, ON } from '../times';
+import { buildHead, NICHES } from './head';
 import { BED, bounceAt, depth, mattress, quilt, tumble, WAVE, type Bounce } from './shape';
 
 const { sin, cos, PI, max, min, exp, hypot, abs } = Math;
@@ -140,48 +141,6 @@ function land(): THREE.BufferGeometry {
   return geometry;
 }
 
-/** Turned posts with a ball on them, a carved board, and a moon cut out of it. */
-function headboard(): THREE.BufferGeometry {
-  const parts: THREE.BufferGeometry[] = [];
-  const shape = new THREE.Shape();
-  shape.moveTo(-29, 0);
-  shape.lineTo(-29, 13);
-  shape.bezierCurveTo(-22, 13, -20, 19, -12, 19.5);
-  shape.bezierCurveTo(-6, 20, -5, 25, 0, 25);
-  shape.bezierCurveTo(5, 25, 6, 20, 12, 19.5);
-  shape.bezierCurveTo(20, 19, 22, 13, 29, 13);
-  shape.lineTo(29, 0);
-  const moon = new THREE.Path();
-  moon.absarc(0, 17.6, 3.6, 0.5, TAU - 0.5, false);
-  moon.absarc(1.75, 17.6, 2.25, TAU - 0.86, 0.86, true);
-  shape.holes.push(moon);
-  const board = new THREE.ExtrudeGeometry(shape, { depth: 1.1, bevelEnabled: true, bevelSize: 0.35, bevelThickness: 0.35, bevelSegments: 4, curveSegments: 40 });
-  parts.push(painted(board, FINISHES.Oak, 1));
-  for (let i = -4; i <= 4; i++) {
-    if (!i) continue;
-    const panel = new THREE.CapsuleGeometry(1.7, 5.4, 6, 24).scale(1, 1, 0.2).translate(i * 6, 7.4, 1.5);
-    parts.push(painted(panel, FINISHES.Walnut, 1));
-  }
-  const profile = [
-    [1.5, 0],
-    [1.5, 5],
-    [1.1, 5.6],
-    [1.7, 6.4],
-    [1.2, 7.4],
-    [1.05, 15],
-    [1.7, 16],
-    [1.1, 16.8],
-    [0.7, 17.4],
-  ].map(([x, y]) => new THREE.Vector2(x, y));
-  for (const x of [-30, 30]) {
-    parts.push(painted(new THREE.LatheGeometry(profile, 32).translate(x, 0, 0.6), FINISHES.Oak, 1));
-    parts.push(painted(new THREE.SphereGeometry(1.9, 32, 20).translate(x, 18.8, 0.6), FINISHES.Gold, 1));
-  }
-  const all = mergeGeometries(parts)!;
-  for (const part of parts) part.dispose();
-  return all;
-}
-
 /** Two pillows that are clouds, or the other way round. */
 function pillows(): THREE.BufferGeometry {
   const random = seeded(5);
@@ -211,7 +170,7 @@ function pillows(): THREE.BufferGeometry {
   return all;
 }
 
-export async function buildBed(box: PaintBox, colors: readonly (readonly number[])[]) {
+export async function buildBed(box: PaintBox, castle: Model, colors: readonly (readonly number[])[]) {
   const group = new THREE.Group();
   const uniforms = {
     uDown: { value: 0 },
@@ -254,8 +213,7 @@ export async function buildBed(box: PaintBox, colors: readonly (readonly number[
   const quiltMesh = new THREE.Mesh(land(), cloth);
   quiltMesh.receiveShadow = true;
   quiltMesh.frustumCulled = false;
-  const head = new THREE.Mesh(headboard(), box.paint());
-  head.position.set(BED.x, 0, BED.z - BED.half - 9.5);
+  const head = buildHead(box, castle);
   const puff: Patch = { key: 'gift-pillow', uniforms: uniforms, declare: 'uniform float uDown;', bend: 'transformed.xz *= 1.0 + 0.05 * uDown; transformed.y *= 1.0 - 0.12 * uDown;' };
   const pillow = new THREE.Mesh(pillows(), box.paint(puff));
   pillow.customDepthMaterial = box.depth(puff);
@@ -265,13 +223,13 @@ export async function buildBed(box: PaintBox, colors: readonly (readonly number[
   fold.position.set(BED.x, BED.top - 0.42, BED.z + BED.half + 0.35);
   const skirt = new THREE.Mesh(painted(new THREE.BoxGeometry(54, BED.top, 0.5).translate(0, BED.top / 2, 0), ['#ef6a57', 0.9, 0, 0, 0.4], 1), box.paint());
   skirt.position.set(BED.x, -0.3, BED.z + BED.half + 0.5);
-  for (const mesh of [head, pillow, fold, skirt]) mesh.castShadow = mesh.receiveShadow = true;
+  for (const mesh of [pillow, fold, skirt]) mesh.castShadow = mesh.receiveShadow = true;
 
   const quarry = { keep: <M extends THREE.Material>(material: M) => (box.shared.add(material), material), sky: box.room.texture };
   const down = flurry(quarry, { shape: 'feather', count: 320, colors: ['#ffffff', '#fff6e8', '#f3ecff'], box: [46, 16, 46], size: 0.17, clear: 2.4, fall: 0.55, over: 6, loop: 9, seed: 9 });
   const burst = Array.from({ length: 3 }, (_, i) => flurry(quarry, { shape: 'feather', count: 110, colors: ['#ffffff', '#fff6e8'], box: [3.4, 0.4, 3.4], size: 0.17, clear: 2.6, throw: [8, 8], fall: 0.8, over: 0.06, seed: 30 + i }));
   down.mesh.position.set(BED.x, BED.top, BED.z);
-  group.add(quiltMesh, head, pillow, fold, skirt, down.mesh, ...burst.map(({ mesh }) => mesh));
+  group.add(quiltMesh, head.group, pillow, fold, skirt, down.mesh, ...burst.map(({ mesh }) => mesh));
 
   // The droid with the nine-to-five, on a bedside table of its own, with the lamp.
   const rack = await buildRack(box);
@@ -303,13 +261,13 @@ export async function buildBed(box: PaintBox, colors: readonly (readonly number[
   group.add(office);
 
   const random = seeded(88);
-  const everyone = Array.from({ length: 150 }, () => {
+  const everyone = Array.from({ length: 210 }, () => {
     const [u, v] = [random() * 2 - 1, random() * 2 - 1];
     return {
       x: BED.x + u * (BED.half - 3),
       z: BED.z + v * (BED.half - 3),
       late: random(),
-      spring: 0.55 + 0.45 * random(),
+      spring: 0.3 + 0.62 * random(),
       turns: random() < 0.4 ? (random() < 0.5 ? 1 : -1) : 0,
       yaw: random() * TAU,
       size: 1.05 + 0.25 * random(),
@@ -344,9 +302,32 @@ export async function buildBed(box: PaintBox, colors: readonly (readonly number[
         set(sink ? time - sink.time : -1, sink ? clamp01(sink.speed / 13) : 0);
       }
       down.set(time - ON.slide, 1);
+      head.show(cue, owner);
 
       const seen = time > ON.eject;
       if (seen) {
+        for (const [i, { x, y, z }] of NICHES.entries()) {
+          const wave = sin(beat * PI * 0.5 + i * 0.8);
+          Object.assign(who, {
+            x,
+            y,
+            z,
+            yaw: facing(x, z, owner.at),
+            size: 2.5,
+            coat: colors[(i * 3 + 1) % colors.length],
+            late: i * 0.05,
+            star: 0,
+            arms: i % 2 ? 0.5 + 0.5 * wave : 0,
+            hand: i % 2 ? 0 : 1,
+            sit: 0,
+            tumble: 0,
+            roll: 0.06 * wave,
+            run: 0,
+            bow: 0,
+            crown: null,
+          });
+          people.add(who);
+        }
         for (const { x, z, late, spring, turns, yaw, size, coat } of everyone) {
           bounceAt(time, 0.07 * late, spring, bounce);
           const [dx, dz] = [x - owner.at.x, z - owner.at.z];
@@ -385,12 +366,12 @@ export async function buildBed(box: PaintBox, colors: readonly (readonly number[
 
       office.visible = Boolean(desk);
       if (desk) {
-        const up = pop(clamp01((time - ON.being + 0.9) / 0.9));
+        const up = pop(clamp01((time - CLOCK) / 0.7));
         office.position.copy(desk.at).add(lift.set(0, -24 * (1 - up), 0));
         office.rotation.y = desk.yaw;
         const punch = clamp01(0.5 + (time - ON.punch) / 1.5);
         rack.pose(1, cue, {
-          arrive: ease(time, ON.being - 0.3, 1.5),
+          arrive: ease(time, CLOCK + 0.2, 1.35),
           punch: time < ON.punch - 0.75 ? 0 : punch,
           proud: ease(time, ON.punch + 0.65, 0.5),
           wink: time > ON.wink && time < ON.wink + 0.62 ? 1 : 0,
