@@ -471,7 +471,8 @@ export class Body {
       const pull = gravity * (this.leapt && this.rise > 0 && !input.jump ? 2 : 1);
       this.pos.y += this.rise * dt - 0.5 * pull * dt * dt;
       this.rise = Math.max(this.rise - pull * dt, -1.3 * TERMINAL * size);
-      const low = overhead(venue, this.pos.x, this.pos.z, this.before.y, size);
+      // Only what was over the head before: something that slides in at the side of it pushes them out sideways instead.
+      const low = overhead(venue, this.pos.x, this.pos.z, this.before.y + (HEIGHT - 0.4) * size, size);
       if (this.pos.y + HEIGHT * size > low && this.rise > 0) {
         this.pos.y = low - HEIGHT * size;
         this.rise = 0;
