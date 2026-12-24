@@ -48,6 +48,33 @@ for (const soft of [false, true]) {
     act.dispose();
   });
 
+  test(`one tap of the jump key around a kick is a leap over the BLISS street that ends on a beat${how}`, async () => {
+    const { act, body, owner, enter, live } = await ride(soft);
+    const from = timeOfBeat(FIRST + TURNS.lands - 1);
+    const leap = (tap: number) => {
+      enter(cueAt(from, soft));
+      let top = -Infinity;
+      let down = 0;
+      let tapped = false;
+      for (let time = from; beatOf(time) < 13.6; time += FRAME) {
+        const jump = !tapped && beatOf(time) >= tap;
+        tapped ||= jump;
+        live(cueAt(time, soft), FRAME, { ...STILL, yaw: 0, jump });
+        if (beatOf(time) < 11.6 || down) continue;
+        top = Math.max(top, owner.at.y);
+        if (body.cues.some(({ kind }) => kind === 'land')) down = beatOf(time);
+      }
+      return { top, down };
+    };
+    const still = leap(99);
+    for (const tap of [10.9, 11, 11.2, 11.45]) {
+      const { top, down } = leap(tap);
+      assert.ok(top > still.top + (soft ? 0.8 : 2), `tapped on ${tap}: ${top.toFixed(1)} m up, against ${still.top.toFixed(1)} without`);
+      assert.ok(!down || Math.abs(down - Math.round(down)) < 0.18, `tapped on ${tap}: came down on beat ${down.toFixed(2)}`);
+    }
+    act.dispose();
+  });
+
   test(`the BLISS headliner stays out of the owner's face all the way down saver${how}`, async () => {
     const { act, owner, enter, live, performer } = await ride(soft);
     const from = timeOfBeat(FIRST) + 0.02;

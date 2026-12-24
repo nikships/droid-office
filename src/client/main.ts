@@ -43,6 +43,8 @@ import { watchWelcome } from './ui/welcome';
 import { elevatorPanelOpen } from './ui/elevator';
 import { modelBadge } from './ui/models';
 import { openJukebox } from './ui/jukebox';
+import { bliss } from './ui/bliss';
+import { whitepill } from './ui/whitepill';
 import { leaveGrass } from './world/bliss/keepsake';
 import { leavePill } from './world/whitepill/pill/keepsake';
 import { trackTitle } from '../shared/jukebox';
@@ -735,7 +737,7 @@ watchWelcome(net, shadersReady);
     void (void frames.startWhenReady(shadersReady), openCharacter(true, (p) => void (showMyProfile(p), net.connect())));
   }
 }
-const automation = mountOfficeAutomation({ store, office, player, camera, hanger, settings, sidearm, floorTravel, navigation, world, hud, workerScene, frames, renderWake });
+const automation = mountOfficeAutomation({ store, office, player, camera, hanger, settings, sidearm, floorTravel, navigation, world, hud, workerScene, frames, concert: concert.driver({ bliss, whitepill }), renderWake });
 (window as any).__office = {
   roof: () => navigation.roof,
   store,

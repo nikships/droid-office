@@ -88,7 +88,7 @@ function lampPost() {
       const bloom = i % 3 !== 0;
       const size = bloom ? 0.06 + 0.04 * random() : 0.08;
       const at = [x + Math.cos(a) * r, LAMP.hook - 0.42 + 0.2 * (1 - r / 0.31) - (r > 0.2 ? 0.2 * random() : 0), Math.sin(a) * r] as const;
-      parts.push(part(new THREE.IcosahedronGeometry(size, 1).scale(1, 0.75, 1).translate(...at), { color: bloom ? ['#ff4a38', '#ff8a4a', '#fff0d8'][i % 3] : '#4f7a2c' }));
+      parts.push(part(new THREE.IcosahedronGeometry(size, 0).scale(1, 0.75, 1).translate(...at), { color: bloom ? ['#ff4a38', '#ff8a4a', '#fff0d8'][i % 3] : '#4f7a2c' }));
     }
   }
   return mergeGeometries(parts);
@@ -131,14 +131,28 @@ function stall() {
   const wood = { color: '#a8693a' };
   const pale = { color: '#d9a872' };
   const box = (w: number, h: number, d: number, x: number, y: number, z: number, paint: Paint, turn = 0) => part(new RoundedBoxGeometry(w, h, d, 2, 0.025).rotateY(turn).translate(x, y + h / 2, z), paint);
+  /** Boards with gaps between them, held by a frame with a brace across it. */
+  const board = (w: number, h: number, d: number, x: number, y: number, z: number, paint: Paint) => part(new THREE.BoxGeometry(w, h, d).translate(x, y + h / 2, z), paint);
+  const crate = (x: number, y: number, z: number, turn: number) => {
+    const found = [board(0.86, 0.88, 0.86, 0, 0.02, 0, { color: '#4a2c1a' })];
+    for (const side of [0, 1, 2, 3]) {
+      const face: THREE.BufferGeometry[] = [];
+      for (let n = 0; n < 5; n++) face.push(board(0.86, 0.155, 0.04, 0, 0.02 + n * 0.18, 0.445, { color: ['#c98a50', '#b97a42', '#d2975c'][(n * 2 + side) % 3] }));
+      for (const edge of [-1, 1]) face.push(board(0.1, 0.93, 0.05, edge * 0.435, 0, 0.465, pale));
+      const brace = part(new THREE.BoxGeometry(1.06, 0.1, 0.035).rotateZ(side % 2 ? 0.76 : -0.76).translate(0, 0.465, 0.48), pale);
+      found.push(...[...face, brace].map((piece) => piece.rotateY((side * Math.PI) / 2)));
+    }
+    for (let n = 0; n < 5; n++) found.push(board(0.96, 0.04, 0.17, 0, 0.9, -0.38 + n * 0.19, { color: n % 2 ? '#c98a50' : '#d2975c' }));
+    return found.map((piece) => piece.rotateY(turn).translate(x, y, z));
+  };
   const parts = [
     ...awning(),
     box(half * 2 - 0.2, 0.96, 0.8, 0, 0, 0.55, { color: '#efe0c4', mask: 0.85 }),
     box(half * 2, 0.09, 1.02, 0, 0.96, 0.55, pale),
     box(half * 2 - 0.2, 0.7, 0.1, 0, 0, -deep + 0.1, wood),
     ...[-1, 1].flatMap((side) => [box(0.11, top - 0.6, 0.11, side * (half - 0.12), 0, deep * 0.55, pale), box(0.11, top - 0.02, 0.11, side * (half - 0.12), 0, -deep + 0.12, pale)]),
-    ...STALL.crates.map(({ x, z, top: high }, i) => box(0.98, 0.93, 0.98, x, high - 0.95, z, i ? wood : pale, i ? 0.12 : -0.08)),
-    box(0.94, 0.93, 0.94, STALL.crates[1].x, 0, STALL.crates[1].z, wood),
+    ...STALL.crates.flatMap(({ x, z, top: high }, i) => crate(x, high - 0.95, z, i ? 0.12 : -0.08)),
+    ...crate(STALL.crates[1].x, 0, STALL.crates[1].z, 0),
   ];
   for (let n = 0; n < 7; n++) parts.push(box(0.03, 0.94, 0.03, (n - 3) * 0.52, 0.01, 0.96, { color: '#c98d54' }));
   const random = seeded(41);
@@ -150,7 +164,7 @@ function stall() {
     parts.push(part(new THREE.CylinderGeometry(0.3, 0.17, 0.15, 16).translate(x, 1.13, 0.6), { color: '#f7efe0' }));
     for (let i = 0; i < 15; i++) {
       const [a, r] = [i * 2.4, 0.19 * Math.sqrt((i % 10) / 10)];
-      parts.push(part(new THREE.IcosahedronGeometry(0.085, 2).translate(x + Math.cos(a) * r, 1.24 + (i >= 10 ? 0.1 : 0), 0.6 + Math.sin(a) * r), { color: colors[i % 2] }));
+      parts.push(part(new THREE.IcosahedronGeometry(0.085, 1).translate(x + Math.cos(a) * r, 1.24 + (i >= 10 ? 0.1 : 0), 0.6 + Math.sin(a) * r), { color: colors[i % 2] }));
     }
   }
   for (let i = 0; i < 5; i++) {
@@ -252,11 +266,10 @@ export function buildDressing(quarry: Quarry) {
   const turn = new THREE.Quaternion();
   const size = new THREE.Vector3(1, 1, 1);
   const right = new THREE.Vector3(1, 0, 0);
-  let laid = '';
+  let laid: ReturnType<typeof furnish> | null = null;
 
   /** Puts everything where this street has it. Only a new site or a new owner changes that. */
-  function lay(all: readonly Site[]) {
-    const { lamps, stalls } = furnish(all);
+  function lay({ lamps, stalls }: ReturnType<typeof furnish>) {
     const stand = (n: number, kinds: { mesh: THREE.InstancedMesh; life: THREE.InstancedBufferAttribute }[], { x, z, yaw, since, folds }: Fitting) => {
       place.makeRotationY(yaw).setPosition(x, 0, z);
       for (const { mesh, life } of kinds) {
@@ -320,8 +333,8 @@ export function buildDressing(quarry: Quarry) {
     group,
     /** `lit` is how far the lamps are up. */
     show(time: number, all: readonly Site[], lit: number, dip: { at: THREE.Vector3; since: number } | null) {
-      const now = all.map((site) => `${site.name}${site.x},${site.z},${site.since}`).join();
-      if (now !== laid) lay(all);
+      const now = furnish(all);
+      if (now !== laid) lay(now);
       laid = now;
       uniforms.uNow.value = time;
       for (const { mesh } of [globe, bulb]) (mesh.material as THREE.MeshBasicMaterial).color.set('#ffe2a8').multiplyScalar(0.72 + 2.4 * lit);
