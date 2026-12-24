@@ -7,7 +7,7 @@ import { clearDesk, ownDesk } from '../office/desk';
 import { type Morning, openMorning } from '../office/morning';
 import { type Cue, cueAt, timeOfBar } from '../score';
 import { shared } from '../shared';
-import { SMALL, TOP_AT } from './place';
+import { SMALL, toOffice, TOP_AT, TURNED } from './place';
 
 const FACE = 1024;
 /** Where the pictures of the room are taken from, in the metres of the desk. */
@@ -31,7 +31,8 @@ async function photograph(kit: Kit, { set, show, night, dome }: Morning) {
   const cube = () => new THREE.WebGLCubeRenderTarget(FACE, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false });
   const plates = [cube(), cube()] as const;
   const camera = new THREE.PerspectiveCamera(90, 1, 0.04, 400);
-  camera.position.copy(LENS).multiplyScalar(SMALL).add(TOP_AT);
+  camera.position.copy(LENS).applyMatrix4(toOffice);
+  const turned = new THREE.Matrix4().makeRotationY(TURNED);
   const print = new THREE.ShaderMaterial({
     uniforms: { film: { value: film.texture }, face: { value: 0 }, through: { value: new THREE.Matrix4() } },
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
@@ -48,12 +49,13 @@ async function photograph(kit: Kit, { set, show, night, dome }: Morning) {
   });
   const quad = new FullScreenQuad(print);
   const cue: Cue = cueAt(timeOfBar(5));
+  const way = new THREE.Vector3();
   const from = new THREE.Vector3(12, 0, 4);
   const calm = { from, eye: camera.position, stir: () => 0 };
   for (const [i, plate] of plates.entries())
     for (const [face, [x, y, z]] of AXES.entries()) {
-      camera.up.set(0, y ? 0 : 1, y ? -y : 0);
-      camera.lookAt(camera.position.x + x, camera.position.y + y, camera.position.z + z);
+      camera.up.set(0, y ? 0 : 1, y ? -y : 0).transformDirection(turned);
+      camera.lookAt(way.set(x, y, z).transformDirection(turned).add(camera.position));
       camera.updateMatrixWorld();
       set.begin();
       set.guard(() => {
@@ -75,7 +77,7 @@ async function photograph(kit: Kit, { set, show, night, dome }: Morning) {
       set.end();
       if (office) office.sky.shading(true);
       print.uniforms.face.value = face;
-      print.uniforms.through.value.multiplyMatrices(camera.projectionMatrix, new THREE.Matrix4().extractRotation(camera.matrixWorldInverse));
+      print.uniforms.through.value.multiplyMatrices(camera.projectionMatrix, new THREE.Matrix4().extractRotation(camera.matrixWorldInverse)).multiply(turned);
       renderer.setRenderTarget(plate, face);
       quad.render(renderer);
       renderer.setRenderTarget(null);
@@ -106,8 +108,7 @@ async function build(kit: Kit) {
     blur: { value: 0 },
     flash: { value: new THREE.Color(0, 0, 0) },
   };
-  const low = new THREE.Vector3(LOFT.minX, LOFT.y, LOFT.minZ).sub(TOP_AT).divideScalar(SMALL);
-  const high = new THREE.Vector3(LOFT.maxX, WALL_HEIGHT, LOFT.maxZ).sub(TOP_AT).divideScalar(SMALL);
+  const { min: low, max: high } = new THREE.Box3(new THREE.Vector3(LOFT.minX, LOFT.y, LOFT.minZ), new THREE.Vector3(LOFT.maxX, WALL_HEIGHT, LOFT.maxZ)).applyMatrix4(toOffice.clone().invert());
   const box = new THREE.BoxGeometry(high.x - low.x, high.y - low.y, high.z - low.z);
   // Drawn in two goes round the sky: everything solid first, so that no sky is worked out behind it, then the edges of the holes over the sky.
   const [solid, edges] = [true, false].map((first) => {
@@ -154,7 +155,9 @@ async function build(kit: Kit) {
         ${HEAVEN}
         void main() {
           vec3 d = normalize(vAt);
-          vec3 c = heaven(vec3(${TOP_AT.toArray().map((n) => n.toFixed(3))}) + cameraPosition * ${SMALL}, d);
+          // The office is the other way round from the desk.
+          const vec3 turned = vec3(-1.0, 1.0, -1.0);
+          vec3 c = heaven(vec3(${TOP_AT.toArray().map((n) => n.toFixed(3))}) + cameraPosition * turned * ${SMALL}, d * turned);
           vec3 lawn = mix(vec3(0.18, 0.46, 0.06), vec3(0.42, 0.66, 0.95), smoothstep(-0.12, 0.0, d.y));
           gl_FragColor = vec4(mix(lawn, c, smoothstep(-0.01, 0.01, d.y)), 1.0 - night);
         }`,

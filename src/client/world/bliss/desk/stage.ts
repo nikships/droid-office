@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import { release } from '../act';
 import { shared } from '../shared';
+import { lidAt } from './ground';
 import { buildKeyboard } from './keyboard';
 import { buildCord, loadParts } from './kit';
 import { buildMouse } from './mouse';
 import { BOARD, DESK, LAMP, MONITOR, MUG, NOTES, PEN, RUBBER } from './place';
 import { fittings } from './set';
+import { buildLid } from './shell';
 
 /** Oiled oak, a metre of it to every five centimetres: pores you could trip in, the scars of a working life, and one cup. */
 function oak(grain: THREE.Texture) {
@@ -106,6 +108,8 @@ async function build() {
     return holder;
   };
   const screen = stand('crt', ['pearl', 'gel', 'screen', 'lamp'], MONITOR);
+  const lid = buildLid((x, z) => lidAt(MONITOR.x + x * MONITOR.scale, MONITOR.z + z * MONITOR.scale) / MONITOR.scale);
+  screen.add(lid.group);
   const keyboard = buildKeyboard(parts);
   keyboard.group.position.set(BOARD.x, 0, BOARD.z);
   set.group.add(keyboard.group);
@@ -145,15 +149,17 @@ async function build() {
     prop: set.prop,
     grain: set.grain,
     screen,
+    lid,
     lamp,
     keyboard,
     mouse,
     van,
     tail,
-    /** What the things on the desk mirror, whichever scene they stand in. */
-    reflect(light: THREE.Texture, gain: number) {
+    /** What the things on the desk mirror, whichever scene they stand in, and how far round it they stand. */
+    reflect(light: THREE.Texture, gain: number, turned = 0) {
       for (const [skin, own] of gains) {
         skin.envMap = light;
+        skin.envMapRotation.y = turned;
         skin.envMapIntensity = own * gain;
       }
     },
@@ -166,10 +172,12 @@ async function build() {
       });
       tail.mesh.visible = read(2) > 0.5;
     },
-    /** The mouse asleep in its place, its tail in a lazy loop to the back of the monitor. */
-    sleep(warmth = 1) {
-      mouse.pose({ at: v(PEN.heel / BOARD.scale, 0, PEN.z / BOARD.scale), yaw: -Math.PI / 2, fury: 0.02, warmth });
-      tail.through([v(PEN.x - 3.7, 0.55, PEN.z), v(9.4, 0.15, PEN.z - 0.6), v(8.2, 0.15, 0.6), v(9.6, 0.15, -1.4), v(7.4, 0.15, -4), v(5.2, 0.15, -8), v(1, 0.15, -10.6)]);
+    /** The mouse asleep in its place, its tail in a lazy loop to the back of the monitor, or as far on its way home there as `home`. */
+    sleep(warmth = 1, from?: { at: THREE.Vector3; yaw: number }, home = 1) {
+      const bed = v(PEN.heel, 0, PEN.z);
+      if (from) bed.lerpVectors(from.at, bed, home).y += 3 * home * (1 - home);
+      mouse.pose({ at: bed.divideScalar(BOARD.scale), yaw: THREE.MathUtils.lerp(from?.yaw ?? 0, -Math.PI / 2, home), fury: 0.02, warmth });
+      tail.through([mouse.nose, v(9.4, 0.15, PEN.z - 0.6), v(8.2, 0.15, 0.6), v(9.6, 0.15, -1.4), v(7.4, 0.15, -4), v(5.2, 0.15, -8), v(1, 0.15, -10.6)]);
     },
     dispose() {
       keyboard.dispose();

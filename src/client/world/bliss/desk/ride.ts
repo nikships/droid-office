@@ -1,8 +1,9 @@
 import * as THREE from 'three';
-import type { Owner } from '../../concert/owner';
+import type { Handle } from '../../concert/act';
+import { footprint, type Owner } from '../../concert/owner';
 import type { Solid } from '../../concert/venue';
 import { beatAt, envelope, ramp } from '../score';
-import { flatAt } from './ground';
+import { flatAt, lidAt, MARK, STALL } from './ground';
 import type { Gait } from './mouse';
 import { BOARD, PEN, ROOF } from './place';
 import type { Tale } from './tale';
@@ -10,36 +11,61 @@ import { T } from './times';
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const { clamp, lerp } = THREE.MathUtils;
-/** From its bed, straight across the letters, round the end of the keyboard and home along the front of the desk to a pad of notes it can jump off. */
-const ROAD = new THREE.CatmullRomCurve3(
-  [v(PEN.heel, 0, PEN.z), v(9.4, 0, 4.1), v(3, 0, 4.0), v(-5, 0, 3.4), v(-12, 0, 3.6), v(-15.8, 0, 6), v(-12.6, 0, 9.3), v(-3, 0, 9.7), v(7, 0, 9.2), v(14.4, 0, 6), v(16.2, 0, 0.6), v(13.6, 0, -4.4)],
-  false,
-  'centripetal',
-);
-ROAD.arcLengthDivisions = 400;
-const LONG = ROAD.getLength();
-/** Where it comes down: across the back of the monitor, so that there is room to sit in front of it. */
-const PARKED = { at: v(ROOF.x + 3.4, ROOF.y, ROOF.z - 1.75), yaw: -Math.PI / 2 } as const;
+const [heel, spot] = [v(0, 0, 0), v(0, 0, 0)];
+/** The two ways past the keyboard, by how far down the desk they run: over the letters, and along the front of it. */
+const LANES = [3.2, 9.5] as const;
+/** From its bed straight at whoever is on the desk, round the end of the keyboard and home the other way, to a pad of notes it can jump off. */
+function road(aim: THREE.Vector3): THREE.CatmullRomCurve3 {
+  const near = v(clamp(aim.x, -15, 11.5), 0, clamp(aim.z, 0.4, 9.8));
+  const [out, home] = near.z < 6.6 ? LANES : [LANES[1], LANES[0]];
+  const points = [v(PEN.heel, 0, PEN.z), v(PEN.heel - 3, 0, lerp(PEN.z, near.z, 0.1)), near];
+  for (const x of [2, -7, -12]) if (x < near.x - 4) points.push(v(x, 0, lerp(near.z, out, clamp((near.x - x) / 9, 0, 1))));
+  const turn = Math.min(-15.6, near.x - 2.2);
+  points.push(v(turn, 0, (out + home) / 2), v(-11.6, 0, home), v(-2, 0, home), v(8, 0, home));
+  if (home === LANES[1]) points.push(v(14.6, 0, 6.6));
+  points.push(v(16.3, 0, 0.8), v(13.6, 0, -4.4));
+  const curve = new THREE.CatmullRomCurve3(points, false, 'centripetal');
+  curve.arcLengthDivisions = 400;
+  return curve;
+}
+let way = road(MARK);
+let aimed = MARK.clone();
+const print = footprint();
+/** Takes the road that goes through wherever this owner stood as it set off. Anything that asks after the mouse asks this first. */
+export function headFor(owner: Owner) {
+  const then = owner.trail.when(T.rides, print);
+  spot.copy(then?.at ?? MARK);
+  // Somebody on the run is met where they will be.
+  const before = then && owner.trail.when(T.rides - 0.25, print);
+  if (before) spot.addScaledVector(heel.copy(spot).sub(before.at), 1.6);
+  if (spot.distanceToSquared(aimed) < 1e-6) return;
+  aimed = spot.clone();
+  way = road(aimed);
+}
+/** Where it comes down on the monitor. Nothing holds it there: it skids over the crown, down the back and off the desk, and is not seen again. */
+const PARKED = { at: v(ROOF.x + 4.2, lidAt(ROOF.x + 4.2, ROOF.z + 0.5), ROOF.z + 0.5), yaw: -Math.PI / 2 } as const;
+const SKID = { lasts: 0.85, over: ROOF.z - 4.6 } as const;
+/** When it has gone. */
+export const GONE = T.roof + SKID.lasts + 0.75;
 const SPRING = 0.42;
 /** How long and wide it is to whoever walks into it, lying still. */
 const HULK = { ahead: 0.15 + 0.9, long: 3.55, wide: 1.95, tall: 2.3 } as const;
 export const ASLEEP: Solid = { x: PEN.heel - HULK.ahead * BOARD.scale, z: PEN.z, half: [HULK.long, HULK.wide], top: HULK.tall };
-export const LANDED: Solid = { x: PARKED.at.x - HULK.ahead * BOARD.scale, z: PARKED.at.z, half: [HULK.long, HULK.wide], top: ROOF.y + HULK.tall };
 /** Whether somebody is in the middle of it, and has to be let out before it can be solid to them. */
 export const amid = ({ x, z, half, top }: Solid, at: THREE.Vector3) => Math.abs(at.x - x) < half![0] + 0.3 && Math.abs(at.z - z) < half![1] + 0.3 && at.y < top - 0.35 && at.y > top - HULK.tall - 0.5;
-/** Where it throws whoever rode it: on the front of the monitor, beside the headliner, with the whole desk below. */
-const THROWN_TO = v(ROOF.x + 1.3, ROOF.y, ROOF.z + 1.6);
-export function bucked(from: THREE.Vector3, out: THREE.Vector3) {
-  const up = 4.6;
-  const air = (up + Math.sqrt(up * up + 36 * Math.max(0, from.y - THROWN_TO.y))) / 18;
-  return out.set((THROWN_TO.x - from.x) / air, up, (THROWN_TO.z - from.z) / air);
+/** It throws whoever rode it into the best seat on the monitor. */
+export const bucked = (from: THREE.Vector3, out: THREE.Vector3) => lobbed(from, STALL, 5, out);
+/** The speed that takes somebody from one spot to another, leaving the ground at `up` metres a second. */
+export function lobbed(from: THREE.Vector3, to: THREE.Vector3, up: number, out: THREE.Vector3) {
+  const air = (up + Math.sqrt(up * up + 36 * Math.max(0, from.y - to.y))) / 18;
+  return out.set((to.x - from.x) / air, up, (to.z - from.z) / air);
 }
 
 const [at, ahead] = [v(0, 0, 0), v(0, 0, 0)];
 /** Metres along the road: it takes off hard and keeps a gallop. */
 const gone = (time: number) => {
   const k = clamp((time - T.rides) / (T.leaps - T.rides), 0, 1);
-  return LONG * (k < SPRING ? (k * k) / (2 * SPRING) : k - SPRING / 2) * (1 / (1 - SPRING / 2));
+  return way.getLength() * (k < SPRING ? (k * k) / (2 * SPRING) : k - SPRING / 2) * (1 / (1 - SPRING / 2));
 };
 /** How high it stands on whatever is under it. A key is a cobble to it. */
 const under = (x: number, z: number) => Math.max(0, flatAt(clamp(x, -25, 25), clamp(z, -11, 11)));
@@ -64,15 +90,15 @@ export function gait(time: number, soft: boolean): Gait & { flying: number } {
     };
   }
   if (time < T.leaps) {
-    const u = clamp(gone(time) / LONG, 0, 1);
-    ROAD.getPointAt(u, at);
-    ROAD.getTangentAt(clamp(u, 0.002, 0.998), ahead);
+    const u = clamp(gone(time) / way.getLength(), 0, 1);
+    way.getPointAt(u, at);
+    way.getTangentAt(clamp(u, 0.002, 0.998), ahead);
     const yaw = Math.atan2(ahead.x, ahead.z);
     const stride = beatAt(time) * 2;
     const f = stride - Math.floor(stride);
     const bound = soft ? 0.12 : 0.55;
     const [nose, heel] = [under(at.x + ahead.x * 3, at.z + ahead.z * 3), under(at.x - ahead.x * 3, at.z - ahead.z * 3)];
-    const lean = ROAD.getTangentAt(Math.min(0.998, u + 0.03)).cross(ahead).y;
+    const lean = way.getTangentAt(Math.min(0.998, u + 0.03)).cross(ahead).y;
     return {
       at: v(at.x, (nose + heel) / 2 + bound * 4 * f * (1 - f), at.z),
       yaw,
@@ -84,29 +110,47 @@ export function gait(time: number, soft: boolean): Gait & { flying: number } {
       flying: 0,
     };
   }
-  const start = ROAD.getPointAt(1, at);
-  ROAD.getTangentAt(0.998, ahead);
+  const start = way.getPointAt(1, at);
+  way.getTangentAt(0.998, ahead);
   const k = clamp((time - T.leaps) / (T.roof - T.leaps), 0, 1);
-  const landed = time - T.roof;
   const [from, to] = [Math.atan2(ahead.x, ahead.z), PARKED.yaw];
-  const settle = landed > 0 ? Math.exp(-7 * landed) * Math.cos(15 * landed) : 0;
+  if (k >= 1) return skid(time - T.roof, soft);
   // It clears the edge of the monitor by a good metre before it comes down on it.
   const y = lerp(start.y, PARKED.at.y, k) + 4 * k * (1 - k) * 4.6;
   return {
     at: v(lerp(start.x, PARKED.at.x, k), y, lerp(start.z, PARKED.at.z, ramp(k, 0, 1))),
     yaw: from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * ramp(k, 0, 0.8),
-    rear: k < 1 ? (0.75 * (1 - k) ** 1.5 - 0.3 * k ** 3 * (1 - k) * 4) * ramp(k, 0, 0.3) : (soft ? 0.03 : 0.1) * settle,
+    rear: (0.75 * (1 - k) ** 1.5 - 0.3 * k ** 3 * (1 - k) * 4) * ramp(k, 0, 0.3),
     roll: 0,
-    fury: lerp(0.95, 0.16, ramp(time, T.roof, T.roof + 0.8)),
-    flare: k < 1 ? 0.8 * (1 - k) : 0,
+    fury: 0.95,
+    flare: 0.8 * (1 - k),
     wheel: -time * 30 * (1 - k),
-    flying: k < 1 ? 1 : 0,
+    flying: 1,
+  };
+}
+/** Over the crown sideways, nose round to the back, down the slope and off it. */
+function skid(since: number, soft: boolean): Gait & { flying: number } {
+  const k = clamp(since / SKID.lasts, 0, 1);
+  const past = Math.max(0, since - SKID.lasts);
+  const pace = (2 * (PARKED.at.z - SKID.over)) / SKID.lasts;
+  const x = PARKED.at.x - 1.3 * (1 - (1 - k) ** 2);
+  const z = lerp(PARKED.at.z, SKID.over, k * k) - pace * past;
+  const [y, down] = [lidAt(x, Math.max(z, SKID.over)), lidAt(x, Math.max(z, SKID.over) - 0.1)];
+  const slope = Math.atan2(y - down, 0.1);
+  return {
+    at: v(x, y - pace * Math.tan(slope) * past - 9 * past * past, z),
+    yaw: PARKED.yaw - (Math.PI / 2) * ramp(k, 0, 0.55),
+    rear: -slope * ramp(k, 0.1, 0.6) - 2.4 * past,
+    roll: (soft ? 0.05 : 0.22) * Math.sin(Math.PI * clamp(k / 0.6, 0, 1)),
+    fury: 0.95 * (1 - ramp(k, 0.2, 1)),
+    flare: 0.6 * Math.sin(Math.PI * k),
+    wheel: 0,
+    flying: 0,
   };
 }
 
 const turn = new THREE.Euler();
 const HEEL = v(0, 0, -0.9);
-const [heel, spot] = [v(0, 0, 0), v(0, 0, 0)];
 /** A point of the mouse in the metres of the desk, `x`, `y` and `z` being the mouse's own. */
 export function onMouse({ at: where, yaw, rear = 0, roll = 0 }: Gait, x: number, y: number, z: number, out: THREE.Vector3) {
   turn.set(-rear, yaw, roll, 'YXZ');
@@ -119,6 +163,14 @@ export const pillion = (time: number, soft: boolean, out: THREE.Vector3) => {
   out.y -= 0.62;
   return out;
 };
+
+const strap: Handle = { grip: 'hold', at: v(0, 0, 0), yaw: 0, apart: 0.38 };
+/** The owner's hands on its tail, which comes back to them out of the headliner's. */
+export function reins(from: THREE.Vector3, { yaw }: Gait): Handle {
+  strap.at.set(from.x + Math.sin(yaw) * 0.45, from.y + 1.06, from.z + Math.cos(yaw) * 0.45);
+  strap.yaw = yaw + Math.PI;
+  return strap;
+}
 
 /** Seconds the mouse can be ridden for. */
 export const RIDEABLE = [T.bucks + 0.1, T.roof + 0.4] as const;

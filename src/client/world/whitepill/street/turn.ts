@@ -46,7 +46,7 @@ export function buildTurn(assets: Assets, colors: readonly string[]) {
   const office = buildOffice(assets, colors);
   clock.group.position.z = CLOCK_Z - HOME.z;
   reply.group.position.z = BUBBLE.z - 11;
-  office.heralds.position.z = -31;
+  office.heralds.position.z = CLOCK_Z - 5;
   office.group.position.z = OFFICE_Z;
   tower.add(clock.group, reply.group, office.heralds);
   floor.add(office.group);

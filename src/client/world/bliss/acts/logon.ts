@@ -3,12 +3,12 @@ import type { Lamp } from '../../concert/office/set';
 import { bearing, footprint, type Owner } from '../../concert/owner';
 import { mix } from '../../whitepill/stage/kit';
 import { look, type MakeAct, release } from '../act';
-import { CAPS, capNamed, KEY_TOP, SMALL, toOffice, TOP_AT } from '../desk/place';
+import { CAPS, capNamed, KEY_TOP, MONITOR, SMALL, toOffice, TOP_AT, TURNED } from '../desk/place';
 import { openRoom } from '../desk/room';
 import { openStage, WELCOME } from '../desk/stage';
-import { buildGrab } from '../office/arrow';
+import { buildGrab, hanging } from '../office/arrow';
 import { clearDesk, ownDesk } from '../office/desk';
-import { carried, LANDING, LIFT, sizeAt } from '../office/lift';
+import { carried, HEADED, LANDING, LIFT, sizeAt } from '../office/lift';
 import { HOUR, openMorning } from '../office/morning';
 import { colourOf, RUSH, Steps } from '../office/steps';
 import { ramp, timeOfBar, timeOfBeat } from '../score';
@@ -19,8 +19,9 @@ const DOOR = { at: new THREE.Vector3(14.2, 0, 4.6), yaw: Math.PI / 2 };
 const PLUGGED = (piece: number) => timeOfBeat(4 + Math.min(piece, 4) + Math.max(0, piece - 4) * 0.25);
 /** What there is to look at before anything has come for them. */
 const HOLD = new THREE.Vector3(0, 2.2, 0);
+const SCREEN = new THREE.Vector3(MONITOR.x, 5, MONITOR.z).applyMatrix4(toOffice);
 const ARROW = { comes: timeOfBar(2.5), here: timeOfBar(3.2), draws: timeOfBar(3.25), drawn: timeOfBar(3.48) } as const;
-/** Two rows in front of the space bar, where somebody dropped on it is looking. */
+/** In the middle of the letters, where somebody who comes down at the end of them sees all of it. */
 const WAITS = CAPS[capNamed('G')];
 const turned = (from: number, to: number, k: number) => from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * k;
 
@@ -41,17 +42,21 @@ export const logon: MakeAct = async (kit) => {
   const then = footprint();
   const waits = new THREE.Vector3(WAITS.x, KEY_TOP, WAITS.z).applyMatrix4(toOffice);
   const land = new THREE.Vector3();
+  const ahead = new THREE.Vector3();
   let heard = 0;
 
   /** Where they were when the arrow took hold. Somebody dropped into the middle of it was by the jukebox. */
   const taken = (owner: Owner) => owner.deeds.last('lift')?.at ?? DOOR.at;
+  /** The box is drawn square to what they are looking at, and turns the way it is going. */
+  const pull = (owner: Owner, time: number) => turned(owner.trail.when(ARROW.comes, then)?.yaw ?? owner.yaw, bearing(carried(taken(owner), Math.min(time, HEADED), ahead), LANDING), ramp(time, LIFT.up, LIFT.dive));
 
   return {
     id: 'logon',
     scene,
     look: grade,
     spawn: ({ time }) => (time > LIFT.up ? { at: carried(DOOR.at, time, new THREE.Vector3()), yaw: 0 } : DOOR),
-    focus: ({ time }, out) => out.copy(time < ARROW.comes ? HOLD : TOP_AT),
+    // The desk as it grows, and then the length of it, with somebody waiting there.
+    focus: ({ time }, out) => (time < ARROW.comes ? out.copy(HOLD) : out.lerpVectors(SCREEN, waits, ramp(time, LIFT.dive + 0.3, LIFT.land - 0.35))),
     venue: ({ time }) => ({ ...set.venue, size: sizeAt(time) }),
     play(cue, owner) {
       const { deeds, body } = owner;
@@ -66,7 +71,7 @@ export const logon: MakeAct = async (kit) => {
       }
       body.hold(carried(taken(owner), cue.time, land));
     },
-    grip: ({ time }) => (time > LIFT.up ? 'hang' : 'free'),
+    grip: ({ time }, owner) => (time > LIFT.up ? hanging(owner.at, owner.size, pull(owner, time)) : null),
     update(cue, owner) {
       const { time, soft } = cue;
       set.begin();
@@ -92,9 +97,10 @@ export const logon: MakeAct = async (kit) => {
         stage.group.visible = plugged(0) > 0;
         stage.group.position.copy(TOP_AT);
         stage.group.scale.setScalar(SMALL);
+        stage.group.rotation.y = TURNED;
         if (stage.group.visible) {
           clearDesk(set, own, ramp(time, PLUGGED(0), HOUR.bar3));
-          stage.reflect(room.mirrors[0], mix(1, WELCOME, ramp(time, LIFT.up, LIFT.dive + 0.3)));
+          stage.reflect(room.mirrors[0], mix(1, WELCOME, ramp(time, LIFT.up, LIFT.dive + 0.3)), TURNED);
           stage.rise(plugged);
           stage.sleep();
           stage.mouse.glow.visible = false;
@@ -109,10 +115,8 @@ export const logon: MakeAct = async (kit) => {
         group.rotation.set(0, bearing(owner.at, waits), 0);
         performer.update(cue, { move: 'groove', energy: 0.8, gaze: owner.eye, sun: 1, room: 0.85, glow: 0.14 });
 
-        const seen = owner.trail.when(ARROW.comes, then)?.yaw ?? owner.yaw;
-        const at = owner.at;
-        const pull = turned(seen, bearing(taken(owner), LANDING), ramp(time, LIFT.up, LIFT.dive));
-        grab.show(cue, { at, size: owner.size, toward: pull, drawn: ramp(time, ARROW.draws, ARROW.drawn), away: 14 * (1 - ramp(time, ARROW.comes, ARROW.here)) ** 2 + (time < ARROW.comes ? 60 : 0), light: 1 });
+        const away = 14 * (1 - ramp(time, ARROW.comes, ARROW.here)) ** 2 + (time < ARROW.comes ? 60 : 0);
+        grab.show(cue, { at: owner.at, size: owner.size, toward: pull(owner, time), drawn: ramp(time, ARROW.draws, ARROW.drawn), held: ramp(time, ARROW.drawn, LIFT.up + 0.12), away, light: 1 });
         ex.studio.sky.set('#a9d2ff');
         ex.studio.ground.set('#6b7f95');
         ex.studio.key.set('#ffffff').multiplyScalar(1.5 * day);

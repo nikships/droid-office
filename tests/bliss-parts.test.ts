@@ -43,7 +43,7 @@ test('a BLISS copy keeps dancing for as long as it is left, without a jump where
 });
 
 test('the BLISS selection box puts a handle on every corner, whichever way it is drawn', () => {
-  const cage = buildCage();
+  const cage = buildCage({ thick: 0.013, handle: 0.075 });
   const [a, b] = [new THREE.Vector3(4, 0, -2), new THREE.Vector3(-1, 6, 3)];
   const handles = cage.group.children.find((part): part is THREE.InstancedMesh => part instanceof THREE.InstancedMesh && part.count === 8)!;
   const corners = () => {
