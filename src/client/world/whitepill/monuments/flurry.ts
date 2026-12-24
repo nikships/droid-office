@@ -22,7 +22,7 @@ export type FlurryOptions = {
 };
 
 /** Confetti, petals or sparks, each a closed-form fall from the moment it is let go. */
-export function flurry(quarry: Quarry, options: FlurryOptions) {
+export function flurry(quarry: Pick<Quarry, 'keep' | 'sky'>, options: FlurryOptions) {
   const { shape, count, colors, box, size, throw: [out, up] = [0, 0], fall = 1.6, over = 0.3, loop = 0, seed = 1 } = options;
   const random = seeded(seed);
   const base = shape === 'pill' ? new THREE.CapsuleGeometry(0.5, 1, 4, 10) : shape === 'spark' ? new THREE.IcosahedronGeometry(0.5, 0) : new THREE.PlaneGeometry(1, shape === 'petal' ? 1.25 : 0.62, 2, 2);

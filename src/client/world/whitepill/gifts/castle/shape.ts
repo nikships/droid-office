@@ -54,7 +54,7 @@ export const lateOf = (i: number, j: number) => LATES[(((i * 73 + j * 151) % 409
 
 /** What the floor looks like right now, wherever the owner is on it. */
 export type Floor = { time: number; soft: boolean; at: THREE.Vector3; keep: Mark; crowned: number };
-export const floorAt = (owner: Owner, time: number, soft: boolean): Floor => ({ time, soft, at: owner.at, keep: markAt(owner, ON.crown), crowned: ease(time, ON.crown, 0.4) });
+export const floorAt = (owner: Owner, time: number, soft: boolean): Floor => ({ time, soft, at: owner.at, keep: markAt(owner, ON.crown), crowned: ease(time, ON.crown, 0.4) * (1 - ease(time, ON.drive, 0.5)) });
 
 /** The floor under a point: level round the owner's feet, and a flight of stones coming up on every side of that. */
 export function paving({ time, soft, at, keep, crowned }: Floor, x: number, z: number): number {
