@@ -48,6 +48,10 @@ export function airUniforms(noise: THREE.Texture, land: THREE.Texture, data: THR
     /** Its half width, 0 for none, and how many points it has. */
     roadSize: { value: new THREE.Vector2(0, 0) },
     ripple: { value: new THREE.Vector4(0, 0, 0, 0) },
+    /** Middle and half sizes. No lake while the third is 0. */
+    lake: { value: new THREE.Vector4(0, 0, 0, 0) },
+    /** Middle and half width across x, then from and to along z. */
+    furrow: { value: new THREE.Vector4(0, 0, 0, 0) },
     mownMap: { value: null as THREE.Texture | null },
     mownRect: { value: new THREE.Vector4(0, 0, 1, 1) },
     mownReveal: { value: 0 },
@@ -95,7 +99,7 @@ uniform vec3 hazeColor, blazeColor, paneColor, keyColor, shadeColor, axisColor, 
 uniform float lineLevel, night, clock, wind, haze, cloudiness, pathHalf, mownReveal;
 uniform vec3 clearings[MAX_CLEARINGS];
 uniform vec2 road[MAX_ROAD], roadSize;
-uniform vec4 ripple, mownRect;
+uniform vec4 ripple, mownRect, lake, furrow;
 ${SURVEY_GLSL}
 ${HEAVE_GLSL}
 // Air is thin enough to see the land overhead and thick enough to say how far away it is.
@@ -175,11 +179,20 @@ float borderAt(vec2 p) {
   }
   return k;
 }
+float lakeAt(vec2 p) {
+  if (lake.z <= 0.0) return 0.0;
+  float ragged = textureLod(noiseMap, p * 0.011 + 0.4, 0.0).r + 0.35 * textureLod(noiseMap, p * 0.05, 0.0).g;
+  return 1.0 - smoothstep(0.86, 1.0, length((p - lake.xy) / lake.zw) + (ragged - 0.67) * 0.3);
+}
+float furrowAt(vec2 p) {
+  if (furrow.y <= 0.0) return 0.0;
+  return (1.0 - smoothstep(0.0, 0.7, abs(p.x - furrow.x) - furrow.y)) * (1.0 - smoothstep(0.0, 0.5, furrow.z - p.y)) * (1.0 - smoothstep(0.0, 0.8, p.y - furrow.w));
+}
 float standingAt(vec2 p) {
   float k = pathHalf > 0.0 ? smoothstep(pathHalf, pathHalf + 0.9, abs(p.x)) : 1.0;
   for (int i = 0; i < MAX_CLEARINGS; i++) if (clearings[i].z > 0.0) k *= smoothstep(clearings[i].z, clearings[i].z * 1.04 + 1.2, distance(p, clearings[i].xy));
   if (roadSize.x > 0.0) k *= smoothstep(0.0, 1.1, laneAt(p));
-  return k;
+  return k * (1.0 - furrowAt(p));
 }`;
 
 /** Reads the colony sun's own shadow map, for materials that don't use three's lights. */

@@ -22,6 +22,8 @@ export type FrameLoopHost = {
   /** An idle animation is playing: it draws at full rate but, unlike motion, never puts off the idle rate. */
   fidgeting(): boolean;
   drawFrame(dt: number, t: number, frame: { at: number; paced: boolean }): void;
+  /** Something other than the readout wants to know what a frame costs the graphics card. */
+  timed(): boolean;
 };
 export function createFrameLoop(host: FrameLoopHost) {
   const { renderer, player, settings, sky, drawFrame } = host;
@@ -106,7 +108,7 @@ export function createFrameLoop(host: FrameLoopHost) {
       const { remaster, resolution } = host.remasterPipeline;
       const windowMs = fpsNow - fpsSince;
       const fps = (fpsFrames * 1000) / windowMs;
-      const timed = settings.graphics.stats;
+      const timed = settings.graphics.stats || host.timed();
       const gpuPass = timed ? { scene: gpuScene.take(), hands: gpuHands.take() } : null;
       lastGpuPass = gpuPass;
       const gpuMs = gpuPass?.scene == null || gpuPass.hands == null ? null : gpuPass.scene + gpuPass.hands;
@@ -198,6 +200,10 @@ export function createFrameLoop(host: FrameLoopHost) {
     sceneChanged,
     startWhenReady,
     mountWakeListeners,
+    /** What the last frames cost the graphics card, hands included. */
+    get gpuMs(): number | null {
+      return lastGpuPass?.scene == null || lastGpuPass.hands == null ? null : lastGpuPass.scene + lastGpuPass.hands;
+    },
     frames: () => framesDrawn,
     presenterStats: (reset: boolean, samples: boolean) => presenterStats(reset, 1000 / Math.min(settings.graphics.fpsCap, 1000 / renderLoop.refreshMs), samples),
   };

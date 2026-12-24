@@ -1,6 +1,6 @@
 import { blendTree, ease, mirror, mirrorArm, mix, reacher, sink, strike, swing, track, wrap, type ArmPose, type Pose, type V3 } from './pose';
 
-export type Move = 'idle' | 'groove' | 'point' | 'spin' | 'jump' | 'float' | 'present' | 'reach' | 'sleep' | 'walk' | 'kneel';
+export type Move = 'idle' | 'groove' | 'point' | 'spin' | 'jump' | 'float' | 'present' | 'reach' | 'sleep' | 'walk' | 'kneel' | 'crouch';
 /** Metres a body with legs this long travels per beat of `walk` for its feet to stay put on the ground. */
 export const STRIDE = 0.75;
 
@@ -417,18 +417,41 @@ function kneel({ time, beat, energy }: Beat): Pose {
   return p;
 }
 
-export const MOVES: Record<Move, (at: Beat) => Pose> = { idle, groove, point, spin, jump, float, present, reach, sleep, walk, kneel };
+/** Down on one knee and still in the song: rocking on the beat, a hand held out to whoever is in front. */
+function crouch(at: Beat): Pose {
+  const { beat, energy } = at;
+  const p = kneel(at);
+  const bounce = sink(beat) * energy;
+  const sway = Math.sin(beat * Math.PI * 0.5) * energy;
+  p.hips = [0.01 + 0.012 * sway, -0.45 - 0.012 * bounce, -0.02];
+  p.pelvis = [0.5 + 0.04 * bounce, 0.05, 0.02 + 0.03 * sway];
+  p.spine = [0.26 + 0.05 * bounce, 0.04 + 0.05 * sway, 0.05 * sway];
+  p.chest = [0.2 + 0.04 * bounce, 0.05 + 0.08 * sway, 0.05 * sway];
+  p.neck = [-0.1, -0.04, 0];
+  p.head = [0.02 + 0.09 * bounce, -0.05, 0.04 + 0.11 * sway];
+  const beckon = 0.5 + 0.5 * Math.sin(beat * Math.PI);
+  p.right = { ...p.right, curl: 0.14 + 0.3 * beckon * energy };
+  return p;
+}
 
-export type Dance<M extends string = Move> = { move: M; was?: M; blend: number; energy: number; soft: boolean; pinch?: boolean };
+export const MOVES: Record<Move, (at: Beat) => Pose> = { idle, groove, point, spin, jump, float, present, reach, sleep, walk, kneel, crouch };
+
+export type Dance<M extends string = Move> = {
+  move: M;
+  was?: M;
+  blend: number;
+  energy: number;
+  soft: boolean;
+  pinch?: boolean;
+  /** Another move laid over whatever they are doing, `most` of the way: for something the owner set off, which no routine can know of. */
+  over?: { move: M; most: number };
+};
 
 /** Asks a set of moves for the stance at any instant of a recording. */
 export function choreograph<M extends string>(moves: Record<M, (at: Beat) => Pose>, beatAt: (time: number) => number) {
-  return (time: number, { move, was, blend, energy, soft, pinch }: Dance<M>): Pose => {
+  return (time: number, { move, was, blend, energy, soft, pinch, over }: Dance<M>): Pose => {
     const at: Beat = { time, beat: beatAt(time), energy: soft ? energy * 0.55 : energy, soft };
-    let pose = moves[move](at);
-    if (was && was !== move && blend < 1) {
-      const from = moves[was](at);
-      const k = ease(blend);
+    const change = (from: Pose, pose: Pose, k: number) => {
       // Take the short way round when only one of the two is turning.
       from.yaw -= TAU * Math.round((from.yaw - pose.yaw) / TAU);
       const mixed = blendTree(from, pose, k);
@@ -437,8 +460,11 @@ export function choreograph<M extends string>(moves: Record<M, (at: Beat) => Pos
         const d = Math.hypot(from[leg].ball[0] - pose[leg].ball[0], from[leg].ball[2] - pose[leg].ball[2]);
         mixed[leg].ball[1] += Math.min(0.09, d * 0.45) * Math.sin(k * Math.PI);
       }
-      pose = mixed;
-    }
+      return mixed;
+    };
+    let pose = moves[move](at);
+    if (was && was !== move && blend < 1) pose = change(moves[was](at), pose, ease(blend));
+    if (over && over.most > 0) pose = change(pose, moves[over.move](at), Math.min(1, over.most));
     if (pinch) pose.right.pinch = 1;
     return pose;
   };

@@ -53,7 +53,7 @@ export function buildCrowd(workers: Host['workers'], heightAt: (x: number, z: nu
     ground,
     lamp: PANE,
     trim: PALETTE.silver,
-    budget: [6, 40, 160, 900, 1800],
+    budget: [22, 70, 170, 900, 1800],
     soft,
   });
   return {

@@ -111,6 +111,10 @@ void main() {
   }
   vec3 color = texture2D(landMap, uv).rgb;
   vec3 data = texture2D(dataMap, uv).rgb;
+  if (vWorld.y < 60.0) {
+    float pool = lakeAt(vWorld.xz);
+    data = mix(data, vec3(0.0, 1.0, 0.0), pool);
+  }
   vec4 broad = texture2D(noiseMap, p * 0.013);
   float near = 1.0 - smoothstep(5.0, 30.0, d);
   float wheat = data.r;

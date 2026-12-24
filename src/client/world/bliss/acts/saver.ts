@@ -6,6 +6,7 @@ import { reflections, seeded } from '../../whitepill/stage/kit';
 import { look, release, type MakeAct } from '../act';
 import { cascade } from '../saver/cascade';
 import { confetti } from '../saver/confetti';
+import { flock } from '../saver/flock';
 import { deck } from '../saver/deck';
 import { giants } from '../saver/giants';
 import { atmosphere, firmament, type Air } from '../saver/gloss';
@@ -104,7 +105,8 @@ export const saver: MakeAct = (kit) => {
   const satin = track(way, air);
   const dealers = giants(air, host.workers, way);
   const paper = confetti(air, way);
-  scene.add(cap.mesh, pipes.group, floor.group, city.group, cards.group, steps.group, light.group, satin.mesh, dealers.group, paper.mesh, sky.mesh, flume.group);
+  const wings = flock(air, way);
+  scene.add(cap.mesh, pipes.group, floor.group, city.group, cards.group, steps.group, light.group, satin.mesh, dealers.group, paper.mesh, wings.mesh, sky.mesh, flume.group);
   const env = reflections(host.renderer, { sky: '#1f63dc', horizon: '#a9d8ff', ground: '#2f6fe0', key: '#ffffff' });
   scene.environment = env.texture;
   const key = new THREE.DirectionalLight('#fff1d6', 2.2);
@@ -261,6 +263,7 @@ export const saver: MakeAct = (kit) => {
       satin.update(beat, cue.kick);
       dealers.update(beat, cue.kick);
       paper.update(cue.time - startOf(TURNS.tight));
+      wings.update(beat, cue.kick);
     },
     dispose() {
       scene.remove(kit.performer.group, hill.group);

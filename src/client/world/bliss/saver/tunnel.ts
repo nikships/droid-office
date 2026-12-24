@@ -134,7 +134,8 @@ void main() {
   bool inside = dot(vN, v) < 0.0;
   vec3 n = normalize(inside ? -vN : vN);
   if (!inside) { gl_FragColor = vec4(distant(candy(wall.rgb, n, v, 0.0), toEye), 1.0); return; }
-  vec3 c = wall.rgb * (0.4 + 0.42 * smoothstep(-0.5, 1.0, n.y));
+  // Daylight comes through the roof of it.
+  vec3 c = wall.rgb * (0.62 + 0.24 * abs(n.y));
   vec3 r = reflect(-v, n);
   float f = 0.06 + 0.94 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
   c += hoops(wall.rgb, length(toEye)) + studio(vec3(r.x, abs(r.y), r.z)) * f * 0.55;
@@ -162,8 +163,8 @@ void main() {
   vec3 r = reflect(-v, n);
   float nv = max(dot(n, v), 0.0);
   float f = 0.05 + 0.95 * pow(1.0 - nv, 4.0);
-  vec3 tint = mix(vec3(0.55, 0.85, 1.0), vec3(1.0, 0.72, 0.86), 0.5 + 0.5 * sin(vAlong.x * 0.09));
-  vec3 milk = tint * (0.5 + 0.35 * n.y);
+  vec3 tint = mix(vec3(0.46, 0.84, 1.0), vec3(1.0, 0.62, 0.84), 0.5 + 0.5 * sin(vAlong.x * 0.09));
+  vec3 milk = mix(tint, vec3(1.0), 0.28) * (0.7 + 0.24 * abs(n.y));
   vec3 c = mix(tint * 0.55, milk, uShut) + studio(inside ? vec3(r.x, abs(r.y), r.z) : r) * f * 0.7;
   float thick = mix(0.16, 1.0, uShut);
   if (inside) {
