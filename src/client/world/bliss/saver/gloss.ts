@@ -2,7 +2,12 @@ import * as THREE from 'three';
 
 /** One hour of the sky, and how thick the air is. */
 export type Air = { zenith: string; azure: string; haze: string; nadir: string; sun: string; sunAt: readonly [number, number, number]; fog: number /** Overhead soft box, 0 to 1. */; box: number };
-type Uniforms = Record<'uZenith' | 'uAzure' | 'uHaze' | 'uNadir' | 'uSun', { value: THREE.Color }> & { uSunAt: { value: THREE.Vector3 }; uFog: { value: number }; uBox: { value: number } };
+type Uniforms = Record<'uZenith' | 'uAzure' | 'uHaze' | 'uNadir' | 'uSun', { value: THREE.Color }> & {
+  uSunAt: { value: THREE.Vector3 };
+  uFog: { value: number };
+  uBox: { value: number } /** Where the ride's own origin stands in the scene. */;
+  uShift: { value: THREE.Vector3 };
+};
 export type Atmosphere = {
   uniforms: Uniforms /** From 0, as lit, to 1, everything as bright as everything else, so that nothing flickers as it rushes past. Null when the show has no need of it. */;
   even: { value: number } | null;
@@ -19,6 +24,7 @@ export function atmosphere(first: Air, soft = false): Atmosphere {
     uSunAt: { value: new THREE.Vector3() },
     uFog: { value: 0 },
     uBox: { value: 1 },
+    uShift: { value: new THREE.Vector3() },
   };
   const other = new THREE.Color();
   const aim = new THREE.Vector3();
@@ -94,11 +100,19 @@ void main() {
   gl_FragColor.rgb *= pow(bright / 0.3, -uEven);
 }`;
 
+/**
+ * A ride starts wherever the owner happens to stand, so nothing in it knows its place in the scene. Everything is laid
+ * out, lit and seen from the ride's own origin.
+ */
+const SHIFTED = /* glsl */ `uniform vec3 uShift;
+#define viewMatrix mat4(viewMatrix[0], viewMatrix[1], viewMatrix[2], viewMatrix * vec4(uShift, 1.0))
+#define cameraPosition (cameraPosition - uShift)
+`;
 export const material = (air: Atmosphere, uniforms: Record<string, THREE.IUniform>, vertexShader: string, fragmentShader: string, options: THREE.ShaderMaterialParameters = {}) =>
   new THREE.ShaderMaterial({
     uniforms: { ...air.uniforms, ...uniforms, ...(air.even && { uEven: air.even }) },
-    vertexShader,
-    fragmentShader: `${GLOSS}\n${air.even && !options.transparent ? evened(fragmentShader) : fragmentShader}`,
+    vertexShader: SHIFTED + vertexShader,
+    fragmentShader: `${SHIFTED}${GLOSS}\n${air.even && !options.transparent ? evened(fragmentShader) : fragmentShader}`,
     ...options,
   });
 

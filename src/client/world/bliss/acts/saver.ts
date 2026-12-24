@@ -1,104 +1,106 @@
 import * as THREE from 'three';
-import { lens, look, release, type MakeAct } from '../act';
+import type { Sound } from '../../concert/act';
+import { footprint, type Owner } from '../../concert/owner';
+import type { Arrival } from '../../concert/seam';
 import { reflections, seeded } from '../../whitepill/stage/kit';
-import { cascade, lanes } from '../saver/cascade';
-import { astride, hero, HERO_PIPE, RIDER } from '../saver/hero';
-import { flight, surge, type Key } from '../saver/flight';
+import { look, release, type MakeAct } from '../act';
+import { cascade } from '../saver/cascade';
+import { deck } from '../saver/deck';
 import { atmosphere, firmament, type Air } from '../saver/gloss';
+import { hero } from '../saver/hero';
+import { CALLS, meters, type Call } from '../saver/meters';
 import { lattice, pipework } from '../saver/pipes';
-import { BOW } from '../saver/bow';
 import { ribbons } from '../saver/ribbons';
-import { OUTGROWN, sprout } from '../saver/sprout';
-import { meters } from '../saver/meters';
+import { ride } from '../saver/ride';
 import { soundtrack } from '../saver/sound';
-import { float, street } from '../saver/street';
-import { tunnel } from '../saver/tunnel';
-import { barAt, ramp, timeOfBeat } from '../score';
+import { holes, lift, sprouts } from '../saver/sprout';
+import { stairs } from '../saver/stairs';
+import { track } from '../saver/track';
+import { REACH, tunnel, type Sweet } from '../saver/tunnel';
+import { BEAT, buildWay, TURNS } from '../saver/way';
+import { barAt, ramp, timeOfBar, timeOfBeat, type Cue } from '../score';
 
 const START = 29;
+const FIRST = (START - 1) * 4;
+const OPENS = timeOfBar(START);
+const beatOf = (time: number) => (barAt(time) - START) * 4;
+const startOf = (beat: number) => timeOfBeat(FIRST + beat);
 
-const MORNING: Air = { zenith: '#0a3fc4', azure: '#2b7bee', haze: '#a4dcff', nadir: '#1a55d2', sun: '#fff1d0', sunAt: [-0.5, 0.62, -0.6], fog: 1 / 135, box: 1 };
-
+const MORNING: Air = { zenith: '#0a3fc4', azure: '#2b7bee', haze: '#a4dcff', nadir: '#1a55d2', sun: '#fff1d0', sunAt: [-0.5, 0.62, -0.6], fog: 1 / 210, box: 1 };
 const EVENING: Air = { zenith: '#051a78', azure: '#0f49cc', haze: '#58b4ff', nadir: '#0a2a8c', sun: '#ffe9c4', sunAt: [0.3, 0.3, -0.9], fog: 1 / 360, box: 0.9 };
+const GALA: Air = { zenith: '#0a34b8', azure: '#2f86f2', haze: '#c9ecff', nadir: '#0f4ab8', sun: '#fff0c8', sunAt: [0, 0.34, -1], fog: 1 / 700, box: 1 };
 
-const GALA: Air = { zenith: '#0a34b8', azure: '#2f86f2', haze: '#c9ecff', nadir: '#0f4ab8', sun: '#fff0c8', sunAt: [0, 0.42, 1], fog: 1 / 700, box: 1 };
-
-export const KEYS: readonly Key[] = [
-  { beat: -2, at: [22, 118, 62], to: [16, 90, 8], fov: 56, roll: -0.16 },
-  { beat: 0, at: [17, 98, 42], to: [9, 76, 4], fov: 58, roll: -0.12 },
-  { beat: 1.5, at: [10, 89, 34], to: [1, 71, -2], fov: 60, roll: 0.04 },
-  { beat: 3, at: [8, 77, 20], to: [0, 56, -18], fov: 62, roll: 0.1 },
-  { beat: 4.5, at: [9, 60, 2], to: [0, 42, -40], fov: 64, roll: -0.06 },
-  { beat: 5.6, at: [8, 34, -28], to: [3, 18, -72], fov: 66, roll: 0.04 },
-  { beat: 6.4, at: [4, 14, -62], to: [5, 14, -90], fov: 70, roll: 0 },
-  { beat: 7.2, at: [9, 18, -94], to: [4, 26, -124], fov: 78, roll: -0.12 },
-  { beat: 8, at: [0, 30, -124], to: [0, 20, -190], fov: 70, roll: 0 },
-  { beat: 9.5, at: [0, 22, -196], to: [1, 12, -270], fov: 64, roll: 0.05 },
-  { beat: 11, at: [-3.5, 6, -268], to: [3, 15, -350], fov: 66, roll: 0.14 },
-  { beat: 13, at: [3.5, 8, -392], to: [-2, 24, -480], fov: 64, roll: -0.12 },
-  { beat: 14.6, at: [-4, 17, -484], to: [0, 27, -604], fov: 60, roll: 0 },
-  { beat: 16, at: [-52, 46, -578], to: [0, 34, -604], fov: 62, roll: 0.05 },
-  { beat: 17.2, at: [-84, 32, -660], to: [0, 22, -616], fov: 62, roll: 0.06 },
-  { beat: 18.5, at: [-62, 4, -745], to: [0, 24, -630], fov: 64, roll: 0 },
-  { beat: 19.8, at: [-66, -20, -752], to: [-28, 8, -650], fov: 68, roll: 0.04 },
-  // One of them lands an arm's length in front of the lens and goes over it.
-  { beat: 21.05, at: [-52, -30, -732], to: [-45, -17, -672], fov: 76, roll: -0.08 },
-  { beat: 22.5, at: [18, -31, -872], to: [0, 34, -660], fov: 70, roll: 0 },
-  { beat: 24, at: [20, -32, -910], to: [0, 46, -670], fov: 72, roll: 0.04 },
-  { beat: 26, at: [6, -26, -950], to: [0, 66, -700], fov: 70, roll: -0.04 },
-  { beat: 28, at: [0, -20, -990], to: [0, 76, -720], fov: 58, roll: 0 },
-  { beat: 30, at: [0, -10, -1000], to: [0, 82, -720], fov: 58, roll: 0 },
-  { beat: 31.4, at: [0, 66, -890], to: [0, 92, -650], fov: 62, roll: 0 },
-  { beat: 33, at: [0, 92, -760], to: [0, 92, -560], fov: 70, roll: 0 },
+/** Behind milky walls, where nobody can see it done, the hill is taken away and the city put in its place. */
+const SWAP = 4.6;
+/** Where somebody stands in the grass who did not walk there, with the famous hill ahead. */
+const MEADOW = { x: 4, z: 62 } as const;
+/** The headliner points on these beats, and the street answers: both sides, then its right, then its left. */
+const POINTS: readonly (readonly [beat: number, side: number])[] = [
+  [12, 0],
+  [13, -1],
+  [14, 1],
 ];
-
-/** From the headliner to the camera that rides the pipe with it. */
-const OVER = new THREE.Vector3(9, 6.5, 16);
+const HEARD: Record<'thrown' | 'out' | 'edge' | 'bounce' | 'caught' | 'tight', readonly [Sound, number]> = {
+  thrown: ['launch', 1],
+  out: ['whoosh', 1],
+  edge: ['launch', 1],
+  bounce: ['bounce', 0.7],
+  caught: ['whoosh', 0.7],
+  tight: ['chime', 1],
+};
 
 export const saver: MakeAct = (kit) => {
-  const { soft, host } = kit;
+  const { soft, host, hill } = kit;
   const scene = new THREE.Scene();
   const air = atmosphere(MORNING, soft);
   const sky = firmament(host.renderer, air);
-  const route = flight(KEYS);
-  const plan = lanes(host.workers);
+  const way = buildWay(soft);
+  /** The ride begins under the owner's feet, wherever in the grass that is. */
+  const shift = air.uniforms.uShift.value;
+  const meadow = new THREE.Vector3(MEADOW.x, hill.heightAt(MEADOW.x, MEADOW.z), MEADOW.z);
+  const step = footprint();
+  const settle = (owner: Owner, time: number) => {
+    const at = time < OPENS ? (owner.here ? owner : null) : owner.trail.when(OPENS, step);
+    if (at) shift.set(at.at.x, hill.heightAt(at.at.x, at.at.z), at.at.z);
+    else shift.copy(meadow);
+  };
+
+  const sound = soundtrack(START - 1, START + 9);
+  const floor = deck(air, way, sound);
+  const steps = stairs(air, way, host.workers);
+  const path = ride(way, floor, steps, shift, (x, z) => hill.heightAt(x + shift.x, z + shift.z) - shift.y);
+  const star = hero(way, floor, steps);
+
   const near = new THREE.Vector3();
-  const step = new THREE.Vector3();
-  const seen = new THREE.Vector3();
-  /** Where on its path the camera is. */
-  const pushed = (beat: number) => (soft ? beat : surge(beat, 0.45));
-  const show = street(route, pushed);
-  const star = hero(route, plan[0], show);
-  const chase = (beat: number) => ramp(beat, -1.4, 0.2) * (1 - ramp(beat, 4.8, 6.2));
-  const eye = (beat: number, out: THREE.Vector3) => route.at(beat, out).lerp(star.smooth(beat, step).add(OVER), chase(beat));
-  const track = Array.from({ length: 60 }, (_, i) => eye(-2 + i * 0.15, new THREE.Vector3()));
-  const lead = HERO_PIPE.points.slice(1).flatMap((p, i) => [0.25, 0.5, 0.75, 1].map((k) => HERO_PIPE.points[i].clone().lerp(p, k)));
+  const flown = Array.from({ length: 90 }, (_, i) => ({ beat: i * 0.1, at: way.at(i * 0.1, new THREE.Vector3()) }));
+  const lead = star.pipe.points.slice(1).flatMap((p, i) => [0.25, 0.5, 0.75, 1].map((k) => star.pipe.points[i].clone().lerp(p, k)));
   const pipes = pipework(
-    lattice({
-      random: seeded(29),
-      cell: 4.6,
-      min: [-58, -22, -84],
-      max: [58, 96, 40],
-      count: 96,
-      radius: [1.35, 0.85, 1.6, 0.7, 1.15],
-      colors: ['#7fe3f5', '#b4e33f', '#fff04a', '#2459d6', '#fbfdff', '#ff5f8f', '#3c9f38', '#7c5cff'],
-      from: -9,
-      until: 8,
-      // Open air down the middle for the camera and the one pipe it follows.
-      clear: (at) => track.every((p) => near.copy(p).sub(at).length() > 11) && lead.every((p) => near.copy(p).sub(at).length() > 8),
-    }),
+    [
+      star.pipe,
+      ...sprouts(),
+      ...lattice({
+        random: seeded(29),
+        cell: 4.4,
+        min: [-62, -15, way.at(8.4, near).z - 6],
+        max: [70, 100, 44],
+        count: 150,
+        radius: [1.3, 0.85, 1.55, 0.7, 1.1],
+        colors: ['#7fe3f5', '#b4e33f', '#fff04a', '#2f6bff', '#fbfdff', '#ff5f8f', '#3cbf48', '#7c5cff'],
+        from: 0.4,
+        until: 9,
+        // Open air down the middle for the owner, and for the pipe beside them.
+        clear: (at) => flown.every(({ beat, at: p }) => near.copy(p).sub(at).length() > (beat < TURNS.swallowed ? 10.4 : 8.4)) && lead.every((p) => near.copy(p).sub(at).length() > 7) && (at.y > 6 || Math.hypot(at.x, at.z) > 24),
+      }),
+    ],
     air,
   );
-  const grass = sprout(kit.hill, air);
-  const beatLength = timeOfBeat(1) - timeOfBeat(0);
-  const leadPipe = pipework([HERO_PIPE], air);
-  const bore = tunnel(route, 6.4, 8, air);
-  const sound = soundtrack(START - 2, START + 9);
-  const city = meters(air, sound, host.workers, show.calls);
-  const stage = float(air, show, host.workers);
-  const cards = cascade(air, host.workers, (beat, out) => route.at(beat, out));
-  const light = ribbons(air, cards.plan);
-  scene.add(grass.pipes.group, leadPipe.group, light.group, cards.group, city.group, stage.group, sky.mesh, pipes.group, bore.group);
+  const cap = lift(way, air);
+  const flume = tunnel(way, air);
+  const city = meters(air, sound, host.workers, way);
+  const cards = cascade(air, host.workers, way);
+  const light = ribbons(air, cards.plan, way);
+  const satin = track(way, air);
+  scene.add(cap.mesh, pipes.group, floor.group, city.group, cards.group, steps.group, light.group, satin.mesh, sky.mesh, flume.group);
   const env = reflections(host.renderer, { sky: '#1f63dc', horizon: '#a9d8ff', ground: '#2f6fe0', key: '#ffffff' });
   scene.environment = env.texture;
   const key = new THREE.DirectionalLight('#fff1d6', 2.2);
@@ -106,88 +108,145 @@ export const saver: MakeAct = (kit) => {
   const fill = new THREE.HemisphereLight('#bfe0ff', '#3f7be0', 1.1);
   scene.add(key, fill);
   const grade = look({ bloom: 0.55, bloomThreshold: 1.1, vignette: 0.24, saturation: 1.1 });
-  const at = new THREE.Vector3();
-  const to = new THREE.Vector3();
-  const beatOf = (time: number) => (barAt(time) - START) * 4;
+  const eye = new THREE.Vector3();
+  const pointed = POINTS.map(([beat, side]): Call => ({ beat, side, z: floor.middle(beat) - 25 }));
+
+  /** Whether the owner went by near enough to a sweet, and how long ago. */
+  const caught = (owner: Owner, { beat, at }: Sweet, time: number) => {
+    const then = startOf(beat);
+    if (time < then) return -1;
+    const there = owner.trail.when(then, step);
+    return there &&
+      near
+        .copy(there.at)
+        .sub(shift)
+        .setY(there.at.y - shift.y + 0.9)
+        .distanceTo(at) < REACH
+      ? time - then
+      : -1;
+  };
+  /** Clicks in the street throw up the side of it the owner is looking at. */
+  const calls = (owner: Owner): Call[] => {
+    const own = owner.deeds
+      .all('press')
+      .map(({ time, at, toward }) => ({ beat: beatOf(time), side: Math.abs(toward.x) < 0.35 * Math.abs(toward.z) ? 0 : Math.sign(toward.x), z: at.z - shift.z }))
+      .filter(({ beat }) => beat > TURNS.out - 0.2 && beat < TURNS.edge);
+    return [...pointed, ...own.slice(pointed.length - CALLS)];
+  };
+  const landings = (owner: Owner, time: number, from: number) =>
+    owner.deeds.log
+      .filter((deed) => (deed.kind === 'land' || deed.kind === 'launch') && deed.time >= startOf(from) - 0.02 && deed.time <= time)
+      .map((deed) => ({ x: deed.at.x - shift.x, z: deed.at.z - shift.z, age: time - deed.time, hard: Math.min(1, deed.strength / 14) }));
+
+  const spawn = (cue: Cue): Arrival => {
+    shift.copy(meadow);
+    return { at: path.spawn(beatOf(cue.time), cue.time, new THREE.Vector3()).add(shift), yaw: 0 };
+  };
 
   return {
     id: 'saver',
     scene,
     look: grade,
-    update(cue) {
+    spawn,
+    arrive(cue, owner): Arrival {
+      // Off the same hill on to the same hill: nothing moves, and nobody can say when it happened.
+      const { x, y, z } = owner.at;
+      const here = Math.abs(owner.size - 1) < 0.05 && Math.hypot(x, z) < 130 && Math.abs(hill.heightAt(x, z) - y) < 3;
+      if (!here) return spawn(cue);
+      const at = owner.at.clone();
+      return { at, yaw: owner.yaw, from: { at: at.clone(), yaw: owner.yaw } };
+    },
+    venue(cue, owner) {
+      settle(owner, cue.time);
+      return path.venue(beatOf(cue.time), cue.time, owner.at);
+    },
+    focus(cue, out) {
+      return star.focus(beatOf(cue.time), out).add(shift);
+    },
+    play(cue, owner, dt) {
+      settle(owner, cue.time);
       const beat = beatOf(cue.time);
-      if (beat < 20) air.set(MORNING, EVENING, ramp(beat, 6.4, 8));
-      else air.set(EVENING, GALA, ramp(beat, 24, BOW.tight));
-      // The pipe, then the street, then the cards.
+      const told = path.play(beat, cue.time, dt, owner, startOf);
+      if (told) host.sound(...HEARD[told]);
+      if (told === 'tight') owner.body.shake(0.5);
+      if (beat >= 0 && beat - dt / BEAT < 0) {
+        host.sound('thud', 1);
+        owner.body.shake(0.6);
+      }
+      for (const sweet of flume.sweets) {
+        const since = cue.time - startOf(sweet.beat);
+        if (since >= 0 && since < dt && caught(owner, sweet, cue.time) >= 0) host.sound('chime', 0.4);
+      }
+    },
+    press(cue) {
+      const beat = beatOf(cue.time);
+      if (beat < TURNS.out || beat > TURNS.edge - 0.5) return false;
+      host.sound('press', 0.8);
+      return true;
+    },
+    prompt(cue, owner) {
+      const beat = beatOf(cue.time);
+      if (beat > 4.4 && beat < 7) return 'A or D to climb the walls';
+      if (beat > TURNS.out && beat < TURNS.lands) return 'Click to throw up the street';
+      if (beat >= TURNS.lands && beat < 14) return owner.deeds.all('jump').some(({ time }) => time > startOf(TURNS.lands)) ? 'Click to throw up the street' : 'Space on the kick';
+      if (beat > TURNS.stairs && beat < 22) return 'Space to skip a landing';
+      return null;
+    },
+    grip(cue) {
+      const beat = beatOf(cue.time);
+      if (beat < TURNS.thrown) return 'free';
+      if (beat < TURNS.swallowed) return 'fly';
+      if (beat < TURNS.lands) return 'fall';
+      return beat < TURNS.edge || (beat > TURNS.stairs && beat < TURNS.caught) ? 'free' : 'fly';
+    },
+    update(cue: Cue, owner) {
+      settle(owner, cue.time);
+      const beat = beatOf(cue.time);
+      const outdoors = beat < SWAP;
+      if (beat < 20) air.set(MORNING, EVENING, ramp(beat, SWAP, 7.5));
+      else air.set(EVENING, GALA, ramp(beat, 23.5, TURNS.tight));
+      // The flume, then the street, then the cards.
       if (air.even) air.even.value = 0.75 - 0.15 * ramp(beat, 8, 9.5) - 0.6 * ramp(beat, 23, 25);
       sky.uniforms.uRays.value = ramp(beat, 27.6, 28.2) * (0.75 + 0.35 * cue.kick);
       sky.uniforms.uTurn.value = soft ? 0 : beat * 0.35;
-      scene.add(kit.performer.group);
-      // From here on the camera looks back at the city.
-      key.position.set(-30, 60, beat < 16.6 ? 40 : -70);
-      const outdoors = beat < OUTGROWN;
-      grass.pipes.group.visible = outdoors;
       sky.mesh.visible = !outdoors;
       // The hill brings its own sun.
       key.intensity = outdoors ? 0 : 2.2;
       fill.intensity = outdoors ? 0 : 1.1;
-      const { group } = kit.performer;
       if (outdoors) {
-        scene.add(kit.hill.group);
-        grass.update(cue, beat, beatLength);
-        group.visible = beat > 0;
-        astride(grass.lead, beat, group.position);
-        group.rotation.set(0, 0.35, 0);
-        group.scale.setScalar(RIDER);
-        kit.performer.update(cue, { move: 'ride', energy: 1 });
-      } else {
-        if (kit.hill.group.parent === scene) scene.remove(kit.hill.group);
-        group.visible = true;
-        const turn = star.turn(beat);
-        group.position.copy(turn.at);
-        group.rotation.set(0, turn.yaw, 0);
-        group.scale.setScalar(turn.scale);
-        kit.performer.update(cue, turn.act);
+        scene.add(hill.group);
+        hill.update(cue, { hour: 1, wind: 0.5, clouds: 0.62, grown: 1, touches: holes(hill, shift, beat) });
       }
-      leadPipe.group.visible = !outdoors && beat < 7.4;
-      leadPipe.update(beat, cue.kick);
+      cap.update(beat, cue.kick);
+      cap.mesh.visible &&= outdoors;
+      pipes.group.visible = beat > 0 && beat < 17;
+      if (pipes.group.visible) pipes.update(beat, cue.kick);
+      flume.group.visible = beat > TURNS.swallowed - 2.2 && beat < 17;
+      if (flume.group.visible) flume.update(beat, cue.kick, 1 - ramp(beat, SWAP + 0.1, SWAP + 0.75), (sweet) => caught(owner, sweet, cue.time));
+
+      const { group } = kit.performer;
+      scene.add(group);
+      const turn = star.turn(beat, eye.copy(owner.eye).sub(shift));
+      group.position.copy(turn.at).add(shift);
+      group.rotation.set(0, turn.yaw, turn.roll, 'ZYX');
+      group.scale.setScalar(turn.scale);
+      group.visible = beat > 0.1;
+      eye.copy(owner.eye);
+      kit.performer.update(cue, { ...turn.act, gaze: eye, sun: ramp(beat, 27.5, 28) });
+
+      const street = !outdoors && beat < 30;
+      city.group.visible = street;
+      if (street) city.update(cue.time, beat, cue.kick, 1, ramp(beat, 27.4, 28) * 0.92, calls(owner));
+      floor.group.visible = !outdoors && beat < 20;
+      if (floor.group.visible) floor.update(cue.time, beat, cue.kick, landings(owner, cue.time, TURNS.out + 0.5), kit.performer.feet);
+      cards.group.visible = !outdoors;
+      if (cards.group.visible) cards.update(beat, cue.kick);
+      steps.update(beat, cue.kick, landings(owner, cue.time, TURNS.stairs - 0.5));
       light.update(beat, cue.kick);
-      pipes.group.visible = !outdoors && beat < 7.4;
-      bore.group.visible = !outdoors && beat < 9;
-      city.group.visible = beat > 7;
-      city.update(cue.time, beat, cue.kick, 1, ramp(beat, 27.4, 28) * 0.92);
-      stage.group.visible = beat > 7 && beat < 19;
-      if (stage.group.visible) stage.update(beat, cue.kick, cue.bass, kit.performer.feet);
-      pipes.update(beat, cue.kick);
-      cards.group.visible = beat > 7;
-      cards.update(beat, cue.kick);
-      bore.update(beat, cue.kick);
-    },
-    camera(cue, camera) {
-      const raw = beatOf(cue.time);
-      if (raw < OUTGROWN) {
-        astride(grass.lead, raw, seen);
-        seen.y += 3;
-        lens(camera, grass.camera(raw, seen, soft, at, to));
-        camera.near = 0.3;
-        camera.position.copy(at);
-        camera.up.set(0, 1, 0);
-        camera.lookAt(to);
-        return;
-      }
-      const beat = pushed(raw);
-      lens(camera, route.fov(beat));
-      camera.near = 0.3;
-      camera.position.copy(eye(beat, at));
-      const roll = soft ? 0 : route.roll(beat);
-      camera.up.set(Math.sin(roll), Math.cos(roll), 0);
-      // Halfway between the headliner itself and its smoothed way, so it swings about the frame at each corner without leaving it.
-      star.smooth(beat, seen).lerp(star.place(Math.min(beat, 5.9), step), 0.5);
-      seen.y += 3;
-      camera.lookAt(route.to(beat, to).lerp(seen, chase(beat)));
+      satin.update(beat, cue.kick);
     },
     dispose() {
-      scene.remove(kit.performer.group, kit.hill.group);
+      scene.remove(kit.performer.group, hill.group);
       light.dispose();
       env.dispose();
       sky.dispose();
