@@ -41,6 +41,8 @@ const HEART = { at: v(0, 17, -24), size: 8.5 } as const;
 /** The box round the two of them. */
 const BOTH = { ...ALONE, right: ELBOW + 0.62, ahead: 0.9, behind: 0.9, tall: 2.5 } as const;
 const THROWN_KEY = 0.17;
+/** Seconds the calm way off the monitor takes. */
+const GLIDES = 1.15;
 
 export const desktop: MakeAct = async (kit) => {
   const { host, performer, ex } = kit;
@@ -260,11 +262,21 @@ export const desktop: MakeAct = async (kit) => {
         host.sound('pop', 1);
         // They last stood in the bin. The next place is hung level with that, and has to be level with the desk.
         body.safe.copy(stand(owner, story, spot)).y = 0;
-        if (dropped(owner, story)) {
+        if (dropped(owner, story) && !cue.soft) {
           lobbed(at, stand(owner, story, spot), 3.4, away);
           body.launch(away.x, away.y, away.z);
           return;
         }
+      }
+      if (cue.soft && story.undone && time < T.home + GLIDES && dropped(owner, story)) {
+        // Nobody is thrown who has asked for calm: they float down into the dancing instead.
+        const k = (time - T.home) / GLIDES;
+        stand(owner, story, away);
+        was(owner, story.kept, spot);
+        const from = spot.y;
+        spot.lerp(away, k * k * (3 - 2 * k)).y = mix(from, away.y, k ** 2.4);
+        body.hold(spot);
+        return;
       }
       if (time >= T.drags && time < T.binned) {
         if (once(owner, 'taken', time)) host.sound('whoosh', 1);
