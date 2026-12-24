@@ -52,7 +52,8 @@ float soft = max(fwidth(cell.x), fwidth(cell.y)) + 0.004;
 float pad = topside * (1.0 - smoothstep(-soft, soft, edge));
 float soil = max(topside - pad, (1.0 - topside) * (1.0 - smoothstep(0.3, 0.4, vDown)));
 diffuseColor.rgb *= 1.0 - 0.16 * step(0.5, fract((vDown - 0.9) / 4.0));
-diffuseColor.rgb = mix(diffuseColor.rgb * (1.0 - 0.76 * pad), vec3(0.075, 0.03, 0.03), soil);`,
+vec3 lamp = diffuseColor.rgb;
+diffuseColor.rgb = mix(diffuseColor.rgb * (1.0 - 0.93 * pad), vec3(0.03, 0.013, 0.016), soil);`,
         roughnessmap_fragment: 'roughnessFactor = mix(roughnessFactor, 0.75, topside);',
         lights_physical_fragment: 'material.clearcoat *= 1.0 - topside;',
         emissivemap_fragment: /* glsl */ `
@@ -65,7 +66,7 @@ for (int i = 0; i < 3; i++) {
 }
 vec2 under = floor(uFoot.xy / ${PAD.toFixed(1)}) - floor(cell);
 lit = max(min(lit, 1.0), uFoot.z * step(dot(under, under), 0.1));
-totalEmissiveRadiance += mix(diffuseColor.rgb, vec3(1.0, 0.5, 0.12), 0.45) * pad * lit * 1.25;`,
+totalEmissiveRadiance += mix(lamp, vec3(1.0, 0.5, 0.12), 0.25) * pad * lit * 1.3;`,
       },
     },
   );
