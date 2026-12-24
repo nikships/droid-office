@@ -131,9 +131,11 @@ export const accept: MakeAct = (kit) => {
       if (beat > FORK.until && beat < JACKPOT + 0.6) return owner.deeds.last('tilt') ? null : 'Space to tilt the table';
       return beat > JACKPOT + 0.8 && beat < FLIP ? 'Click for the flippers' : null;
     },
-    grip(cue) {
+    grip(cue, owner) {
       const beat = beatOf(cue.time);
-      return beat < 0.4 || (beat > LAUNCH - 0.6 && beat < LAUNCH) ? 'free' : beat < LAUNCH ? 'hold' : beat < FLIP ? 'steer' : 'fall';
+      if (beat < LAUNCH) return beat > 0.5 && beat < LAUNCH - 0.9 ? desk.hands(cue.time, owner) : 'free';
+      // Arms out for balance, and thrown up over the flippers.
+      return beat < FLIP ? 'fly' : 'fall';
     },
     squad(cue, owner) {
       const beat = beatOf(cue.time);

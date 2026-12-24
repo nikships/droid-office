@@ -254,7 +254,7 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
   let winding: { at: number; side: 1 | -1 }[] = [];
   let pitched = { at: -Infinity, side: 1 as 1 | -1 };
   const doing: HandsOn = { grip: 'free', handle: null, did: null, speed: new THREE.Vector3(), light: new THREE.Vector3(0, 1, 0), pitch: 0, meets: Infinity, cues: body.cues, kick: 0, lens: 60 };
-  const handle: NonNullable<HandsOn['handle']> = { at: new THREE.Vector3(), yaw: 0, roll: 0, apart: 0.36 };
+  const handle: NonNullable<HandsOn['handle']> = { at: new THREE.Vector3(), yaw: 0, roll: 0, apart: 0.36, works: false };
 
   /** Turns a direction in the place to right, up and back of the owner. */
   const facing = (v: THREE.Vector3) => v.applyAxisAngle(UP, -body.yaw);
@@ -268,7 +268,7 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
     doing.handle = null;
     if (typeof held === 'object' && held) {
       facing(handle.at.subVectors(held.at, body.eye(eye))).divideScalar(size);
-      doing.handle = Object.assign(handle, { yaw: held.yaw - body.yaw, roll: held.roll ?? 0, apart: held.apart ?? 0.36 });
+      doing.handle = Object.assign(handle, { yaw: held.yaw - body.yaw, roll: held.roll ?? 0, apart: held.apart ?? 0.36, works: held.works ?? false });
     }
     facing(doing.speed.copy(body.velocity)).divideScalar(size);
     facing(
