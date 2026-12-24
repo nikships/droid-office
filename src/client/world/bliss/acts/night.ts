@@ -13,6 +13,7 @@ import { type Cue, ramp, sung, timeOfBar, timeOfBeat } from '../score';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { roundedBox } from '../../toon';
 import { mix, reflections } from '../../whitepill/stage/kit';
+import { breathe } from '../../concert/turns';
 
 const FLOORED = 'Somebody built a Macrohard';
 const SHIFT = "I'll take the night shift";
@@ -79,11 +80,13 @@ export const night: MakeAct = async (kit) => {
   scene.fog = fog;
   const studio = reflections(kit.host.renderer, { sky: '#23407e', horizon: '#3a5a96', ground: '#0a1020', key: '#bcd8ff', strength: 0.35 });
   const tower = new Macrohard(studio.texture);
+  await breathe();
   const bed = new Bedding();
   bed.group.position.copy(BED);
   const hats = [hardHat(), hardHat()];
   // The one in the office stands in much less light.
   hats[1].material.emissiveIntensity = 2.4;
+  await breathe();
   const maps = bakeClouds(kit.host.renderer);
   // It breathes out: steam off every setback.
   const steam = new Puffs(
@@ -92,9 +95,11 @@ export const night: MakeAct = async (kit) => {
   );
   steam.mesh.material.uniforms.sun.value.setRGB(0.3, 0.45, 0.85);
   steam.mesh.material.uniforms.sky.value.setRGB(0.07, 0.12, 0.34);
+  await breathe();
   const home = new Homeward(15, kit.host.workers.length > 3 ? kit.host.workers.map((w) => w.color) : ['#2f7fd0', '#f0b429', '#3aa676', '#d64a8a', '#7b5fd6', '#d8dee8'], WINDOW + 1.1, [-9, 34]);
   const copies = await buildCopies(GRID.rows * FILES.length, ['type', 'sit']);
 
+  await breathe();
   const wax = waxed(studio.texture);
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 80).rotateX(-Math.PI / 2).translate(0, 0, 24), wax.material);
   floor.receiveShadow = true;

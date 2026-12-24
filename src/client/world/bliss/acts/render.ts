@@ -7,6 +7,7 @@ import { buildLine } from '../render/line';
 import { facing, pace, runningAt, STOP } from '../render/pace';
 import { buildScreen } from '../render/screen';
 import { beatAt, ramp, timeOfBeat, type Cue } from '../score';
+import { breathe } from '../../concert/turns';
 
 const FROM = 69;
 
@@ -53,12 +54,14 @@ const SHOTS = [
   { at: 24, view: 'behind' },
 ] as const;
 
-export const render: MakeAct = ({ host, performer, crowd, hill, soft }) => {
+export const render: MakeAct = async ({ host, performer, crowd, hill, soft }) => {
   hill.useShadows(host.renderer);
   const world = new THREE.Scene();
   const m = matter();
-  const land = buildLand(m);
+  const land = await buildLand(m);
+  await breathe();
   const line = buildLine(m);
+  await breathe();
   const rough = unfinished(performer.group, m);
   const screen = buildScreen(() => world);
   const grade = look();

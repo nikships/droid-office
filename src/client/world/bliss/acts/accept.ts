@@ -13,6 +13,7 @@ import { table } from '../pinball/table';
 import { atmosphere, firmament, material, solid, type Air, type Atmosphere } from '../saver/gloss';
 import { BEAT } from '../saver/way';
 import { barAt, ramp, timeOfBeat, type Cue } from '../score';
+import { breathe } from '../../concert/turns';
 
 const START = 37;
 const FIRST = (START - 1) * 4;
@@ -53,16 +54,18 @@ function held(beat: number, out: THREE.Vector3): THREE.Vector3 {
   return out.set(lerp(-0.36, -0.13, there), TOPS.y + 0.012 + 0.3 * up, lerp(TOPS.z + 0.1, TOPS.z - 0.06, there));
 }
 
-export const accept: MakeAct = (kit) => {
+export const accept: MakeAct = async (kit) => {
   const { soft, host } = kit;
   const scene = new THREE.Scene();
   const air = atmosphere(NOON, soft);
   const indoors: Atmosphere = { ...air, uniforms: { ...air.uniforms, uShift: { value: new THREE.Vector3() }, uFacing: { value: -1 } } };
   const still: Atmosphere = { ...air, uniforms: { ...air.uniforms, uShift: { value: new THREE.Vector3() } } };
   const sky = firmament(host.renderer, air);
-  const room = library(indoors);
+  const room = await library(indoors);
+  await breathe();
   const desk = stamps(still);
-  const park = table(air);
+  const park = await table(air);
+  await breathe();
   const way = ride(startOf);
   const chrome = material(
     still,

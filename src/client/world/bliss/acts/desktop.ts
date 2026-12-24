@@ -27,6 +27,7 @@ import { buildSmoke } from '../ex/smoke';
 import { ALONE, buildGrab, hanging } from '../office/arrow';
 import { HEADED } from '../office/lift';
 import { type Cue, cueAt, ramp } from '../score';
+import { breathe } from '../../concert/turns';
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const { clamp } = THREE.MathUtils;
@@ -49,14 +50,19 @@ export const desktop: MakeAct = async (kit) => {
   const stage = await openStage(kit);
   const room = await openRoom(kit);
   const hung = await buildHung();
+  await breathe();
   const night = buildNight();
-  const roof = buildRoof(night);
+  const roof = await buildRoof(night);
+  await breathe();
   const rocket = buildRocket();
+  await breathe();
   const smoke = buildSmoke(night, { pad: v(0, 0, 0), heart: HEART.at, size: HEART.size, facing: v(0, -0.5, 1).normalize() });
   // Nothing lies on the two keys, nor between them and whoever is dropped there.
-  const basket = buildBasket([{ x: 0, z: 0, radius: 3.5 }, ...THROWN.map(({ at, half }) => ({ x: (at.x - BIN.x) / BED.scale, z: (at.z - BIN.z) / BED.scale, radius: half[0] / BED.scale }))], (BOTTOM.y - BED.y) / BED.scale);
+  const basket = await buildBasket([{ x: 0, z: 0, radius: 3.5 }, ...THROWN.map(({ at, half }) => ({ x: (at.x - BIN.x) / BED.scale, z: (at.z - BIN.z) / BED.scale, radius: half[0] / BED.scale }))], (BOTTOM.y - BED.y) / BED.scale);
+  await breathe();
   const litter = buildLitter(basket);
   const grab = buildGrab(kit);
+  await breathe();
   const pane = buildPane();
   const keys = [buildKey('Ctrl', 19), buildKey('Z', 13)];
   const scene = new THREE.Scene();

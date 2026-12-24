@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Night } from './night';
 import { block, enamel, lathe, tube, workshop } from './solids';
+import { breathe } from '../../concert/turns';
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 /** The seat's top. */
@@ -124,12 +125,14 @@ function laptop() {
   return { geometry: done(), lid };
 }
 
-export function buildRoof(night: Night) {
+export async function buildRoof(night: Night) {
   const group = new THREE.Group();
   const material = enamel({ roughness: 0.62, clearcoat: 0.15 });
   group.add(new THREE.Mesh(furniture(), material));
 
+  await breathe();
   const computer = laptop();
+  await breathe();
   const plastic = enamel({ roughness: 0.3, clearcoat: 1, emissive: '#2a7fa8', emissiveIntensity: 0.12 });
   const screenUniforms = { uCode: { value: night.uniforms.uCode.value }, uScroll: night.uniforms.uScroll, uType: { value: 0 } };
   const screen = new THREE.Mesh(

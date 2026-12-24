@@ -12,6 +12,7 @@ import { buildPark } from '../city/park';
 import { FIRST_OUT, KERB, lawnAt, STOREY } from '../city/plan';
 import { buildSkyline } from '../city/towers';
 import { ramp, sung, timeOfBar, type Cue } from '../score';
+import { breathe } from '../../concert/turns';
 
 const START = 53;
 const T = {
@@ -35,7 +36,7 @@ const mix = (a: number, b: number, k: number) => a + (b - a) * k;
 const DUSK = { air: new THREE.Color(0.12, 0.2, 0.52), high: new THREE.Color(0.012, 0.042, 0.23) };
 const NIGHT = { air: new THREE.Color(0.008, 0.022, 0.06), high: new THREE.Color(0.0015, 0.004, 0.015) };
 
-export const city: MakeAct = ({ host, performer, crowd, soft }) => {
+export const city: MakeAct = async ({ host, performer, crowd, soft }) => {
   const scene = new THREE.Scene();
   const uniforms: Record<string, THREE.IUniform> = {
     uBeat: { value: 0 },
@@ -58,15 +59,21 @@ export const city: MakeAct = ({ host, performer, crowd, soft }) => {
     uTall: { value: 1000 },
   };
   const heavens = buildHeavens(host.renderer, uniforms);
+  await breathe();
   const skyline = buildSkyline(uniforms);
+  await breathe();
   const park = buildPark(uniforms);
+  await breathe();
   const last = buildLast(uniforms);
   const colors = [...host.workers.map(({ color }) => color).filter(colourful), ...STRANGERS].map(unorange);
+  await breathe();
   const droid = droidWhole();
+  await breathe();
   const office = buildOffice(droid, colors[0]);
   office.group.position.set(skyline.first.x, skyline.first.y - STOREY / 2, skyline.first.z);
   const shell = moonlit(performer.group);
   const rim = new THREE.Color();
+  await breathe();
   const circle = buildCircle(droid, colors);
   // The light that got out of the last window goes over on "real"; the rest follow on the bars.
   const meteors = buildMeteors([

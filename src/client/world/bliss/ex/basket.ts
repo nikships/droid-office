@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { drawDrafts, PAGES, STOCK } from './drafts';
+import { breathe } from '../../concert/turns';
 
 /** A wire waste basket, in metres of its own: whoever uses it puts it where it belongs, at its size. */
 const BASKET = { rim: 11, floor: -30, radius: 27, base: 20 } as const;
@@ -118,7 +119,7 @@ function sheet(seed: number) {
 }
 
 /** Half full of paper, but for a floor left `clear` in it, no higher there than `floor`. */
-export function buildBasket(clear: readonly { x: number; z: number; radius: number }[], floor: number) {
+export async function buildBasket(clear: readonly { x: number; z: number; radius: number }[], floor: number) {
   const group = new THREE.Group();
   const tall = BASKET.rim - BASKET.floor;
   const wire = new THREE.Mesh(
@@ -206,9 +207,15 @@ export function buildBasket(clear: readonly { x: number; z: number; radius: numb
     if (open(at, size)) at.y = Math.min(at.y, floor - size);
     (near ? big : small).push(new THREE.Matrix4().compose(at, q, new THREE.Vector3(size, size, size)));
   }
-  const [round, flat] = [ball(3, 13), sheet(11)];
+  await breathe();
+  const round = ball(3, 13);
+  await breathe();
+  const flat = sheet(11);
+  await breathe();
   heap([round, ball(17, 13)], big);
+  await breathe();
   heap([ball(5, 6), ball(29, 6), ball(71, 6)], small);
+  await breathe();
   const pages = Array.from({ length: 15 }, (_, n) => {
     const r = 6.5 + 13 * Math.sqrt(random());
     const a = n * 2.399963 + 0.4;

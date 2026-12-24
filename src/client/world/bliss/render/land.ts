@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { seeded } from '../../concert/crowd/seating';
 import { heightAt } from '../hill/shape';
+import { inTurns } from '../../concert/turns';
 
 /** Everything on the way to finished shares one light and one pulse. */
 export type Matter = {
@@ -90,7 +91,7 @@ vec3 turf(vec3 at, float dice) {
 }`;
 
 /** The country in columns, each as tall as the ground in its middle, rounded to whole blocks. */
-function blocks(m: Matter, fine: number): THREE.Mesh {
+function* blocks(m: Matter, fine: number): Generator<void, THREE.Mesh> {
   const line = lines(fine, fine < 2 ? 56 : 84, 1500, fine < 2 ? 1.11 : 1.13);
   const n = line.length - 1;
   const box = new THREE.BoxGeometry(1, 1, 1).translate(0, -0.5, 0);
@@ -104,7 +105,7 @@ function blocks(m: Matter, fine: number): THREE.Mesh {
   const tall = new Float32Array(n * n * 2);
   const random = seeded(16);
   const step = fine * 0.25;
-  for (let j = 0, i = 0; j < n; j++)
+  for (let j = 0, i = 0; j < n; j++) {
     for (let k = 0; k < n; k++, i++) {
       const [w, d] = [line[k + 1] - line[k], line[j + 1] - line[j]];
       const [x, z] = [line[k] + w / 2, line[j] + d / 2];
@@ -112,6 +113,8 @@ function blocks(m: Matter, fine: number): THREE.Mesh {
       at.set([x, z, w, d], i * 4);
       tall.set([Math.round(heightAt(x, z) / rise) * rise, random()], i * 2);
     }
+    yield;
+  }
   geometry.setAttribute('aAt', new THREE.InstancedBufferAttribute(at, 4));
   geometry.setAttribute('aTall', new THREE.InstancedBufferAttribute(tall, 2));
   const mesh = new THREE.Mesh(
@@ -148,12 +151,12 @@ void main() {
 }
 
 /** The same country in triangles, big ones or small. */
-function facets(m: Matter, fine: number, growth: number, loose: number, rough: number): THREE.Mesh {
+function* facets(m: Matter, fine: number, growth: number, loose: number, rough: number): Generator<void, THREE.Mesh> {
   const line = lines(fine, 84, 3200, growth);
   const n = line.length;
   const random = seeded(3);
   const position = new Float32Array(n * n * 3);
-  for (let j = 0, i = 0; j < n; j++)
+  for (let j = 0, i = 0; j < n; j++) {
     for (let k = 0; k < n; k++, i++) {
       const gap = (a: number) => Math.min(line[a] - (line[a - 1] ?? -9e9), (line[a + 1] ?? 9e9) - line[a]);
       const edge = !j || !k || j === n - 1 || k === n - 1;
@@ -161,6 +164,8 @@ function facets(m: Matter, fine: number, growth: number, loose: number, rough: n
       const z = line[j] + (edge ? 0 : (random() - 0.5) * loose * gap(j));
       position.set([x, heightAt(x, z) + (random() - 0.5) * rough, z], i * 3);
     }
+    yield;
+  }
   const index: number[] = [];
   for (let j = 0; j < n - 1; j++)
     for (let k = 0; k < n - 1; k++) {
@@ -171,6 +176,7 @@ function facets(m: Matter, fine: number, growth: number, loose: number, rough: n
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(position, 3));
   geometry.setIndex(index);
+  yield;
   geometry.computeVertexNormals();
   const mesh = new THREE.Mesh(
     geometry,
@@ -283,15 +289,22 @@ export type Land = {
   /** What the ground is made of: 'lawn' takes the real sun and its shadows, 'none' leaves it out. `was` is what it still is beyond the front. No `bands` leaves out the sky and clouds. */
   show(made: Made, bands: number, cloud: number, was?: Made): void;
 };
-export function buildLand(m: Matter): Land {
+export async function buildLand(m: Matter): Promise<Land> {
   const group = new THREE.Group();
   const bands = { value: 1 };
   const snap = { value: 0 };
-  const form = facets(m, 1.7, 1.06, 0, 0);
+  const form = await inTurns(facets(m, 1.7, 1.06, 0, 0));
   const lawn = new THREE.Mesh(form.geometry, new THREE.MeshLambertMaterial({ color: new THREE.Color(0.12, 0.36, 0.025) }));
   lawn.receiveShadow = true;
   lawn.frustumCulled = false;
-  const kinds = { blocks: blocks(m, 3.2), smallBlocks: blocks(m, 1.6), facets: facets(m, 6.5, 1.17, 0.66, 0.75), smallFacets: facets(m, 2.8, 1.1, 0.6, 0.26), form, lawn };
+  const kinds = {
+    blocks: await inTurns(blocks(m, 3.2)),
+    smallBlocks: await inTurns(blocks(m, 1.6)),
+    facets: await inTurns(facets(m, 6.5, 1.17, 0.66, 0.75)),
+    smallFacets: await inTurns(facets(m, 2.8, 1.1, 0.6, 0.26)),
+    form,
+    lawn,
+  };
   const heaven = [sky(m, bands), clouds(m, snap)];
   group.add(...Object.values(kinds), ...heaven);
   return {

@@ -8,6 +8,7 @@ import { gates, rails } from './gates';
 import { wires } from './wires';
 import { CREST, lane, props } from './lanes';
 import { BALL, DOOR, DRAIN, FLIP, FLIPPER, FORK, HITS, JACKPOT, LAUNCH, LOOP, opened, PLAYER, RAMP, ringing, rolled, SLING, TARGETS, TOWERS } from './path';
+import { breathe } from '../../concert/turns';
 
 /** The table's playfield in metres. It runs from the library down to the flippers at +z. */
 export const FIELD = { x: 64, from: -34, until: 172, corner: 16 } as const;
@@ -275,7 +276,7 @@ function block(): THREE.BufferGeometry {
   return out;
 }
 
-export function table(air: Atmosphere) {
+export async function table(air: Atmosphere) {
   const random = seeded(41);
   const group = new THREE.Group();
   const rings = new Float32Array(TOWERS.length);
@@ -289,12 +290,14 @@ export function table(air: Atmosphere) {
     const edge = Math.max(Math.abs(x) / FIELD.x, z < 24 ? 0.8 : 0);
     blocks.push({ x, z, hx, hz, h: 3.2 + (edge > 0.72 ? 15 : 3) * random() * edge ** 2 + 2.4 * random(), r: 1 + 1.6 * random(), seed: random() });
   }
+  await breathe();
   const free = (list: readonly Spot[], gap: number) => list.filter(({ x, z }) => blocks.every((b) => Math.abs(b.x - x) > b.hx + gap || Math.abs(b.z - z) > b.hz + gap));
   const lampposts = free(plots(11, random), 1.4)
     .filter(({ clear }) => clear < 9)
     .slice(0, 110);
   const trees = free(plots(3.7, random), 1.7).filter(({ x, z, clear }) => clear > 3.4 && random() < 0.7 && lampposts.every((l) => Math.hypot(l.x - x, l.z - z) > 2));
 
+  await breathe();
   const { ground, glow, pool } = maps(lampposts, blocks);
   const uniforms = {
     tPool: { value: pool },
@@ -321,6 +324,7 @@ vec3 lawn(vec2 p) {
 }`;
 
   // Cut to shape, with a hole where the library has a floor of its own.
+  await breathe();
   const outline = new THREE.Shape();
   const { corner } = FIELD;
   for (const [i, [x, z]] of [
@@ -363,6 +367,7 @@ void main() {
   );
   group.add(field);
 
+  await breathe();
   const towers = forge();
   // The first is the library, and the only one with a door in it.
   const home = forge();
@@ -448,7 +453,9 @@ void main() {
 }`,
     { side: THREE.DoubleSide },
   );
+  await breathe();
   group.add(solid(towers.done(), drums), solid(home.done(), holed(drums)));
+  await breathe();
 
   group.add(
     solid(
@@ -540,6 +547,7 @@ void main() { vec3 toEye = cameraPosition - vP; vec3 v = normalize(toEye), n = n
     );
   });
 
+  await breathe();
   const still = forge();
   for (const { x, z } of lampposts) {
     still.add(new THREE.CylinderGeometry(0.1, 0.16, 5, 6), at(x, 2.5, z), '#c9d6e6', 1);

@@ -11,6 +11,7 @@ import { BUTTONS, DOOR, FALL, outside, ROOM, SUN } from '../wire/outside';
 import { buildPlates, dip, goes } from '../wire/plates';
 import { attend, before, pointedAt, settle, shift, type Stand, touching, whereabouts } from '../wire/stand';
 import { buildStudio } from '../wire/studio';
+import { breathe } from '../../concert/turns';
 
 const ASK = "It looks like you're trying to go outside";
 const HELP = 'Would you like help';
@@ -81,13 +82,15 @@ const spot = new THREE.Vector3();
 const onFloor = ({ x, z, yaw }: Stand, u: number, v: number, out: THREE.Vector3) => out.set(x + u * Math.cos(yaw) + v * Math.sin(yaw), 0, z - u * Math.sin(yaw) + v * Math.cos(yaw));
 const side = (which: string | undefined) => (which === 'also' ? 0.5 : -0.5) * BUTTONS.apart;
 
-export const help: MakeAct = (kit) => {
+export const help: MakeAct = async (kit) => {
   const scene = new THREE.Scene();
   const studio = buildStudio({ paper: '#f4f8fd', dusk: '#cfdff4', shadow: '#1c3a78', warm: 0 }, FALL);
+  await breathe();
   const buttons = buildButtons(studio, { top: '#0560c8', bottom: '#12bfae', glow: '#8effe2' });
+  await breathe();
   const plates = buildPlates(studio, '#9ff5ff');
   scene.add(studio.group, buttons.group, plates.mesh);
-  const shapes = outside();
+  const shapes = await outside();
   const [day, night] = shapes.outside.marks!.map((at) => at / (POINTS - 1));
   const asks: Change[] = [
     { to: shapes.peek, start: T.sees, land: T.sees + 0.3, from: 0.5, spread: 0.4, spring: 0.1 },
@@ -98,8 +101,10 @@ export const help: MakeAct = (kit) => {
     { to: shapes.line, start: T.silence - 0.26, land: T.silence, from: 0.5, spread: 0.2, spring: 0 },
     { to: shapes.answers, start: T.like - 0.05, land: T.help + 0.05, from: 0.5, spread: 0.3, forward: 0.35 },
   ];
+  await breathe();
   const content = train(shapes.line, asks);
   /** Nobody has answered, so it reaches for the button itself. */
+  await breathe();
   const leaning = train(shapes.line, [...asks, { to: shapes.leaning, start: T.leans, land: T.press - 0.06, from: 0.5, spread: 0.2 }]);
   const grade = look({ bloom: 0.3, bloomThreshold: 1.3, vignette: 0.1, saturation: 1.08, exposure: 1.18 });
   const venue: Venue = { ground: () => 0, bounds: { x: 0, z: 2, radius: 34 }, edge: 'fall' };
