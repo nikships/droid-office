@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { footprint, wrap, type Owner } from '../../concert/owner';
+import { footprint, type Owner } from '../../concert/owner';
 import { cellOf, DESK_LAMP, GRID } from '../office/nightfloor';
 import { ramp, sung, timeOfBar } from '../score';
 import { hemOf } from './blanket';
@@ -193,14 +193,18 @@ export function switches(time: number, owner: Owner, clicked = false): number[] 
   return found;
 }
 
-/** One of the two who come to dance, round `centre`. `facing` is the way the owner looked when the floor went black. */
+/** Seconds in which the two of them change sides. */
+const SWAPS = 1.05;
+/**
+ * One of the two who come to dance with the owner. They keep to where the owner is looking, `facing`, and weave across
+ * it past each other, so what they draw is a braid.
+ */
 export function dancer(time: number, side: 1 | -1, centre: THREE.Vector3, facing: number, out: THREE.Vector3): number {
-  const { talking, dance, until, glow, mirror } = T;
-  const round = 1.35 * Math.max(0, time - dance) * ramp(time, dance, glow);
-  const angle = facing + side * lerp(0.5, Math.PI / 2, ramp(time, dance - 0.2, glow + 0.3)) + round;
-  const away = lerp(11, 3.1, ramp(time, mirror - 0.35, talking)) + 0.5 * Math.sin((time - mirror) * 2.1 + side);
+  const { talking, dance, until, mirror } = T;
+  const turn = (Math.PI * Math.max(0, time - dance)) / SWAPS;
+  const angle = facing + side * 0.52 * Math.cos(turn);
+  const away = lerp(11, 3.2, ramp(time, mirror - 0.35, talking)) + side * 0.65 * Math.sin(turn);
   out.set(centre.x - Math.sin(angle) * away, 0, centre.z - Math.cos(angle) * away);
-  // They turn in to whoever they are dancing with, and spin once on the word.
   return angle + side * Math.PI * 2 * ramp(time, dance - 0.1, until + 0.45);
 }
 
@@ -229,5 +233,15 @@ export function swept(time: number, owner: Owner, out: THREE.Vector3): THREE.Vec
   const way = Math.atan2(x - out.x, z - out.z);
   return out.set(x - Math.sin(way) * SWEPT * k * k, y + RAISED * ramp(k, 0, 1), z - Math.cos(way) * SWEPT * k * k);
 }
-/** How far off the way to the door the owner is looking, in radians. */
-export const astray = (owner: Owner, yaw: number) => Math.abs(wrap(owner.yaw - yaw));
+/** Half the width and height of the open door, from "Go." at 0 to the bar at 1. */
+export const opened = (k: number, out: THREE.Vector2) => out.set((DOOR.wide / 2) * ramp(k, -0.02, 0.2) + 5 * k * k, DOOR.high / 2 + 2 * k * k);
+/** Where the door is by now. It stands still until "Go.", is all round the owner on the bar, and then behind them. */
+export function approach(owner: Owner, time: number, out: THREE.Vector3): number {
+  const yaw = door(owner, time, out);
+  if (time <= T.go) return yaw;
+  const k = (time - T.go) / (T.end - T.go);
+  const { at } = owner;
+  const away = k < 1 ? lerp(Math.hypot(out.x - at.x, out.z - at.z), 0.5, k * k) : 0.5 - 9 * (k - 1);
+  out.set(at.x - Math.sin(yaw) * away, 0, at.z - Math.cos(yaw) * away);
+  return yaw;
+}

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { footprint, type Owner } from '../../concert/owner';
+import { footprint, wrap, type Owner } from '../../concert/owner';
 import type { Cue } from '../score';
 import { dancer, T } from './way';
 
@@ -8,11 +8,11 @@ const ALONG = 480;
 const EVERY = 1 / 60;
 export const BEGINS = T.mirror - 0.3;
 const THROWS = 12;
-/** What lays a stroke, in rows of the table: the owner's hands and heart, then each dancer's hands, then what is thrown. */
+/** What lays a stroke, in rows of the table: the owner's hands, what they look at, each dancer's hands, and what is thrown. */
 const PENS = [
   { strands: 26, tint: [1.25, 0.42, 0.85] },
   { strands: 26, tint: [0.35, 1.2, 0.85] },
-  { strands: 12, tint: [1.2, 1.05, 0.8] },
+  { strands: 12, tint: [0.62, 0.52, 0.36] },
   { strands: 20, tint: [1.55, 0.5, 0.11] },
   { strands: 20, tint: [1.55, 0.5, 0.11] },
   { strands: 20, tint: [0.42, 0.72, 1.35] },
@@ -24,8 +24,14 @@ const DANCERS = 3;
 const THROWN = DANCERS + 4;
 /** Seconds a thrown line of light is on its way. */
 const FLIGHT = 1.5;
-/** How quickly the dance comes after the owner, each second. */
-const FOLLOWS = 1.4;
+/** How quickly the dance comes after the owner and round to where they look, each second, and how many seconds it is ahead of them. */
+const FOLLOWS = 3;
+const TURNS = 2.6;
+const LEADS = 0.6;
+/** Metres along their gaze at which looking about draws, a little under what they look at, in small loops. */
+const GAZE = 2.6;
+const EYES = 1.12;
+const LOOP = 0.13;
 
 /** The hands of one dancer at a moment, from where it stands, facing +z. */
 export type Trace = (time: number, side: 1 | -1, left: THREE.Vector3, right: THREE.Vector3) => void;
@@ -52,7 +58,7 @@ function attractor() {
   for (let i = 0; i < ALONG * STRANDS; i++) {
     step();
     step();
-    data.set([p[0] * SCALE, p[2] * SCALE - SUNK, -p[1] * SCALE * 0.36, 1], i * 4);
+    data.set([p[0] * SCALE, p[2] * SCALE - SUNK, -p[1] * SCALE * 0.22, 1], i * 4);
   }
   return data;
 }
@@ -67,10 +73,11 @@ const table = (data: Float32Array, width: number, height: number) => {
 /** Everything anybody draws on the black mirror. It stays, then winds up round the owner, then goes. */
 export class Strokes {
   readonly mesh: THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>;
-  /** Where the dance is: the owner, a little late. */
+  /** Where the dance is: the owner, or where somebody running will be in a moment. */
   readonly centre = new THREE.Vector3();
-  /** The way the owner looked when it began. */
+  /** The way the owner looks, a little late, and the way they looked when it began. */
   facing = 0;
+  began = 0;
   readonly uniforms = {
     tLaid: { value: table(new Float32Array(ALONG * PENS.length * 4), ALONG, PENS.length) },
     tOrbit: { value: table(attractor(), ALONG, STRANDS) },
@@ -90,11 +97,13 @@ export class Strokes {
   private readonly laid = this.uniforms.tLaid.value.image.data as unknown as Float32Array;
   private readonly hands = new Float32Array(ALONG * 4 * 3);
   private readonly middles = new Float32Array(ALONG * 3);
+  private readonly facings = new Float32Array(ALONG);
   /** Points that are worked out and will not change, for this owner, while the song only goes forward. */
   private done = 0;
   private last = -Infinity;
   private whose: Owner | null = null;
   private readonly print = footprint();
+  private readonly earlier = footprint();
   private readonly at = new THREE.Vector3();
   private readonly spot = new THREE.Vector3();
 
@@ -152,7 +161,7 @@ void main() {
     if (owner !== this.whose || time < this.last || time - this.last > 0.25) this.done = 0;
     this.whose = owner;
     this.last = time;
-    this.facing = owner.trail.seen(BEGINS, this.print)?.yaw ?? owner.yaw;
+    this.began = owner.trail.seen(BEGINS, this.print)?.yaw ?? owner.yaw;
     const drawn = THREE.MathUtils.clamp(Math.floor((time - BEGINS) / EVERY) + 1, 0, ALONG);
     for (let i = this.done; i < drawn; i++) this.lay(i, BEGINS + i * EVERY, owner);
     this.done = drawn;
@@ -165,6 +174,7 @@ void main() {
       }
     }
     this.centre.fromArray(this.middles, Math.min(drawn, ALONG - 1) * 3);
+    this.facing = this.facings[Math.min(drawn, ALONG - 1)];
   }
 
   show(cue: Cue, owner: Owner) {
@@ -189,19 +199,31 @@ void main() {
     const size = seen?.size ?? owner.size;
     const [s, c] = [Math.sin(yaw), Math.cos(yaw)];
     const swing = Math.sin(seen?.stride ?? 0) * 0.16;
-    for (const [row, side] of [-1, 1, 0].entries()) {
-      const [across, up, ahead] = side ? [0.42 * side, 1.02 + 0.5 * side * swing, 0.42 + side * swing] : [0, 1.15, -0.1];
+    for (const [row, side] of [-1, 1].entries()) {
+      const [across, up, ahead] = [0.46 * side, 1.04 + 0.5 * side * swing, 0.72 + side * swing];
       at.set(feet.x + (across * c - ahead * s) * size, feet.y + up * size, feet.z - (across * s + ahead * c) * size);
       this.put(row, i, at, time);
     }
-    const before = Math.max(0, i - 1) * 3;
-    const follow = i ? 1 - Math.exp(-FOLLOWS * Math.max(0, time - BEGINS - (i - 1) * EVERY)) : 1;
-    spot
-      .fromArray(middles, before)
-      .lerp(at.copy(feet).setY(0), follow)
-      .toArray(middles, i * 3);
+    const pitch = seen?.pitch ?? owner.pitch;
+    const flat = Math.cos(pitch) * GAZE;
+    const across = LOOP * Math.cos(time * 8);
+    const up = feet.y + EYES * size + Math.sin(pitch) * GAZE + LOOP * Math.sin(time * 8);
+    this.put(2, i, at.set(feet.x - s * flat + c * across, Math.max(0.05, up), feet.z - c * flat - s * across), time);
+
+    const gap = i ? Math.max(0, time - BEGINS - (i - 1) * EVERY) : Infinity;
+    const before = owner.trail.seen(time - 0.1, this.earlier)?.at ?? feet;
+    at.subVectors(feet, before)
+      .multiplyScalar(LEADS / 0.1)
+      .clampLength(0, 6)
+      .add(feet)
+      .setY(0);
+    spot.fromArray(middles, Math.max(0, i - 1) * 3).lerp(at, 1 - Math.exp(-FOLLOWS * gap));
+    spot.toArray(middles, i * 3);
+    const was = i ? this.facings[i - 1] : yaw;
+    const facing = was + wrap(yaw - was) * (1 - Math.exp(-TURNS * gap));
+    this.facings[i] = facing;
     for (const [d, side] of ([1, -1] as const).entries()) {
-      const turn = dancer(time, side, spot, this.facing, at);
+      const turn = dancer(time, side, spot, facing, at);
       const [sin, cos] = [Math.sin(turn), Math.cos(turn)];
       for (const hand of [0, 1]) {
         const from = (i * 4 + d * 2 + hand) * 3;

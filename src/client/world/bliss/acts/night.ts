@@ -9,7 +9,7 @@ import { doorway } from '../night/doorway';
 import { Blanket, type Held } from '../night/blanket';
 import { furniture, KERB, outside, roots } from '../night/office';
 import { Strokes } from '../night/strokes';
-import { BED, beside, blanket, CAUGHT, caught, comesOn, dancer, darkness, DESKS, door, DOOR, hemAt, KEEPER, LETS_GO, lifted, OFFICE, PULL, rootsAt, SET_DOWN, SLAB, swept, switches, T, takes } from '../night/way';
+import { approach, BED, beside, blanket, CAUGHT, caught, comesOn, dancer, darkness, DESKS, door, DOOR, hemAt, KEEPER, LETS_GO, lifted, OFFICE, opened, PULL, rootsAt, SET_DOWN, SLAB, swept, switches, T, takes } from '../night/way';
 import { Bedding, hardHat } from '../office/bedding';
 import { Homeward } from '../office/homeward';
 import { Macrohard } from '../office/macrohard';
@@ -113,6 +113,7 @@ export const night: MakeAct = async (kit) => {
   const spot = new THREE.Vector3();
   const print = footprint();
   const drawn = new THREE.Color();
+  const half = new THREE.Vector2();
 
   /** The corner of the hem that is towards the owner, brought up to where they can have hold of it. */
   const corner = (k: number, owner: Owner, out: THREE.Vector3) => {
@@ -166,10 +167,19 @@ export const night: MakeAct = async (kit) => {
         size: 1,
       });
     },
+    gate({ time }, owner, _, gate) {
+      const k = Math.max(0, time - T.go) / (T.end - T.go);
+      const yaw = approach(owner, time, gate.at);
+      gate.normal.set(Math.sin(yaw), 0, Math.cos(yaw));
+      opened(k, gate.half);
+      gate.at.y = gate.half.y;
+      gate.glow.setRGB(1, 0.97, 0.9).multiplyScalar(2.6 * Math.exp(-1.4 * k));
+      gate.width = 0.3 + 2.4 * Math.exp(-9 * k);
+    },
     focus({ time }, out, owner) {
       if (time < T.lift) return out.set(BED.x, 0.9, BED.z);
       if (time < DANCING) return out.set(0, 1.3, Math.min(-8, owner.at.z - 9));
-      if (time < T.yours) return out.copy(strokes.centre).setY(1.4);
+      if (time < T.yours) return out.set(-Math.sin(strokes.began), 0, -Math.cos(strokes.began)).multiplyScalar(5).add(strokes.centre).setY(1.4);
       door(owner, time, out);
       return out.setY(3);
     },
@@ -236,7 +246,7 @@ export const night: MakeAct = async (kit) => {
       const centre = time < T.go ? strokes.centre : owner.at;
       return owner.friends.map((_, i): Spot => {
         // Behind the owner's shoulders, out of the way of the two who are dancing.
-        const angle = strokes.facing + (i % 2 ? -1 : 1) * (2.05 + 0.5 * (i >> 1));
+        const angle = strokes.began + (i % 2 ? -1 : 1) * (2.05 + 0.5 * (i >> 1));
         const stood = new THREE.Vector3(centre.x - Math.sin(angle) * 4.8, owner.at.y * ramp(time, T.go, T.end), centre.z - Math.cos(angle) * 4.8);
         return { at: stood, yaw: bearing(stood, owner.at), settled: ramp(time, SINKS[0], T.talking), pose: time < T.go ? 'stand' : 'fly' };
       });
@@ -283,8 +293,22 @@ export const night: MakeAct = async (kit) => {
       floor.light(levels, cells);
       desks.group.visible &&= t > T.lift;
       let n = 0;
-      for (const [i, desk] of DESKS.entries())
-        if (i !== FAVOURITE) copies.set(n++, { matrix: m.makeTranslation(desk.at), move: 'type', beat: Math.min(cue.beat, beatAt(dark[i])) + ((i * 7) % 16) * 0.5, night: 0.25 + 0.75 * (1 - levels[i]), turn: i });
+      for (const [i, desk] of DESKS.entries()) {
+        if (i === FAVOURITE) continue;
+        // Whoever comes by is looked up at, and followed for as long as a neck allows.
+        spot.subVectors(owner.eye, desk.at);
+        const level = Math.hypot(spot.x, spot.z);
+        const minds = ramp(level, 7.5, 4) * ramp(spot.z / level, -0.35, 0.25);
+        copies.set(n++, {
+          matrix: m.makeTranslation(desk.at),
+          move: 'type',
+          beat: Math.min(cue.beat, beatAt(dark[i])) + ((i * 7) % 16) * 0.5,
+          night: 0.25 + 0.75 * (1 - levels[i]),
+          turn: i,
+          yaw: minds * THREE.MathUtils.clamp(Math.atan2(spot.x, spot.z), -1.3, 1.3),
+          pitch: minds * THREE.MathUtils.clamp(Math.atan2(spot.y - 1.05, level) + 0.18, -0.2, 0.6),
+        });
+      }
       copies.commit(n, t, 0.12 + 0.43 * office);
 
       if (t < DANCING) {
@@ -327,8 +351,11 @@ export const night: MakeAct = async (kit) => {
         const gone = ramp(t, T.mine, T.mine + 0.4);
         if (t >= DANCING) {
           who.group.rotation.set(0, dancer(t, side, strokes.centre, strokes.facing, seat), 0);
-          who.group.position.copy(seat);
-          who.update(cue, { ...dancing(cue), gaze: t < T.dance ? owner.eye : undefined });
+          // On "That's" each of them is drawn out into one more line of light, and goes up into the wings.
+          who.group.position.copy(seat).y += 5 * gone * gone;
+          who.group.scale.set((1 - gone) ** 2 + 0.01, 1 + 2.5 * gone * gone, (1 - gone) ** 2 + 0.01);
+          const act = dancing(cue);
+          who.update(cue, { ...act, gaze: t < T.dance ? owner.eye : undefined, glow: (act.glow ?? 0) + 2.5 * gone });
           who.group.visible = gone < 1;
         }
         lamps[i].position.lerpVectors(who.hands.left, who.hands.right, 0.5).y += 0.3;
@@ -338,19 +365,24 @@ export const night: MakeAct = async (kit) => {
       const u = strokes.uniforms;
       strokes.mesh.visible = t > DANCING;
       u.uWind.value = wound;
-      u.uTurn.value = (owner.trail.seen(Math.min(t, T.until), print)?.yaw ?? owner.yaw) + 0.2 * Math.sin(0.7 * Math.max(0, t - T.until));
+      u.uTurn.value = (owner.trail.seen(Math.min(t, T.until), print)?.yaw ?? owner.yaw) + 0.07 * Math.sin(0.7 * Math.max(0, t - T.until));
       u.uLean.value = ramp(t, T.yours, T.go);
       u.uRush.value = rush;
       u.uBeat.value = cue.kick;
       u.uGain.value = mix(0.6, 0.42, wound) + (soft ? 0 : 0.14 * cue.kick);
       u.uPixel.value = (2 * Math.tan(THREE.MathUtils.degToRad(33))) / Math.max(1, host.remaster.sizes().render.height);
-      const yaw = door(owner, t, at);
+      const yaw = approach(owner, t, at);
       u.uDoor.value.copy(at).setY(DOOR.high * 0.45);
       way.mesh.position.copy(at);
       way.mesh.rotation.y = yaw;
       const burst = Math.max(0, t - T.go);
-      way.show(0.012 * ramp(t, T.yours, T.out) + 0.05 * ramp(t, T.out, T.go) + ramp(burst, 0, soft ? 0.5 : 0.16), burst > 0 ? 1 : 0.35 * ramp(t, T.yours, T.go));
+      const ajar = 0.012 * ramp(t, T.yours, T.out) + 0.05 * ramp(t, T.out, T.go);
+      opened(rush, half);
+      way.show(burst > 0 ? Math.max(ajar, soft ? ramp(burst, 0, 0.5) : Math.min(1, (half.x * 2) / DOOR.wide)) : ajar, 0.35 * ramp(t, T.yours, T.go) * (1 - 0.7 * Math.min(1, rush)), 1 - 0.6 * Math.min(1, rush));
+      way.mesh.scale.set(Math.max(1, (half.x * 2) / DOOR.wide), (half.y * 2) / DOOR.high, 1);
+      // From "Go." on the door is the real one, with the next place in it. The floor goes on showing this one. Reduced motion has no such seam.
       way.mesh.visible = t > T.yours;
+      way.mirrored(soft || burst < 0.02 ? null : floor.mesh.getRenderTarget());
 
       const f = floor.uniforms;
       f.uBlack.value = black;
