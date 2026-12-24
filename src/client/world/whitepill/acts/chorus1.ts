@@ -327,7 +327,10 @@ export const chorus1: MakeAct = (kit) => {
     scene,
     look: grade,
     update,
-    spawn: () => ({ at: new THREE.Vector3(0, 0, 46), yaw: 0 }),
+    spawn(cue) {
+      land = heaveOf(cue);
+      return { at: new THREE.Vector3(0, venue.ground(0, 46, 100), 46), yaw: 0 };
+    },
     // Out of the balloon and down onto the crowd, as the first kick sets off towards them.
     arrive: () => ({ at: new THREE.Vector3(0, 14, 46), yaw: 0 }),
     focus: (cue, out) => (cue.time < T.pill ? out.set(0, 27 + 1.3 * MOUND * risen(cue.time, soft), 0) : out.copy(door.at)),
