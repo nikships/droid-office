@@ -48,6 +48,7 @@ const lidPlane = new THREE.Matrix4()
   .multiply(new THREE.Matrix4().makeTranslation(0, LID_H / 2, 0.022))
   .multiply(new THREE.Matrix4().makeScale(SCREEN_W, SCREEN_H, 1));
 
+const carried = new THREE.Matrix4();
 export type Screen = { matrix: THREE.Matrix4; at: THREE.Vector3; facing: THREE.Vector3; width: number; height: number; desk: number };
 
 /** Every panel in the room: laptops, live or lent, then whatever hangs on the walls. */
@@ -104,8 +105,8 @@ export class Screens {
     return { matrix, at, facing: new THREE.Vector3(0, 0, 1).applyQuaternion(spin), width: size.x, height: size.y, desk };
   }
 
-  /** Lends a laptop to each desk that has none, and takes over every panel. */
-  show(time: number, power: number, page: (screen: Screen, i: number) => { page: number; age: number; typed?: number; gain?: number }) {
+  /** Lends a laptop to each desk that has none, and takes over every panel. `moved` says how far a panel has been carried from where it was built. */
+  show(time: number, power: number, page: (screen: Screen, i: number) => { page: number; age: number; typed?: number; gain?: number }, moved?: (screen: Screen) => THREE.Matrix4) {
     let lent = 0;
     for (const laptop of this.laptops) if (!laptop.children.length) this.shells.setMatrixAt(lent++, laptop.matrixWorld);
     this.shells.count = lent;
@@ -113,9 +114,10 @@ export class Screens {
     this.ink.uniforms.time.value = time;
     this.ink.uniforms.power.value = power;
     for (const [i, screen] of this.list.entries()) {
+      this.panels.setMatrixAt(i, moved ? carried.multiplyMatrices(moved(screen), screen.matrix) : screen.matrix);
       const s = page(screen, i);
       this.state.setXYZW(i, s.page, s.age, s.typed ?? 0, s.gain ?? 1);
     }
-    this.state.needsUpdate = true;
+    this.state.needsUpdate = this.panels.instanceMatrix.needsUpdate = true;
   }
 }
