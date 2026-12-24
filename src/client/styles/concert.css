@@ -1,4 +1,6 @@
 :root { --font-title: Futura, "Century Gothic", var(--font-sans); }
+.concert-notice { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2); color: #b6b6b6; font: 400 var(--text-small)/var(--leading-small) var(--font-sans); }
+.concert-notice > .toggle { align-items: center; font-size: var(--text-small); gap: var(--space-2); }
 /* Backdrop lifetime is also the lifetime of the HUD override. */
 #app:has(.concert-backdrop) > :is(#hud, #fps, #fade, .jb-soundcloud),
 #modal-root > .backdrop:has(~ .concert-backdrop) { display: none; }
@@ -58,6 +60,7 @@
 
 /* Over the office and its HUD, never in the way of either. */
 .concert-afterglow { position: absolute; inset: 0; z-index: 5; background: #000; pointer-events: none; animation: concert-up 1800ms cubic-bezier(.4, 0, .7, 1) forwards; }
+.concert-afterglow.morning { background: radial-gradient(circle at 57% 56%, #fff1d2, #e6c092 22%, #a5866a 55%, #4b3b2e); }
 
 /* The range input stays native for the keyboard and screen readers; the acts are drawn behind it. */
 .concert-seek { --at: 0; position: relative; display: flex; align-items: center; height: 28px; }

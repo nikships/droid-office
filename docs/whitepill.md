@@ -60,4 +60,4 @@ The default is the director's cut. Moving the pointer leans the shot. **V** step
 
 ## Previewing
 
-`node tools/whitepill/stage.mjs` renders any act without an office: `shots`, `sheet` (contact sheet), `clip` (MP4 with the song) and `bench`. `wake` and `hello` need the live office, so check them on a clone.
+`node tools/concert/stage.mjs` renders any act without an office: `shots`, `sheet` (contact sheet), `clip` (MP4 with the song) and `bench`. `wake` and `hello` borrow the live office through `src/client/world/concert/office/` and play in a stand-in here, so check on a clone that the real one is put back.

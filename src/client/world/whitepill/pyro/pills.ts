@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { seeded } from '../crowd/seating';
+import { seeded } from '../../concert/crowd/seating';
 import { copies, glowing, piece, strip, type RigUniforms } from './rig';
 
 const STARS = 560;

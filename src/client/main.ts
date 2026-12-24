@@ -43,6 +43,7 @@ import { elevatorPanelOpen } from './ui/elevator';
 import { modelBadge } from './ui/models';
 import { openJukebox } from './ui/jukebox';
 import type { Backstage, ConcertId, Live } from './ui/concert';
+import { leaveGrass } from './world/bliss/keepsake';
 import { leavePill } from './world/whitepill/pill/keepsake';
 import { trackTitle } from '../shared/jukebox';
 import { preparePicking } from './world/picking';
@@ -388,21 +389,13 @@ function showJukebox() {
 }
 async function buildConcert(id: ConcertId, { audio, soft, signal, progress }: Backstage) {
   const workers = Array.from(store.workers.values(), ({ name, color }) => ({ name, color }));
-  if (id === 'bliss') {
-    const { prepareShow } = await import('./world/bliss/show');
-    signal.throwIfAborted();
-    const show = await prepareShow(
-      { renderer, remaster, scene, sky, camera },
-      audio,
-      soft,
-      workers.map((worker) => worker.color),
-    );
-    return { title: 'BLISS (WINDOWS XP)', show, ended: undefined, stage: {} };
-  }
-  const [{ prepareShow, RUNNING_ORDER }, { TITLE, timeOfBar }] = await Promise.all([import('./world/whitepill/show'), import('./world/whitepill/score')]);
+  const [{ prepareShow, RUNNING_ORDER }, { TITLE, timeOfBar }] = await (id === 'bliss'
+    ? Promise.all([import('./world/bliss/show'), import('./world/bliss/score')])
+    : Promise.all([import('./world/whitepill/show'), import('./world/whitepill/score')]));
   signal.throwIfAborted();
   const show = await prepareShow({ renderer, remaster, office: { scene, sky }, camera, workers }, audio, { soft, signal, onProgress: progress });
-  return { title: TITLE, show, ended: () => leavePill(office.jukebox.group), stage: { viewer: show.viewer, acts: RUNNING_ORDER.map((slot) => ({ title: slot.title, at: Math.max(0, timeOfBar(slot.from)) })) } };
+  const ended = () => (id === 'whitepill' ? leavePill : leaveGrass)(office.jukebox.group);
+  return { title: TITLE, show, ended, stage: { viewer: show.viewer, acts: RUNNING_ORDER.map((slot) => ({ title: slot.title, at: Math.max(0, timeOfBar(slot.from)) })) } };
 }
 async function startConcert(id: ConcertId, backstage: Backstage): Promise<Live> {
   const { audio, signal, frame, moving } = backstage;

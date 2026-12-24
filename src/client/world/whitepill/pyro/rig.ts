@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { LAND_GLSL } from '../crowd/land';
-import { seeded } from '../crowd/seating';
+import { seeded } from '../../concert/crowd/seating';
 
 export const TONES = 4;
 /** Shared by every effect; the pyro writes them once a frame. */

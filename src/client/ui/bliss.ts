@@ -1,24 +1,95 @@
-import type { Programme } from './concert';
+import { type Programme, sayStep } from './concert';
 import { h } from './dom';
 
+// One line per step of the build, in running order. The second pass compiles each act.
+const BUILDING = [
+  'Starting up',
+  'Dusting your desktop',
+  'Blocking your ex',
+  'Emptying the bin, carefully',
+  'Straightening one piece of wire',
+  'Opening every window, so there is something to close',
+  'Growing the pipes',
+  'Reading every line before saying yes',
+  'Tucking in the night shift',
+  'Teaching two robots to glow',
+  'Looking up “happy”',
+  'Switching on a city',
+  'Booking Yellowstone',
+  'Planting the grass, one blade at a time',
+  'Finding the last window',
+  'Checking that the hill is real',
+  'Making it safe to turn off',
+];
+const REHEARSING = ['About 1 minute remaining', 'About 47 years remaining', 'About 4 seconds remaining', 'About 9 minutes remaining', 'Please let go of the mouse'];
+
+const HILL = '/bliss/hill.webp';
+/** Cells across the picture at each pass of the download. */
+const PASSES = [5, 10, 20, 40, 80, 160, 320, 1200];
+
+/** The hill arrives the way pictures did in 2001: a blur of squares, then a finer pass from the top, and again. */
+function download() {
+  const canvas = h('canvas', { width: 1200, height: 750 });
+  const bar = h('div.bl-progress', {}, h('i'));
+  const small = h('canvas');
+  const picture = new Image();
+  let fraction = 0;
+  const paint = () => {
+    const screen = canvas.getContext('2d')!;
+    const cell = small.getContext('2d')!;
+    if (!picture.naturalWidth) return;
+    screen.imageSmoothingEnabled = false;
+    const at = Math.min(PASSES.length - 1e-6, fraction * PASSES.length);
+    const pass = Math.floor(at);
+    const draw = (across: number, down: number) => {
+      small.width = across;
+      small.height = Math.round((across * canvas.height) / canvas.width);
+      cell.imageSmoothingQuality = 'high';
+      cell.drawImage(picture, 0, 0, small.width, small.height);
+      const rows = Math.ceil(small.height * down);
+      screen.drawImage(small, 0, 0, across, rows, 0, 0, canvas.width, (rows / small.height) * canvas.height);
+    };
+    if (pass) draw(PASSES[pass - 1], 1);
+    draw(PASSES[pass], at - pass);
+  };
+  picture.addEventListener('load', paint);
+  picture.src = HILL;
+  const el = h('div.bl-boot', {}, h('div.bl-boot-title', {}, h('strong', {}, 'Bliss'), h('span', {}, 'hill.bmp')), h('div.bl-boot-picture', {}, canvas), bar);
+  return {
+    el,
+    fill(now: number) {
+      fraction = now;
+      el.style.setProperty('--done', String(now));
+      paint();
+    },
+  };
+}
+
 export function bliss(): Programme {
-  const blocks = h('div.bliss-boot', {}, h('strong', {}, 'BLISS'), h('div.bliss-boot-bar', {}, h('i'), h('i'), h('i')));
   return {
     id: 'bliss',
     title: 'BLISS (WINDOWS XP)',
     recording: new URL('../audio/bliss.mp3', import.meta.url),
-    // The stage reports no steps, so the bar only says that it is busy, as it did in 2001.
-    art: { el: blocks, fill: () => undefined },
-    say: () => 'Preparing the stage…',
+    art: download(),
+    say: sayStep(BUILDING, REHEARSING),
+    throws: 'a window',
+    afterglow: 'morning',
+    captions: async (soft) => (await import('./bliss-lyrics')).blissLyrics(soft),
   };
 }
 
-export function blissCard(play: () => void) {
+/** The other headliner: a picture of a hill and an offer of help. */
+export function blissFeature({ start }: { start(): void }) {
+  const button = (label: string) => h('button', { type: 'button', 'aria-label': `${label}: start BLISS`, 'aria-describedby': 'concert-notice', onclick: start }, label);
   return h(
-    'section.bliss-card',
-    { 'aria-label': 'BLISS (WINDOWS XP)' },
-    h('span.bliss-sleeve', { 'aria-hidden': 'true' }),
-    h('div.bliss-text', {}, h('strong', {}, 'BLISS (WINDOWS XP)'), h('span', {}, 'anabology · 3:01 · Moving camera and flashing lights')),
-    h('button.btn', { type: 'button', 'aria-label': 'Play BLISS', onclick: play }, 'Play show'),
+    'section.bl-feature',
+    { 'aria-label': 'BLISS (WINDOWS XP), a concert' },
+    h(
+      'div.bl-poster',
+      {},
+      h('img', { src: HILL, alt: '', draggable: 'false' }),
+      h('div.bl-title', {}, h('strong', {}, 'Bliss'), h('span', {}, 'Windows XP')),
+      h('div.bl-balloon.bl-offer', {}, h('p', {}, 'It looks like you’re trying to go outside.', h('br'), 'Would you like help?'), h('div', {}, button('Yes'), button('Also yes'))),
+    ),
   );
 }

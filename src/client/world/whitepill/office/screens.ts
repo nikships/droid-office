@@ -1,10 +1,6 @@
 import * as THREE from 'three';
-import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { FLOOR, WALL_HEIGHT } from '../../../../shared/layout';
 import { MONO, SANS } from '../../../fonts';
-import { Laptop, LID_H, SCREEN_H, SCREEN_W } from '../../laptop';
-import { toonUnique } from '../../toon';
-import type { OfficeSet } from './set';
+import { PANEL_VERTEX } from '../../concert/office/screens';
 
 const W = 1024;
 const H = 608;
@@ -104,151 +100,45 @@ function atlas() {
   return texture;
 }
 
-function laptopShell() {
-  const laptop = new Laptop({ width: 4, height: 4 });
-  // One long step opens the lid and swaps in the modelled shell.
-  laptop.update(10, undefined);
-  laptop.root.updateMatrixWorld(true);
-  const parts: THREE.BufferGeometry[] = [];
-  laptop.root.traverse((node) => {
-    if (!(node instanceof THREE.Mesh) || node === laptop.screen) return;
-    const mat = [node.material].flat()[0] as THREE.MeshStandardMaterial;
-    const source = node.geometry as THREE.BufferGeometry;
-    const geo = source.index ? source.toNonIndexed() : source.clone();
-    geo.applyMatrix4(node.matrixWorld);
-    for (const name of Object.keys(geo.attributes)) if (name !== 'position' && name !== 'normal') geo.deleteAttribute(name);
-    const count = geo.getAttribute('position').count;
-    const color = new Float32Array(count * 3);
-    for (let i = 0; i < count; i++) mat.color.toArray(color, i * 3);
-    parts.push(geo.setAttribute('color', new THREE.BufferAttribute(color, 3)));
-  });
-  const merged = mergeVertices(mergeGeometries(parts));
-  for (const part of parts) part.dispose();
-  laptop.dispose();
-  return merged;
-}
-
-const lidPlane = new THREE.Matrix4()
-  .makeTranslation(0, 0.03, -0.24)
-  .multiply(new THREE.Matrix4().makeRotationX(-0.031))
-  .multiply(new THREE.Matrix4().makeTranslation(0, LID_H / 2, 0.022))
-  .multiply(new THREE.Matrix4().makeScale(SCREEN_W, SCREEN_H, 1));
-
-export type Screen = { matrix: THREE.Matrix4; at: THREE.Vector3; facing: THREE.Vector3; width: number; height: number; desk: number };
-
-/** Every panel in the room: laptops, live or lent, then whatever hangs on the walls. */
-export class Screens {
-  readonly group = new THREE.Group();
-  readonly list: Screen[] = [];
-  private readonly shells: THREE.InstancedMesh;
-  private readonly panels: THREE.InstancedMesh;
-  private readonly state: THREE.InstancedBufferAttribute;
-  private readonly uniforms = { atlas: { value: atlas() }, time: { value: 0 }, power: { value: 1 } };
-
-  constructor(private readonly set: OfficeSet) {
-    set.scene.updateMatrixWorld(true);
-    const desks = set.desks.map((d) => d.laptop);
-    for (const [desk, anchor] of desks.entries()) this.list.push(this.panel(anchor.matrixWorld.clone().multiply(lidPlane), desk));
-    set.room.traverse((node) => {
-      if (!(node instanceof THREE.Mesh) || !(node.geometry instanceof THREE.PlaneGeometry) || !(node.material instanceof THREE.MeshBasicMaterial) || node.material.toneMapped) return;
-      if (node.material.transparent || node.material.blending !== THREE.NormalBlending) return;
-      for (let up: THREE.Object3D | null = node; up; up = up.parent) if (desks.includes(up)) return;
-      const { width, height } = node.geometry.parameters;
-      const matrix = new THREE.Matrix4().multiplyMatrices(node.matrixWorld, new THREE.Matrix4().makeScale(width, height, 1));
-      const screen = this.panel(matrix, -1);
-      const { x, y, z } = screen.at;
-      // The ticker is a sign, not a screen.
-      if (screen.width * screen.height < 1.4 || screen.width > screen.height * 4 || y < 0 || y > WALL_HEIGHT || x < FLOOR.minX || x > FLOOR.maxX || z < FLOOR.minZ || z > FLOOR.maxZ) return;
-      screen.matrix.premultiply(new THREE.Matrix4().makeTranslation(screen.facing.clone().multiplyScalar(0.014)));
-      this.list.push(screen);
-    });
-    const shell = toonUnique('#ffffff');
-    shell.vertexColors = true;
-    this.shells = new THREE.InstancedMesh(laptopShell(), shell, desks.length);
-    this.shells.frustumCulled = false;
-    const plane = new THREE.PlaneGeometry(1, 1);
-    this.state = new THREE.InstancedBufferAttribute(new Float32Array(this.list.length * 4), 4).setUsage(THREE.DynamicDrawUsage);
-    plane.setAttribute('state', this.state);
-    this.panels = new THREE.InstancedMesh(
-      plane,
-      new THREE.ShaderMaterial({
-        uniforms: this.uniforms,
-        vertexShader: /* glsl */ `
-          attribute vec4 state;
-          varying vec2 vUv;
-          varying vec4 vState;
-          varying float vRatio;
-          void main() {
-            vUv = uv;
-            vState = state;
-            vRatio = length(instanceMatrix[0].xyz) / length(instanceMatrix[1].xyz);
-            gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
-          }`,
-        fragmentShader: /* glsl */ `
-          uniform sampler2D atlas;
-          uniform float time, power;
-          varying vec2 vUv;
-          varying vec4 vState;
-          varying float vRatio;
-          void main() {
-            float page = floor(vState.x + 0.5);
-            float age = vState.y;
-            if (page < 0.0 || age < 0.0) discard;
-            // Letterbox the page on wide wall screens rather than stretching it.
-            vec2 p = vUv - 0.5;
-            float fit = vRatio / ${(W / H).toFixed(4)};
-            p *= fit > 1.0 ? vec2(fit, 1.0) : vec2(1.0, 1.0 / fit);
-            vec2 q = p + 0.5;
-            // Past the page's edge, carry on its background.
-            q = mix(q, clamp(q, 0.045, 0.955), step(0.496, abs(p)));
-            float wake = smoothstep(0.0, 0.14, age);
-            float slit = smoothstep(0.0, 0.02, wake * 0.5 - abs(vUv.y - 0.5) + 0.02);
-            if (page == 0.0) q.x += (step(0.93, fract(sin(floor(q.y * 38.0) + floor(time * 9.0)) * 43758.5)) * 0.03) * exp(-age * 1.8);
-            vec2 cell = vec2(mod(page, 2.0), 1.0 - floor(page / 2.0));
-            vec2 at = (cell + clamp(q, 0.004, 0.996)) * 0.5;
-            vec3 ink = textureGrad(atlas, at, dFdx(p) * 0.5, dFdy(p) * 0.5).rgb;
-            if (page == 3.0) {
-              // Thirteen characters, typed one at a time, with a block cursor ahead of them.
-              float column = (q.x - 0.0625) / (0.875 / 13.0);
-              float typed = vState.z;
-              vec3 paper = textureGrad(atlas, (cell + vec2(q.x, 0.86)) * 0.5, dFdx(p) * 0.5, dFdy(p) * 0.5).rgb;
-              ink = column < floor(typed) ? ink : paper;
-              float here = step(floor(typed), column) * step(column, floor(typed) + 0.86) * step(abs(q.y - 0.475), 0.075);
-              float blink = typed >= 13.0 ? step(fract(time * 1.1), 0.55) : 1.0;
-              ink = mix(ink, vec3(1.0, 0.86, 0.6), here * blink * step(typed, 13.01) * step(column, 13.86));
-            }
-            if (page == 0.0) ink *= 0.86 + 0.14 * sin(vUv.y * 420.0);
-            ink += vec3(1.0, 0.9, 0.75) * (1.0 - wake) * slit * 0.8;
-            gl_FragColor = vec4(ink * slit * power * vState.w, 1.0);
-          }`,
-      }),
-      this.list.length,
-    );
-    this.panels.frustumCulled = false;
-    for (const [i, screen] of this.list.entries()) this.panels.setMatrixAt(i, screen.matrix);
-    this.group.add(this.shells, this.panels);
-  }
-
-  private panel(matrix: THREE.Matrix4, desk: number): Screen {
-    const size = new THREE.Vector3();
-    const at = new THREE.Vector3();
-    const spin = new THREE.Quaternion();
-    matrix.decompose(at, spin, size);
-    return { matrix, at, facing: new THREE.Vector3(0, 0, 1).applyQuaternion(spin), width: size.x, height: size.y, desk };
-  }
-
-  /** Lends a laptop to each desk that has none, and takes over every panel. */
-  show(time: number, power: number, page: (screen: Screen, i: number) => { page: number; age: number; typed?: number; gain?: number }) {
-    let lent = 0;
-    for (const { laptop } of this.set.desks) if (!laptop.children.length) this.shells.setMatrixAt(lent++, laptop.matrixWorld);
-    this.shells.count = lent;
-    this.shells.instanceMatrix.needsUpdate = true;
-    this.uniforms.time.value = time;
-    this.uniforms.power.value = power;
-    for (const [i, screen] of this.list.entries()) {
-      const s = page(screen, i);
-      this.state.setXYZW(i, s.page, s.age, s.typed ?? 0, s.gain ?? 1);
+export const pages = () =>
+  new THREE.ShaderMaterial({
+    uniforms: { atlas: { value: atlas() }, time: { value: 0 }, power: { value: 1 } },
+    vertexShader: PANEL_VERTEX,
+    fragmentShader: /* glsl */ `
+  uniform sampler2D atlas;
+  uniform float time, power;
+  varying vec2 vUv;
+  varying vec4 vState;
+  varying float vRatio;
+  void main() {
+    float page = floor(vState.x + 0.5);
+    float age = vState.y;
+    if (page < 0.0 || age < 0.0) discard;
+    // Letterbox the page on wide wall screens rather than stretching it.
+    vec2 p = vUv - 0.5;
+    float fit = vRatio / ${(W / H).toFixed(4)};
+    p *= fit > 1.0 ? vec2(fit, 1.0) : vec2(1.0, 1.0 / fit);
+    vec2 q = p + 0.5;
+    // Past the page's edge, carry on its background.
+    q = mix(q, clamp(q, 0.045, 0.955), step(0.496, abs(p)));
+    float wake = smoothstep(0.0, 0.14, age);
+    float slit = smoothstep(0.0, 0.02, wake * 0.5 - abs(vUv.y - 0.5) + 0.02);
+    if (page == 0.0) q.x += (step(0.93, fract(sin(floor(q.y * 38.0) + floor(time * 9.0)) * 43758.5)) * 0.03) * exp(-age * 1.8);
+    vec2 cell = vec2(mod(page, 2.0), 1.0 - floor(page / 2.0));
+    vec2 at = (cell + clamp(q, 0.004, 0.996)) * 0.5;
+    vec3 ink = textureGrad(atlas, at, dFdx(p) * 0.5, dFdy(p) * 0.5).rgb;
+    if (page == 3.0) {
+      // Thirteen characters, typed one at a time, with a block cursor ahead of them.
+      float column = (q.x - 0.0625) / (0.875 / 13.0);
+      float typed = vState.z;
+      vec3 paper = textureGrad(atlas, (cell + vec2(q.x, 0.86)) * 0.5, dFdx(p) * 0.5, dFdy(p) * 0.5).rgb;
+      ink = column < floor(typed) ? ink : paper;
+      float here = step(floor(typed), column) * step(column, floor(typed) + 0.86) * step(abs(q.y - 0.475), 0.075);
+      float blink = typed >= 13.0 ? step(fract(time * 1.1), 0.55) : 1.0;
+      ink = mix(ink, vec3(1.0, 0.86, 0.6), here * blink * step(typed, 13.01) * step(column, 13.86));
     }
-    this.state.needsUpdate = true;
-  }
-}
+    if (page == 0.0) ink *= 0.86 + 0.14 * sin(vUv.y * 420.0);
+    ink += vec3(1.0, 0.9, 0.75) * (1.0 - wake) * slit * 0.8;
+    gl_FragColor = vec4(ink * slit * power * vState.w, 1.0);
+  }`,
+  });

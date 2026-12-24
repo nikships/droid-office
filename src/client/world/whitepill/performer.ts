@@ -1,15 +1,13 @@
 import * as THREE from 'three';
+import type { Dance, Move } from '../concert/performer/moves';
+import { ease } from '../concert/performer/pose';
 import { blinkAt } from './performer/face';
 import { buildMaterials } from './performer/materials';
-import { poseAt, type Dance } from './performer/moves';
-import { ease } from './performer/pose';
+import { poseAt } from './performer/moves';
 import { loadRig } from './performer/rig';
 import { envelope, sung, type Cue } from './score';
 
-export type Move = 'idle' | 'groove' | 'point' | 'spin' | 'jump' | 'float' | 'present' | 'reach' | 'sleep' | 'walk';
-
-/** Metres the group has to travel per beat of `walk` for the feet to stay put on the ground. */
-export const STRIDE = 0.75;
+export { STRIDE, type Move } from '../concert/performer/moves';
 
 export type Performance = {
   move: Move;
@@ -58,7 +56,7 @@ export async function buildPerformer(soft: boolean): Promise<Performer> {
     group,
     pill,
     update(cue, { move, was, blend = 1, energy = 0.6, sing = true, gaze, pill: holding = false }) {
-      const dance: Dance = { move, was, blend, energy, soft: soft || cue.soft, pill: holding };
+      const dance: Dance = { move, was, blend, energy, soft: soft || cue.soft, pinch: holding };
       const pose = poseAt(cue.time, dance);
       const ago = (links: number) => rig.carriage(poseAt(cue.time - TRAIL * links, dance));
       const push = cue.driving && !dance.soft ? energy : 0.25 * energy;

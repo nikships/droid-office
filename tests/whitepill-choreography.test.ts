@@ -9,11 +9,11 @@ registerHooks({
 });
 const { Slots } = await import('../src/client/world/sky/shaders.js');
 const { buildCrowd } = await import('../src/client/world/whitepill/crowd.js');
-const { seat } = await import('../src/client/world/whitepill/crowd/seating.js');
+const { seat } = await import('../src/client/world/concert/crowd/seating.js');
 const { makeKeepsakes } = await import('../src/client/world/whitepill/endings/keepsakes.js');
 const { grow } = await import('../src/client/world/whitepill/endings/tree.js');
 const { seeded } = await import('../src/client/world/whitepill/stage/kit.js');
-const { Lease } = await import('../src/client/world/whitepill/office/lease.js');
+const { Lease } = await import('../src/client/world/concert/office/lease.js');
 const { ACROSS, DOWN, FORMS, makeForms } = await import('../src/client/world/whitepill/paper/forms.js');
 const { poseAt } = await import('../src/client/world/whitepill/performer/moves.js');
 const { cueAt, timeOfBar } = await import('../src/client/world/whitepill/score.js');
@@ -40,7 +40,7 @@ test('the headliner always knows where its limbs point, keeps its feet above the
     for (const soft of [false, true]) {
       let last: Pose | null = null;
       for (let time = timeOfBar(39); time < timeOfBar(43); time += 1 / 60) {
-        const pose = poseAt(time, { move, blend: 1, energy: 1, soft, pill: false });
+        const pose = poseAt(time, { move, blend: 1, energy: 1, soft });
         const what = `${move}${soft ? ' (reduced motion)' : ''} at ${time.toFixed(2)}`;
         sound(pose, what);
         if (last) {
@@ -58,9 +58,9 @@ test('changing move starts from the old one, ends on the new one and never swaps
   for (const was of MOVES)
     for (const move of MOVES) {
       if (was === move) continue;
-      const at = (blend: number) => poseAt(time, { move, was, blend, energy: 1, soft: false, pill: false });
-      const from = poseAt(time, { move: was, blend: 1, energy: 1, soft: false, pill: false });
-      const to = poseAt(time, { move, blend: 1, energy: 1, soft: false, pill: false });
+      const at = (blend: number) => poseAt(time, { move, was, blend, energy: 1, soft: false });
+      const from = poseAt(time, { move: was, blend: 1, energy: 1, soft: false });
+      const to = poseAt(time, { move, blend: 1, energy: 1, soft: false });
       assert.ok(apart(at(0).root, from.root) < 1e-6 && apart(at(1).root, to.root) < 1e-6, `${was} to ${move}`);
       let last = at(0);
       for (let blend = 0.02; blend <= 1; blend += 0.02) {
@@ -73,7 +73,7 @@ test('changing move starts from the old one, ends on the new one and never swaps
 });
 
 test('holding a pill pinches the hand whatever the move', () => {
-  for (const move of MOVES) assert.equal(poseAt(90, { move, blend: 1, energy: 0.7, soft: false, pill: true }).right.pinch, 1);
+  for (const move of MOVES) assert.equal(poseAt(90, { move, blend: 1, energy: 0.7, soft: false, pinch: true }).right.pinch, 1);
 });
 
 test('the sheet of paper stays in one piece in every shape it folds into', () => {

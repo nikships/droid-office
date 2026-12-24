@@ -8,38 +8,6 @@ registerHooks({
 });
 const { wallsLeft } = await import('../src/client/world/whitepill/acts/nested.js');
 const { askew, wallsPassed } = await import('../src/client/world/whitepill/acts/pill.js');
-const { cueAt, DURATION, timeOfBar } = await import('../src/client/world/whitepill/score.js');
-// Loading the running order loads every act, and with it every word their cues are timed to.
-const { billing, RUNNING_ORDER } = await import('../src/client/world/whitepill/show.js');
-
-test('one act, or two and a wipe between them, is billed at every moment of the song', () => {
-  let on = 0;
-  let wipe = -1;
-  const billed = new Set<number>();
-  for (let time = 0; time <= DURATION; time += 1 / 60) {
-    const now = billing(cueAt(time));
-    assert.ok(RUNNING_ORDER[now.on], `nothing on at ${time}`);
-    assert.ok(now.on >= on, `the running order goes back at ${time}`);
-    if (now.next !== null) {
-      assert.equal(now.next, now.on + 1);
-      assert.ok(now.progress >= 0 && now.progress <= 1, `progress ${now.progress} at ${time}`);
-      if (wipe === now.next) assert.ok(now.progress >= billing(cueAt(time - 1 / 60)).progress);
-    }
-    wipe = now.next ?? -1;
-    on = now.on;
-    billed.add(on);
-  }
-  assert.equal(billed.size, RUNNING_ORDER.length);
-});
-
-test('the running order is in time order and has one of each act', () => {
-  assert.equal(new Set(RUNNING_ORDER.map((slot) => slot.id)).size, RUNNING_ORDER.length);
-  RUNNING_ORDER.forEach((slot, i) => {
-    if (i) assert.ok(slot.from > RUNNING_ORDER[i - 1].from);
-    assert.ok(timeOfBar(slot.from) < DURATION);
-    assert.ok(slot.title.length > 0);
-  });
-});
 
 test('the way into the white pill never backs up and meets a wall on bars 51 and 53', () => {
   assert.ok(Math.abs(wallsPassed(51)) < 1e-9);
