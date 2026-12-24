@@ -66,7 +66,7 @@ function measure(mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>) {
 
 /**
  * Windows, as many as you like, in one draw call. 'hero' is for the few you stand in front of
- * (about 14,000 triangles each), 'mid' for dozens (800), 'far' for thousands (160).
+ * (about 14,000 triangles each), 'mid' for dozens (800), 'far' for thousands (110).
  */
 export async function buildPanes(specs: readonly PaneSpec[], detail: Detail, options: { picture?: THREE.Texture; choices?: readonly { x: number; width: number }[] } = {}): Promise<Panes> {
   const books = await library();
@@ -100,10 +100,9 @@ export async function buildPanes(specs: readonly PaneSpec[], detail: Detail, opt
     const named = spec.named === undefined ? room : spec.named === null ? -2 : roomIndex(spec.named);
     extra.set([spec.named === null ? -2 : named < 0 ? -1 : named * perRoom + Math.floor(seed * 0.999 * perRoom), spec.glow ?? 1], i * 2);
   });
-  geometry.setAttribute('plan', new THREE.InstancedBufferAttribute(plan, 4));
-  geometry.setAttribute('state', state);
-  geometry.setAttribute('spill', spill);
-  geometry.setAttribute('extra', new THREE.InstancedBufferAttribute(extra, 2));
+  const own = { plan: new THREE.InstancedBufferAttribute(plan, 4), state, spill, extra: new THREE.InstancedBufferAttribute(extra, 2) };
+  for (const [name, attribute] of Object.entries(own)) geometry.setAttribute(name, attribute);
+  const plainest = detail === 'far' ? await paneGeometry('card') : null;
   const u = material.uniforms;
   return {
     mesh,
@@ -112,7 +111,8 @@ export async function buildPanes(specs: readonly PaneSpec[], detail: Detail, opt
       if (cards) return cards;
       const plain = paneMaterial(books, null, false, 'cards', false);
       plain.uniforms = u;
-      cards = new THREE.InstancedMesh(geometry, plain, specs.length);
+      if (plainest) for (const [name, attribute] of Object.entries(own)) plainest.setAttribute(name, attribute);
+      cards = new THREE.InstancedMesh(plainest ?? geometry, plain, specs.length);
       cards.instanceMatrix = mesh.instanceMatrix;
       cards.frustumCulled = false;
       measure(cards);
@@ -167,6 +167,7 @@ export async function buildPanes(specs: readonly PaneSpec[], detail: Detail, opt
     },
     dispose() {
       geometry.dispose();
+      plainest?.dispose();
       material.dispose();
       mesh.dispose();
       cards?.material.dispose();

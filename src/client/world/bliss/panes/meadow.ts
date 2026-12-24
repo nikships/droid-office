@@ -16,14 +16,17 @@ type Height = (x: number, z: number) => number;
 const CREW = 9;
 const TABLE = { x: 0.6, away: LAST.away + 2.4, apart: 0.92 } as const;
 const MIDDLE = 4;
-/** Four rows on the slope, the first two to both sides of the table, and two more that never stop to look: they are still coming over the brow. */
+/** Four rows on the slope, the first two to both sides of the table, and more that never stop to look: they are still coming over the brow when the pipes do. */
 const ROWS = [
   { many: 18, z: 33, gap: 6.5, wide: 30 },
   { many: 20, z: 26, gap: 7, wide: 36 },
   { many: 24, z: 16, gap: 0, wide: 38 },
   { many: 24, z: 9.5, gap: 0, wide: 42 },
-  { many: 22, z: -5, gap: 0, wide: 34 },
-  { many: 22, z: -8, gap: 0, wide: 34 },
+  { many: 16, z: -5, gap: 0, wide: 34 },
+  { many: 14, z: -8, gap: 0, wide: 32 },
+  { many: 12, z: -8, gap: 0, wide: 24 },
+  { many: 12, z: -8, gap: 0, wide: 20 },
+  { many: 10, z: -8, gap: 0, wide: 18 },
 ] as const;
 const LATE = 4;
 const BROW = ROWS.reduce((sum, { many }) => sum + many, 0);
@@ -183,9 +186,9 @@ export async function buildMeadow(foot: THREE.Vector3, heightAt: Height, droid: 
         arrives: late ? 0 : SHUT + 1.05 + 0.6 * dice + 0.08 * (3 - row),
         ...looks,
         dice,
-        drops: late ? timeOfBeat(108 + Math.floor(random() * 5)) : later ? timeOfBeat(106 + Math.floor(random() * 6)) : T.all + 0.05 * dice,
+        drops: late ? timeOfBeat(108 + (row - LATE) + Math.floor(random() * 4)) : later ? timeOfBeat(106 + Math.floor(random() * 6)) : T.all + 0.05 * dice,
         up: 7.5 + 5.5 * random(),
-        goes: late ? T.all - 0.25 + 0.35 * (row - LATE) + 0.5 * dice : T.all + 0.12 + 0.4 * dice,
+        goes: late ? T.all - 0.25 + 0.42 * (row - LATE) + 0.5 * dice : T.all + 0.12 + 0.4 * dice,
         pace: late ? 15 + 2 * random() : 13.6 - 0.5 * row + 1.8 * random(),
         end: late ? 'run' : n % 9 === 4 ? 'roll' : (['run', 'cheer', 'run', 'lie', 'cheer', 'run', 'open'] as const)[i % 7],
       });
@@ -304,7 +307,7 @@ export async function buildMeadow(foot: THREE.Vector3, heightAt: Height, droid: 
     lands: Infinity,
     landing: new THREE.Vector3(),
     /** `freed` is when each of the windows round about closed. */
-    update(cue: Cue, owner: Pick<Owner, 'at' | 'eye' | 'trail'>, freed: readonly number[]) {
+    update(cue: Cue, owner: Pick<Owner, 'at' | 'eye' | 'trail' | 'friends'>, freed: readonly number[]) {
       const { time } = cue;
       group.visible = time > SHUT || freed.some((moment) => time > moment);
       if (!group.visible) return;
@@ -347,8 +350,17 @@ export async function buildMeadow(foot: THREE.Vector3, heightAt: Height, droid: 
         const [dx, dz] = [now.x - owner.at.x, now.z - owner.at.z];
         const d = Math.hypot(dx, dz) || 1e-3;
         const clear = Math.sqrt(d * d + 2.2) / d;
-        const x = owner.at.x + dx * clear;
-        const z = owner.at.z + dz * clear;
+        let x = owner.at.x + dx * clear;
+        let z = owner.at.z + dz * clear;
+        // And round the friends, who have to give up their places for nobody.
+        for (const { at: friend } of owner.friends) {
+          const [fx, fz] = [x - friend.x, z - friend.z];
+          const off = Math.hypot(fx, fz) || 1e-3;
+          if (off > 4) continue;
+          const aside = Math.sqrt(off * off + 1.3 * (1 - off / 4)) / off;
+          x = friend.x + fx * aside;
+          z = friend.z + fz * aside;
+        }
         const toward = Math.atan2(owner.eye.x - x, owner.eye.z - z);
         const heading = now.heading ?? (kind === 'crew' ? 0 : toward);
         const ground = heightAt(x, z);
