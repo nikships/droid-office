@@ -34,12 +34,12 @@ export function capAt(x: number, z: number): number {
 }
 
 export const MONITOR = { x: -3, z: -4.4, scale: 2 } as const;
-/** The flat top of the monitor, where two can sit and a rocket can not. */
-export const ROOF = { y: 5.55 * MONITOR.scale, x: MONITOR.x, z: MONITOR.z - 1.3 * MONITOR.scale, half: [2.75 * MONITOR.scale, 1.75 * MONITOR.scale] } as const;
+/** The flat top of the monitor, where two can sit and look at the sky. */
+export const ROOF = { y: 5.55 * MONITOR.scale, x: MONITOR.x, z: MONITOR.z - 1.3 * MONITOR.scale, half: [3 * MONITOR.scale, 1.75 * MONITOR.scale] } as const;
 export const MUG = { x: -19, z: -4, scale: 3.4 } as const;
 export const LAMP = { x: 20, z: -7, scale: 2.6 } as const;
 export const NOTES = { x: 9.6, z: -7.2, scale: 3.4, yaw: -0.32 } as const;
-export const RUBBER = { x: -15.2, z: 4.4, scale: 3.4, yaw: 0.35 } as const;
+export const RUBBER = { x: -22.3, z: 3.2, scale: 3.4, yaw: 1.25 } as const;
 /** Where the mouse sleeps. */
 export const PEN = { x: 14.6, z: 2.4 } as const;
 /** A waste-paper basket on the floor, off the left end of the desk. */
