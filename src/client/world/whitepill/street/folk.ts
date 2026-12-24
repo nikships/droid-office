@@ -14,7 +14,7 @@ import { BUBBLE, WAVE, type Street } from './shape';
 
 const FOLK = 280;
 /** Metres from the eye at which each plainer droid will do. */
-const FAR = [6, 17, 42];
+const FAR = [4.5, 13, 34];
 const f = (x: number) => x.toFixed(5);
 const joint = ({ x, y, z }: THREE.Vector3) => `vec3(side * ${f(Math.abs(x))}, ${f(y)}, ${f(z)})`;
 
@@ -129,7 +129,7 @@ export function buildFolk(quarry: Quarry, colors: readonly string[]) {
     const mesh = new THREE.Mesh(geometry, material);
     mesh.customDepthMaterial = depth;
     mesh.frustumCulled = false;
-    mesh.castShadow = level < 3;
+    mesh.castShadow = level < 2;
     mesh.receiveShadow = level < 2;
     group.add(mesh);
     return { geometry, lists, count: 0 };
@@ -224,8 +224,9 @@ export function buildFolk(quarry: Quarry, colors: readonly string[]) {
         if (at.y < 4) spot.set(at.x + dx * room, 0, at.z + dz * room);
 
         const [ex, ez] = [spot.x - eye.x, spot.z - eye.z];
-        if (ex * ahead.x + ez * ahead.z < -5) continue;
         const reach = Math.hypot(ex, ez, eye.y);
+        // Well past the edge of the widest window.
+        if (ex * ahead.x + ez * ahead.z < (reach < 9 ? -5 : 0.3 * reach)) continue;
         let y = lift ? lift(spot.x, spot.z) : 0;
         let tumble = 0;
         if (blast) {

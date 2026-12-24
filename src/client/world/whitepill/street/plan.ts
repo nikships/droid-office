@@ -189,8 +189,15 @@ const STALL_GAP = 15;
 /** How far the lamps and the middle of a stall stand from the middle of the street. */
 const VERGE = { lamp: ROAD + 0.35, stall: ROAD + 2.7 };
 
+type Fittings = { lamps: Lamp[]; stalls: Fitting[] };
+let laid: { key: string; fittings: Fittings } | null = null;
 /** The lamps, in pairs across the street, and the stalls behind them, wherever nothing else stands. */
-export function furnish(all: readonly Site[]): { lamps: Lamp[]; stalls: Fitting[] } {
+export function furnish(all: readonly Site[]): Fittings {
+  const key = all.map(({ name, x, z, yaw, since }) => `${name},${x},${z},${yaw},${since}`).join();
+  if (laid?.key !== key) laid = { key, fittings: fit(all) };
+  return laid.fittings;
+}
+function fit(all: readonly Site[]): Fittings {
   const points = road(all, Infinity);
   const stretches = points.slice(1).map((to, i) => ({ from: points[i], to, since: to.since }));
   const discs = all.flatMap((site) => covered(site.name, site).map((disc) => ({ ...disc, since: site.since })));

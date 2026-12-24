@@ -55,8 +55,8 @@ export const TALLY = (() => {
 
 export type Kick = { time: number; from: THREE.Vector3; way: THREE.Vector3; mine: boolean };
 
-/** Everything in the street the owner has a say in, worked out afresh from the clock and what they have done. */
-export function read(owner: Owner, time: number) {
+/** Everything in the street the owner has a say in, worked out from nothing but the clock and what they have done. */
+function work(owner: Owner, time: number) {
   const all = sites(owner, time);
   // The answer sweeps the street clean on its way through.
   for (const site of all) if (site.name !== 'clock') site.folds = min(site.folds, AT.absolutely + 0.5);
@@ -101,7 +101,15 @@ export function read(owner: Owner, time: number) {
 
   return { all, fittings: furnish(all), find, tape, tapeAt: burst?.at, plinth, hopped: Boolean(hop) || keeps, zero, sunk, cup, kick, topple, office, stage, string, dropped: deeds.last('let go') };
 }
-export type Street = ReturnType<typeof read>;
+export type Street = ReturnType<typeof work>;
+
+let known: { owner: Owner; time: number; count: number; last: Deed | undefined; street: Street } | null = null;
+/** The street for this instant. A frame asks for it many times over, and it only changes with the clock or a deed. */
+export function read(owner: Owner, time: number): Street {
+  const { log } = owner.deeds;
+  if (known?.owner !== owner || known.time !== time || known.count !== log.length || known.last !== log.at(-1)) known = { owner, time, count: log.length, last: log.at(-1), street: work(owner, time) };
+  return known.street;
+}
 
 /** How far up each tread of the stair is. The hours that leave take their own height with them. */
 export function treads(time: number): number[] {

@@ -17,7 +17,7 @@ import { buildDressing } from '../street/dressing';
 import { buildFolk } from '../street/folk';
 import { lightAt } from '../street/light';
 import { buildParadise } from '../street/paradise';
-import { clearings, FENCE, goalFor, local, paved, ROAD, road, Rubble, stop as stopFor, STOPS, survey, turned, world, type Frame } from '../street/plan';
+import { clearings, FENCE, goalFor, LEVEL, local, paved, ROAD, road, Rubble, stop as stopFor, STOPS, survey, turned, world, type Frame } from '../street/plan';
 import { BALL, boot, CLOCK_Z, DIGIT, flight, goalFolds, KEEP, LANDINGS, lift, nearest, read, ride, rubble, STAIR, touch, treads, wave, type Street } from '../street/shape';
 import { buildStart } from '../street/race';
 import { buildStair } from '../street/stair';
@@ -41,12 +41,15 @@ export const verse1: MakeAct = async (kit) => {
   scene.add(folk.group, turn.group, dressing.group);
   const TALL = { race: 18, years: 11, dominoes: 8, paradise: 13, cup: 15 };
   /** Puts a monument on its site, sunk as far as it has folded, and says whether it is there at all. */
-  const seat = (name: keyof typeof TALL, group: THREE.Object3D, street: Street, time: number, folds = street.find(name)?.folds ?? Infinity, at?: (site: Frame) => Frame) => {
+  const seat = (name: keyof typeof TALL, group: THREE.Object3D, street: Street, { eye, ahead }: Owner, time: number, folds = street.find(name)?.folds ?? Infinity, at?: (site: Frame) => Frame) => {
     const site = street.find(name);
     const down = time > folds ? ease(time, folds, 0.5) : name === 'race' && site ? 1 - ease(time, site.since, 0.7) : 0;
     group.visible = Boolean(site) && down < 1;
     if (!site || !group.visible) return false;
     const { x, z, yaw } = at ? at(site) : site;
+    // Far behind their back nobody sees it, and none of them culls itself.
+    group.visible = (x - eye.x) * ahead.x + (z - eye.z) * ahead.z > -32;
+    if (!group.visible) return false;
     group.position.set(x, -TALL[name] * down, z);
     group.rotation.y = yaw;
     return true;
@@ -121,7 +124,8 @@ export const verse1: MakeAct = async (kit) => {
       venue.drift = clock && crowded > 0 ? turned(clock.yaw, crush.set(0, 0, 2.8 * crowded)) : ashore > 0 ? crush.set(0, 0, -Math.min(5, 2 + ashore)) : undefined;
       // The wave throws them once. It does not also carry them up on its crest.
       const thrown = cue.time - (owner.deeds.last('blast')?.time ?? -Infinity) < 1.2;
-      land.ground = (x, z) => kit.colony.height(x, z) + (heave && !thrown ? heaveAt(heave, x, z) : 0);
+      // The valley floor is flat, and friends and crowds ask for it thousands of times a second.
+      land.ground = (x, z) => (Math.abs(x) < LEVEL ? 0 : kit.colony.height(x, z)) + (heave && !thrown ? heaveAt(heave, x, z) : 0);
       venue.footing = paved(road(street.all, cue.time), owner.at.x, owner.at.z) ? 'floor' : 'grass';
       return venue;
     },
@@ -130,9 +134,9 @@ export const verse1: MakeAct = async (kit) => {
       const street = read(owner, time);
       if (street.cup && street.kick && time > street.kick.time && time < ON.eighty - 0.8) return flight(street.cup, street.kick, time, out);
       const stop = street.all.at(-1) ?? { ...STOPS[0].usual, name: STOPS[0].name };
-      const height = { race: 5, zero: 7, years: 4, paradise: 4, cup: 5, dominoes: 3, clock: 14 }[stop.name];
+      const height = { race: 5, zero: 7, years: 5, paradise: 4, cup: 5, dominoes: 3, clock: 14 }[stop.name];
       if (time > AT.tonight && street.stage) return out.set(street.stage.x, 8, street.stage.z);
-      return world(stop, out.set(0, height, stop.name === 'clock' ? CLOCK_Z : stop.name === 'dominoes' ? -40 : 0).setX(stop.name === 'zero' ? DIGIT.x : 0));
+      return world(stop, out.set(0, height, stop.name === 'clock' ? CLOCK_Z : stop.name === 'dominoes' ? -40 : stop.name === 'years' ? -7 : 0).setX(stop.name === 'zero' ? DIGIT.x : 0));
     },
     wide(cue, owner) {
       const last = read(owner, cue.time).all.at(-1);
@@ -218,17 +222,17 @@ export const verse1: MakeAct = async (kit) => {
       const bounced = owner.deeds.last('awning');
       dressing.show(time, street.all, Math.max(Math.min(0.8, Math.max(0, (0.72 - light.day) * 2.5)), doom, night), bounced ? { at: bounced.at, since: time - bounced.time } : null);
       folk.show(cue, owner, street, heave && ((x, z) => heaveAt(heave, x, z)));
-      if (seat('race', start.group, street, time)) start.show(cue, owner, street);
+      if (seat('race', start.group, street, owner, time)) start.show(cue, owner, street);
       digit.show(cue, street);
-      if (seat('years', stair.group, street, time)) stair.show(cue, owner, street);
-      if (seat('dominoes', tallies.group, street, time)) tallies.show(cue, street);
-      if (seat('paradise', paradise.group, street, time)) {
+      if (seat('years', stair.group, street, owner, time)) stair.show(cue, owner, street);
+      if (seat('dominoes', tallies.group, street, owner, time)) tallies.show(cue, street);
+      if (seat('paradise', paradise.group, street, owner, time)) {
         const site = street.find('paradise')!;
         paradise.show(cue, owner, site, site.since);
       }
-      seat('cup', cup.near, street, time);
+      seat('cup', cup.near, street, owner, time);
       const goal = street.cup && goalFolds(street.cup);
-      cup.loose.visible = seat('cup', cup.far, street, time, goal, goalFor);
+      cup.loose.visible = seat('cup', cup.far, street, owner, time, goal, goalFor);
       cup.loose.position.y = cup.far.position.y;
       cup.flags.visible = false;
       if (street.cup && time < AT.absolutely + 1) cup.show(cue, owner, street);
