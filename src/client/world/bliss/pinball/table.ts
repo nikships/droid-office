@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { painted, seeded } from '../../whitepill/stage/kit';
 import { bevelled } from '../saver/meters';
-import { instanced, material, solid, type Atmosphere } from '../saver/gloss';
+import { holed, instanced, material, solid, type Atmosphere } from '../saver/gloss';
 import { at, forge, lathe, sweep, TICK } from './forge';
 import { scoreboard } from './board';
 import { gates, rails } from './gates';
@@ -320,8 +320,19 @@ vec3 lawn(vec2 p) {
   return lit + texture2D(tGlow, at).rgb * awake(p) * (0.5 + 0.8 * chase + 3.2 * near + 1.6 * won(p) + 0.35 * uKick);
 }`;
 
+  // Cut to shape, with a hole where the library has a floor of its own.
+  const outline = new THREE.Shape();
+  const { corner } = FIELD;
+  for (const [i, [x, z]] of [
+    [FIELD.x - corner, FIELD.from + corner],
+    [corner - FIELD.x, FIELD.from + corner],
+    [corner - FIELD.x, FIELD.until - corner],
+    [FIELD.x - corner, FIELD.until - corner],
+  ].entries())
+    outline.absarc(x, -z, corner, (i * Math.PI) / 2, ((i + 1) * Math.PI) / 2, false);
+  outline.holes.push(new THREE.Path().absarc(0, 0, 10, 0, Math.PI * 2, true));
   const field = solid(
-    new THREE.PlaneGeometry(WIDE, LONG).rotateX(-Math.PI / 2).translate(0, 0, (FIELD.from + FIELD.until) / 2),
+    new THREE.ShapeGeometry(outline, 32).rotateX(-Math.PI / 2),
     material(
       air,
       uniforms,
@@ -329,9 +340,6 @@ vec3 lawn(vec2 p) {
       /* glsl */ `varying vec3 vP; uniform float uGirth;
 ${PARK}${FLOOR}
 void main() {
-  vec2 q = abs(vP.xz - vec2(0.0, ${((FIELD.from + FIELD.until) / 2).toFixed(1)})) - vec2(${(FIELD.x - FIELD.corner).toFixed(1)}, ${(LONG / 2 - FIELD.corner).toFixed(1)});
-  // The library has a floor of its own.
-  if (length(vP.xz) < 10.0 || length(max(q, 0.0)) > ${FIELD.corner.toFixed(1)}) discard;
   vec3 toEye = cameraPosition - vP;
   vec3 v = normalize(toEye);
   vec3 c = lawn(vP.xz);
@@ -356,8 +364,10 @@ void main() {
   group.add(field);
 
   const towers = forge();
+  // The first is the library, and the only one with a door in it.
+  const home = forge();
   TOWERS.forEach(({ x, z, r, h }, id) => {
-    const part = (n: number, profile: readonly (readonly [number, number])[]) => towers.add(lathe(profile, 72), at(x, 0, z), new THREE.Color().setRGB(id, n, h));
+    const part = (n: number, profile: readonly (readonly [number, number])[]) => (id ? towers : home).add(lathe(profile, 72), at(x, 0, z), new THREE.Color().setRGB(id, n, h));
     part(0, [
       [r, 0],
       [r * 1.1, 0.5],
@@ -385,13 +395,11 @@ void main() {
     ];
     part(2, id ? [...lid, [r * 0.5, h + 1.15], [0, h + 1.25]] : [...lid, [r * 0.6, h + 0.95], [3.3, h + 1], [3, h + 0.9], [3, h - 1.5]]);
   });
-  const drums = solid(
-    towers.done(),
-    material(
-      air,
-      uniforms,
-      PLACED,
-      /* glsl */ `varying vec3 vN, vP; varying vec4 vPaint;
+  const drums = material(
+    air,
+    uniforms,
+    PLACED,
+    /* glsl */ `varying vec3 vN, vP; varying vec4 vPaint;
 ${PARK}${TICK}
 uniform float uOpen;
 void main() {
@@ -403,7 +411,9 @@ void main() {
   n = dot(n, v) < 0.0 ? -n : n;
   vec2 q = vP.xz - tower.xy;
   float on = awake(tower.xy + normalize(tower.xy + 1e-3) * tower.z);
-  if (id == 0 && q.y > 0.0 && abs(q.x) < ${DOOR.half.toFixed(2)} * uOpen && vP.y < ${DOOR.high.toFixed(2)}) discard;
+#ifdef HOLED
+  if (q.y > 0.0 && abs(q.x) < ${DOOR.half.toFixed(2)} * uOpen && vP.y < ${DOOR.high.toFixed(2)}) discard;
+#endif
   vec3 c;
   if (vPaint.y > 2.5) {
     c = neon(id) * (0.12 + on * (0.95 + 1.2 * ring)) + vec3(0.25) * on * pow(max(dot(n, v), 0.0), 3.0);
@@ -436,10 +446,9 @@ void main() {
   }
   gl_FragColor = vec4(distant(c, toEye), 1.0);
 }`,
-      { side: THREE.DoubleSide },
-    ),
+    { side: THREE.DoubleSide },
   );
-  group.add(drums);
+  group.add(solid(towers.done(), drums), solid(home.done(), holed(drums)));
 
   group.add(
     solid(
