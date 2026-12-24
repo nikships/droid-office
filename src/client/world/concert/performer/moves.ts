@@ -1,6 +1,6 @@
 import { blendTree, ease, mirror, mirrorArm, mix, reacher, sink, strike, swing, track, wrap, type ArmPose, type Pose, type V3 } from './pose';
 
-export type Move = 'idle' | 'groove' | 'point' | 'spin' | 'jump' | 'float' | 'present' | 'reach' | 'sleep' | 'walk';
+export type Move = 'idle' | 'groove' | 'point' | 'spin' | 'jump' | 'float' | 'present' | 'reach' | 'sleep' | 'walk' | 'kneel';
 /** Metres a body with legs this long travels per beat of `walk` for its feet to stay put on the ground. */
 export const STRIDE = 0.75;
 
@@ -397,7 +397,27 @@ function walk({ beat, energy }: Beat): Pose {
   return p;
 }
 
-export const MOVES: Record<Move, (at: Beat) => Pose> = { idle, groove, point, spin, jump, float, present, reach, sleep, walk };
+/** Down on its right knee and folded over whoever is small and in front of it, with its left hand on the ground and an open right one held out, palm up. */
+function kneel({ time, beat, energy }: Beat): Pose {
+  const p = still();
+  const breath = Math.sin(time * 1.1);
+  const nod = sink(beat) * energy;
+  p.hips = [0.01, -0.45, -0.02];
+  p.pelvis = [0.75, 0.05, 0.02];
+  p.spine = [0.35 + 0.01 * breath, 0.04, 0];
+  p.chest = [0.3 - 0.02 * breath + 0.02 * nod, 0.05, -0.03];
+  p.neck = [-0.15, -0.04, 0];
+  p.head = [-0.12 + 0.05 * nod, -0.05, 0.08 + 0.02 * breath];
+  p.legL = { ball: [0.27, 0, 0.18], yaw: 0.6, heel: 0, knee: 0 };
+  p.legR = { ball: [-0.12, 0, -0.52], yaw: -0.06, heel: 1.25, knee: 0 };
+  // The chest looks at the floor, so forwards is up its own axes and down is out in front of it.
+  p.right = { upper: [-0.36, 0.47, 0.79], fore: [0.03, 0.81, 0.6 - 0.012 * breath], fingers: [0.1, 0.97, 0.25], thumb: [-1, 0.05, -0.1], curl: 0.14, point: 0.3, pinch: 0 };
+  p.left = { upper: [0.4, 0.14, 0.92], fore: [0.02, -0.05, 1], fingers: [-0.3, 0.88, 0.35], thumb: [-0.8, -0.3, 0.1], curl: 0.2, point: 0, pinch: 0 };
+  p.wide = 0.3;
+  return p;
+}
+
+export const MOVES: Record<Move, (at: Beat) => Pose> = { idle, groove, point, spin, jump, float, present, reach, sleep, walk, kneel };
 
 export type Dance<M extends string = Move> = { move: M; was?: M; blend: number; energy: number; soft: boolean; pinch?: boolean };
 

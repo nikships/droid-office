@@ -107,6 +107,17 @@ test('a ride carries the body, and letting go keeps its speed', () => {
   assert.ok(body.velocity.z < -8, `lost its speed: ${body.velocity.z}`);
 });
 
+test('a ride hears what the owner asks for while it carries them, and goes where it wants all the same', () => {
+  const body = new Body();
+  body.place(new THREE.Vector3());
+  for (let i = 1; i <= 60; i++) {
+    body.hold(new THREE.Vector3(0, 0, -i * 0.5));
+    body.step(DT, { ...go(), right: 1, jump: true }, FLOOR);
+  }
+  assert.deepEqual(body.wish, { ahead: go().ahead, right: 1, jump: true });
+  assert.ok(Math.abs(body.pos.x) < 1e-6 && Math.abs(body.pos.y) < 1e-6);
+});
+
 test('reduced motion throws less hard and never shakes', () => {
   const thrown = (soft: boolean) => {
     const body = new Body(soft);

@@ -32,8 +32,8 @@ export type Assembly = {
   glowColor?: THREE.ColorRepresentation;
   /** Needs a `lawn` ground: light off sunlit grass from below and a rim of open sky, 0 to 1. For daylight only; 0 unless given. */
   daylight?: number;
-  /** Nobody comes within `radius` metres of the line from the camera to `to`. `wide` is the radius at the far end, the same unless given. */
-  lane?: { to: THREE.Vector3; radius: number; wide?: number };
+  /** Nobody comes within `radius` metres of the line from the camera to `to`. `wide` is the radius at the far end, the same unless given. `level` for a crowd on its feet, which steps aside instead of down; a `lawn` always does. */
+  lane?: { to: THREE.Vector3; radius: number; wide?: number; level?: boolean };
   /** 'float' only: a tube this many metres long down z instead of a ball, repeating for as far as the camera flies. */
   tube?: number;
   /** With `tube`: how many of them drift close in along the flight, hugging, waving, tumbling, upside down in chairs. 120 unless given. */
@@ -222,6 +222,7 @@ export function gather({ workers, strangers, glow, kicks, ground, lamp: held, bu
     /** Where the lane ends, and its radius at the camera. */
     uLane: { value: new THREE.Vector4() },
     uLaneWide: { value: 0 },
+    uLaneLevel: { value: ground.lawn ? 1 : 0 },
     uTube: { value: 0 },
     uHeads: { value: HEADCOUNT },
     uEscort: { value: 0 },
@@ -466,7 +467,8 @@ void main() {
     const escort = uniforms.uEscort.value;
     const lane = uniforms.uLane.value;
     line.set(lane.x, lane.y, lane.z).sub(eye);
-    if (ground.lawn) line.y = 0;
+    const level = uniforms.uLaneLevel.value > 0;
+    if (level) line.y = 0;
     const reach = Math.max(line.length(), 0.001);
     line.divideScalar(reach);
     const dice = faces.image.data as Float32Array;
@@ -501,7 +503,7 @@ void main() {
       }
       if (lane.w > 0) {
         off.subVectors(ball.center, eye);
-        if (ground.lawn) off.y = 0;
+        if (level) off.y = 0;
         const along = off.dot(line);
         const wide = uniforms.uLaneWide.value;
         if (along > -20 && along < reach * 1.2) {
@@ -607,6 +609,7 @@ void main() {
       if (lane) uniforms.uLane.value.set(lane.to.x, lane.to.y, lane.to.z, lane.radius);
       else if (friends) uniforms.uLane.value.set(uniforms.uCenter.value.x, uniforms.uCenter.value.y, uniforms.uCenter.value.z - 1000, ESCORT_ROOM);
       else uniforms.uLane.value.set(0, 0, 0, 0);
+      uniforms.uLaneLevel.value = ground.lawn || lane?.level ? 1 : 0;
       uniforms.uLaneWide.value = lane?.wide ?? uniforms.uLane.value.w;
       uniforms.uHeads.value = seats.count;
       uniforms.uEscort.value = friends;

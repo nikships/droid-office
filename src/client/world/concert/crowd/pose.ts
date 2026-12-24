@@ -17,7 +17,7 @@ uniform float uBeat, uTime, uGroove, uHype, uWave, uLights, uPresent, uFloat, uS
 uniform vec3 uCenter, uEye;
 uniform vec2 uSurge;
 uniform vec4 uLane;
-uniform float uLaneWide, uTube, uHeads, uEscort;
+uniform float uLaneWide, uLaneLevel, uTube, uHeads, uEscort;
 #ifdef LAWN
 uniform float uLie, uBare, uRun, uHeading;
 uniform vec2 uStroll;
@@ -52,10 +52,8 @@ vec4 mood(float dice, float round) {
 vec3 giveWay(vec3 p) {
   vec3 line = uLane.xyz - uEye;
   vec3 off = p - uEye;
-#ifdef LAWN
   // On the ground they step aside. Measured level, or a line that climbs would push them along it and into the hill.
-  line.y = off.y = 0.0;
-#endif
+  if (uLaneLevel > 0.5) line.y = off.y = 0.0;
   float reach = max(length(line), 0.001);
   line /= reach;
   float along = dot(off, line);
