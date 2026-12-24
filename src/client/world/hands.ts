@@ -5,10 +5,11 @@ import { OpenBook } from './book';
 import { HeldCard } from './card';
 import { REACH_TIME, emoteEnvelope, reachCurve } from './character';
 import { handMaterial, knitUV } from './character/hand-material';
+import { sleeve } from './character/sleeve';
 import { Muzzle, SPIN_AT, disposeGun, magnum, setCylinder } from './gun';
 import { gunLight, gunMaterial } from './gun-finish';
 import type { GunPose } from './gun-motion';
-import { ELBOW_AT, HandGrips, type HandsOn } from './hand-grips';
+import { ELBOW_AT, FOREARM, HandGrips, type HandsOn, UPPER_ARM } from './hand-grips';
 import { type HandContext, type HandCue, type HandFidgetId, HandLife } from './hand-life';
 import { Glove, gunHand, type HandShape, newShape, SHAPES, WAND_GRIP_AT, WAND_GRIP_AXIS } from './glove';
 import { mesh, toonUnique } from './toon';
@@ -58,10 +59,23 @@ const turnQ = new THREE.Quaternion();
 const sideAxis = new THREE.Vector3();
 const upAxis = new THREE.Vector3(0, 1, 0);
 const camX = new THREE.Vector3(1, 0, 0);
+const elbowAt = new THREE.Vector3();
+const { lerp } = THREE.MathUtils;
 const SUN = new THREE.Vector3(-0.6, 1.4, 0.9);
 const shone = new THREE.Vector3();
 const turned = new THREE.Vector3();
-type Arm = { group: THREE.Group; forearm: THREE.Group; liner: THREE.Group; base: THREE.Vector3; baseRot: THREE.Euler; side: 1 | -1; glove: Glove };
+type Arm = {
+  group: THREE.Group;
+  forearm: THREE.Group /** The office's own sleeve, straight to behind the camera, and a show's, with an elbow in it. */;
+  cloth: THREE.Mesh;
+  lower: THREE.Mesh;
+  upper: THREE.Mesh;
+  liner: THREE.Group;
+  base: THREE.Vector3;
+  baseRot: THREE.Euler;
+  side: 1 | -1;
+  glove: Glove;
+};
 export class Hands {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(55, 1, 0.01, 5);
@@ -236,8 +250,13 @@ export class Hands {
     const forearm = new THREE.Group();
     forearm.position.copy(WRIST_AT);
     group.add(forearm);
-    const sleeve = new THREE.CapsuleGeometry(0.058, 0.42, 6, 14).rotateX(Math.PI / 2);
-    forearm.add(mesh(knitUV(sleeve, 0.364, 0.602), this.sleeve, 0, 0, 0.34 - WRIST_AT.z));
+    const cloth = mesh(sleeve({ from: 0.025, long: 0.5, wide: [0.053, 0.056], side }), this.sleeve);
+    const lower = mesh(sleeve({ from: 0.025, long: FOREARM - 0.025, wide: [0.0465, 0.035], side }), this.sleeve);
+    const upper = mesh(sleeve({ from: 0, long: UPPER_ARM, wide: [0.036, 0.046], side, hem: false }), this.sleeve);
+    lower.visible = upper.visible = false;
+    for (const part of [cloth, lower, upper]) part.name = 'sleeve';
+    forearm.add(cloth, lower);
+    this.scene.add(upper);
     forearm.add(mesh(new THREE.CylinderGeometry(0.044, 0.04, 0.025, 28).rotateX(Math.PI / 2), this.cuffMat, 0, 0, 0.07 - WRIST_AT.z));
     const liner = new THREE.Group();
     const fabric = knitUV(new THREE.SphereGeometry(0.029, 24, 12), 0.182, 0.091);
@@ -251,7 +270,7 @@ export class Hands {
     group.add(glove.group);
     const base = new THREE.Vector3(side * 0.25, -0.185, -0.44);
     const baseRot = new THREE.Euler(0.2, side * 0.22, side * -0.25);
-    return group.position.copy(base), group.rotation.copy(baseRot), this.scene.add(group), { group, forearm, liner, base, baseRot, side, glove };
+    return group.position.copy(base), group.rotation.copy(baseRot), this.scene.add(group), { group, forearm, cloth, lower, upper, liner, base, baseRot, side, glove };
   }
   get fidgeting(): HandFidgetId | null {
     return this.life.fidgeting;
@@ -342,8 +361,8 @@ export class Hands {
     void (this.right.glove.shape(this.life.shape(1, rightHolds)), this.left.glove.shape(this.life.shape(-1, leftHolds)), this.right.glove.update(dt), this.left.glove.update(dt));
     if (!this.wand) this.turnWrist(this.right, this.life.right.offset);
     this.turnWrist(this.left, this.life.left.offset);
-    this.dropElbow(this.right, Math.max(this.life.right.offset.elbow, rightElbow), rightElbow > 0 ? this.grips.right.joint : undefined);
-    this.dropElbow(this.left, Math.max(this.life.left.offset.elbow, leftElbow), leftElbow > 0 ? this.grips.left.joint : undefined);
+    this.dropElbow(this.right, this.life.right.offset.elbow, rightElbow);
+    this.dropElbow(this.left, this.life.left.offset.elbow, leftElbow);
     if (this.gun) this.gunStep(dt, r, l);
     if (this.wand) this.wandStep(dt, r, l);
     if (this.emoting) this.emoteStep(dt, l);
@@ -399,17 +418,34 @@ export class Hands {
     arm.liner.visible = amount > 0;
     this.dropElbow(arm, Math.max(amount, (arm.side === 1 ? this.life.right : this.life.left).offset.elbow));
   }
-  private dropElbow({ group, forearm, side }: Arm, amount: number, joint?: THREE.Vector3) {
-    if (amount <= 0) {
-      forearm.quaternion.identity();
-      return;
-    }
+  // In a show, `bent` is how much of the arm has a real elbow, and the rest of it a shoulder.
+  private dropElbow(arm: Arm, amount: number, bent = 0) {
+    const { group, forearm, side, cloth, lower, upper } = arm;
+    cloth.visible = !this.grips.active;
+    lower.visible = upper.visible = this.grips.active;
+    forearm.quaternion.identity();
+    if (amount <= 0 && !this.grips.active) return;
     const wrist = wristTurned.copy(WRIST_AT).applyQuaternion(group.quaternion).add(group.position);
-    if (joint) aimDir.copy(joint);
-    else aimDir.set(side * ELBOW_AT.x, ELBOW_AT.y, ELBOW_AT.z);
-    const dir = aimDir.sub(wrist).normalize();
-    dir.applyQuaternion(handTurn.copy(group.quaternion).invert());
-    forearm.quaternion.identity().slerp(turnQ.setFromUnitVectors(along.set(0, 0, 1), dir), amount);
+    const turnTo = (elbow: THREE.Vector3, share: number) => {
+      const dir = aimDir.copy(elbow).sub(wrist).normalize();
+      dir.applyQuaternion(handTurn.copy(group.quaternion).invert());
+      forearm.quaternion.slerp(turnQ.setFromUnitVectors(along.set(0, 0, 1), dir), share);
+    };
+    if (amount > 0) turnTo(aimDir.set(side * ELBOW_AT.x, ELBOW_AT.y, ELBOW_AT.z), amount);
+    if (!this.grips.active) return;
+    const shoulder = this.grips.elbow(side, wrist, elbowAt);
+    lower.scale.z = lerp(1, Math.max(1, elbowAt.distanceTo(wrist) / FOREARM), bent);
+    turnTo(elbowAt, bent);
+    // The upper arm goes from wherever the forearm really ends.
+    along
+      .set(0, 0, FOREARM * lower.scale.z)
+      .applyQuaternion(forearm.quaternion)
+      .applyQuaternion(group.quaternion)
+      .add(wrist);
+    upper.position.copy(along);
+    upper.scale.z = shoulder.distanceTo(along) / UPPER_ARM;
+    away.copy(shoulder).sub(along).normalize();
+    upper.quaternion.setFromUnitVectors(along.set(0, 0, 1), away);
   }
   private gunStep(dt: number, r: THREE.Group, l: THREE.Group) {
     const g = this.gun!;

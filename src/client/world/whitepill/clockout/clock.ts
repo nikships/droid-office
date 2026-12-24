@@ -6,6 +6,7 @@ import { after, ease, exp, max, PI, ring, sin } from '../monuments/motion';
 import { timeOfBar, type Cue } from '../score';
 import { clamp01, mix, pop, thud } from '../stage/kit';
 import { AT, drift } from './times';
+import { buildWorks } from './works';
 
 export const HOME = new THREE.Vector3(0, 0, -10);
 const FLIP = { at: AT.right - 0.05, length: 0.75 };
@@ -90,6 +91,12 @@ export function buildClock({ quarry, model, prints }: Assets) {
   const part = (name: string) => clock.getObjectByName(name)!;
   clock.position.copy(HOME);
   body.add(clock);
+  let shell: THREE.Mesh | null = null;
+  clock.traverse((node) => {
+    if (node instanceof THREE.Mesh && node.material === skins.Case) shell = node;
+  });
+  const works = buildWorks(quarry, shell!);
+  clock.add(works.group);
   const falling = FALLS.map((fall) => {
     const node = part(fall.name);
     const puff = dust(quarry, 2.6, 2, 30, 9);
@@ -132,6 +139,7 @@ export function buildClock({ quarry, model, prints }: Assets) {
       const hour = hourAt(time);
       part('Hour').rotation.z = (-hour / 12) * PI * 2;
       part('Minute').rotation.z = -hour * PI * 2;
+      works.show(hour);
 
       for (const fall of falling) {
         const { node, from, at, spin, land, puff } = fall;

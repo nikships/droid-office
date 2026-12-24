@@ -1,7 +1,9 @@
-import type * as THREE from 'three';
+import * as THREE from 'three';
 import type { Slots } from '../../sky/shaders';
 
 type Copyable = THREE.Color | THREE.Vector3 | THREE.Euler;
+
+const inverse = new THREE.Matrix4();
 
 /**
  * Everything an act borrows from the live office for one frame. The rest of the
@@ -28,6 +30,22 @@ export class Lease {
     const was = target.clone();
     this.undo.push(() => target.copy(was as never));
     target.copy(value as never);
+  }
+
+  /** Stands something elsewhere, everything on it included. `by` is a move in the scene's own metres. */
+  carry(object: THREE.Object3D, by: THREE.Matrix4) {
+    const { matrixAutoUpdate, parent } = object;
+    if (matrixAutoUpdate) object.updateMatrix();
+    const was = object.matrix.clone();
+    this.undo.push(() => {
+      object.matrix.copy(was);
+      object.matrixAutoUpdate = matrixAutoUpdate;
+      object.updateMatrixWorld(true);
+    });
+    object.matrixAutoUpdate = false;
+    if (parent) object.matrix.premultiply(parent.matrixWorld).premultiply(by).premultiply(inverse.copy(parent.matrixWorld).invert());
+    else object.matrix.premultiply(by);
+    object.updateMatrixWorld(true);
   }
 
   hide(object: THREE.Object3D) {
