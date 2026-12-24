@@ -4,6 +4,8 @@ import type { Cue } from '../score';
 import type { Deed, Owner } from '../../concert/owner';
 
 const KEPT = 14;
+/** Whatever has come down on the floor, a foot or a drum. */
+export type Tread = Pick<Deed, 'id' | 'kind' | 'time' | 'at' | 'strength'>;
 /** Metres a second the first light runs across the floor. */
 export const RUSH = 21;
 /** How fast the ring from a foot spreads. */
@@ -71,10 +73,12 @@ export class Steps {
     });
   }
 
-  show(cue: Cue, owner: Owner, from: THREE.Vector3, rushed: number, day: number) {
+  /** `drums` go under the owner's own steps. */
+  show(cue: Cue, owner: Owner, from: THREE.Vector3, rushed: number, day: number, drums: readonly Tread[]) {
     this.rush.value.set(from.x, from.z, rushed);
     this.day.value = day;
-    const recent = owner.deeds.log.filter((deed) => (deed.kind === 'step' || deed.kind === 'land' || deed.kind === 'jump') && cue.time - deed.time < 2.4 && cue.time >= deed.time).slice(-KEPT);
+    const trod = owner.deeds.log.filter((deed) => (deed.kind === 'step' || deed.kind === 'land' || deed.kind === 'jump') && cue.time - deed.time < 2.4 && cue.time >= deed.time);
+    const recent: Tread[] = [...drums, ...trod.slice(drums.length - KEPT)];
     for (const { y, feet, paint } of this.storeys)
       for (let i = 0; i < KEPT; i++) {
         const deed = recent[i];

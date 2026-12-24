@@ -9,7 +9,7 @@ const smooth = THREE.MathUtils.smoothstep;
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 const FACE = '"Helvetica Neue", Arial, sans-serif';
 
-function blackboard() {
+export function blackboard() {
   return canvas(1550, 730, (c) => {
     const ground = c.createLinearGradient(0, 0, 1550, 730);
     ground.addColorStop(0, '#2b5347');
@@ -179,7 +179,7 @@ function pagesSheet() {
   });
 }
 
-const WORLDS = ['#ffb347', '#d98a4e', '#63b2dc', '#e2563c', '#e8c48a', '#f0dca0', '#8fd6d2', '#4d7cff'];
+export const WORLDS = ['#ffb347', '#d98a4e', '#63b2dc', '#e2563c', '#e8c48a', '#f0dca0', '#8fd6d2', '#4d7cff'];
 
 export type SchoolShow = {
   /** The front of the house swings open like a book. */

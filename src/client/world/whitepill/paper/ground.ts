@@ -1,0 +1,243 @@
+import * as THREE from 'three';
+import { glyphChunk } from './glyphs';
+import { DARK, paperChunk } from './light';
+import { BIT, CELL, DAY, days, FOLDS, FORM, HALF, type Page, SIDE } from './page';
+
+/** Rows beyond the last that is worked out, each further from the one before, so that the paper goes on to the hills. */
+const APRON = 12;
+export const STAINS = 8;
+
+const placed = /* glsl */ `
+uniform sampler2D tPage; uniform vec3 uNow;
+varying vec2 vLocal; varying vec3 vWorld;
+void main() {
+  vec2 at = clamp(position.xy / ${HALF.toFixed(1)} * 0.5 + 0.5, 0.0, 1.0) * ${(SIDE - 1).toFixed(1)};
+  float h = texelFetch(tPage, ivec2(at + 0.5), 0).r;
+  float c = cos(uNow.z), s = sin(uNow.z);
+  vLocal = position.xy;
+  vWorld = vec3(uNow.x + position.x * c - position.y * s, h, uNow.y - position.x * s - position.y * c);
+  gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
+}`;
+
+function lattice() {
+  const line: number[] = [];
+  for (let i = -APRON; i < SIDE + APRON; i++) {
+    const out = i < 0 ? -i : i >= SIDE ? i - SIDE + 1 : 0;
+    const inside = Math.max(0, Math.min(SIDE - 1, i)) * CELL - HALF;
+    line.push(inside + Math.sign(inside) * out * 4 * 1.35 ** out);
+  }
+  const wide = line.length;
+  const position = new Float32Array(wide * wide * 3);
+  line.forEach((y, j) => line.forEach((x, i) => position.set([x, y, 0], (j * wide + i) * 3)));
+  const index = new Uint32Array((wide - 1) ** 2 * 6);
+  let n = 0;
+  for (let j = 0; j < wide - 1; j++)
+    for (let i = 0; i < wide - 1; i++) {
+      const a = j * wide + i;
+      index.set([a, a + 1, a + wide, a + 1, a + wide + 1, a + wide], n);
+      n += 6;
+    }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(position, 3));
+  geometry.setIndex(new THREE.BufferAttribute(index, 1));
+  return geometry;
+}
+
+const forms = Object.entries(FORM)
+  .map(([name, i]) => `#define ${name.toUpperCase()} ${i}`)
+  .join('\n');
+
+/** What is printed on the sheet in each of its shapes, by where it was folded from. */
+const inkChunk = /* glsl */ `
+${forms}
+#define RED vec3(0.62, 0.035, 0.025)
+#define BLUE vec3(0.018, 0.07, 0.25)
+#define SKYBLUE vec3(0.12, 0.42, 0.58)
+#define GOLD vec3(0.86, 0.43, 0.06)
+#define INK vec3(0.035, 0.03, 0.045)
+uniform float uBeat, uEdges[8], uRun, uTick;
+uniform vec4 uStains[${STAINS}];
+float rule(float x, float wide, float soft) { return 1.0 - smoothstep(wide - soft, wide + soft, abs(x)); }
+float dice(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+void over(inout vec4 c, vec3 ink, float a) { c = vec4(mix(c.rgb, ink, a), max(c.a, a)); }
+float word(int a, vec2 p) { float d = glyph(a, p); float w = max(fwidth(d), 0.004); return smoothstep(-w, w, d); }
+// The colour that is printed here, and how much of the paper it hides.
+vec4 printed(int form, vec2 p, float soft) {
+  vec4 c = vec4(1.0, 1.0, 1.0, 0.0);
+  float r = length(p);
+  if (form == PLAIN || form == LINEN) {
+    float line = rule((fract(p.y / 2.6) - 0.5) * 2.6, 0.045, soft) * (1.0 - smoothstep(30.0, 90.0, r));
+    over(c, SKYBLUE, line * 0.7);
+    over(c, RED, rule(p.x + 9.0, 0.07, soft) * 0.8);
+    if (form == LINEN) {
+      // Gingham: two washes that are darker where they cross.
+      vec2 g = step(0.5, fract(p / 5.2));
+      over(c, mix(vec3(0.72, 0.22, 0.17), RED, g.x * g.y), (g.x + g.y) * 0.42);
+    }
+  } else if (form == PLEATS) {
+    float zag = 3.4 * abs(1.0 - 4.0 * abs(fract(p.x / 26.0 + 1.0) - 0.5));
+    float leaf = (p.y + zag - 3.4) / 17.0;
+    float side = step(0.5, fract(leaf));
+    over(c, side > 0.5 ? vec3(0.72, 0.13, 0.08) : vec3(0.93, 0.62, 0.3), side > 0.5 ? 0.9 : 0.5);
+    // The chain it is folded from, a letter to a facet.
+    float n = floor(p.x / 6.5);
+    vec2 q = vec2(fract(p.x / 6.5), (fract(leaf * 2.0) - 0.2) * 17.0 / 2.0 / 6.5 * 1.25);
+    float seed = dice(vec2(n, floor(leaf * 2.0)));
+    over(c, side > 0.5 ? vec3(0.95, 0.84, 0.66) : BLUE, word(int(seed * 25.99), q) * 0.86);
+  } else if (form == ROTOR) {
+    float a = atan(p.x, p.y) / 6.2831853;
+    float sector = floor(a * 26.0 + 0.5);
+    float off = (a * 26.0 - sector) * r * 6.2831853 / 26.0;
+    // A wire from each contact, that jogs to its neighbour on the way out, with the current running along it.
+    float jog = (dice(vec2(sector, 3.0)) - 0.5) * 2.4 * smoothstep(17.0, 21.0, r) * smoothstep(26.0, 22.0, r);
+    float wire = rule(off - jog, 0.11, soft) * step(14.8, r) * step(r, 34.0);
+    float pulse = exp(-6.0 * fract((r - 14.0) / 20.0 - uRun * 1.7 + dice(vec2(sector, 9.0))));
+    over(c, BLUE, step(14.6, r) * 0.86 * (1.0 - smoothstep(33.6, 34.0, r)));
+    over(c, GOLD, rule(r - 15.6, 0.1, soft) * 0.9);
+    over(c, mix(vec3(0.62, 0.32, 0.08), vec3(3.4, 1.9, 0.6), pulse * uTick), wire);
+    over(c, RED, smoothstep(34.0, 34.1, r) * step(0.5, fract(a * 13.0 + 0.25)) * 0.88);
+  } else if (form == BOOK) {
+    over(c, SKYBLUE, rule((fract(p.y / 4.0) - 0.5) * 4.0, 0.05, soft) * 0.75 * step(abs(p.x), 52.0));
+    over(c, RED, rule((fract(p.y / 4.0 + 0.33) - 0.5) * 4.0, 0.035, soft) * 0.5);
+    float out1 = abs(p.x) - 28.0;
+    vec2 cell = vec2(out1 / 11.0, (p.y + 34.0) / 11.0);
+    if (cell.x > 0.0 && cell.x < 2.0 && cell.y > 0.0 && cell.y < 6.0) {
+      float n = floor(cell.x) + 2.0 * (5.0 - floor(cell.y)) + (p.x > 0.0 ? 12.0 : 0.0);
+      vec2 q = fract(cell);
+      if (p.x < 0.0) q.x = 1.0 - q.x;
+      vec3 tone = mod(n, 3.0) < 0.5 ? RED : mod(n, 3.0) < 1.5 ? BLUE : GOLD;
+      over(c, tone, word(int(n + 1.5), q) * 0.92);
+    }
+  } else if (form == BITS) {
+    vec2 cell = floor(p / ${BIT.toFixed(1)} + 0.5), q = fract(p / ${BIT.toFixed(1)} + 0.5);
+    float on = step(0.5, dice(cell + floor(uBeat * 2.0)));
+    float edge = max(abs(q.x - 0.5), abs(q.y - 0.5));
+    bool own = dot(cell, cell) < 0.5;
+    over(c, own ? RED : BLUE, (own ? 0.95 : on * 0.9) * step(edge, 0.41));
+    over(c, own || on > 0.5 ? vec3(0.95, 0.88, 0.74) : BLUE, own ? 0.0 : word(on > 0.5 ? 27 : 26, (q - 0.5) * 1.5 + 0.5) * 0.92 * step(edge, 0.41));
+    over(c, SKYBLUE, (1.0 - step(edge, 0.485)) * 0.8);
+  } else if (form == WEEK) {
+    for (int i = 0; i < 7; i++) {
+      float at = (p.y - uEdges[i]) / max(0.01, uEdges[i + 1] - uEdges[i]);
+      if (at < 0.0 || at > 1.0 || abs(p.x) > ${DAY.wide.toFixed(1)}) continue;
+      vec2 q = vec2(p.x, (at - 0.5) * ${DAY.long.toFixed(1)});
+      bool free = i > 4;
+      over(c, free ? RED : vec3(0.93, 0.87, 0.75), free ? 0.9 : 0.4);
+      over(c, free ? GOLD : RED, step(0.78, at) * 0.95);
+      int which = i == 0 ? 12 : i == 1 ? 19 : i == 2 ? 22 : i == 3 ? 19 : i == 4 ? 5 : 18;
+      over(c, free ? vec3(0.96, 0.88, 0.72) : INK, word(which, vec2(q.x / 5.2 + 0.5, (q.y + 0.75) / 5.2 + 0.5)) * 0.94);
+      over(c, INK, (1.0 - step(abs(p.x), ${(DAY.wide - 0.12).toFixed(2)})) * 0.7);
+    }
+    if (abs(p.x) > ${(DAY.wide + 1).toFixed(1)}) {
+      vec2 g = abs(fract(p / 7.0) - 0.5) * 7.0;
+      over(c, SKYBLUE, max(rule(g.x - 3.5, 0.06, soft), rule(g.y - 3.5, 0.06, soft)) * 0.6);
+    }
+  } else if (form == FIELD) {
+    // Fields, as seen from a balloon: a wash each, and furrows.
+    vec2 cell = floor(p / 13.0 + 0.4 * sin(p.yx / 31.0));
+    float d = dice(cell);
+    vec3 tone = d < 0.25 ? vec3(0.79, 0.5, 0.16) : d < 0.45 ? vec3(0.62, 0.17, 0.1) : d < 0.7 ? vec3(0.2, 0.42, 0.42) : vec3(0.86, 0.74, 0.5);
+    float far = smoothstep(4.0, 12.0, r);
+    over(c, tone, far * 0.62);
+    float a = d * 6.28;
+    over(c, tone * 0.5, far * 0.3 * rule((fract(dot(p, vec2(cos(a), sin(a))) / 1.7) - 0.5) * 1.7, 0.12, soft * 1.5) * (1.0 - smoothstep(0.3, 1.0, soft)));
+  }
+  return c;
+}`;
+
+/** The sheet, as far as anybody can see. */
+export function buildGround(page: Page, light: Record<string, THREE.IUniform>, letters: THREE.Texture) {
+  const geometry = lattice();
+  const uniforms = {
+    ...light,
+    tGlyph: { value: letters },
+    tPage: { value: page.texture },
+    uNow: { value: new THREE.Vector3() },
+    uBefore: { value: new THREE.Vector3() },
+    uForms: { value: new THREE.Vector2() },
+    uBeat: { value: 0 },
+    uEdges: { value: days(0) },
+    /** Current in the wires, and how bright. */
+    uRun: { value: 0 },
+    uTick: { value: 0 },
+    /** Pills of ink that burst on it: where, and how far it has soaked. */
+    uStains: { value: Array.from({ length: STAINS }, () => new THREE.Vector4(0, 0, 0, 0)) },
+  };
+  const mesh = new THREE.Mesh(
+    geometry,
+    new THREE.ShaderMaterial({
+      uniforms,
+      side: THREE.DoubleSide,
+      vertexShader: placed,
+      fragmentShader: /* glsl */ `
+${paperChunk}
+${glyphChunk}
+${inkChunk}
+uniform sampler2D tPage; uniform vec3 uBefore, uNow; uniform vec2 uForms;
+varying vec2 vLocal; varying vec3 vWorld;
+float heightAt(vec2 p) { return texture2D(tPage, ((p / ${HALF.toFixed(1)} * 0.5 + 0.5) * ${(SIDE - 1).toFixed(1)} + 0.5) / ${SIDE.toFixed(1)}).r; }
+void main() {
+  vec2 p = vLocal;
+  float h = heightAt(p);
+  vec2 e = vec2(${CELL.toFixed(2)}, 0.0);
+  float right = heightAt(p + e), left = heightAt(p - e), ahead = heightAt(p + e.yx), behind = heightAt(p - e.yx);
+  vec3 slope = vec3(left - right, 2.0 * e.x, behind - ahead);
+  float c = cos(uNow.z), s = sin(uNow.z);
+  vec3 n = normalize(vec3(slope.x * c - slope.z * s, slope.y, -slope.x * s - slope.z * c));
+  // How far the ground stands above what is round it, near and further off: worn on a ridge, dark in a valley.
+  float crease = (h * 4.0 - right - left - ahead - behind) * 0.5;
+  float wide = 0.0;
+  for (int i = 0; i < 8; i++) {
+    float a = float(i) * 0.785398;
+    wide += heightAt(p + vec2(cos(a), sin(a)) * (i % 2 == 0 ? 2.2 : 4.6));
+  }
+  float shut = clamp(1.0 - 0.17 * max(0.0, wide / 8.0 - h), 0.32, 1.0);
+  float soft = max(length(fwidth(p)) * 0.6, 0.012);
+  float k = texture2D(tPage, ((p / ${HALF.toFixed(1)} * 0.5 + 0.5) * ${(SIDE - 1).toFixed(1)} + 0.5) / ${SIDE.toFixed(1)}).g;
+  vec3 base = vec3(0.9, 0.83, 0.7);
+  vec4 ink = printed(int(uForms.y + 0.5), p, soft);
+  if (k < 1.0) {
+    float bc = cos(uBefore.z), bs = sin(uBefore.z);
+    vec2 d = vWorld.xz - uBefore.xy;
+    vec4 was = printed(int(uForms.x + 0.5), vec2(d.x * bc - d.y * bs, -d.x * bs - d.y * bc), soft);
+    // The print turns over with the leaf it is on.
+    float turn = smoothstep(0.3, 0.7, k);
+    ink = vec4(mix(was.a > 0.0 ? was.rgb : ink.rgb, ink.a > 0.0 ? ink.rgb : was.rgb, turn), mix(was.a, ink.a, turn));
+  }
+  base = mix(base, ink.rgb, ink.a * 0.92);
+  for (int i = 0; i < ${STAINS}; i++) {
+    vec4 stain = uStains[i];
+    if (stain.w <= 0.0) continue;
+    vec2 d = vWorld.xz - stain.xy;
+    float a = atan(d.y, d.x), r = length(d);
+    float edge = stain.z * (1.0 + 0.16 * sin(a * 5.0 + stain.x) + 0.1 * sin(a * 11.0 + stain.y) + 0.3 * (texture2D(tFibre, d / 9.0).r - 0.3));
+    float wet = smoothstep(edge, edge - 0.25, r) * stain.w;
+    base = mix(base, stain.w > 1.0 ? BLUE : RED, min(1.0, wet) * (0.78 + 0.22 * smoothstep(edge - 0.6, edge - 0.1, r)));
+  }
+  base = mix(base, vec3(0.97, 0.92, 0.82), smoothstep(0.05, 0.4, crease) * 0.55);
+  base *= 1.0 - 0.35 * smoothstep(0.05, 0.5, -crease);
+  // The mill's own mark, thinner than the paper round it.
+  vec3 view = normalize(cameraPosition - vWorld);
+  vec3 lit = paper(vWorld, n, view, p, base, shut, 0.0);
+  lit += ink.rgb * step(1.0, max(ink.r, ink.g)) * ink.a * 0.5;
+  gl_FragColor = vec4(airy(lit, vWorld), 1.0);
+}`,
+    }),
+  );
+  const caster = new THREE.Mesh(geometry, new THREE.ShaderMaterial({ uniforms, side: THREE.DoubleSide, vertexShader: placed, fragmentShader: DARK }));
+  mesh.frustumCulled = caster.frustumCulled = false;
+  return {
+    mesh,
+    caster,
+    uniforms,
+    /** After the page has been posed. */
+    update(time: number, beat: number) {
+      const { now, before, index } = page;
+      uniforms.uNow.value.set(now.x, now.z, now.yaw);
+      uniforms.uBefore.value.set(before.x, before.z, before.yaw);
+      uniforms.uForms.value.set(FORM[FOLDS[Math.max(0, index - 1)].form], FORM[FOLDS[index].form]);
+      uniforms.uBeat.value = beat;
+      uniforms.uEdges.value = days(time);
+    },
+  };
+}

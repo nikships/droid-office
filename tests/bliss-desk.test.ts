@@ -7,15 +7,15 @@ import { loadModelsFromDisk } from './helpers/models.js';
 
 loadModelsFromDisk();
 const { FLOOR, LOFT } = await import('../src/shared/layout.js');
-const { cornered, MARK, paperAt, STALL, topAt } = await import('../src/client/world/bliss/desk/ground.js');
-const { BIN, capAt, CAPS, capNamed, DESK, toOffice } = await import('../src/client/world/bliss/desk/place.js');
+const { cornered, MARK, markFor, MARKS, paperAt, STALL, topAt } = await import('../src/client/world/bliss/desk/ground.js');
+const { BIN, capAt, CAPS, capNamed, DESK, toOffice, TURNED } = await import('../src/client/world/bliss/desk/place.js');
 const { gait, headFor, skier, swept } = await import('../src/client/world/bliss/desk/ride.js');
 const { haulFrom } = await import('../src/client/world/bliss/desk/drag.js');
 const { paneAt, SENT } = await import('../src/client/world/bliss/desk/pane.js');
 const { tale, was } = await import('../src/client/world/bliss/desk/tale.js');
 const { typed } = await import('../src/client/world/bliss/desk/typing.js');
 const { T } = await import('../src/client/world/bliss/desk/times.js');
-const { carried, LANDING, LIFT, sizeAt } = await import('../src/client/world/bliss/office/lift.js');
+const { carried, landing, LIFT, sizeAt } = await import('../src/client/world/bliss/office/lift.js');
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 /** An owner who was wherever `at` says, up to a moment of the song. */
@@ -142,23 +142,42 @@ test('the BLISS reply goes over whoever it was sent to on the bar line, wherever
     }
 });
 
-test('the arrow sets the owner down on Ctrl from anywhere in the office, in one move and at one size', () => {
-  assert.ok(MARK.clone().applyMatrix4(toOffice).distanceTo(LANDING) < 1e-6);
+test('the arrow sets the owner down on their keyboard from anywhere in the office, in one move and at one size', () => {
   const from = [-15, -6, 3, 10, 16].flatMap((x) => [-11, -3, 5, 11].map((z) => v(x, 0, z)));
-  for (const start of [...from, v(LOFT.minX + 2, LOFT.y, LOFT.minZ + 2)]) {
-    const at = carried(start, LIFT.up, v(0, 0, 0)).clone();
-    assert.ok(at.distanceTo(start) < 0.05, `taken ${at.distanceTo(start).toFixed(2)} m from where they stood`);
-    const next = v(0, 0, 0);
-    let size = sizeAt(LIFT.up);
-    for (let time = LIFT.up; time <= LIFT.land; time += 1 / 120) {
-      carried(start, time, next);
-      assert.ok(next.distanceTo(at) < 45 / 120, `from ${start.toArray()}: jumps ${next.distanceTo(at).toFixed(2)} m`);
-      assert.ok(sizeAt(time) <= size + 1e-9 && next.y > -0.01 && Math.abs(next.x) < FLOOR.maxX && Math.abs(next.z) < FLOOR.maxZ);
-      size = sizeAt(time);
-      at.copy(next);
+  for (const start of [...from, v(LOFT.minX + 2, LOFT.y, LOFT.minZ + 2)])
+    for (const yaw of [0, 1, 2, 3, 4, 5, 6]) {
+      const taken = { at: start, yaw };
+      const at = carried(taken, LIFT.up, v(0, 0, 0)).clone();
+      assert.ok(at.distanceTo(start) < 0.05, `taken ${at.distanceTo(start).toFixed(2)} m from where they stood`);
+      const next = v(0, 0, 0);
+      let size = sizeAt(LIFT.up);
+      for (let time = LIFT.up; time <= LIFT.land; time += 1 / 120) {
+        carried(taken, time, next);
+        assert.ok(next.distanceTo(at) < 45 / 120, `from ${start.toArray()} looking ${yaw}: jumps ${next.distanceTo(at).toFixed(2)} m`);
+        assert.ok(sizeAt(time) <= size + 1e-9 && next.y > -0.01 && Math.abs(next.x) < FLOOR.maxX && Math.abs(next.z) < FLOOR.maxZ, `out of the office at ${next.toArray()}`);
+        size = sizeAt(time);
+        at.copy(next);
+      }
+      assert.ok(carried(taken, LIFT.land, next).distanceTo(landing(yaw)) < 0.01, 'set down somewhere else');
     }
-    assert.ok(carried(start, LIFT.land, next).distanceTo(LANDING) < 0.01, 'set down somewhere else');
+});
+
+test('whoever is flown to the BLISS desk finds it, its keyboard and the headliner in front of them without turning', () => {
+  for (let yaw = -3; yaw <= 3; yaw += 0.25) {
+    const ahead = v(-Math.sin(yaw), 0, -Math.cos(yaw));
+    const down = landing(yaw);
+    for (const start of [v(12.6, 0, 5.4), v(-8, 0, 2)]) {
+      const before = carried({ at: start, yaw }, LIFT.land - 0.7, v(0, 0, 0));
+      const way = down.clone().sub(before).setY(0).normalize();
+      assert.ok(way.dot(ahead) > 0.5, `looking ${yaw}, flown in at ${way.toArray()}`);
+    }
+    const mark = markFor(yaw - TURNED);
+    assert.ok(mark.at.clone().applyMatrix4(toOffice).distanceTo(down) < 1e-6);
+    const toward = v(CAPS[mark.waits].x, 0, CAPS[mark.waits].z).sub(v(mark.at.x, 0, mark.at.z));
+    assert.ok(toward.length() > 4 && toward.length() < 8, `it waits ${toward.length().toFixed(1)} m away`);
+    assert.ok(toward.normalize().dot(v(-Math.sin(yaw - TURNED), 0, -Math.cos(yaw - TURNED))) > 0.4, `looking ${yaw}, it waits out of sight`);
   }
+  assert.equal(new Set(MARKS.map(({ at }) => at.x)).size, MARKS.length);
 });
 
 test('whoever comes along into a corner of the BLISS desk has room there', () => {
