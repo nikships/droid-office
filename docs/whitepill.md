@@ -71,7 +71,7 @@ Times are in the recording. Bars count from 1 (`score.ts`).
 3. Time visuals with `sung('line start', 'word', occurrence)`, `timeOfBar`, `cue.kick`, `cue.clap` and `cue.voice`, never with typed-in seconds.
 4. Cameras move with intent and land on bar lines: pushes, cranes, reveals, one idea per shot. Frame for 16:10 and stay readable at 4:3 and 21:9; use `lens()`.
 5. `cue.soft` is reduced motion: hold the camera, drop flashes, spins and shake, keep the story. Even in the full show nothing flashes the whole frame more than three times a second.
-6. Budget per act at 2880×1800 on Apple silicon: under 6 ms of GPU time, 250 draw calls and 1.5 million triangles. Instance everything repeated.
+6. The performance budget is in [concerts.md](concerts.md#rules). Instance everything repeated.
 7. Build everything up front and release it in `dispose()`. Nothing may be created or compiled during playback.
 8. Lyric typography belongs to the screen overlay (`ui/`). Words appear inside the world only when they are an object there: a sign, a card, a carved number, mown wheat.
 9. The live office is a guest. Whatever `wake` and `hello` change is put back in `drawn()` before anything else can see it. No worker, session or setting is touched.
