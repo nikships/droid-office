@@ -1,10 +1,64 @@
 import * as THREE from 'three';
 import type { Colony, ColonyLight } from '../colony';
 import { cueAt, ramp, timeOfBar } from '../score';
-import { mix } from '../stage/kit';
+import { clamp01, mix } from '../stage/kit';
+
+/** The raft stops with its bow at the head of the boulevard, its deck a doorstep above the road. */
+const ASHORE = { y: 0.12, z: 19 } as const;
+const HIGH = 74;
+/** Metres a second, bar by bar. It leaves from a standstill, so nothing jolts as the walls go. */
+const PACE = (
+  [
+    [9, 0],
+    [10, 14],
+    [12, 22],
+    [13.5, 34],
+    [15, 30],
+    [16, 22],
+    [16.2, 17],
+    [16.45, 0],
+  ] as const
+).map(([bar, speed]) => ({ time: timeOfBar(bar), speed }));
+
+/** Metres sailed, and how fast it is going. */
+export function sailed(time: number): { gone: number; speed: number } {
+  let gone = 0;
+  let speed: number = PACE[0].speed;
+  for (let i = 1; i < PACE.length && time > PACE[i - 1].time; i++) {
+    const [a, b] = [PACE[i - 1], PACE[i]];
+    const k = Math.min(1, (time - a.time) / (b.time - a.time));
+    speed = mix(a.speed, b.speed, k);
+    gone += (b.time - a.time) * k * ((a.speed + speed) / 2);
+  }
+  return { gone, speed };
+}
 
 /** Where the office floor hangs in the colony when its walls fall, and which way it is turned: its west is the bow. */
-export const RAFT = { x: 0, y: 74, z: 150, yaw: -Math.PI / 2 } as const;
+export const RAFT = { x: 0, y: HIGH, z: ASHORE.z + sailed(Number.POSITIVE_INFINITY).gone, yaw: -Math.PI / 2 } as const;
+
+/** It hangs in the clouds, dives for the lake, skims it, and settles into the wheat. */
+const SKIM = 1.1;
+const height = (time: number) => {
+  const dive = clamp01((time - timeOfBar(12)) / (timeOfBar(14) - timeOfBar(12)));
+  return mix(mix(HIGH, SKIM, dive ** 3 * (dive * (dive * 6 - 15) + 10)), ASHORE.y, ramp(time, timeOfBar(15.75), timeOfBar(16.1)));
+};
+
+const place = new THREE.Vector3();
+const turn = new THREE.Quaternion();
+const lean = new THREE.Euler(0, RAFT.yaw, 0, 'YXZ');
+const ONE = new THREE.Vector3(1, 1, 1);
+/** From metres on the deck, which are the office's own, to metres in the colony. */
+export function aboard(time: number, soft: boolean, out: THREE.Matrix4): THREE.Matrix4 {
+  const { gone, speed } = sailed(time);
+  const y = height(time);
+  const riding = soft ? 0 : ramp(time, timeOfBar(9), timeOfBar(10)) * (1 - ramp(time, timeOfBar(15.75), timeOfBar(16.2)));
+  const climb = (height(time + 0.05) - height(time - 0.05)) / 0.1;
+  // Its bow is the office's west, so it pitches about z and rolls about x.
+  lean.z = riding * (0.3 * Math.atan2(-climb, Math.max(8, speed)) + 0.012 * Math.sin(gone * 0.062));
+  lean.x = riding * 0.018 * Math.sin(gone * 0.047);
+  place.set(RAFT.x, y + riding * 0.5 * Math.sin(gone * 0.053) * ramp(y, SKIM, 12), RAFT.z - gone);
+  return out.compose(place, turn.setFromEuler(lean), ONE);
+}
 
 /** Share of the office's gravity on board: they are nearer the middle of the drum, where nothing weighs much. */
 export const ADRIFT = 0.33;

@@ -7,6 +7,28 @@ const WIDTH = FLOOR.maxX - FLOOR.minX;
 type Side = 'west' | 'north' | 'south' | 'east' | 'ceiling';
 const SIZE: Record<Side, [number, number]> = { west: [DEPTH, WALL_HEIGHT], east: [DEPTH, WALL_HEIGHT], north: [WIDTH, WALL_HEIGHT], south: [WIDTH, WALL_HEIGHT], ceiling: [WIDTH, DEPTH] };
 
+/** Everything that goes when the room opens: whatever reaches the walls or the ceiling, and all that is outside. Desks and floor stay. */
+export function walls(set: OfficeSet): THREE.Object3D[] {
+  const found: THREE.Object3D[] = [];
+  const bounds = new THREE.Box3();
+  set.scene.updateMatrixWorld(true);
+  const desks = new Set<THREE.Object3D>(set.desks.map((d) => d.group));
+  const visit = (node: THREE.Object3D) => {
+    if (desks.has(node) || node instanceof THREE.Light) return;
+    if (node instanceof THREE.Mesh || node instanceof THREE.Points || node instanceof THREE.Line || node instanceof THREE.Sprite) {
+      bounds.setFromObject(node, false);
+      const { min, max } = bounds;
+      const inside = min.x > FLOOR.minX - 0.5 && max.x < FLOOR.maxX + 0.5 && min.z > FLOOR.minZ - 0.5 && max.z < FLOOR.maxZ + 0.5;
+      const flush = min.x < FLOOR.minX + 0.25 || max.x > FLOOR.maxX - 0.25 || min.z < FLOOR.minZ + 0.25 || max.z > FLOOR.maxZ - 0.25;
+      const floor = max.y < 0.06 && min.y > -0.5 && inside;
+      if (!floor && (!inside || flush || max.y > 3.4 || min.y < -0.2)) found.push(node);
+    }
+    for (const child of node.children) visit(child);
+  };
+  visit(set.scene);
+  return found;
+}
+
 /**
  * The room as a gift box. The real walls are one mesh and can't move, so each is
  * photographed from inside and its picture falls outwards while the real one is hidden.
@@ -15,30 +37,14 @@ export class GiftBox {
   readonly group = new THREE.Group();
   private readonly flaps: { side: Side; hinge: THREE.Group; from: number; way: THREE.Vector3 }[] = [];
   private readonly targets: THREE.WebGLRenderTarget[] = [];
-  private readonly solid: THREE.Object3D[] = [];
+  private readonly solid: readonly THREE.Object3D[];
   private readonly sky: { map: { value: THREE.CubeTexture }; bright: { value: number } };
   private readonly shade = { light: { value: new THREE.Color(1, 1, 1) } };
 
   /** The caller has the room lit and dressed as it should look in the pictures. `beyond` is what is out there, seen from the middle of the floor. */
   constructor(renderer: THREE.WebGLRenderer, set: OfficeSet, beyond: THREE.CubeTexture) {
     this.sky = { map: { value: beyond }, bright: { value: 1 } };
-    const bounds = new THREE.Box3();
-    // Anything that reaches the walls or the ceiling goes with them; desks and floor stay.
-    set.scene.updateMatrixWorld(true);
-    const desks = new Set<THREE.Object3D>(set.desks.map((d) => d.group));
-    const visit = (node: THREE.Object3D) => {
-      if (desks.has(node) || node instanceof THREE.Light) return;
-      if (node instanceof THREE.Mesh || node instanceof THREE.Points || node instanceof THREE.Line || node instanceof THREE.Sprite) {
-        bounds.setFromObject(node, false);
-        const { min, max } = bounds;
-        const inside = min.x > FLOOR.minX - 0.5 && max.x < FLOOR.maxX + 0.5 && min.z > FLOOR.minZ - 0.5 && max.z < FLOOR.maxZ + 0.5;
-        const flush = min.x < FLOOR.minX + 0.25 || max.x > FLOOR.maxX - 0.25 || min.z < FLOOR.minZ + 0.25 || max.z > FLOOR.maxZ - 0.25;
-        const floor = max.y < 0.06 && min.y > -0.5 && inside;
-        if (!floor && (!inside || flush || max.y > 3.4 || min.y < -0.2)) this.solid.push(node);
-      }
-      for (const child of node.children) visit(child);
-    };
-    visit(set.scene);
+    this.solid = walls(set);
 
     const { min, max } = { min: FLOOR.minX, max: FLOOR.maxX };
     const middle = { x: (min + max) / 2, z: (FLOOR.minZ + FLOOR.maxZ) / 2 };

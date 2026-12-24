@@ -24,7 +24,7 @@ import { beatAt, cueAt, timeOfBar, timeOfBeat } from './score';
 
 export const RUNNING_ORDER: readonly Slot<Kit>[] = [
   { id: 'wake', title: 'Skynet woke up', from: 1, make: wake, seam: 'cut', lead: 0, tail: 0 },
-  { id: 'unfold', title: 'New ending dropped', from: 9, make: unfold, seam: 'white', lead: 1, tail: 1 },
+  { id: 'unfold', title: 'New ending dropped', from: 9, make: unfold, seam: 'mix', lead: 1, tail: 1 },
   { id: 'verse1', title: 'Half of you fear', from: 16.5, make: verse1, seam: 'mix', lead: 1.5, tail: 0.5 },
   { id: 'pre1', title: 'End of the nine-to-five', from: 32.75, make: pre1, seam: 'mix', lead: 2.5, tail: 0.5 },
   { id: 'chorus1', title: 'The most likely outcome', from: 39, make: chorus1, seam: 'white', lead: 1.5, tail: 1 },
