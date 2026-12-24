@@ -107,7 +107,11 @@ export const yellowstone: MakeAct = async ({ host, performer, soft }) => {
   const its: Solid = { x: 0, z: 0, radius: 0.32, top: 1.1 };
   const front: Solid = { x: 0, z: 0, half: [12, 5], top: 9 };
   const venue: Venue = { ground: () => 0, solids: [its, front, ...FURNITURE], pace: 0.55, jump: 0.7, far: 60 };
-  const since = (time: number, owner: Owner) => time - (owner.deeds.last('heard')?.time ?? Infinity);
+  /** Seconds since it heard them, or -1. */
+  const since = (time: number, owner: Owner) => {
+    const heard = owner.deeds.last('heard');
+    return heard ? time - heard.time : -1;
+  };
   const near = (owner: Owner) => Math.hypot(owner.at.x - SEAT.x, owner.at.z - SEAT.z);
 
   return {
