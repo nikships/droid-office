@@ -9,7 +9,7 @@ import { breathe } from '../../concert/turns';
 import type { Venue } from '../../concert/venue';
 import { look, type MakeAct, release, unculled } from '../act';
 import { buildFlotilla, FLEET_CREW } from '../colony/flotilla';
-import { buildPlough } from '../colony/plough';
+import { buildPlough, piled } from '../colony/plough';
 import { buildRush } from '../colony/rush';
 import { buildSplash } from '../colony/splash';
 import { buildSpray, SOIL } from '../colony/spray';
@@ -122,6 +122,11 @@ export const unfold: MakeAct = async (kit) => {
     return (half[1] > 1.5 ? [-0.7, 0, 0.7] : [0]).map((share) => ({ x: x + half[0], z: z + share * half[1], top }));
   });
   const berths: Berth[] = Array.from({ length: 4 }, () => ({ at: new THREE.Vector3(), yaw: Math.PI / 2, pose: 'cling', settled: 0 }));
+  /** The earth that piles up against the bow pushes them back from it, or they would have it in their eyes. */
+  let bank = 0;
+  const behind = (at: THREE.Vector3) => {
+    if (at.x > FLOOR.minX - SILL - 0.7 && Math.abs(at.z) < FLOOR.maxZ + SILL) at.x = Math.max(at.x, FLOOR.minX + mix(-SILL, 1.5, bank));
+  };
   const adrift: Venue = { ...raft, ground: () => -Infinity };
   const weight = (time: number) => mix(ADRIFT, 1, ramp(time, BAR.ploughs, STOPPED)) * mix(1, 0.45, ramp(time, BAR.dive, BAR.dive + 0.8) * (1 - ramp(time, BAR.skims - 0.5, BAR.skims)));
 
@@ -186,7 +191,8 @@ export const unfold: MakeAct = async (kit) => {
       // Feet stop at an edge, and a jump goes over it. Once the ship dives it is the deck that throws them, and nobody goes over for that.
       const dives = time > BREAK.closes;
       const edge = body.grounded ? 'stop' : 'fall';
-      if (!broken(time)) return { ...raft, edge: dives ? 'stop' : edge, solids: [...solids, ...cargo.solids(time)], ground: time < STOPPED ? deck : landed, gravity };
+      bank = piled(time);
+      if (!broken(time)) return { ...raft, edge: dives ? 'stop' : edge, keep: bank > 0 ? behind : undefined, solids: [...solids, ...cargo.solids(time)], ground: time < STOPPED ? deck : landed, gravity };
       sail(time);
       const under = islands.solids(at, 11);
       return { ...adrift, edge, keep: dives && !body.grounded && !lifted(time, deeds) ? islands.over : undefined, solids: under, gravity, drift: body.grounded ? undefined : islands.draught(at, wind) };
