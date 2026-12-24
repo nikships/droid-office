@@ -179,6 +179,33 @@ void main() {
     color = mix(color, stubble, cut);
     if (mownReveal > 0.0) color *= 1.0 - 0.55 * cut * (1.0 - mownAt(vWorld.xz + keyDir.xz * 1.7));
   }
+  float outside = valley > 0.0 ? roadAt(vWorld.xz) : 1.0;
+  if (outside < 0.1) {
+    // Setts in rows, in diamonds of two colours, inside a pale kerb with a red line let in beside it.
+    vec2 w = vWorld.xz;
+    float blur = fwidth(w.x) + fwidth(w.y);
+    vec2 sett = vec2(w.x / 0.36 + 0.5 * step(0.5, fract(w.y / 0.52)), w.y / 0.26);
+    vec2 rim = 0.5 - abs(fract(sett) - 0.5);
+    vec3 own = fract(sin(dot(floor(sett), vec2(12.9, 78.2))) * vec3(43758.5, 22578.1, 19642.3));
+    float fine2 = 1.0 - smoothstep(0.08, 0.34, blur);
+    float top = mix(0.86, smoothstep(0.03, 0.15 + blur * 2.0, min(rim.x * 1.35, rim.y) + (crumb.b - 0.5) * 0.08), fine2);
+    vec2 turned = vec2(w.x + w.y, w.x - w.y) / 4.4;
+    float check = smoothstep(-0.03 - blur * 0.2, 0.03 + blur * 0.2, (abs(fract(turned.x) - 0.5) - 0.25) * (abs(fract(turned.y) - 0.5) - 0.25) * 16.0);
+    vec3 stone = mix(vec3(0.70, 0.42, 0.26), vec3(0.88, 0.70, 0.47), check);
+    stone *= mix(1.0, 0.8 + 0.34 * own.x, 0.35 + 0.65 * fine2) * (0.86 + 0.28 * crumb.a);
+    float kerb = smoothstep(-0.46 - blur, -0.46 + blur, outside);
+    float inlay = (1.0 - smoothstep(0.07, 0.07 + blur, abs(outside + 0.72)));
+    stone = mix(stone, vec3(0.62, 0.09, 0.05) * (0.85 + 0.3 * crumb.a), inlay);
+    stone = mix(stone, vec3(0.95, 0.86, 0.70) * (0.86 + 0.26 * crumb.b), kerb);
+    top = max(top, kerb * step(0.03, abs(outside + 0.46)));
+    vec3 paving = mix(vec3(0.20, 0.13, 0.09), stone, top);
+    float on = 1.0 - smoothstep(-0.02 - blur, 0.05 + blur, outside);
+    // Worn to a dull shine down the middle, where everybody walks.
+    paving *= 1.0 + 0.1 * smoothstep(0.0, 3.0, -outside) * broad.a;
+    color = mix(color, paving, on);
+    crop *= 1.0 - on;
+    n = normalize(n + vec3(own.y - 0.5, 0.0, own.z - 0.5) * 0.22 * fine2 * on * (1.0 - kerb));
+  }
   if (valley > 0.0 && crop > 0.0) color += sheen * rippleAt(vWorld.xz) * 0.25 * crop;
   n = normalize(n + (vec3(broad.b, 0.5, texture2D(noiseMap, p * 0.013 + 0.37).b) - 0.5) * 0.3);
   float sun = valley > 0.0 ? sunAt(vShade) : 1.0;

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { breathe } from '../concert/turns';
 import { release } from './act';
-import { airUniforms, buildLights, MAX_CLEARINGS, setAir } from './colony/air';
+import { airUniforms, buildLights, MAX_CLEARINGS, MAX_ROAD, setAir } from './colony/air';
 import { type Heave, setHeave } from './colony/heave';
 import { buildLand } from './colony/land';
 import { cloudTexture, noiseTexture, paintSurvey } from './colony/paint';
@@ -47,6 +47,8 @@ export type ColonyLight = {
   lake?: { x: number; z: number; half: readonly [x: number, z: number] };
   /** A strip of turned earth where nothing stands, `half` its width, between two places along z. */
   furrow?: { x: number; half: number; from: number; to: number };
+  /** A paved street through up to ten points on the valley floor, `half` as wide. It takes in every clearing. */
+  road?: { points: readonly { x: number; z: number }[]; half: number };
   /** A ring that bows the wheat outward from x, z. Drive `radius` from the beat. */
   ripple?: { x: number; z: number; radius: number; strength: number };
   /** Moves the land itself, with the wheat, the crowd and the pyro on it. Give the same one to `heaveAt` for the ground underfoot. */
@@ -108,9 +110,12 @@ export async function buildColony(soft: boolean): Promise<Colony> {
         const disc = light.clear?.[i];
         u.clearings.value[i].set(disc?.x ?? 0, disc?.z ?? 0, disc?.radius ?? -1);
       }
-      const { mown, ripple, shadow, lake, furrow } = light;
+      const { mown, ripple, road, shadow, lake, furrow } = light;
       u.lake.value.set(lake?.x ?? 0, lake?.z ?? 0, lake?.half[0] ?? 0, lake?.half[1] ?? 0);
       u.furrow.value.set(furrow?.x ?? 0, furrow?.half ?? 0, furrow?.from ?? 0, furrow?.to ?? 0);
+      const points = road?.points.slice(0, MAX_ROAD) ?? [];
+      for (const [i, { x, z }] of points.entries()) u.road.value[i].set(x, z);
+      u.roadSize.value.set(road?.half ?? 0, points.length);
       setHeave(light.heave ?? null);
       u.mownReveal.value = mown?.reveal ?? 0;
       u.mownMap.value = mown?.mask ?? null;
