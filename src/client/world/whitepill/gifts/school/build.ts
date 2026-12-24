@@ -210,24 +210,22 @@ function card(box: PaintBox, shape: THREE.Shape, w: number, h: number, front: TH
     uv.setXY(i, normal.getZ(i) < -0.5 ? 1 - u : u, at.getY(i) / h);
   }
   // The caps come first: half of them face back.
-  const index = geometry.toNonIndexed();
-  geometry.dispose();
   const [sides, fronts, backs] = [[] as number[], [] as number[], [] as number[]];
-  for (let i = 0; i < index.attributes.position.count; i++) {
-    const z = index.attributes.normal.getZ(i);
+  for (let i = 0; i < geometry.attributes.position.count; i++) {
+    const z = geometry.attributes.normal.getZ(i);
     (z > 0.5 ? fronts : z < -0.5 ? backs : sides).push(i);
   }
-  index.setIndex([...fronts, ...backs, ...sides]);
-  index.clearGroups();
-  index.addGroup(0, fronts.length, 0);
-  index.addGroup(fronts.length, backs.length, 1);
-  index.addGroup(fronts.length + backs.length, sides.length, 2);
+  geometry.setIndex([...fronts, ...backs, ...sides]);
+  geometry.clearGroups();
+  geometry.addGroup(0, fronts.length, 0);
+  geometry.addGroup(fronts.length, backs.length, 1);
+  geometry.addGroup(fronts.length + backs.length, sides.length, 2);
   const paper = (map: THREE.Texture | null) => {
     const material = new THREE.MeshStandardMaterial({ map, color: map ? '#ffffff' : '#fffdf4', roughness: 0.85, envMap: box.room.texture, envMapIntensity: 0.5 });
     box.shared.add(material);
     return material;
   };
-  const mesh = new THREE.Mesh(index, [paper(front), paper(back), paper(null)]);
+  const mesh = new THREE.Mesh(geometry, [paper(front), paper(back), paper(null)]);
   mesh.castShadow = mesh.receiveShadow = true;
   return mesh;
 }
@@ -273,7 +271,7 @@ function trough(): THREE.BufferGeometry {
   const geometry = painted(raw, ['#f4b53c', 0.16, 0, 0, 0.02], 1);
   raw.dispose();
   const { aPaint } = geometry.attributes;
-  const [red, white] = [new THREE.Color('#ef4b3c'), new THREE.Color('#fff4dd')];
+  const [red, white] = [new THREE.Color('#ef4b3c'), new THREE.Color('#e3d2b2')];
   const row = (across + 1) * 2;
   for (let i = 0; i < aPaint.count; i++) {
     const place = i % row;

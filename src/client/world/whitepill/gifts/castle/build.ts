@@ -177,7 +177,7 @@ export function buildCastle(box: PaintBox, model: Model, colors: readonly (reado
   flags.forEach(({ i, j }, n) => {
     floor.setMatrixAt(n, m.makeTranslation(i * CASTLE.flag, 0, j * CASTLE.flag));
     const out = hypot(i, j) * CASTLE.flag;
-    const pattern = out > 19.4 && out < 20.7 ? '#e89a80' : out > 10 && out < 11.2 ? '#8fbcd0' : (i + j) % 2 ? '#fff4de' : '#f0dfc0';
+    const pattern = out > 19.4 && out < 20.7 ? '#d9725c' : out > 10 && out < 11.2 ? '#6fa6c2' : (i + j) % 2 ? '#ddceb0' : '#c9b48e';
     floor.setColorAt(n, tint.set(pattern).multiplyScalar(0.93 + 0.09 * lateOf(j, i)));
   });
   group.add(floor);

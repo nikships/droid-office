@@ -36,8 +36,8 @@ export const GUARDS = [
 ];
 
 function plank(): THREE.BufferGeometry {
-  const parts = [painted(new THREE.BoxGeometry(ROAD.half * 2 - 0.3, 0.14, PLANK - 0.07), ['#ffa832', 0.34, 0.35, 0.16, 0.5], 1), painted(new THREE.BoxGeometry(0.34, 0.1, PLANK - 0.07).translate(0, 0.08, 0), ['#fff1c4', 0.3, 0, 0.6, 0], 1)];
-  for (const side of [-1, 1]) parts.push(painted(new THREE.BoxGeometry(0.16, 0.3, PLANK).translate(side * (ROAD.half - 0.08), 0.06, 0), ['#ffdf9a', 0.3, 0, 1.0, 0], 1));
+  const parts = [painted(new THREE.BoxGeometry(ROAD.half * 2 - 0.3, 0.14, PLANK - 0.07), ['#ee9026', 0.4, 0.3, 0.07, 0.5], 1), painted(new THREE.BoxGeometry(0.34, 0.1, PLANK - 0.07).translate(0, 0.08, 0), ['#fff1c4', 0.3, 0, 0.6, 0], 1)];
+  for (const side of [-1, 1]) parts.push(painted(new THREE.BoxGeometry(0.16, 0.3, PLANK).translate(side * (ROAD.half - 0.08), 0.06, 0), ['#ffd68a', 0.3, 0, 0.7, 0], 1));
   const all = mergeGeometries(parts)!;
   for (const part of parts) part.dispose();
   return all;
@@ -169,7 +169,7 @@ export async function buildRide(box: PaintBox, colors: readonly (readonly number
           .addScaledVector(road.right, out)
           .addScaledVector(road.up, high - (friend ? 0.35 : 0) + float * (friend ? 0.3 : 1) - (1 - here) * 7);
         basis({ ...road, at: p }, m);
-        m.multiply(turn.makeRotationZ(-side * 0.1 * sin(beat * PI * 0.5 + i))).scale(s.setScalar(friend ? 0.62 : 1.1));
+        m.multiply(turn.makeRotationZ(-side * 0.1 * sin(beat * PI * 0.5 + i))).scale(s.setScalar(friend ? 0.86 : 1.1));
         guards.setMatrixAt(i, m);
         if (friend || !riding) continue;
         Object.assign(who, {

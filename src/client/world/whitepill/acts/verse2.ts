@@ -236,7 +236,7 @@ export const verse2: MakeAct = async (kit) => {
           seat.at
             .copy(road.at)
             .addScaledVector(road.right, side * (i < 2 ? 3.6 : 3))
-            .addScaledVector(road.up, 0.6);
+            .addScaledVector(road.up, 0.24);
           seat.yaw = Math.atan2(-road.ahead.x, -road.ahead.z);
           seat.pose = 'sit';
           seat.settled = ease(time, ON.aboard - 0.2, 0.7) * (1 - ease(time, ON.eject, 0.3));
@@ -290,7 +290,7 @@ export const verse2: MakeAct = async (kit) => {
       school.show(cue, owner, people);
       bedroom.show(cue, owner, people, soft, clockFor(time, owner));
       people.end();
-      grade.exposure = mix(1, 0.05, ease(time, ON.cord, 0.1));
+      grade.exposure = mix(0.9, 0.045, ease(time, ON.cord, 0.1));
       grade.hands.setScalar(mix(1, 0.2, ease(time, ON.cord, 0.1)));
     },
     dispose() {
