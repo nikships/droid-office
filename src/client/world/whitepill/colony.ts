@@ -29,7 +29,7 @@ export type Mown = {
 
 /** A drawing laid over hill and hull so that it stands upright, undistorted, for whoever is at one point in the air. */
 export type Drawn = {
-  /** Red is where the land is bare. */
+  /** Red is where the land is bare, and green where it is put in the shade to make that stand out. */
   mask: THREE.Texture;
   from: THREE.Vector3;
   /** The way they look to have it in front of them, as the owner's yaw is. */
@@ -47,6 +47,8 @@ export type ColonyLight = {
   day: number;
   /** 0 cool dawn, 1 golden hour. */
   gold: number;
+  /** Share of the sky's own light that there is, 0 to 1. Default 1. Lower it, and lamps are all there is. */
+  moon?: number;
   /** Wind through the wheat, 0 to 1. */
   wind: number;
   /** How many clouds hang in the hull, 0 to 1. Default 1. Lower it when something huge must be seen whole. */
@@ -118,7 +120,7 @@ export async function buildColony(soft: boolean): Promise<Colony> {
     noise,
     update(cue, light) {
       (light.afloat ?? STILL).decompose(group.position, group.quaternion, group.scale);
-      setAir(u, light.day, light.gold);
+      setAir(u, light.day, light.gold, light.moon);
       u.clock.value = cue.time;
       scatter.update(cue.time);
       u.wind.value = light.wind * (soft ? 0.5 : 1);
