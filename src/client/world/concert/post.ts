@@ -81,6 +81,8 @@ vec3 stretch(vec3 ray, float seen) {
     float inside = b * b - a * c;
     // The skin of the ring is brightest where the eye looks along it.
     float limb = b < 0.0 ? exp(-abs(sqrt(max(dot(o, o) - b * b / a, 0.0)) - gateRadius) / (gateWidth * 0.6)) * step(-b / a, seen) : 0.0;
+    // Not where the skin is passing the eye itself, or half the view would flash.
+    limb *= smoothstep(0.0, gateWidth * 5.0, -b / a);
     if (inside <= 0.0) return vec3(1.0, 0.0, limb);
     float half_ = sqrt(inside);
     float leave = (-b + half_) / a;
