@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { breathe } from '../../concert/turns';
 
 /** What a vertex belongs to. The shader paints by it. */
 export const PART = { frame: 0, title: 1, close: 2, button: 3, opening: 4, glass: 5, choice: 6 } as const;
@@ -112,7 +113,7 @@ class Builder {
    * Glass breaks into a few big pieces, front and back together. Up close (`cut`) every triangle is sliced along the
    * straight lines between them; further off each just joins the nearest. The last number is how far a point is from a break.
    */
-  splinter(pieces: number, cut: boolean) {
+  async splinter(pieces: number, cut: boolean) {
     const seeds = Array.from({ length: pieces }, (_, i) => {
       const r = Math.sqrt((i + 0.5) / pieces) * 1.35 * (1 + 0.16 * Math.sin(i * 7.3));
       const a = i * 2.399963 + 0.5 * Math.sin(i * 4.1);
@@ -140,6 +141,7 @@ class Builder {
       }
     };
     for (const triangle of whole) {
+      await breathe();
       const owners = new Set(triangle.map(nearest));
       if (!cut) {
         keep(triangle, nearest(triangle[0].map((_, i) => (triangle[0][i] + triangle[1][i] + triangle[2][i]) / 3)));
@@ -219,7 +221,7 @@ function cushion(b: Builder, r: Rect, size: { width: number | null; height: numb
 export const TRIM = { border: 0.34, title: 2.15, depth: 0.85, button: 1.16, gap: 1.34, inset: 0.96 } as const;
 
 /** A window: a slab of blue glass, a silver frame, a gel title bar, three buttons and an opening. */
-export function paneGeometry(detail: Detail, choices: readonly { x: number; width: number }[] = []): THREE.BufferGeometry {
+export async function paneGeometry(detail: Detail, choices: readonly { x: number; width: number }[] = []): Promise<THREE.BufferGeometry> {
   const level = LEVELS[detail];
   const { columns, rows, corner } = level;
   const b = new Builder();
@@ -270,6 +272,6 @@ export function paneGeometry(detail: Detail, choices: readonly { x: number; widt
   choices.forEach(({ x, width }, i) => {
     cushion(b, rect(0, x - width / 2, 0, x + width / 2, -1, 1.1, -1, 3.1), { width, height: 2 }, -0.02, 0.5, 0.46, PART.choice + i * 0.1, level, 8);
   });
-  b.splinter(level.pieces, detail === 'hero');
+  await b.splinter(level.pieces, detail === 'hero');
   return b.geometry();
 }

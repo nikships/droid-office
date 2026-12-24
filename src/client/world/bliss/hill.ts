@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import { release } from '../concert/act';
+import { drained } from '../concert/rehearsal';
+import { atOnce } from '../concert/turns';
 import { buildGrass, thin, type Trodden } from './hill/grass';
 import { buildLand, readShadow } from './hill/land';
-import { lightUniforms, MAX_TOUCHES, setHour } from './hill/light';
+import { lightUniforms, MAX_SPROUTS, MAX_TOUCHES, setHour } from './hill/light';
 import { heightAt, heightTexture, noiseTexture, quickHeight } from './hill/shape';
 import { buildSky } from './hill/sky';
 import type { Cue } from './score';
@@ -31,8 +33,10 @@ export type Weather = {
   trodden?: Trodden;
   /** Where someone stands in the grass: the blades round their feet darken for `radius` metres. */
   stood?: { at: THREE.Vector3; radius: number };
-  /** Grass that spreads from one spot over whatever `grown` leaves bare, out to `radius` metres. */
-  sprout?: { at: THREE.Vector3; radius: number };
+  /** Grass that spreads over whatever `grown` leaves bare, out to `radius` metres from each spot. The last sixteen count. */
+  sprouts?: readonly { at: THREE.Vector3; radius: number }[];
+  /** Hides the land from the eye outwards, so a place can keep its horizon to itself. `thick` is per metre. The sky has to be covered separately. */
+  mist?: { color: THREE.Color; thick: number };
   /** Cast sun shadows this many metres either side of a point. Call `useShadows` while building the act; meshes still need `castShadow`. */
   shadow?: { at: THREE.Vector3; reach: number };
 };
@@ -48,6 +52,8 @@ export type Hill = {
   update(cue: Cue, weather: Weather, camera?: THREE.Camera): void;
   /** Turn on shadow maps in the renderer for the length of the show. */
   useShadows(renderer: THREE.WebGLRenderer): void;
+  /** Paint the clouds a few at a time. Otherwise the first draw stops for all of them. */
+  bake(renderer: THREE.WebGLRenderer, signal?: AbortSignal): Promise<void>;
   /** Photograph the place from a point, for glossy things to reflect. Use its texture as `scene.environment` and dispose it with the act. */
   reflections(renderer: THREE.WebGLRenderer, cue: Cue, weather: Weather, from: THREE.Vector3): THREE.WebGLRenderTarget;
   dispose(): void;
@@ -58,22 +64,22 @@ export const WALLPAPER = { position: new THREE.Vector3(4, 6.2, 68), target: new 
 /** How far the wave of a touch has run after `age` seconds: a walking pace at first, then as fast as the wind. */
 export const waveReach = (age: number) => 2.2 * age + 7.5 * age * age;
 
-export function buildHill(soft: boolean): Hill {
+export async function buildHill(soft: boolean): Promise<Hill> {
   const group = new THREE.Group();
-  const height = heightTexture();
-  const noise = noiseTexture();
+  const height = await heightTexture();
+  const noise = await noiseTexture();
   const u = lightUniforms(noise, height);
   const sun = new THREE.DirectionalLight('#fff', 1);
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.04;
   const fill = new THREE.HemisphereLight('#fff', '#fff', 1);
-  const land = buildLand(u);
+  const land = await buildLand(u);
   const sky = buildSky(u);
   const { group: grass, tread } = buildGrass(u, quickHeight(height));
   // Whichever of these is drawn first finds the shadow map ready for the rest.
   const ready = (renderer: THREE.WebGLRenderer) => {
-    sky.bake(renderer);
+    atOnce(sky.bake(renderer));
     readShadow(u, sun);
   };
   for (const mesh of [...land.children, ...grass.children]) {
@@ -102,9 +108,12 @@ export function buildHill(soft: boolean): Hill {
       u.grown.value = weather.grown ?? 1;
       thin(grass, weather.lush ?? 1);
       tread(weather.trodden);
-      const { sprout, shadow, stood } = weather;
+      const { mist, shadow, stood } = weather;
+      u.mist.value.set(mist?.color.r ?? 0, mist?.color.g ?? 0, mist?.color.b ?? 0, mist?.thick ?? 0);
       u.stood.value.set(stood?.at.x ?? 0, stood?.at.z ?? 0, stood?.radius ?? 1, stood ? 0.8 : 0);
-      u.sprout.value.set(sprout?.at.x ?? 0, sprout?.at.z ?? 0, sprout ? sprout.radius : -1);
+      const sprouts = (weather.sprouts ?? []).slice(-MAX_SPROUTS);
+      u.sprouting.value = sprouts.length;
+      sprouts.forEach(({ at, radius }, i) => void u.sprouts.value[i].set(at.x, at.z, radius));
       const touches = (weather.touches ?? []).filter((t) => t.age >= 0).slice(-MAX_TOUCHES);
       u.touches.value = touches.length;
       touches.forEach(({ at, radius, age, bright = 1 }, i) => {
@@ -141,12 +150,15 @@ export function buildHill(soft: boolean): Hill {
       shadowing ??= { renderer, before: renderer.shadowMap.enabled };
       renderer.shadowMap.enabled = true;
     },
+    async bake(renderer, signal) {
+      for (const _ of sky.bake(renderer)) await drained(renderer.getContext() as WebGL2RenderingContext, signal);
+    },
     reflections(renderer, cue, weather, from) {
       const parent = group.parent;
       const studio = new THREE.Scene();
       studio.add(group);
       hill.update(cue, weather);
-      sky.bake(renderer);
+      atOnce(sky.bake(renderer));
       grass.visible = false;
       const generator = new THREE.PMREMGenerator(renderer);
       const target = generator.fromScene(studio, 0, 0.1, 4000, { position: from });

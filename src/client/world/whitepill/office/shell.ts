@@ -16,11 +16,12 @@ export class GiftBox {
   private readonly flaps: { side: Side; hinge: THREE.Group; from: number; way: THREE.Vector3 }[] = [];
   private readonly targets: THREE.WebGLRenderTarget[] = [];
   private readonly solid: THREE.Object3D[] = [];
-  private readonly sky = { noon: { value: 0 }, time: { value: 0 } };
+  private readonly sky: { map: { value: THREE.CubeTexture }; bright: { value: number } };
   private readonly shade = { light: { value: new THREE.Color(1, 1, 1) } };
 
-  /** The caller has the room lit and dressed as it should look in the pictures. */
-  constructor(renderer: THREE.WebGLRenderer, set: OfficeSet) {
+  /** The caller has the room lit and dressed as it should look in the pictures. `beyond` is what is out there, seen from the middle of the floor. */
+  constructor(renderer: THREE.WebGLRenderer, set: OfficeSet, beyond: THREE.CubeTexture) {
+    this.sky = { map: { value: beyond }, bright: { value: 1 } };
     const bounds = new THREE.Box3();
     // Anything that reaches the walls or the ceiling goes with them; desks and floor stay.
     set.scene.updateMatrixWorld(true);
@@ -111,18 +112,11 @@ export class GiftBox {
         depthWrite: false,
         vertexShader: 'varying vec3 p; void main() { p = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
         fragmentShader: /* glsl */ `
-          uniform float noon, time;
+          uniform samplerCube map;
+          uniform float bright;
           varying vec3 p;
-          void main() {
-            vec3 d = normalize(p);
-            float sun = max(dot(d, normalize(vec3(-1.0, 0.03, 0.0))), 0.0);
-            vec3 c = mix(vec3(0.78, 0.36, 0.09), vec3(0.4, 0.24, 0.2), smoothstep(-0.02, 0.75, d.y));
-            c += vec3(0.42, 0.24, 0.07) * pow(sun, 5.0) + vec3(0.5, 0.32, 0.1) * pow(sun, 40.0);
-            float a = atan(d.y - 0.03, d.z);
-            c += vec3(0.34, 0.2, 0.07) * pow(sun, 2.0) * smoothstep(0.1, 0.9, 0.5 + 0.5 * sin(a * 16.0 + time * 0.35));
-            vec3 day = mix(vec3(0.66, 0.47, 0.24), vec3(0.34, 0.45, 0.48), smoothstep(0.0, 0.7, d.y)) + vec3(0.16, 0.12, 0.06) * pow(sun, 8.0);
-            gl_FragColor = vec4(mix(c, day, noon), 1.0);
-          }`,
+          // The office's west is the way the raft sails, and that is -z out there.
+          void main() { gl_FragColor = vec4(textureCube(map, vec3(-p.z, p.y, p.x)).rgb * bright, 1.0); }`,
       }),
     );
     dome.renderOrder = -10;
@@ -130,25 +124,28 @@ export class GiftBox {
     this.group.add(dome);
   }
 
-  /** `open` 0 shut to 1 flat on the ground. Shut, the real room is showing. `noon` cools the gold to plain day. */
-  show(set: OfficeSet, open: number, noon: number, time: number, light: THREE.Color) {
+  /** `open` 0 shut to 1 fallen away. Shut, the real room is showing. `bright` is how dazzled the owner still is. */
+  show(set: OfficeSet, open: number, bright: number, light: THREE.Color) {
     this.group.visible = open > 0;
     if (open <= 0) return;
     for (const node of this.solid) if (node.visible) set.lease.hide(node);
     if (set.scene.background) set.lease.set(set.scene, 'background', null);
-    this.sky.noon.value = noon;
-    this.sky.time.value = time;
+    this.sky.bright.value = bright;
     this.shade.light.value.copy(light);
     for (const flap of this.flaps) {
       const k = THREE.MathUtils.clamp((open - flap.from) / (1 - flap.from), 0, 1);
       // Falls like a wall: hesitates on its edge, then goes.
       const lean = k * k * (0.35 + 0.65 * k);
       if (flap.side === 'ceiling') {
-        flap.hinge.position.y = WALL_HEIGHT + Math.sin(lean * Math.PI) * 3;
-        flap.hinge.rotation.x = -lean * 2.6;
+        // Off like a lid, ahead of whoever is on the way up.
+        flap.hinge.position.y = WALL_HEIGHT + 34 * k * k + 3 * k;
+        flap.hinge.position.z = FLOOR.minZ - 46 * k * k;
+        flap.hinge.rotation.x = -1.5 * k * k;
       } else {
         flap.hinge.rotation.order = 'YXZ';
-        flap.hinge.rotation.x = -lean * (Math.PI / 2 + 0.05);
+        // Past flat it is over the edge, and drops.
+        flap.hinge.rotation.x = -lean * 2.5;
+        flap.hinge.position.y = -26 * Math.max(0, lean - 0.55) ** 2;
       }
     }
   }

@@ -1,86 +1,57 @@
 import * as THREE from 'three';
-import { CEILING_GLYPH, JUKEBOX } from '../../../../shared/layout';
-import { look, release, type MakeAct } from '../act';
+import { CEILING_GLYPH, FLOOR, JUKEBOX, LOFT } from '../../../../shared/layout';
+import type { Spot as Place } from '../../concert/act';
+import { flare, Outside, Shafts } from '../../concert/office/light';
+import { Screens } from '../../concert/office/screens';
+import { borrowSet, type Lamp, type Spot } from '../../concert/office/set';
+import { type Gaze, gazeAt, Shift } from '../../concert/office/shift';
+import { footprint, type Owner } from '../../concert/owner';
+import type { Solid, Venue } from '../../concert/venue';
+import { look, type MakeAct, release } from '../act';
+import { Beam, HANGING } from '../office/beam';
+import { CARD, EndingCard } from '../office/card';
+import { castReady, Launderer } from '../office/cast';
+import { facing, HUNT, lines, type Marcher, marcher, paced, PAIRS, stood, sweep } from '../office/hunt';
+import { type Bell, bellAt, DEEP, Money, STEPS } from '../office/money';
+import { landing, plaster, type Stand } from '../office/places';
+import { LID, Rotary, WASHER } from '../office/rotary';
+import { PAGE, pages } from '../office/screens';
+import { GiftBox } from '../office/shell';
+import { Socks } from '../office/wardrobe';
+import { hidden, Washing } from '../office/washing';
 import { type Cue, ramp, sung, timeOfBar } from '../score';
 import { clamp01, mix } from '../stage/kit';
-import { EndingCard } from '../office/card';
-import { gazeAt, Shift, type Gaze } from '../../concert/office/shift';
-import { castReady, Launderer } from '../office/cast';
-import { flare, Outside, Shafts } from '../../concert/office/light';
-import { BELL, bellAt, Money, NOTE, type Fountain } from '../office/money';
-import { knock, leave, ride, type Key } from '../../concert/office/rail';
-import { Screens } from '../../concert/office/screens';
-import { PAGE, pages } from '../office/screens';
-import { borrowSet, type Lamp, type Spot } from '../../concert/office/set';
-import { GiftBox } from '../office/shell';
-import { Socks, whitePill } from '../office/wardrobe';
+import { ADRIFT, vista } from '../colony/voyage';
 
-const SKYNET = 'Skynet woke up';
-const BABE = 'Wake up, babe';
-const INCOME = 'Universal high';
 const LIKELY = 'The most likely';
 const T = {
-  dark: timeOfBar(1),
-  skynet: sung(SKYNET, 'Skynet'),
-  woke: sung(SKYNET, 'woke'),
-  up: sung(SKYNET, 'up'),
-  folding: sung(SKYNET, 'folding'),
-  socks: sung(SKYNET, 'socks'),
-  wake: sung(BABE, 'Wake'),
-  babe: sung(BABE, 'babe'),
-  ending: sung(BABE, 'ending'),
-  dropped: sung(BABE, 'dropped'),
-  universal: sung(INCOME, 'Universal'),
-  high: sung(INCOME, 'high'),
-  income: sung(INCOME, 'income'),
+  ...HUNT,
+  universal: sung('Universal high', 'Universal'),
+  high: sung('Universal high', 'high'),
   most: sung(LIKELY, 'most'),
   likely: sung(LIKELY, 'likely'),
   outcome: sung(LIKELY, 'outcome'),
+  /** The bass comes in and the walls go out. */
   open: timeOfBar(8) + 0.35,
+  sinks: timeOfBar(8.5),
+  /** Nothing weighs what it did, and every foot leaves the floor. */
+  free: timeOfBar(8.5) + 0.28,
   bar9: timeOfBar(9),
 } as const;
+const CEILING = 4.3;
+const SKY = 8.4;
+/** The curve goes up to the ceiling, waits for it to leave, goes on through, and puts everyone down on the deck. */
+const curve = (t: number) => {
+  const up = ramp(t, T.most - 0.1, T.outcome) * CEILING + ramp(t, T.open + 0.1, T.open + 0.95) * (SKY - CEILING);
+  return up * (1 - ramp(t, T.sinks + 0.35, T.bar9 - 0.12));
+};
 /** Signs and stickers go down with the lights. */
-const DIM = 0.2;
-/** The one cut, hidden behind a banknote that blows over the lens. */
-const CUT = 11.04;
-const HERO = { x: -1.4, z: 0 } as const;
-const CARD_AT = { x: 1.9, z: 0 } as const;
-
-const AISLE: Key[] = [
-  [0, 7.4, 1.5, 0.35, -1.4, 1.12, 0, 34],
-  [T.woke, 7, 1.46, 0.3, -1.4, 1.14, 0, 33],
-  [T.folding - 0.06, 5.6, 1.36, 0.25, -1.4, 1.1, 0, 32],
-  [T.socks - 0.06, 1.75, 1.02, 0.3, -1.4, 0.86, 0, 40],
-  [T.socks + 0.7, 1.95, 0.5, 0.2, -1.4, 0.78, -0.02, 42],
-  [T.wake - 0.18, 2.9, 0.56, 0.16, -1.6, 0.92, 0, 42],
-  [T.babe, 5.4, 1.15, 0.16, -5, 1.75, 0, 44],
-  [T.dropped - 0.34, 8.5, 1.22, 0, -2, 2.75, 0, 46],
-  [T.dropped, 8.7, 1.24, 0, 1.9, 2.1, 0, 46],
-  [T.dropped + 0.36, 8.5, 1.3, 0, 1.9, 1.62, 0, 45],
-  [T.universal + 0.12, 7.9, 1.6, 0.25, 1.4, 1.6, 0, 46],
-  [T.high + 0.1, 6.9, 3.5, 1.5, -3.6, 1.0, -0.5, 54],
-  [T.income, 5.4, 3.95, 2.2, -5, 1.5, -1.2, 56],
-  [CUT, 4.3, 3.75, 2.5, -5, 1.9, -1.4, 56],
-];
-const LOUNGE: Key[] = [
-  [CUT, 14.6, 1.72, 0.9, 2.6, 2.1, 0, 47],
-  [T.outcome, 13, 1.66, 0.25, 2.6, 2.35, 0, 47],
-  [T.open + 0.3, 13.3, 1.8, 0.1, 2.6, 2.55, 0, 49],
-  [T.bar9, 15.8, 2.5, 0, 2.6, 2.9, 0, 60],
-  [T.bar9 + 0.6, 16.4, 2.7, 0, 2.6, 3, 0, 62],
-];
-const HOLDS = [0, T.folding, T.wake, T.dropped - 0.2, T.universal, CUT] as const;
-const HELD: Key[] = [
-  [0, 7, 1.46, 0.3, -1.4, 1.14, 0, 33],
-  [0, 2.1, 0.9, 0.5, -1.4, 0.82, 0, 42],
-  [0, 6.4, 1.25, 0.1, -4, 1.7, 0, 45],
-  [0, 8.6, 1.3, 0, 1.9, 1.7, 0, 46],
-  [0, 6.2, 3.7, 1.9, -4.2, 1.2, -0.8, 55],
-  [0, 14.4, 2.1, 0.2, 2.6, 2.5, 0, 54],
-];
-
-const FILES = [-1.42, -0.88, 0.88, 1.42];
-const RANKS = 9;
+const DIM = 0.12;
+/** Where the eye may open. It takes the second if the owner is standing under the first. */
+const EYES = [new THREE.Vector3(-1.4, 2.42, 0), new THREE.Vector3(5.8, 2.42, 0)] as const;
+const NEAR = 4.6;
+/** Low in the west window, where the glare is, so that a low sun can throw their shadow the length of the room. */
+const SUN = new THREE.Vector3(-17.3, 2.2, -3);
 
 function findFan(room: THREE.Object3D) {
   const found: THREE.Object3D[] = [];
@@ -93,29 +64,35 @@ function findFan(room: THREE.Object3D) {
   return found;
 }
 
-// The stage has no owner, so it opens where one would stand to press play.
-function standAtJukebox(camera: THREE.PerspectiveCamera) {
-  const from = camera.clone();
-  from.position.set(JUKEBOX.x - 2.35, 1.48, JUKEBOX.z + 0.47);
-  from.lookAt(JUKEBOX.x, 1.1, JUKEBOX.z);
-  from.fov = 62;
-  return from;
-}
-
 export const wake: MakeAct = async (kit) => {
   const set = await borrowSet(kit);
   const props = await castReady();
   const { scene } = set;
+  const solids = set.venue.solids ?? [];
+  const { host } = kit;
   const screens = new Screens(set, pages());
   const outside = new Outside();
   const shafts = new Shafts();
-  const shift = new Shift(set, undefined, kit.host.workers);
+  const shift = new Shift(set, undefined, host.workers);
   const hero = new Launderer(props);
-  const socks = new Socks(props.Sock, FILES.length * RANKS);
-  const card = new EndingCard(CARD_AT);
-  const jets: Fountain[] = screens.list.map(({ at, facing, desk }) => ({ at, facing, weight: desk < 0 ? 3 : 1 }));
-  const money = new Money(jets, 3000);
-  const pill = whitePill();
+  const socks = new Socks(props.Sock, PAIRS);
+  const rotary = new Rotary(props.Sock);
+  set.begin();
+  let beam: Beam;
+  try {
+    beam = new Beam(host.renderer, scene, [...EYES, SUN]);
+  } finally {
+    set.end();
+  }
+  const washing = new Washing(beam);
+  const money = new Money(
+    screens.list.map(({ at, facing, desk }) => ({ at, facing, weight: desk < 0 ? 3 : 1 })),
+    4200,
+    plaster(1300, screens.list),
+  );
+  const beyond = vista(host.renderer, kit.colony, kit.soft);
+  const card = new EndingCard(beyond.texture);
+  // The pictures of the walls are taken in the light they will fall in.
   set.begin();
   set.lease.add(scene, screens.group, outside.group);
   outside.show({ sun: 1, height: 0.15 });
@@ -124,32 +101,18 @@ export const wake: MakeAct = async (kit) => {
   set.light([], []);
   let box: GiftBox;
   try {
-    box = new GiftBox(kit.host.renderer, set);
+    box = new GiftBox(host.renderer, set, beyond.texture);
   } finally {
     set.end();
   }
-
-  // The curve, drawn as the statistician would: a bright line over the heap and a mean.
-  const line: THREE.Vector3[] = [];
-  for (let i = 0; i <= 120; i++) {
-    const z = mix(-9.6, 9.6, i / 120);
-    line.push(new THREE.Vector3(BELL.x + 0.55, bellAt(z) + 0.2, z));
-  }
-  const ink = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 1.5, 0.45), fog: false });
-  const curve = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(line), 240, 0.035, 8), ink);
-  const strokes = curve.geometry.index!.count;
-
-  const close = new THREE.Mesh(new THREE.PlaneGeometry(1, NOTE.height / NOTE.width, 24, 1), new THREE.MeshBasicMaterial({ map: money.uniforms.map.value, side: THREE.DoubleSide, fog: false }));
-  const flat = close.geometry.getAttribute('position').clone();
-  close.frustumCulled = false;
-
-  const owner = kit.host.office ? kit.host.camera : standAtJukebox(kit.host.camera);
   const fan = findFan(set.room);
   const glare = flare('#ff9a3c');
   const guests = new THREE.Group();
-  guests.add(screens.group, outside.group, shafts.mesh, shift.droids.group, hero.group, socks.mesh, card.group, glare.mesh, money.group, pill, curve, close, box.group);
+  guests.add(screens.group, outside.group, shafts.mesh, shift.droids.group, rotary.group, hero.group, socks.mesh, card.group, glare.mesh, washing.group, money.group, box.group, beam.group);
 
   const red = new THREE.Color('#ff1206');
+  const ember = new THREE.Color(1, 0.03, 0.01);
+  const amber = new THREE.Color(1, 0.3, 0.075);
   const white = new THREE.Color(1.25, 1.4, 1.5);
   const eyes = new THREE.Color();
   const air = new THREE.Color();
@@ -157,223 +120,339 @@ export const wake: MakeAct = async (kit) => {
   const light = new THREE.Color();
   const lookAt = new THREE.Vector3();
   const aim = new THREE.Vector3();
+  const to = new THREE.Vector3();
+  const feet = new THREE.Vector3();
+  const from = new THREE.Vector3();
+  const sunlit = new THREE.Vector3(-1, 0.2, 0);
+  const pair: Marcher = { x: 0, y: 0, z: 0, heading: 0, stride: 0, fold: 0, tumble: 0, lean: 0 };
   const spots: Spot[] = Array.from({ length: 16 }, () => ({ at: new THREE.Vector3(), toward: new THREE.Vector3(), reach: 4, color: new THREE.Color(), power: 0 }));
   const lamps: Lamp[] = Array.from({ length: 4 }, () => ({ at: new THREE.Vector3(), reach: 20, color: new THREE.Color(), power: 0 }));
-  const grade = look({ film: 0, bloom: 0.35, grain: 0.02, vignette: 0.2 });
+  const grade = look({ film: 0, bloom: 0.45, grain: 0.02, vignette: 0.25 });
 
-  function pose(t: number, soft: boolean) {
+  const eyeFor = (owner: Owner) => {
+    stood(owner, T.dark, from);
+    return Math.hypot(from.x - EYES[0].x, from.z - EYES[0].z) < NEAR ? 1 : 0;
+  };
+  const linesFor = (owner: Owner) => lines(stood(owner, T.folding - 0.05, from), EYES[eyeFor(owner)]);
+  /** Where the card comes down: chosen as it is sung, a moment before it lands. */
+  const cardFor = (owner: Owner): Stand => {
+    stood(owner, T.dropped - 0.3, from);
+    return landing(solids, { x: from.x, z: from.z, yaw: facing(owner, T.dropped - 0.3) }, CARD.width, CARD.height);
+  };
+  const bell: Bell = { x: 0, z: 0, height: 0, sigma: 2.4 };
+  /** Its mean is wherever they stand as it is sung, clear of the walls and of the loft. */
+  const bellFor = (owner: Owner, time: number): Bell => {
+    stood(owner, T.most, from);
+    bell.x = THREE.MathUtils.clamp(from.x, FLOOR.minX + 2.5, FLOOR.maxX - 2.5);
+    bell.z = THREE.MathUtils.clamp(from.z, FLOOR.minZ + 2.5, FLOOR.maxZ - 2.5);
+    if (bell.x > LOFT.minX - 7 && bell.z > LOFT.minZ - 2) bell.z = LOFT.minZ - 2;
+    bell.height = curve(time);
+    return bell;
+  };
+  const beneath = (x: number, z: number, y: number) => (x > FLOOR.minX && x < FLOOR.maxX && z > FLOOR.minZ && z < FLOOR.maxZ ? bellAt(bell, x, z) : set.venue.ground(x, z, y));
+  const adrift = (x: number, z: number) => (x > FLOOR.minX && x < FLOOR.maxX && z > FLOOR.minZ && z < FLOOR.maxZ ? bellAt(bell, x, z) : -Infinity);
+  const washer: Solid = { x: 0, z: 0, radius: WASHER, top: LID };
+  const slab = { x: 0, z: 0, half: [CARD.width / 2, CARD.depth / 2] as const, yaw: 0, top: CARD.height };
+  /** What has turned up in the room since the lights went, on top of what was there. */
+  function furnished(room: Venue, owner: Owner, time: number): Venue {
+    const { x, z } = EYES[eyeFor(owner)];
+    const extra: Solid[] = [Object.assign(washer, { x, z, top: LID + Math.max(0, beneath(x, z, 0)) })];
+    if (time > T.dropped) extra.push(Object.assign(slab, cardFor(owner)));
+    return { ...room, solids: [...(room.solids ?? []), ...extra] };
+  }
+  const indoors: Venue = { ...set.venue, ground: beneath };
+  // With the walls go everything that hung on them, and the street.
+  const raft: Venue = { ...set.venue, ground: adrift, solids: solids.filter((solid) => solid.top < 2.9 && Math.abs(solid.x) < FLOOR.maxX && Math.abs(solid.z) < FLOOR.maxZ && !(solid.x > LOFT.minX - 6 && solid.z > LOFT.minZ)) };
+
+  const mark = footprint();
+  /** The last few seconds of their way through the money, and the last few times they landed in it. */
+  function wade(owner: Owner, time: number) {
+    const { steps } = money.uniforms;
+    let n = 0;
+    for (const deed of owner.deeds.log.slice(-60)) if (deed.kind === 'land' && time - deed.time < 3 && n < 4) steps.value[n++].set(deed.at.x, deed.at.z, deed.time, 1.2 + Math.min(1.3, deed.strength * 0.14));
+    // At fixed beats of the clock, so a step stays where it was made.
+    const every = 0.1;
+    for (let k = 0; n < STEPS; k++) {
+      const at = Math.floor(time / every - k) * every;
+      const now = k === 0 ? time : at;
+      const found = at > T.universal && owner.trail.when(now, mark);
+      if (!found) {
+        steps.value[n++].set(0, 0, 0, 0);
+        continue;
+      }
+      const { x, z } = found.at;
+      const y = found.at.y - bellAt(bell, x, z);
+      const before = owner.trail.when(now - every, mark);
+      const speed = before ? Math.hypot(x - before.at.x, z - before.at.z) / every : 0;
+      steps.value[n++].set(x, z, now, y > 0.5 ? 0 : 0.12 + Math.min(1.1, speed * 0.16));
+    }
+  }
+  const hang = (time: number) => (i: number) => {
+    const down = Math.min(1, Math.max(0, (time - T.folding + 0.04 - i * 0.07) / 0.42));
+    const drop = down === 0 ? 0 : 1 - (1 - down) ** 3 + 0.05 * Math.sin(down * Math.PI * 3) * (1 - down);
+    return drop * (1 - ramp(time, T.dropped + 0.02 + i * 0.03, T.dropped + 0.3 + i * 0.03));
+  };
+
+  function pose({ time: t, soft }: Cue, owner: Owner) {
     const { lease } = set;
     lease.add(scene, guests);
-    const skynet = t < T.folding;
-    const dawn = ramp(t, T.wake - 0.05, T.babe + 0.1);
-    const warm = ramp(t, T.folding, T.folding + 0.16);
+    const place = eyeFor(owner);
+    const eye = EYES[place];
+    const dawn = ramp(t, T.wake - 0.05, T.babe + 0.2);
     const lands = t - T.dropped;
     const cashAt = t - T.universal;
-    // The card takes the ceiling fan with it.
+    const spot = cardFor(owner);
     if (lands > -0.06) for (const part of fan) lease.hide(part);
-    const open = clamp01((t - T.open) / (T.bar9 - 0.05 - T.open));
-    const gold = ramp(t, T.open, T.bar9);
 
-    // Three clunks from the breaker box, a row of desks each.
+    // The breakers go a row of desks at a time, from the far wall to over their heads.
     const rows = t < T.dark ? null : t < T.dark + 0.11 ? 2 : t < T.dark + 0.22 ? 1 : 0;
     if (rows !== null) {
-      const lit = rows ? 1 : 0;
-      air.setRGB(0.004, 0.007, 0.016);
-      if (!lit) air.lerp(tint.setRGB(0.34, 0.2, 0.1), warm * (1 - dawn));
-      if (dawn) air.lerp(tint.setRGB(0.17, 0.085, 0.09), dawn);
+      air.setRGB(0.02, 0.022, 0.036);
+      if (dawn) air.lerp(tint.setRGB(0.2, 0.11, 0.09), dawn);
       if (cashAt > 0) air.lerp(tint.setRGB(0.42, 0.33, 0.22), ramp(cashAt, 0, 0.8));
-      if (gold) air.lerp(tint.setRGB(0.95, 0.6, 0.28), gold);
-      const day = warm * mix(0.8, 0.1, dawn) + ramp(t, T.ending, T.dropped) * 0.5 + ramp(cashAt, 0, 0.6) * 0.25;
-      set.mood({
-        overhead: lit || day,
-        rows: rows || warm ? (warm ? undefined : rows || 0) : 0,
-        air: lit ? undefined : air,
-        bulbs: lit ? 0.35 * rows! : warm * 0.8,
-        glow: warm,
-        unlit: lit ? 1 : mix(DIM, 1, warm),
-        daylight: lit ? 1 - 0.3 * (3 - rows!) : 0,
-      });
+      const day = dawn * 0.12 + ramp(t, T.ending, T.dropped) * 0.4 + ramp(cashAt, 0, 0.6) * 0.25;
+      set.mood({ overhead: rows ? 1 : day, rows, air: rows ? undefined : air, bulbs: rows ? 0.35 * rows : dawn * 0.8, glow: rows ? 0 : dawn, unlit: rows ? 1 : mix(DIM, 1, dawn), daylight: rows ? 1 - 0.3 * (3 - rows) : 0 });
     }
-
-    outside.show({ sun: dawn, height: mix(-0.045, 0.06, ramp(t, T.wake, T.ending)) + ramp(t, T.universal, CUT) * 0.09, night: 1, moon: 0 });
-    shafts.show(t, dawn * mix(2.4, 1, ramp(t, T.dropped, T.universal)) * (1 - gold), 0.02 + 0.045 * ramp(t, T.wake, T.universal));
-
+    outside.show({ sun: dawn, height: mix(-0.045, 0.06, ramp(t, T.wake, T.ending)) + ramp(t, T.universal, T.universal + 3) * 0.09, night: 1, moon: 0 });
+    shafts.show(t, dawn * mix(2.4, 1, ramp(t, T.dropped, T.universal)), 0.02 + 0.045 * ramp(t, T.wake, T.universal));
     const rude = dawn * (1 - ramp(t, T.ending + 0.2, T.universal));
     glare.mesh.visible = rude > 0;
     glare.mesh.position.set(-17.4, mix(1.1, 2.75, ramp(t, T.wake, T.ending)), -3);
     glare.uniforms.power.value = rude * (soft ? 0.8 : 1.35);
     glare.uniforms.size.value.set(mix(5, 13, dawn), mix(3, 8, dawn));
 
-    // Every screen in the building.
-    screens.show(t, 1, (screen) => {
-      const far = screen.at.distanceTo(aim.set(HERO.x, 1, 0)) * 0.022;
-      const rest = 0.75 + 0.25 * (1 - dawn);
-      if (open > 0 && screen.desk < 0) return { page: PAGE.off, age: 0 };
-      if (cashAt > far * 0.8) return { page: PAGE.cash, age: cashAt - far * 0.8, gain: 1.15 };
-      if (!skynet) return { page: PAGE.socks, age: 0.05 + t - T.folding - far * 0.3, gain: rest };
-      return { page: PAGE.skynet, age: t - T.woke - far, gain: 1.5 };
-    });
+    // It opens, hunts, and shuts as the sun comes in.
+    const open = soft ? ramp(t, T.opens, T.opens + 0.3) : Number(t >= T.opens) * (0.7 + 0.3 * ramp(t, T.opens, T.opens + 0.12));
+    const lit = open * (1 - ramp(t, T.wake, T.wake + 0.14));
+    const risen = ramp(t, T.wake + 0.12, T.babe + 0.1) * (1 - ramp(t, T.dropped, T.universal + 0.3));
+    // The socks on the line stop dead when it comes back, with a gap between them that lets it see.
+    const pace = paced(Math.min(t, T.back - 0.1), T.opens);
+    stood(owner, T.back, feet);
+    const phase = Math.atan2(feet.z - eye.z, feet.x - eye.x) - HANGING.spin(paced(T.back - 0.1, T.opens)) + Math.PI / HANGING.pairs;
+    washing.show(linesFor(owner), hang(t), { room: light.copy(air).multiplyScalar(0.5), day: tint.setRGB(1, 0.62, 0.34).multiplyScalar(dawn * 0.35), from: sunlit, glow: lit > 0 ? 0.3 * lit : risen * 0.2 }, soft);
+    const unseen = t >= T.back && hidden(washing.sheets, eye, stood(owner, T.back, feet));
+    // It is a moment behind them, so somebody quick can stay out of it.
+    stood(owner, unseen ? T.back : t - 0.22, feet);
+    aim.set(feet.x - eye.x, feet.y + 1.15 - eye.y, feet.z - eye.z);
+    const away = Math.max(1, Math.hypot(aim.x, aim.z));
+    const off = sweep(t, unseen) / away;
+    aim.set(aim.x + aim.z * off, aim.y, aim.z - aim.x * off).normalize();
+    const stare = unseen ? 0 : ramp(t, T.back, T.back + 0.3);
+    // The pool of light is as wide wherever they are, so it is always something they could step out of.
+    const half = THREE.MathUtils.clamp(Math.atan(mix(3.1, 1.9, stare) / away), 0.07, 0.5);
+    if (lit > 0) beam.show({ place, aim, half, power: lit * mix(640, 800, stare), fog: lit * mix(0.11, 0.17, stare), time: t, feet: owner.at, friends: owner.friends, sheets: washing.sheets, color: ember, pace, phase });
+    else beam.show({ place: EYES.length, aim: aim.set(1, -0.08, 0.2), half: 1.5, power: risen * 9, fog: 0, time: t, feet: owner.at, friends: owner.friends, sheets: washing.sheets, color: amber, flood: 1 });
+    to.set(owner.at.x - eye.x, owner.at.y + 1.2 - eye.y, owner.at.z - eye.z).normalize();
+    if (lit > 0) from.copy(aim);
+    const caught = lit > 0 ? lit * (1 - ramp(Math.acos(Math.min(1, to.dot(from))), half * 0.2, half * 0.9)) * (hidden(washing.sheets, eye, owner.at) ? 0.1 : 1) : 0;
 
-    // The eye: a slow sweep that finds the lens on "woke".
-    const lit = soft ? ramp(t, T.skynet, T.skynet + 0.3) : Number(t >= T.skynet) * (0.75 + 0.25 * ramp(t, T.skynet, T.skynet + 0.12));
-    const sweep = Math.sin((t - T.skynet) * Math.PI * 1.15 - 1.2);
-    const redness = lit * (1 - ramp(t, T.folding, T.folding + 0.5));
-    const caught = ramp(t, T.folding + 0.12, T.folding + 0.3);
-    const shame = ramp(t, T.folding + 0.55, T.folding + 1.1);
-    const shield = ramp(t, T.wake, T.wake + 0.2) * (1 - ramp(t, T.ending, T.dropped));
-    const jump = lands > 0 ? Math.max(0, Math.sin(Math.min(1, lands / 0.42) * Math.PI)) * 0.5 : 0;
-    const glance = ramp(t, T.socks + 0.55, T.socks + 0.7) * (1 - ramp(t, T.socks + 1.3, T.socks + 1.45));
-    const blink = 1 - Math.exp(-(((t - 3.1) / 0.05) ** 2)) - Math.exp(-(((t - 3.95) / 0.05) ** 2));
-    hero.show({
-      ...HERO,
-      y: jump,
-      heading: Math.PI / 2,
-      gaze: skynet ? { yaw: sweep * 0.34, pitch: 0.02 } : { yaw: mix(sweep * 0.34 * (1 - caught), 0.62, shame * (1 - glance)) * (1 - shield), pitch: 0.02 + 0.2 * shame * (1 - glance) - 0.25 * shield, roll: 0.1 * shame },
-      lid: skynet ? 0.02 : mix(ramp(t, T.folding, T.folding + 0.1) * mix(1.12, 0.72, shame) * blink, 0.12, shield),
-      eyes: eyes.copy(white).multiplyScalar(0.8),
-      scan: sweep * (1 - caught),
-      red: redness,
-      blush: shame * (1 - dawn * 0.4),
+    const heading = lit > 0 ? Math.atan2(aim.x, aim.z) : Math.atan2(owner.at.x - eye.x, owner.at.z - eye.z);
+    const lift = bellAt(bellFor(owner, t), eye.x, eye.z);
+    rotary.group.visible = t > T.dark + 0.22;
+    rotary.show({
+      at: eye,
+      heading,
+      pace,
+      phase,
+      time: t,
+      fallen: lands,
+      glow: light
+        .copy(ember)
+        .multiplyScalar(1.3 * lit)
+        .lerp(tint.setRGB(0.5, 0.62, 0.7), dawn),
     });
-    hero.lens.uniforms.power.value = redness * 1.25;
-    hero.lens.uniforms.size.value.set(3.4, 1.05);
+    rotary.group.position.y = lift;
+    const shame = ramp(t, T.babe, T.ending);
+    hero.show({
+      x: eye.x - Math.sin(heading) * 0.2,
+      z: eye.z - Math.cos(heading) * 0.2,
+      y: LID + lift,
+      heading,
+      gaze: { yaw: 0.5 * shame, pitch: mix(-aim.y * 0.9, 0.2, dawn), roll: 0.1 * shame },
+      lid: mix(0.02, 1, dawn),
+      eyes: eyes.copy(white).multiplyScalar(0.8),
+      scan: Math.sin(t * 4.1) * (1 - stare),
+      red: lit,
+      blush: shame,
+    });
+    hero.lens.mesh.position.copy(eye);
+    hero.lens.uniforms.power.value = lit * mix(0.7, 2.7, caught);
+    hero.lens.uniforms.size.value.set(mix(1.6, 5, caught), mix(0.5, 1.7, caught));
     hero.lens.uniforms.streak.value = 1.4;
 
-    // The night shift turns as one on "up", then to see who was scanning, then the sun, the card, the cash.
+    screens.show(t, 1, (screen) => {
+      const far = screen.at.distanceTo(from.copy(owner.at)) * 0.022;
+      if (t > T.open && screen.desk < 0) return { page: PAGE.off, age: 0 };
+      if (cashAt > far) return { page: PAGE.cash, age: cashAt - far, gain: 1.15 };
+      if (t > T.wake) return { page: PAGE.socks, age: 0.05 + t - T.wake - far * 0.3, gain: 0.85 };
+      return { page: PAGE.skynet, age: t - T.woke - far, gain: mix(1.1, 0.13, ramp(t, T.woke + 0.35, T.folding)) };
+    });
+
+    // The night shift turns as one on "up" to look at them.
     const turned = ramp(t, T.up, T.up + 0.14);
-    lookAt.set(7, 1.4, 0.3);
-    if (!skynet) lookAt.lerp(aim.set(HERO.x, 1, 0), ramp(t, T.folding + 0.25, T.folding + 0.6));
-    if (dawn) lookAt.lerp(aim.set(-17, 2, 0), ramp(t, T.wake + 0.1, T.wake + 0.35));
-    if (lands > 0) lookAt.lerp(aim.set(CARD_AT.x, 1.8, 0), ramp(lands, 0.05, 0.25));
-    if (cashAt > 0) lookAt.lerp(aim.set(1, 7, 0), ramp(cashAt, 0.2, 0.7));
+    lookAt.copy(owner.eye);
+    if (lands > 0) lookAt.lerp(to.set(spot.x, 1.8, spot.z), ramp(lands, 0.05, 0.25));
     eyes
       .copy(red)
       .multiplyScalar(2.6 / DIM)
-      .lerp(white, warm);
+      .lerp(white, dawn);
     shift.show(eyes, (body, i) => {
       const lag = i * 0.013;
-      const face: Gaze = gazeAt(body, lookAt);
-      const k = skynet ? ramp(t, T.up + lag, T.up + 0.12 + lag) : 1;
-      const squint = shield * (0.8 - (i % 3) * 0.1);
-      return { gaze: { yaw: face.yaw * k, pitch: mix(0.28, face.pitch, k) }, lid: (skynet ? turned : 1) * (1 - squint), bob: lands > 0 ? Math.max(0, Math.sin(Math.min(1, (lands - lag) / 0.34) * Math.PI)) * 0.14 : 0 };
+      const gaze: Gaze = gazeAt(body, lookAt);
+      const k = ramp(t, T.up + lag, T.up + 0.12 + lag);
+      return {
+        gaze: { yaw: gaze.yaw * k, pitch: mix(0.28, gaze.pitch, k) },
+        lid: turned,
+        bob: (lands > 0 ? Math.max(0, Math.sin(Math.min(1, (lands - lag) / 0.34) * Math.PI)) * 0.14 : 0) + bellAt(bellFor(owner, t), body.elements[12], body.elements[14]),
+      };
     });
 
-    // Laid out flat, folded from the front rank back, then left, right, left.
-    socks.mesh.visible = t > T.folding - 0.1 && t < T.universal + 1.5;
-    if (socks.mesh.visible) {
-      const beat = (time: number) => (time - timeOfBar(1)) / ((timeOfBar(9) - timeOfBar(1)) / 32);
-      for (let i = 0; i < FILES.length * RANKS; i++) {
-        const file = i % FILES.length;
-        const rank = Math.floor(i / FILES.length);
-        const up = clamp01((t - T.folding - 0.12 - rank * 0.045 - file * 0.02) / 0.3);
-        const spring = up === 0 ? 0 : 1 + 2.4 * (up - 1) ** 3 + 1.4 * (up - 1) ** 2;
-        const steps = Math.max(0, beat(Math.min(t, T.dropped + 0.1)) - beat(T.socks)) * 2;
-        const x = 0.95 - rank * 0.66 + steps * 0.15 * (t > T.dropped ? 0.98 : 1);
-        const under = Math.abs(x - CARD_AT.x) < 0.42 ? ramp(lands, -0.02, 0.04) : 0;
-        const blown = lands > 0 && !under ? Math.sin(Math.min(1, lands / 0.4) * Math.PI) * 0.25 : 0;
-        socks.place(i, x, Math.sin(up * Math.PI) * 0.22 + blown, FILES[file], Math.PI / 2, steps || 0.5, spring, 1.3, (1 - up) * 0.15, under);
+    socks.mesh.visible = t > T.folding && t < T.universal + 3;
+    if (socks.mesh.visible)
+      for (let i = 0; i < PAIRS; i++) {
+        const { x, y, z, heading: way, stride, fold, tumble, lean } = marcher(i, t, owner, solids, pair);
+        const hop = lands > 0 ? Math.max(0, Math.sin(Math.min(1, lands / 0.42) * Math.PI)) * 0.5 : 0;
+        const under = Math.abs((x - spot.x) * Math.sin(spot.yaw) + (z - spot.z) * Math.cos(spot.yaw)) < 0.25 && Math.hypot(x - spot.x, z - spot.z) < CARD.width / 2 ? ramp(lands, -0.02, 0.03) : 0;
+        socks.place(i, x, y + hop * (1 - under), z, way, stride || 0.5, fold, 1.3, tumble - lean * 0.5, under);
       }
-    }
+    card.show(lands, spot, light.setRGB(1, 0.93, 0.84).multiplyScalar(mix(0.9, 1.15, ramp(cashAt, 0, 0.5))), bellAt(bellFor(owner, t), spot.x, spot.z), t < T.open);
 
-    const day = light.setRGB(1, 0.93, 0.84).multiplyScalar(mix(0.9, 1.15, ramp(cashAt, 0, 0.5)));
-    card.show(t < CUT ? lands : -9, day);
-    money.uniforms.start.value = T.universal;
-    money.uniforms.burst.value = 3.1;
-    money.uniforms.gather.value = T.most - 0.5;
-    money.uniforms.key.value.setRGB(1, 0.8, 0.52).multiplyScalar(mix(0.62, 0.85, gold));
-    money.uniforms.fill.value.setRGB(0.3, 0.3, 0.3).multiplyScalar(mix(1, 1.2, gold));
+    const gold = ramp(t, T.open, T.bar9);
     money.group.visible = cashAt > 0;
-    money.show(t, ramp(t, T.most - 0.1, T.outcome - 0.1));
-
-    // The pill comes to rest on the mean, on "outcome".
-    const down = t - T.outcome;
-    pill.visible = down > -0.5;
-    const height = down < 0 ? 5 * (down / 0.5) ** 2 : 0.24 * Math.exp(-5 * down) * Math.abs(Math.sin(down * 11));
-    pill.position.set(BELL.x + 0.1, BELL.height + 0.4 + height, 0);
-    pill.scale.setScalar(1.65);
-    pill.rotation.set(0.25, Math.PI / 2 + 0.25 + Math.min(0, down) * 6, down < 0 ? down * 5 : Math.exp(-4 * down) * Math.sin(down * 11) * 0.12);
-    curve.visible = t > T.likely;
-    curve.geometry.setDrawRange(0, Math.floor((ramp(t, T.likely, T.outcome) * strokes) / 48) * 48);
-
-    // Rather than live wall lights falling with the walls, the box opens on sunlight.
-    box.show(set, open, ramp(t, T.bar9 - 0.62, T.bar9 + 0.1) * 0.8, t, light.setRGB(1, 0.94, 0.86));
+    if (money.group.visible) {
+      wade(owner, t);
+      money.uniforms.start.value = T.universal;
+      money.uniforms.burst.value = 3.6;
+      money.uniforms.freed.value = T.open;
+      money.uniforms.key.value.setRGB(1, 0.8, 0.52).multiplyScalar(mix(0.62, 1.1, gold));
+      money.uniforms.fill.value.setRGB(0.3, 0.3, 0.3).multiplyScalar(mix(1, 1.5, gold));
+      money.show(t, DEEP * ramp(t, T.high - 0.1, T.most - 0.8) * (1 - ramp(t, T.sinks + 0.2, T.bar9)), bellFor(owner, t));
+    }
+    const opening = clamp01((t - T.open) / (T.bar9 - 0.05 - T.open));
+    box.show(set, opening, mix(1.7, 1, ramp(t, T.open, T.open + 1)), light.setRGB(1, 0.94, 0.86));
 
     let n = 0;
-    const spot = (position: THREE.Vector3, toward: THREE.Vector3, reach: number, color: THREE.Color, power: number) => {
+    const lamp = (at: THREE.Vector3, toward: THREE.Vector3, reach: number, color: THREE.Color, power: number) => {
       if (n >= spots.length || power <= 0) return;
       const s = spots[n++];
-      s.at.copy(position);
+      s.at.copy(at);
       s.toward.copy(toward);
       s.color.copy(color);
       s.reach = reach;
       s.power = power;
     };
-    if (redness > 0) spot(hero.eye, aim.set(Math.cos(sweep * 0.34), -0.25, -Math.sin(sweep * 0.34)).normalize(), 11, red, redness * 9);
-    const cash = tint.set('#46d28c');
     for (const screen of screens.list) {
-      const on = skynet ? ramp(t, T.woke + 0.05, T.woke + 0.3) * 3.2 : cashAt > 0 ? ramp(cashAt, 0, 0.3) * 2 * (1 - gold) : (1 - dawn) * 0.6;
-      spot(screen.at, screen.facing, screen.desk < 0 ? 7 : 3.6, skynet ? red : cashAt > 0 ? cash : light.set('#ffca8a'), on);
+      const on = t < T.wake ? ramp(t, T.woke + 0.05, T.woke + 0.3) * mix(0.5, 0.05, ramp(t, T.woke + 0.35, T.folding)) : cashAt > 0 ? ramp(cashAt, 0, 0.3) * 2 : 0.6;
+      lamp(screen.at, screen.facing, screen.desk < 0 ? 7 : 3.6, t < T.wake ? red : light.set(cashAt > 0 ? '#46d28c' : '#ffca8a'), on);
     }
     for (const [i, z] of [-9, -3, 3, 9].entries()) {
-      const cosy = warm * (1 - dawn);
-      lamps[i].at.set(mix(-16.5, 2.4 - i * 3.4, cosy), mix(2.6, 3.1, cosy), mix(z, i % 2 ? 1.1 : -1.1, cosy));
-      lamps[i].reach = mix(34, 10, cosy);
-      lamps[i].color.setRGB(1, 0.5, 0.2).lerp(tint.setRGB(1, 0.66, 0.36), cosy);
-      lamps[i].power = dawn * mix(2.1, 1, ramp(t, T.dropped, T.universal)) * (1 + gold * 1.4) + cosy * 3.2;
+      lamps[i].at.set(-16.5, 2.6, z);
+      lamps[i].reach = 34;
+      lamps[i].color.setRGB(1, 0.5, 0.2);
+      lamps[i].power = dawn * mix(2.1, 1, ramp(t, T.dropped, T.universal));
     }
-    if (rows !== null && !(rows > 0)) set.light(spots.slice(0, n), lamps);
+    if (rows === 0) set.light(spots.slice(0, n), lamps);
 
-    grade.bloom = mix(0.5, 0.36, warm) + dawn * 0.1 + gold * 0.12;
-    grade.exposure = 1 + gold * 0.1 + (soft ? 0 : Math.exp(-Math.abs(lands) * 14) * 0.12);
+    grade.bloom = mix(0.5, 0.42, dawn);
+    grade.exposure = 1 + (soft ? 0 : Math.exp(-Math.abs(lands) * 14) * 0.12);
     grade.split = soft || lands < 0 ? 0 : 5 * Math.exp(-9 * lands);
     grade.tint.setRGB(1, mix(1, 0.94, dawn), mix(1, 0.86, dawn));
+    if (rows !== 0) grade.hands.setRGB(1, 1, 1);
+    else
+      grade.hands
+        .setRGB(0.1, 0.11, 0.16)
+        .lerp(tint.setRGB(1.5, 0.16, 0.1), caught)
+        .lerp(tint.setRGB(1, 0.86, 0.72), dawn);
   }
 
-  function shoot(cue: Cue, camera: THREE.PerspectiveCamera) {
-    const t = cue.time;
-    if (cue.soft) {
-      let shot = 0;
-      while (shot < HOLDS.length - 1 && t >= HOLDS[shot + 1]) shot++;
-      ride([HELD[shot], HELD[shot]], 0, camera, true);
-    } else {
-      ride(t < CUT ? AISLE : LOUNGE, t, camera);
-      leave(camera, owner, ramp(t, 0.02, 0.54));
-      knock(camera, t - T.dropped, 1);
-      knock(camera, t - T.outcome, 0.25);
+  const behind: Place[] = Array.from({ length: 4 }, () => ({ at: new THREE.Vector3(), yaw: 0, settled: 0, pose: 'hold' }));
+
+  /** The pair a kick would reach. */
+  function within(cue: Cue, owner: Owner): number | null {
+    if (cue.time < T.socks || cue.time > T.universal + 2) return null;
+    let best: number | null = null;
+    let least = 1.9;
+    for (let i = 0; i < PAIRS; i++) {
+      marcher(i, cue.time, owner, solids, pair);
+      const [dx, dz] = [pair.x - owner.at.x, pair.z - owner.at.z];
+      const away = Math.hypot(dx, dz);
+      if (away > least || pair.tumble || dx * -Math.sin(owner.yaw) + dz * -Math.cos(owner.yaw) < away * 0.5) continue;
+      least = away;
+      best = i;
     }
-    // One note drifts up to the lens to be read, then blows across it.
-    const near = t - T.income + 0.42;
-    close.visible = near > 0 && t < CUT + 0.1 && !cue.soft;
-    if (!close.visible) return;
-    const read = ramp(near, 0, 0.6);
-    const over = ramp(t, CUT - 0.34, CUT);
-    const past = ramp(t, CUT, CUT + 0.1);
-    const wide = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect;
-    const point = close.geometry.getAttribute('position');
-    for (let i = 0; i < point.count; i++) point.setZ(i, Math.sin(flat.getX(i) * 4.2 + t * 5) * 0.045 * (1 - over));
-    point.needsUpdate = true;
-    close.position.set(mix(wide * 1.5, 0.12 + Math.sin(t * 1.7) * 0.05, read) * (1 - over) - past * wide * 4, mix(-0.9, 0.02 + Math.sin(t * 2.3) * 0.03, read) * (1 - over), -1);
-    close.scale.setScalar(mix(wide * 1.0, wide * 4.6, over));
-    close.rotation.set(mix(0.9, 0.06, read) * (1 - over), mix(-1.1, Math.sin(t * 1.9) * 0.14, read) * (1 - over), mix(0.8, -0.07 + Math.sin(t * 1.3) * 0.04, read) * (1 - over));
-    camera.updateMatrixWorld();
-    close.updateMatrix();
-    close.matrix.premultiply(camera.matrixWorld);
-    close.matrix.decompose(close.position, close.quaternion, close.scale);
+    return best;
   }
 
   return {
     id: 'wake',
     scene,
     look: grade,
-    update(cue) {
-      set.begin();
-      set.guard(() => pose(cue.time, cue.soft));
+    spawn: () => ({ at: new THREE.Vector3(JUKEBOX.x - 2.35, 0, JUKEBOX.z + 0.47), yaw: -Math.PI / 2 }),
+    focus(cue, out) {
+      return cue.time < T.dropped - 0.3 ? out.copy(EYES[0]) : out.set(0, 2, 0);
     },
-    camera: (cue, camera) => set.guard(() => shoot(cue, camera)),
+    venue({ time }, owner) {
+      if (time < T.opens) return set.venue;
+      bellFor(owner, time);
+      return furnished(time < T.open ? indoors : { ...raft, gravity: mix(1, ADRIFT, ramp(time, T.open + 0.3, T.free)) }, owner, time);
+    },
+    squad({ time }, owner) {
+      const settled = ramp(time, T.folding + 0.15, T.back - 0.5) * (1 - ramp(time, T.wake, T.wake + 0.6));
+      if (settled <= 0) return null;
+      const hung = linesFor(owner);
+      if (!hung.length) return null;
+      const eye = EYES[eyeFor(owner)];
+      for (const [i, seat] of behind.entries()) {
+        // The nearest sheet is the owner's, until there is nowhere else.
+        const sheet = hung[(i + 1) % hung.length];
+        const [dx, dz] = [sheet.x - eye.x, sheet.z - eye.z];
+        const off = Math.hypot(dx, dz);
+        const along = i >= hung.length - 1 ? 0.5 : -0.35;
+        seat.at.set(sheet.x + (dx / off) * 0.6 - (dz / off) * along, 0, sheet.z + (dz / off) * 0.6 + (dx / off) * along);
+        seat.yaw = Math.atan2(dx, dz);
+        seat.settled = settled;
+      }
+      return behind;
+    },
+    play({ time }, owner) {
+      const { deeds, body, at } = owner;
+      if (time >= T.dropped && time < T.dropped + 0.5 && !deeds.last('card')) {
+        const spot = cardFor(owner);
+        deeds.note('card', time, at);
+        const away = Math.max(1, Math.hypot(at.x - spot.x, at.z - spot.z));
+        if (body.grounded) body.launch(((at.x - spot.x) / away) * 2.2, 3.4, ((at.z - spot.z) / away) * 2.2);
+        body.shake(1);
+        host.sound('thud', 1);
+      }
+      if (time >= T.free && !deeds.last('free')) {
+        deeds.note('free', time, at);
+        if (body.grounded) body.launch(0, 2.6, 0);
+        host.sound('whoosh', 0.8);
+      }
+    },
+    press(cue, owner) {
+      const i = within(cue, owner);
+      if (i === null) return false;
+      marcher(i, cue.time, owner, solids, pair);
+      owner.deeds.note('kick', cue.time, to.set(pair.x, pair.y, pair.z), from.set(-Math.sin(owner.yaw), 0, -Math.cos(owner.yaw)), 1, String(i));
+      host.sound('thud', 0.35);
+      host.sound('squeak', 0.7);
+      return true;
+    },
+    prompt(cue, owner) {
+      if (cue.time > T.socks - 0.3 && cue.time < T.back && !hidden(washing.sheets, EYES[eyeFor(owner)], owner.at)) return 'Hide behind the washing';
+      return cue.time > T.back && within(cue, owner) !== null ? 'Click to kick' : null;
+    },
+    update(cue, owner) {
+      set.begin();
+      set.guard(() => pose(cue, owner));
+    },
     drawn: () => set.end(),
     dispose() {
       set.dispose();
+      beam.dispose();
       box.dispose();
+      beyond.dispose();
       release(guests);
     },
   };

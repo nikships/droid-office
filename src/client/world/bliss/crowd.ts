@@ -5,7 +5,10 @@ import { surveyed } from '../concert/crowd/ground';
 import { PALETTE } from './act';
 import { KICKS, type Cue } from './score';
 
-export type Gathering = Pick<Assembly, 'present' | 'hype' | 'center' | 'clear' | 'lights' | 'lane' | 'wave' | 'glow' | 'glowColor' | 'daylight' | 'sea' | 'lie' | 'stroll' | 'run' | 'barefoot' | 'coarse' | 'front' | 'kerb' | 'detail'> & {
+export type Gathering = Pick<
+  Assembly,
+  'present' | 'hype' | 'center' | 'clear' | 'lights' | 'lane' | 'wave' | 'glow' | 'glowColor' | 'daylight' | 'sea' | 'lie' | 'stroll' | 'run' | 'barefoot' | 'coarse' | 'front' | 'kerb' | 'detail' | 'owner'
+> & {
   /** 'field' faces the stage from +z, 'ring' surrounds it, 'lawn' lies about on the grass looking up. */
   shape: 'field' | 'ring' | 'lawn';
   /** What they stand on: the hill unless given. Pass the same function every frame; each new one is surveyed (about 20 ms) when first seen. */

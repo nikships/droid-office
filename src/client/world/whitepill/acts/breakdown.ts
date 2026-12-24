@@ -51,7 +51,7 @@ const { lerp } = THREE.MathUtils;
 export const breakdown: MakeAct = async (kit) => {
   const scene = new THREE.Scene();
   const letters = await lettering();
-  const sheet = makeSheet(letters);
+  const sheet = await makeSheet(letters);
   const { uniforms } = sheet;
   const balloons = makeBalloons(uniforms.uOpen, uniforms.uNight);
   const ground = new THREE.Mesh(

@@ -16,19 +16,18 @@ const SPENT = 4;
 /** The beat a thrown thing bursts on: the next one, unless it would go off in the owner's face. */
 export const burstBeat = (beat: number, least = 0.6): number => Math.ceil(beat + least - 1e-6);
 
-/** Leaves the owner's hand, a little to the right of where they are looking from. */
-export function toss({ deeds, eye, ahead, size }: Owner, cue: Cue) {
+/** Seconds a hand takes to come past the ear. What it throws leaves it then, from wherever they have got to. */
+export const RELEASE = 0.1;
+/** Leaves the owner's right hand, or their left at -1. */
+export function toss({ deeds, eye, ahead, size }: Owner, cue: Cue, side: 1 | -1 = 1) {
   const right = new THREE.Vector3(-ahead.z, 0, ahead.x).normalize();
-  deeds.note(
-    'throw',
-    cue.time,
-    right
-      .multiplyScalar(0.24 * size)
-      .add(eye)
-      .addScaledVector(ahead, 0.6 * size)
-      .setY(eye.y - 0.2 * size + ahead.y * 0.6 * size),
-    ahead,
-  );
+  const up = new THREE.Vector3().crossVectors(right, ahead);
+  const hand = eye
+    .clone()
+    .addScaledVector(right, 0.24 * side * size)
+    .addScaledVector(up, 0.03 * size)
+    .addScaledVector(ahead, 0.55 * size);
+  deeds.note('throw', cue.time, hand, ahead);
 }
 
 /** Everything in the air in a place, from what the owner threw there. Lengths come back in owner sizes, for `Throwable`'s group to scale. */

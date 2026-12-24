@@ -1,0 +1,244 @@
+import * as THREE from 'three';
+import { bearing, footprint, type Owner } from '../../concert/owner';
+import type { Performance, Touch } from '../performer';
+import { type Cue, cueAt, ramp, timeOfBeat } from '../score';
+import { haulFrom } from './drag';
+import { BOTTOM, MARK, paperAt, topAt } from './ground';
+import { BIN, CAPS, capNamed, KEY_SINK, KEY_TOP, ROOF, SPACE } from './place';
+import { gait, onMouse } from './ride';
+import { type Tale, was } from './tale';
+import { T } from './times';
+
+const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+const { clamp, lerp } = THREE.MathUtils;
+/** The key it waits on for whoever is dropped on the space bar. */
+export const WAITS = capNamed('G');
+/** On the last letters, with the mouse's tail in its hands. */
+const HAUL = v(4.5, KEY_TOP, 2.4);
+/** Side by side on the front edge of the monitor. */
+export const PERCH = { at: v(ROOF.x - 1.4, ROOF.y, ROOF.z + 1.35), him: v(0.5, 0, -0.06), ex: v(-0.44, 1.66, 0) } as const;
+/** The two keys somebody threw away, on the paper. */
+export const THROWN = [
+  { at: v(BIN.x - 1.25, 0, BIN.z - 1.95), half: [1.62, 1.1] },
+  { at: v(BIN.x + 1.6, 0, BIN.z - 1.85), half: [1.1, 1.1] },
+] as const;
+// They stick up out of it, or whoever lies at the bottom would never see them.
+for (const { at } of THROWN) at.y = BOTTOM.y + 1.05;
+/** Beside them, in their box. */
+const ELBOW = 1.25;
+
+const print = footprint();
+const [p, q] = [v(0, 0, 0), v(0, 0, 0)];
+/** What it hops out for somebody who has not moved off the space bar, a key a beat. */
+const GREETS = ['U', 'O', 'K', 'M', '8', '8', '8'].map(capNamed);
+/** The first beat it hops on. */
+const HOPS = 18;
+/** The key it is on from beat `n`: the one next to theirs, where they can see it. */
+export function keyOn(n: number, owner: Owner): number {
+  if (n < HOPS) return WAITS;
+  const then = owner.trail.when(timeOfBeat(n) - 0.34, print);
+  if (!then || Math.hypot(then.at.x - MARK.x, then.at.z - MARK.z) < 1.6) return GREETS[Math.min(n - HOPS, GREETS.length - 1)];
+  const toward = (Math.round(then.yaw / (Math.PI / 4)) * Math.PI) / 4 - 0.5;
+  const [x, z] = [then.at.x - Math.sin(toward) * 2.5, then.at.z - Math.cos(toward) * 2.5];
+  let best = WAITS;
+  let least = Infinity;
+  for (const [i, cap] of CAPS.entries()) {
+    if (cap.row === 0 || cap.half[0] > 1.4 || Math.hypot(cap.x - then.at.x, cap.z - then.at.z) < 1.5) continue;
+    const far = Math.hypot(cap.x - x, cap.z - z);
+    if (far < least) [best, least] = [i, far];
+  }
+  return best;
+}
+/** How far down the key under it is, `f` beats after it landed. */
+const pressed = (f: number) => (f < -0.04 ? 0 : ramp(f, -0.04, 0.03) * (1 - ramp(f, 0.24, 0.42)));
+/** The key it is pressing now and how far, or null while it is elsewhere. */
+export function tread({ t, undone }: Tale, cue: Cue, owner: Owner) {
+  if (t > T.wakes || undone) return null;
+  const n = Math.floor(cue.beat);
+  return { key: keyOn(n, owner), down: pressed(cue.beat - n), age: cue.beat - n };
+}
+
+/** The spaces in that are left to whoever is bouncing on the space bar. */
+const GAPS = [18.5, 20.5];
+/** The letters it has hopped on by a moment, as `typed` counts them: a key it stays on is one letter. */
+export function hopped(until: number, owner: Owner): { time: number; key: number }[] {
+  const list: { time: number; key: number }[] = [];
+  for (let n = HOPS; timeOfBeat(n) < Math.min(until, T.wakes); n++) {
+    const key = keyOn(n, owner);
+    if (key !== list.at(-1)?.key) list.push({ time: timeOfBeat(n), key });
+    const gap = GAPS.find((beat) => beat > n && beat < n + 1);
+    if (gap && key === GREETS[n - HOPS]) list.push({ time: timeOfBeat(gap), key: SPACE });
+  }
+  return list;
+}
+
+/** What it is copying of them, a beat behind: how high it is, and whether it throws its arms about. */
+function copied(tale: Tale, owner: Owner) {
+  const late = 0.44;
+  let high = 0;
+  let shows = 0;
+  for (const deed of owner.deeds.log) {
+    const age = tale.age(deed) - late;
+    if (age < 0 || age > 2.6) continue;
+    if (deed.kind === 'jump' || deed.kind === 'launch') {
+      const speed = deed.kind === 'jump' ? 6.4 : Math.min(deed.strength, 14);
+      high = Math.max(high, speed * age - 9 * age * age);
+    } else if ((deed.kind === 'emote' || deed.kind === 'press') && age < 1.4) shows = Math.max(shows, ramp(age, 0, 0.15) * (1 - ramp(age, 1.1, 1.4)));
+  }
+  return { high, shows };
+}
+
+const arc = (from: THREE.Vector3, to: THREE.Vector3, k: number, up: number, out: THREE.Vector3) => {
+  out.lerpVectors(from, to, k).y += up * 4 * k * (1 - k);
+  return out;
+};
+const HEAVES = [24.5, 25.5, 26.5].map(timeOfBeat);
+
+export type Part = { at: THREE.Vector3; turn: THREE.Euler; act: Performance; cue: Cue };
+/** Where the headliner is and what it is doing, at any moment of the story. */
+export function costar(cue: Cue, owner: Owner, tale: Tale, tail: { near: THREE.Vector3; far: THREE.Vector3 }): Part {
+  const { t } = tale;
+  const at = v(0, 0, 0);
+  const turn = new THREE.Euler(0, 0, 0, 'YXZ');
+  const seen = tale.undoing ? cueAt(t, cue.soft) : cue;
+  const night = ramp(t, T.dark, T.dark + 0.2) * (tale.undone ? 0 : 1);
+  const act: Performance = { move: 'groove', energy: 0.85, gaze: owner.eye, sun: 1 - 0.8 * night, night, room: lerp(0.85, 0.4, night), glow: lerp(0.14, 0.3, night) };
+  const part: Part = { at, turn, act, cue: seen };
+  const face = (to: THREE.Vector3) => bearing(at, to) + Math.PI;
+
+  if (tale.undone) {
+    // Back on the beat, right in front of them.
+    was(owner, tale.kept, p);
+    const then = owner.trail.when(T.home + 0.05, print);
+    const yaw = (then?.yaw ?? 0) + 0.42;
+    at.set(clamp(p.x - Math.sin(yaw) * 2.6, -24, 24), 0, clamp(p.z - Math.cos(yaw) * 2.6, -10.5, 10.5));
+    at.y = Math.max(0, topAt(at.x, at.z));
+    const { high } = copied(tale, owner);
+    at.y += high;
+    turn.y = face(owner.at);
+    Object.assign(act, { move: 'groove', energy: 1, was: 'jump', blend: 1 - ramp(high, 0.1, 0.6) });
+    return part;
+  }
+  if (t < T.wakes) {
+    const n = Math.floor(seen.beat);
+    const f = seen.beat - n;
+    const [a, b] = [CAPS[keyOn(n, owner)], CAPS[keyOn(n + 1, owner)]];
+    const k = clamp((f - 0.24) / 0.76, 0, 1);
+    const far = Math.hypot(a.x - b.x, a.z - b.z);
+    p.set(a.x, KEY_TOP, a.z);
+    q.set(b.x, KEY_TOP, b.z);
+    arc(p, q, k, (0.14 + 0.16 * Math.min(far, 5)) * (cue.soft ? 0.5 : 1), at);
+    at.y -= KEY_SINK * pressed(f);
+    const { high, shows } = copied(tale, owner);
+    at.y = Math.max(at.y, KEY_TOP + high);
+    turn.y = face(owner.at);
+    const leaping = Math.max(ramp(seen.beat, 17.2, 17.8) * ramp(far, 0.2, 1), ramp(high, 0.05, 0.4));
+    Object.assign(act, shows > 0 ? { move: 'call', was: 'jump', blend: shows } : { move: 'jump', was: 'groove', blend: leaping });
+    return part;
+  }
+  if (t < T.rides + 0.45) {
+    const come = ramp(t, T.wakes, T.wakes + 0.34);
+    const n = Math.floor(cueAt(T.wakes).beat);
+    const cap = CAPS[keyOn(n, owner)];
+    arc(p.set(cap.x, KEY_TOP, cap.z), HAUL, come, 1.6, at);
+    const heave = HEAVES.reduce((sum, one) => sum + ramp(t, one - 0.08, one + 0.04) * (1 - ramp(t, one + 0.1, one + 0.34)), 0);
+    const buck = ramp(t, T.bucks - 0.1, T.bucks + 0.14) * (1 - ramp(t, T.bucks + 0.34, T.rides));
+    at.x += 0.8 * buck - 0.14 * heave;
+    turn.set((-0.14 - 0.14 * heave - 0.2 * buck) * come, Math.PI / 2, 0);
+    const vault = clamp((t - T.rides + 0.05) / 0.45, 0, 1);
+    if (vault > 0) {
+      const now = gait(t, cue.soft);
+      arc(p.copy(at), onMouse(now, 0.1, 0.65, 0.02, q), vault, 1.7, at);
+      turn.set(lerp(turn.x, -(now.rear ?? 0), vault), Math.PI / 2 + Math.atan2(Math.sin(now.yaw - Math.PI / 2), Math.cos(now.yaw - Math.PI / 2)) * vault, 0);
+    }
+    const hold = come >= 1 ? 1 - ramp(vault, 0.05, 0.3) : ramp(come, 0.8, 1);
+    const touch: Touch[] = [
+      { hand: 'left', at: tail.near, amount: hold, grip: 1 },
+      { hand: 'right', at: tail.far, amount: hold, grip: 1 },
+    ];
+    Object.assign(act, { move: vault > 0 ? 'jump' : 'haul', was: vault > 0 ? 'haul' : 'jump', blend: vault > 0 ? ramp(vault, 0, 0.25) : come, energy: 1, storm: 0.5 * buck, touch, gaze: onMouse(gait(t, cue.soft), 0, 0.3, 0.9, v(0, 0, 0)) });
+    return part;
+  }
+  if (t < T.roof + 0.2) {
+    // Standing up in the saddle, with its tail for reins.
+    const now = gait(t, cue.soft);
+    onMouse(now, 0.1, 0.65, 0.02, at);
+    turn.set(-(now.rear ?? 0) - 0.12, now.yaw, (now.roll ?? 0) * 1.3);
+    Object.assign(act, {
+      move: 'haul',
+      energy: 1,
+      gaze: undefined,
+      touch: [
+        { hand: 'left', at: tail.near, amount: 1, grip: 1 },
+        { hand: 'right', at: tail.far, amount: 1, grip: 1 },
+      ],
+    });
+    return part;
+  }
+  const seat = v(0, 0, 0).copy(PERCH.at).add(PERCH.him);
+  if (t < T.back + 0.1) {
+    const down = clamp((t - T.roof - 0.2) / 0.45, 0, 1);
+    arc(onMouse(gait(T.roof + 0.2, cue.soft), 0.1, 0.65, 0.02, p), seat, down, 0.7, at);
+    turn.y = lerp(-Math.PI / 2, 0, down);
+    const alone = ramp(t, T.boards, T.lifts);
+    at.y += 0.36 * alone;
+    const rain = ramp(t, T.lifts + 0.2, T.heart + 0.1) * (1 - ramp(t, T.alright, T.alright + 0.3));
+    Object.assign(act, {
+      move: down < 1 ? 'jump' : alone > 0 ? 'sit' : 'type',
+      was: down < 1 ? 'haul' : 'type',
+      blend: down < 1 ? ramp(down, 0, 0.3) : alone > 0 ? alone : 1,
+      energy: 0.6,
+      storm: rain,
+      rainbow: ramp(t, T.alright - 0.12, T.alright + 0.04),
+      night: 1 - 0.85 * ramp(t, T.alright, T.alright + 0.25),
+      sun: ramp(t, T.alright, T.alright + 0.25),
+      gaze: t < T.looks ? v(at.x, at.y + 0.8, at.z + 1) : t < T.alright ? v(at.x + 1, at.y + 9 + 20 * ramp(t, T.lifts, T.heart), at.z + 4) : owner.eye,
+    });
+    return part;
+  }
+  // Down beside them as the arrow comes back, and from then on whatever happens to them happens to it.
+  const before = owner.trail.when(T.draws, print);
+  const side = (before?.yaw ?? 0) - Math.PI / 2 + 0.6;
+  const beside = v(-Math.sin(side) * ELBOW, 0, -Math.cos(side) * ELBOW);
+  if (t < T.drags) {
+    was(owner, Math.min(t, T.drags), q).add(beside);
+    q.y = Math.max(q.y, topAt(q.x, q.z), 0);
+    const k = clamp((t - T.back - 0.1) / (T.draws - T.back - 0.1), 0, 1);
+    arc(p.copy(seat).setY(seat.y + 0.36), q, k, 2.2, at);
+    turn.y = k < 1 ? face(q) : face(owner.at);
+    Object.assign(act, {
+      move: k < 1 ? 'jump' : 'idle',
+      was: k < 1 ? 'sit' : 'jump',
+      blend: k < 1 ? ramp(k, 0, 0.2) : ramp(t, T.draws, T.draws + 0.2),
+      storm: ramp(t, T.drawn, T.drags) * 0.6,
+      rainbow: 1 - ramp(t, T.draws, T.drawn),
+      night: 0.2,
+      sun: 0.7,
+    });
+    return part;
+  }
+  const haul = haulFrom(taken(owner));
+  if (t < T.binned) {
+    haul.at(t, at).add(beside);
+    haul.along(t, p);
+    const hold = ramp(t, T.drags, T.drags + 0.18);
+    const drop = ramp(t, T.drops, T.binned);
+    turn.set(0.5 * hold * (1 - drop) + Math.PI * 2 * drop, lerp(face(owner.at), Math.atan2(-p.x, -p.z), hold), 0.16 * Math.sin(t * 22) * hold);
+    Object.assign(act, { move: 'jump', energy: 1, storm: 1, sun: 0, night: 0.2, gaze: undefined });
+    part.cue = { ...cueAt(timeOfBeat(16 + (t - T.drags) * 6.4), cue.soft), voice: cue.voice };
+    return part;
+  }
+  // It gets up out of the paper, finds the two keys and jumps on them: Ctrl on the word, and Z on the letter.
+  const [ctrl, z] = THROWN;
+  const landed = v(BIN.x, 0, BIN.z).add(beside);
+  landed.y = paperAt(landed.x, landed.z);
+  const one = clamp((t - T.control + 0.42) / 0.42, 0, 1);
+  const two = clamp((t - T.z + 0.34) / 0.34, 0, 1);
+  if (two > 0) arc(ctrl.at, z.at, two, 1.1, at);
+  else arc(landed, ctrl.at, one, 1.5, at);
+  turn.y = face(owner.at);
+  Object.assign(act, { move: (one > 0 && one < 1) || (two > 0 && two < 1) ? 'jump' : 'idle', was: 'jump', blend: 1, energy: 1, storm: 0.3, sun: 0.6, night: 0.2 });
+  return part;
+}
+/** Where they were when the arrow began to pull. */
+export const taken = (owner: Owner) => was(owner, T.drags, v(0, 0, 0));
