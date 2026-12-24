@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { breathe } from '../concert/turns';
 import { release } from './act';
-import { airUniforms, buildLights, MAX_CLEARINGS, setAir } from './colony/air';
+import { airUniforms, buildLights, MAX_CLEARINGS, MAX_ROAD, setAir } from './colony/air';
 import { type Heave, setHeave } from './colony/heave';
 import { buildLand } from './colony/land';
 import { cloudTexture, noiseTexture, paintSurvey } from './colony/paint';
@@ -43,6 +43,8 @@ export type ColonyLight = {
   /** Discs without wheat, for stages and monuments. */
   clear?: readonly { x: number; z: number; radius: number }[];
   mown?: Mown;
+  /** A paved street through up to ten points on the valley floor, `half` as wide. It takes in every clearing. */
+  road?: { points: readonly { x: number; z: number }[]; half: number };
   /** A ring that bows the wheat outward from x, z. Drive `radius` from the beat. */
   ripple?: { x: number; z: number; radius: number; strength: number };
   /** Moves the land itself, with the wheat, the crowd and the pyro on it. Give the same one to `heaveAt` for the ground underfoot. */
@@ -101,7 +103,10 @@ export async function buildColony(soft: boolean): Promise<Colony> {
         const disc = light.clear?.[i];
         u.clearings.value[i].set(disc?.x ?? 0, disc?.z ?? 0, disc?.radius ?? -1);
       }
-      const { mown, ripple, shadow } = light;
+      const { mown, ripple, road, shadow } = light;
+      const points = road?.points.slice(0, MAX_ROAD) ?? [];
+      for (const [i, { x, z }] of points.entries()) u.road.value[i].set(x, z);
+      u.roadSize.value.set(road?.half ?? 0, points.length);
       setHeave(light.heave ?? null);
       u.mownReveal.value = mown?.reveal ?? 0;
       u.mownMap.value = mown?.mask ?? null;
