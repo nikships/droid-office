@@ -103,8 +103,8 @@ export function buildCord(links: number, radius: number, material: THREE.Materia
   const [p, q, t, n, b, last] = Array.from({ length: 6 }, () => new THREE.Vector3());
   return {
     mesh,
-    /** Lays it through some points. It is worn thin near `held`, where hands go round it. */
-    through(points: readonly THREE.Vector3[], held?: THREE.Vector3) {
+    /** Lays it through some points. It is worn thin near the first of `held`, who looks along it, and less so where others have hold of it. */
+    through(points: readonly THREE.Vector3[], held: readonly THREE.Vector3[] = []) {
       const curve = new THREE.CatmullRomCurve3(points as THREE.Vector3[], false, 'centripetal');
       n.set(0, 1, 0);
       let along = 0;
@@ -118,7 +118,9 @@ export function buildCord(links: number, radius: number, material: THREE.Materia
         if (n.lengthSq() < 1e-6) n.set(t.y, t.z, t.x).addScaledVector(t, -t.dot(new THREE.Vector3(t.y, t.z, t.x)));
         n.normalize();
         b.crossVectors(t, n);
-        const thick = radius * (held ? THREE.MathUtils.lerp(0.26, 1, THREE.MathUtils.smoothstep(p.distanceTo(held), 0.9, 3.4)) : 1);
+        const thick =
+          radius *
+          held.reduce((thin, by, i) => Math.min(thin, i ? THREE.MathUtils.lerp(0.4, 1, THREE.MathUtils.smoothstep(p.distanceTo(by), 0.2, 1.3)) : THREE.MathUtils.lerp(0.26, 1, THREE.MathUtils.smoothstep(p.distanceTo(by), 0.9, 3.4))), 1);
         for (let j = 0; j < SIDES; j++) {
           const a = (j / SIDES) * Math.PI * 2;
           const [c, s] = [Math.cos(a), Math.sin(a)];

@@ -10,7 +10,7 @@ import { buildLitter } from '../desk/litter';
 import { boxed, haulFrom, told } from '../desk/drag';
 import { BED, BOTTOM, flatAt, lidAt, MARK, paperAt, PEN_IN, SCREEN, SOLIDS, STUCK } from '../desk/ground';
 import { BIN, BOARD, capAt, CAPS, KEY_SINK, KEY_TOP, LAMP, MONITOR, SPACE, toOffice, TURNED } from '../desk/place';
-import { amid, ASLEEP, bucked, gait, GONE, headFor, lobbed, onMouse, reins, RIDEABLE, ridden, rider, swept } from '../desk/ride';
+import { amid, ASLEEP, bucked, gait, GONE, headFor, lobbed, onMouse, reins, RIDEABLE, ridden, rider, skier, swept, trodden } from '../desk/ride';
 import { buildPane, type Held, paneAt, SENT } from '../desk/pane';
 import { openRoom } from '../desk/room';
 import { openStage, WELCOME } from '../desk/stage';
@@ -119,7 +119,7 @@ export const desktop: MakeAct = async (kit) => {
   const landing = v(0, 0, 0);
   /** Whether Space was down a frame ago: a ride is left by pressing it, not by still holding it. */
   let asked = false;
-  const bed = v(0, 0, 0);
+  const [bed, p] = [v(0, 0, 0), v(0, 0, 0)];
   /** Whoever dances opposite them at the end. */
   const partner = v(MARK.x, MARK.y + 1, MARK.z - 2.5);
 
@@ -451,13 +451,11 @@ export const desktop: MakeAct = async (kit) => {
         return spots;
       }
       if (rider(owner, story)) {
-        // Two of them hang on behind. The others run after it.
-        const now = gait(t, cue.soft);
-        for (const [side, back] of [
-          [0.34, -1.3],
-          [-0.3, -1.55],
-        ])
-          spots.push({ at: onMouse(now, side, 0.4, back, v(0, 0, 0)), yaw: now.yaw + Math.PI, settled: ramp(t, T.rides + 0.2, T.rides + 0.7), pose: 'hold' });
+        // They have the end of its tail, and are pulled along behind on their feet.
+        for (let i = 0; i < 4; i++) {
+          const at = v(0, 0, 0);
+          spots.push({ yaw: skier(i, t, cue.soft, at) + Math.PI, at, settled: ramp(t, T.rides + 0.15 + 0.08 * i, T.rides + 0.6 + 0.08 * i), pose: 'hold' });
+        }
         return spots;
       }
       return null;
@@ -571,20 +569,35 @@ export const desktop: MakeAct = async (kit) => {
           slack.y = Math.max(KEY_TOP + 0.2, slack.y - 0.35);
           stage.tail.through([nose, slack, tail0, tail1, v(3.2, KEY_TOP + 0.4, 2.7), v(2.2, KEY_TOP + 0.15, 1.2), v(4.2, KEY_TOP + 0.15, -0.6), v(5.2, 0.2, -3.4), v(3.6, 0.15, -9), v(1, 0.15, -10.6)]);
         } else if (t < T.roof) {
-          const back = (far: number, up: number, side: number) => {
-            onMouse(now, side, 0, -0.9, spot);
-            const [s, c] = [Math.sin(now.yaw), Math.cos(now.yaw)];
-            const [x, z] = [spot.x - s * far + 0.5 * Math.sin(t * 11 - far) * Math.min(1, far * 0.2) * c, spot.z - c * far];
-            return v(x, Math.max(0.16, now.at.y * Math.exp(-far * 0.22) + up, (Math.abs(x - BOARD.x) < 9.6 && Math.abs(z - BOARD.z) < 4.4 ? KEY_TOP : 0) + 0.15), z);
+          const back = (far: number, up: number) => {
+            const at = v(0, 0, 0);
+            trodden(t, far, 0.5 * Math.sin(t * 11 - far) * Math.min(1, far * 0.2), at);
+            at.y += up;
+            return at;
           };
           const held: THREE.Vector3[] = [];
           if (rider(owner, story)) {
             const { at: mid, yaw } = reins(owner.at, now);
             for (const side of [-0.19, 0.19]) held.push(v(mid.x + Math.cos(yaw) * side, mid.y, mid.z - Math.sin(yaw) * side));
           }
+          const towed: THREE.Vector3[] = [];
+          if (held.length)
+            for (let i = 0; i < owner.friends.length; i++) {
+              const at = v(0, 0, 0);
+              const yaw = skier(i, t, soft, at);
+              towed.push(at.add(p.set(Math.sin(yaw) * 0.42, 1.0, Math.cos(yaw) * 0.42)));
+            }
           stage.tail.through(
-            [nose, onMouse(now, 0.05, 0.42, 1.0, v(0, 0, 0)), tail0, tail1, ...held, onMouse(now, 0.62, 0.3, -0.5, v(0, 0, 0)), back(1.4, 1.1, 0.4), back(4, 0.4, 0.3), back(7.5, 0.2, 0.1), back(12, 0.1, 0)],
-            held.length ? owner.eye : undefined,
+            [
+              nose,
+              onMouse(now, 0.05, 0.42, 1.0, v(0, 0, 0)),
+              tail0,
+              tail1,
+              ...held,
+              onMouse(now, 0.62, 0.3, -0.5, v(0, 0, 0)),
+              ...(towed.length ? [...towed, back(TAIL - 1.5, 0.3), back(TAIL, 0.15)] : [back(4.4, 1), back(7, 0.4), back(10.5, 0.2), back(TAIL, 0.1)]),
+            ],
+            held.length ? [owner.eye, ...towed] : undefined,
           );
         } else {
           // Over the back of the desk after it, to the plug it never came out of.
@@ -725,5 +738,7 @@ const BOTH_KEYS = v(0, 0, 0)
 const MOUTH = v(BIN.x, BIN.rim, BIN.z);
 /** What the sun, the sky and the room give in the frame that has to look like the office. */
 const ARRIVING = { sun: 0.12, sky: 0.2, air: 0.6 } as const;
+/** How far behind the mouse the end of its tail comes along. */
+const TAIL = 15;
 const WARM = new THREE.Color(1.5, 1.1, 0.75);
 const NIGHT = new THREE.Color('#24469c');
