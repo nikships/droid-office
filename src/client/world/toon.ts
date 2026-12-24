@@ -99,7 +99,7 @@ export function roundedBox(w: number, h: number, d: number, r = 0.06): THREE.Buf
   const geo = new THREE.ExtrudeGeometry(shape, { depth: h, bevelEnabled: false, curveSegments: 4 });
   return geo.rotateX(-Math.PI / 2), geo.translate(0, -h / 2, 0), geo.computeVertexNormals(), geo;
 }
-type TextOpts = { color?: string; bg?: string; size?: number; border?: string; index?: string; kicker?: string; keepCase?: boolean };
+type TextOpts = { color?: string; bg?: string; size?: number; border?: string; index?: string; kicker?: string; keepCase?: boolean; weight?: number };
 const TEXT_SCALE = 0.0055;
 const SIGNAL = '#ee6018';
 const SECONDARY = '#8c8c8c';
@@ -131,7 +131,7 @@ function textTexture(text: string, opts: TextOpts, sign = false) {
   if (plate && sign && !opts.keepCase) words = words.toUpperCase();
   const typePx = plate ? Math.round(size * (sign ? 0.74 : 0.86)) : size;
   const trackPx = plate ? typePx * (sign ? 0.14 : 0.02) : 0;
-  const font = plate ? `${sign ? 500 : 600} ${typePx}px ${MONO}` : `700 ${size}px ${SANS}`;
+  const font = plate ? `${opts.weight ?? (sign ? 500 : 600)} ${typePx}px ${MONO}` : `700 ${size}px ${SANS}`;
   const gap = typePx * 0.6;
   void ((ctx.font = font), track(ctx, trackPx));
   const indexW = measureTracked(ctx, index, trackPx);

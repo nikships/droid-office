@@ -101,7 +101,7 @@ const yard =
     return act;
   };
 
-/** In the middle of a crowd that knows the owner, with a stage to look at. */
+/** In the middle of a crowd that knows the owner, with a stage to look at. A click throws them up, to come down hard. */
 const crush: MakeAct<Kit> = ({ crowd }) => {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#2a2338');
@@ -120,6 +120,10 @@ const crush: MakeAct<Kit> = ({ crowd }) => {
     spawn: () => ({ at: new THREE.Vector3(1, 0, 16), yaw: 0 }),
     venue: () => venue,
     focus: (_, out) => out.set(0, 2, 0),
+    press(_, { body, velocity }) {
+      body.launch(velocity.x, 17, velocity.z);
+      return true;
+    },
     update(cue, owner) {
       crowd.update(cue, { shape: 'ring', present: 1, hype: 0.35 + 0.4 * cue.kick, clear: 8, land: false, glow: 0.4, owner });
       scene.add(crowd.group);

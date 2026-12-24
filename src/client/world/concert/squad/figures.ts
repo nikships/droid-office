@@ -15,7 +15,7 @@ export type Figure = {
   crown: number;
 };
 
-const TAG = { bg: '#0a0a0a', color: '#eeeeee', size: 30, border: '#4a4a4a' } as const;
+const TAG = { bg: 'rgba(10, 10, 10, .75)', color: '#ffffff', size: 30, border: 'rgba(0, 0, 0, 0)', weight: 500 } as const;
 /** A name is solid from here, or it is grey on white in a bright place, and gone before it is in the owner's face. */
 const READ = 2.1;
 const GONE = 1.5;
@@ -158,9 +158,9 @@ void main() { float d = 1.0 - dot(vAt, vAt); if (d <= 0.0) discard; gl_FragColor
         if (!tag) return;
         const far = Math.hypot(at.x - eye.x, crown - eye.y, at.z - eye.z) / size;
         tag.position.set(at.x, crown + (0.03 + 0.12 * (1 - ramp(far, 1.8, 4.5))) * size, at.z);
-        // Past arm's length a name grows no bigger on the glass.
-        tag.scale.copy(wide).multiplyScalar(size * Math.min(1, 0.35 + far / 5));
-        const shown = ramp(far, GONE, READ) * present;
+        // A little smaller on the glass with every step away, and fainter: a name is for whoever is close.
+        tag.scale.copy(wide).multiplyScalar(size * Math.min(0.62, 0.3 + far / 12));
+        const shown = ramp(far, GONE, READ) * (1 - 0.5 * ramp(far, 4, 9)) * present;
         tag.material.opacity = shown;
         tag.visible = shown > 0.01;
       });

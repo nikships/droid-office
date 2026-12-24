@@ -274,7 +274,7 @@ export class Hands {
     void ((this.last = { yaw: s.yaw, pitch: s.pitch }), (this.air += ((s.airborne && !s.grip ? 1 : 0) - this.air) * Math.min(1, dt * 8)), (this.ladderK += ((s.grip === 'ladder' ? 1 : 0) - this.ladderK) * Math.min(1, dt * 10)));
     this.walk += ((s.walking ? 1 : 0) - this.walk) * Math.min(1, dt * 8);
     const show = s.show ?? null;
-    if (show?.did?.kind === 'press') this.reach();
+    if (show?.did?.kind === 'press' && !show.handle?.works) this.reach();
     this.shine(dt, show);
     const cues = this.life.update(dt, t, {
       context: this.context(),

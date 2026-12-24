@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { EmoteId } from '../../../shared/emotes';
 import type { HandsOn } from '../hand-grips';
 import { look, type Act, type Grip, type FilmedAct, type Host, type MakeAct } from './act';
 import { Body, STILL, type Input } from './body';
@@ -124,7 +125,7 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
 
   /** The friends keep up with the owner, wherever that is. */
   function gather({ act, owner }: Place<K>, cue: Cue) {
-    squad.follow(cue, owner, act.venue(cue, owner), act.focus(cue, spot, owner), act.squad?.(cue, owner));
+    squad.follow(cue, owner, act.venue(cue, owner), act, act.squad?.(cue, owner));
     for (const place of [...places, office]) if (place) place.owner.friends = place.owner === owner ? squad.friends : [];
   }
   /** They were worked out where the body is. `into` takes them to a place that is only seen through a seam. */
@@ -291,7 +292,7 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
   let winding: { at: number; side: 1 | -1 }[] = [];
   let pitched = { at: -Infinity, side: 1 as 1 | -1 };
   const doing: HandsOn = { grip: 'free', handle: null, did: null, speed: new THREE.Vector3(), light: new THREE.Vector3(0, 1, 0), pitch: 0, meets: Infinity, cues: body.cues, kick: 0, lens: 60 };
-  const handle: NonNullable<HandsOn['handle']> = { at: new THREE.Vector3(), yaw: 0, roll: 0, apart: 0.36 };
+  const handle: NonNullable<HandsOn['handle']> = { at: new THREE.Vector3(), yaw: 0, roll: 0, apart: 0.36, works: false };
 
   /** Turns a direction in the place to right, up and back of the owner. */
   const facing = (v: THREE.Vector3) => v.applyAxisAngle(UP, -body.yaw);
@@ -305,7 +306,7 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
     doing.handle = null;
     if (typeof held === 'object' && held) {
       facing(handle.at.subVectors(held.at, body.eye(eye))).divideScalar(size);
-      doing.handle = Object.assign(handle, { yaw: held.yaw - body.yaw, roll: held.roll ?? 0, apart: held.apart ?? 0.36 });
+      doing.handle = Object.assign(handle, { yaw: held.yaw - body.yaw, roll: held.roll ?? 0, apart: held.apart ?? 0.36, works: held.works ?? false });
     }
     facing(doing.speed.copy(body.velocity)).divideScalar(size);
     facing(
@@ -427,6 +428,10 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
     appear() {
       where = null;
       entering = false;
+    },
+    /** One of the office's emotes, for whoever is about to see. */
+    emote(id: EmoteId) {
+      if (where) where.owner.deeds.note('emote', now.time, where.owner.at, where.owner.ahead, 1, id);
     },
     /**
      * One frame of being there. A seam turns the ground under the owner, so take `body.yaw` back afterwards as the yaw

@@ -108,27 +108,39 @@ async function build(kit: Kit) {
   };
   const low = new THREE.Vector3(LOFT.minX, LOFT.y, LOFT.minZ).sub(TOP_AT).divideScalar(SMALL);
   const high = new THREE.Vector3(LOFT.maxX, WALL_HEIGHT, LOFT.maxZ).sub(TOP_AT).divideScalar(SMALL);
-  const walls = new THREE.Mesh(
-    new THREE.BoxGeometry(high.x - low.x, high.y - low.y, high.z - low.z),
-    new THREE.ShaderMaterial({
-      uniforms,
-      side: THREE.BackSide,
-      transparent: true,
-      depthWrite: false,
-      vertexShader: 'varying vec3 vAt; void main() { vec4 at = modelMatrix * vec4(position, 1.0); vAt = at.xyz; gl_Position = projectionMatrix * viewMatrix * at; }',
-      fragmentShader: /* glsl */ `
-        varying vec3 vAt; uniform samplerCube noon, dark; uniform vec3 lens, flash; uniform float night, blur;
-        void main() {
-          vec3 way = vAt - lens;
-          vec4 a = textureLod(noon, way, blur), b = textureLod(dark, way, blur);
-          vec4 c = mix(a, b, night);
-          c.rgb += a.rgb * flash;
-          gl_FragColor = c;
-        }`,
-    }),
-  );
-  walls.position.copy(low).add(high).multiplyScalar(0.5);
-  walls.renderOrder = -4;
+  const box = new THREE.BoxGeometry(high.x - low.x, high.y - low.y, high.z - low.z);
+  // Drawn in two goes round the sky: everything solid first, so that no sky is worked out behind it, then the edges of the holes over the sky.
+  const [solid, edges] = [true, false].map((first) => {
+    const mesh = new THREE.Mesh(
+      box,
+      new THREE.ShaderMaterial({
+        uniforms,
+        side: THREE.BackSide,
+        transparent: !first,
+        depthWrite: first,
+        depthFunc: first ? THREE.LessEqualDepth : THREE.LessDepth,
+        vertexShader: 'varying vec3 vAt; void main() { vec4 at = modelMatrix * vec4(position, 1.0); vAt = at.xyz; gl_Position = projectionMatrix * viewMatrix * at; }',
+        fragmentShader: /* glsl */ `
+          varying vec3 vAt; uniform samplerCube noon, dark; uniform vec3 lens, flash; uniform float night, blur;
+          void main() {
+            vec3 way = vAt - lens;
+            vec4 c;
+            if (night <= 0.0) c = textureLod(noon, way, blur);
+            else if (night >= 1.0 && flash.r <= 0.0) c = textureLod(dark, way, blur);
+            else {
+              vec4 a = textureLod(noon, way, blur);
+              c = mix(a, textureLod(dark, way, blur), night);
+              c.rgb += a.rgb * flash;
+            }
+            if (${first ? 'c.a < 0.985' : 'c.a < 0.004'}) discard;
+            gl_FragColor = ${first ? 'vec4(c.rgb, 1.0)' : 'c'};
+          }`,
+      }),
+    );
+    mesh.position.copy(low).add(high).multiplyScalar(0.5);
+    mesh.renderOrder = first ? 5 : -4;
+    return mesh;
+  });
   const heaven = new THREE.Mesh(
     new THREE.SphereGeometry(900, 32, 16),
     new THREE.ShaderMaterial({
@@ -151,10 +163,12 @@ async function build(kit: Kit) {
   heaven.frustumCulled = false;
   heaven.renderOrder = -5;
   const group = new THREE.Group();
-  group.add(heaven, walls);
+  group.add(solid, heaven, edges);
   return {
     group,
     uniforms,
+    /** The sky by day. Nobody needs it at three in the morning. */
+    heaven,
     /** The same two pictures as light: noon and night. */
     mirrors: [mirrors[0].texture, mirrors[1].texture] as const,
     dispose() {

@@ -1,7 +1,8 @@
 import * as THREE from 'three';
+import type { Handle, Spot } from '../../concert/act';
 import type { Owner } from '../../concert/owner';
-import type { Solid, Venue } from '../../concert/venue';
-import { look, release, type MakeAct } from '../act';
+import type { Venue } from '../../concert/venue';
+import { look, PALETTE, release, type MakeAct } from '../act';
 import { AT } from '../clockout/times';
 import { MAX_CLEARINGS } from '../colony/air';
 import { heaveAt } from '../colony/heave';
@@ -11,17 +12,15 @@ import type { Cue } from '../score';
 import { mix } from '../stage/kit';
 import { buildCup } from '../street/cup';
 import { buildDigit } from '../street/digit';
+import { buildFolk } from '../street/folk';
 import { buildParadise } from '../street/paradise';
-import { clearings, FENCE, goalFor, Rubble, STOPS, survey, world, type Frame } from '../street/plan';
-import { BALL, boot, flight, goalFolds, lift, nearest, read, ride, rubble, touch, wave, type Street } from '../street/shape';
+import { clearings, FENCE, goalFor, local, ROAD, road, Rubble, stop as stopFor, STOPS, survey, turned, world, type Frame } from '../street/plan';
+import { BALL, boot, CLOCK_Z, flight, goalFolds, LANDINGS, lift, nearest, read, ride, rubble, STAIR, touch, treads, wave, type Street } from '../street/shape';
 import { buildStart } from '../street/race';
 import { buildStair } from '../street/stair';
 import { buildTallies } from '../street/tallies';
+import { barAt, BERTHS, buildTurn } from '../street/turn';
 import { ON } from '../street/times';
-
-const BLOCKS = 260;
-/** Still plain blocks. */
-const PLAIN = new Set(['clock']);
 
 export const verse1: MakeAct = async (kit) => {
   const scene = new THREE.Scene();
@@ -29,10 +28,13 @@ export const verse1: MakeAct = async (kit) => {
   kit.colony.useShadows(kit.host.renderer);
   const grade = look({ exposure: 0.88 });
   const heap = new Rubble();
-  const assets = await deliver(kit.host.renderer, ['race', 'zero', 'years', 'paradise', 'conjecture']);
+  const assets = await deliver(kit.host.renderer, ['race', 'zero', 'years', 'paradise', 'conjecture', 'clock', 'bubble', 'office']);
   const [start, digit, stair, tallies] = [buildStart(assets), buildDigit(assets), buildStair(assets), buildTallies(assets)];
   const [paradise, cup] = [buildParadise(assets), buildCup(assets)];
   scene.add(start.group, digit.group, stair.group, tallies.group, paradise.group, cup.near, cup.far, cup.loose, cup.flags);
+  const folk = buildFolk(assets.quarry, [...kit.host.workers.map((w) => w.color), PALETTE.poppy, PALETTE.sky, PALETTE.wheat, PALETTE.mint, PALETTE.orange, PALETTE.gold]);
+  const turn = buildTurn(assets, kit.host.workers.length ? kit.host.workers.map((w) => w.color) : [PALETTE.poppy, PALETTE.sky, PALETTE.wheat, PALETTE.mint]);
+  scene.add(folk.group, turn.group);
   const TALL = { race: 18, years: 11, dominoes: 8, paradise: 13, cup: 15 };
   /** Puts a monument on its site, sunk as far as it has folded, and says whether it is there at all. */
   const seat = (name: keyof typeof TALL, group: THREE.Object3D, street: Street, time: number, folds = street.find(name)?.folds ?? Infinity, at?: (site: Frame) => Frame) => {
@@ -46,33 +48,40 @@ export const verse1: MakeAct = async (kit) => {
     return true;
   };
 
-  const paint = new THREE.MeshStandardMaterial({ color: '#d9c6a6', roughness: 0.8 });
-  const boxes = new THREE.InstancedMesh(new THREE.BoxGeometry(2, 1, 2).translate(0, 0.5, 0), paint, BLOCKS);
-  const posts = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, 24).translate(0, 0.5, 0), paint, BLOCKS);
-  for (const mesh of [boxes, posts]) {
-    mesh.castShadow = mesh.receiveShadow = true;
-    mesh.frustumCulled = false;
-    scene.add(mesh);
-  }
-  const place = new THREE.Matrix4();
-  const spin = new THREE.Quaternion();
-  const up = new THREE.Vector3(0, 1, 0);
-  const pose = (mesh: THREE.InstancedMesh, solids: readonly Solid[]) => {
-    mesh.count = solids.length;
-    for (const [i, s] of solids.entries()) {
-      const [x, z] = s.half ?? [s.radius!, s.radius!];
-      mesh.setMatrixAt(i, place.compose(new THREE.Vector3(s.x, 0, s.z), spin.setFromAxisAngle(up, s.yaw ?? 0), new THREE.Vector3(x, s.top, z)));
-    }
-    mesh.instanceMatrix.needsUpdate = true;
-  };
+  // Their reflections are painted for daylight, so they have to be dimmed with it.
+  const shiny = new Set<THREE.MeshStandardMaterial>();
+  scene.traverse((node) => {
+    if (!(node instanceof THREE.Mesh)) return;
+    for (const material of [node.material].flat()) if (material instanceof THREE.MeshStandardMaterial && material.envMap) shiny.add(material);
+  });
+  const days = new Map([...shiny].map((material) => [material, material.envMapIntensity]));
+  const sickly = new THREE.Color(0.55, 0.96, 0.52);
+  const plain = new THREE.Color(1, 1, 1);
+  const middle = new THREE.Vector3();
+  const spot = new THREE.Vector3();
 
-  const stage = { ground: null as null | ((x: number, z: number) => number) };
+  const land = { ground: null as null | ((x: number, z: number) => number), clock: null as Frame | null };
+  const crush = new THREE.Vector3();
+  const bar: Handle = { grip: 'hang', at: new THREE.Vector3(), yaw: 0, apart: 0.58 };
+  const spots: Spot[] = LANDINGS.map(() => ({ at: new THREE.Vector3(), yaw: 0 }));
+  /** The wheat off the office floor. */
+  const floorOf = ({ office }: Street, time: number) =>
+    office && time > AT.absolutely
+      ? [-25, -9, 9, 25].map((x) => {
+          const { x: cx, z: cz } = world(office, spot.set(x, 0, 0));
+          return { x: cx, z: cz, radius: 13 * ease(time, AT.absolutely, 0.6) * (1 - ease(time, AT.tonight + 0.6, 1.5)) };
+        })
+      : [];
   const venue: Venue = {
-    ground: (x, z) => stage.ground!(x, z),
+    ground: (x, z) => land.ground!(x, z),
     solids: heap.solids,
     keep(at) {
       at.x = THREE.MathUtils.clamp(at.x, -FENCE.x, FENCE.x);
       at.z = Math.min(at.z, FENCE.back);
+      // Nobody stands where the answer is about to.
+      if (!land.clock || local(land.clock, spot.copy(at)).z >= -9) return;
+      world(land.clock, spot.setZ(-9));
+      at.set(spot.x, at.y, spot.z);
     },
   };
   const shape = (cue: Cue, owner: Owner) => {
@@ -88,13 +97,22 @@ export const verse1: MakeAct = async (kit) => {
     spawn(cue) {
       const stop = STOPS.findLast((s) => cue.time >= s.word - 1) ?? STOPS[0];
       const at = world(stop.usual, new THREE.Vector3(0, 0, stop.from));
-      if (cue.time > AT.tonight) at.y = ride(cue.time).up;
+      if (cue.time > AT.tonight) {
+        world(stopFor('clock').usual, at.set(0, 0, 9));
+        const { up, along } = ride(cue.time);
+        at.set(at.x, up, at.z - along);
+      }
       return { at, yaw: stop.usual.yaw };
     },
     venue(cue, owner) {
       const { street, heave } = shape(cue, owner);
       rubble(street, cue.time, heap);
-      stage.ground = (x, z) => kit.colony.height(x, z) + (heave ? heaveAt(heave, x, z) : 0);
+      const clock = street.find('clock');
+      land.clock = clock && cue.time < AT.office ? clock : null;
+      // Everybody running the other way takes the owner a little with them.
+      const crowded = clock ? ease(cue.time, AT.world + 0.5, 0.5) * (1 - ease(cue.time, AT.absolutely - 0.3, 0.3)) : 0;
+      venue.drift = clock && crowded > 0 ? turned(clock.yaw, crush.set(0, 0, 2.8 * crowded)) : undefined;
+      land.ground = (x, z) => kit.colony.height(x, z) + (heave ? heaveAt(heave, x, z) : 0);
       return venue;
     },
     focus(cue, out, owner) {
@@ -103,8 +121,8 @@ export const verse1: MakeAct = async (kit) => {
       if (street.cup && street.kick && time > street.kick.time && time < ON.eighty - 0.8) return flight(street.cup, street.kick, time, out);
       const stop = street.all.at(-1) ?? { ...STOPS[0].usual, name: STOPS[0].name };
       const height = { race: 5, zero: 7, years: 4, paradise: 4, cup: 5, dominoes: 3, clock: 14 }[stop.name];
-      if (time > AT.tonight) return out.set(stop.x, 8, stop.z - 110);
-      return world(stop, out.set(0, height, stop.name === 'clock' ? -26 : stop.name === 'dominoes' ? -40 : 0));
+      if (time > AT.tonight && street.stage) return out.set(street.stage.x, 8, street.stage.z);
+      return world(stop, out.set(0, height, stop.name === 'clock' ? CLOCK_Z : stop.name === 'dominoes' ? -40 : 0));
     },
     play(cue, owner, dt) {
       const { time } = cue;
@@ -131,13 +149,39 @@ export const verse1: MakeAct = async (kit) => {
       kit.host.sound('click', 1);
       return true;
     },
-    grip: (cue, owner) => (cue.time > AT.tonight && !owner.deeds.last('let go') ? 'hang' : 'free'),
+    grip(cue, owner) {
+      if (cue.time < AT.tonight - 0.25 || owner.deeds.last('let go')) return null;
+      barAt(owner, bar.at);
+      bar.yaw = owner.yaw;
+      return bar;
+    },
+    squad(cue, owner) {
+      const { time } = cue;
+      const street = read(owner, time);
+      const stair = street.find('years');
+      const climb = stair ? ease(time, ON.kill - 0.9, 0.9) * (1 - ease(time, ON.pope - 1.4, 0.5)) : 0;
+      if (stair && climb > 0) {
+        const tops = treads(time);
+        for (const [i, [tread, x]] of LANDINGS.entries()) {
+          world(stair, spots[i].at.set(x, tops[tread], STAIR.front - (tread + 0.5) * STAIR.run));
+          Object.assign(spots[i], { yaw: stair.yaw + Math.PI, settled: climb, pose: 'stand' });
+        }
+        return spots;
+      }
+      const hung = ease(time, AT.tonight - 0.1, 0.5);
+      if (hung <= 0) return null;
+      for (const [i, [x, z, y]] of BERTHS.entries()) {
+        spots[i].at.set(owner.at.x + x, Math.max(0, owner.at.y + y * ease(time, AT.tonight, 1.5)), owner.at.z + z);
+        Object.assign(spots[i], { yaw: 0, settled: hung, pose: 'hang' });
+      }
+      return spots;
+    },
     update(cue, owner) {
       scene.add(kit.colony.group);
       const { time } = cue;
       const { street, heave } = shape(cue, owner);
       const doom = ease(time, AT.world - 0.3, 0.5) * (1 - ease(time, AT.absolutely, 0.4));
-      const night = ease(time, AT.tonight, 3.5);
+      const night = ease(time, AT.tonight - 0.4, 3.2);
       // Dread for each headline, sun for its punchline.
       const dread = Math.max(1 - ease(time, ON.race - 0.1, 0.5), ease(time, ON.kill - 0.4, 0.5) * (1 - ease(time, ON.week, 0.6)));
       kit.colony.update(cue, {
@@ -145,9 +189,12 @@ export const verse1: MakeAct = async (kit) => {
         gold: 0.75,
         wind: 0.5 * (1 - doom),
         heave: heave ?? undefined,
-        clear: clearings(street.all, time, MAX_CLEARINGS),
+        path: 0,
+        clear: clearings(street.all, time, MAX_CLEARINGS, floorOf(street, time)),
+        road: { points: road(street.all, time), half: ROAD },
         shadow: { x: owner.at.x, z: owner.at.z - 14, reach: 44 },
       });
+      folk.show(cue, owner, street, heave && ((x, z) => heaveAt(heave, x, z)));
       if (seat('race', start.group, street, time)) start.show(cue, owner, street);
       digit.show(cue, street);
       if (seat('years', stair.group, street, time)) stair.show(cue, owner, street);
@@ -161,22 +208,28 @@ export const verse1: MakeAct = async (kit) => {
       cup.loose.visible = seat('cup', cup.far, street, time, goal, goalFor);
       cup.loose.position.y = cup.far.position.y;
       cup.flags.visible = false;
-      if (street.cup && time < ON.last + 1.6) cup.show(cue, owner, street);
-      const { solids } = rubble({ ...street, all: street.all.filter((s) => PLAIN.has(s.name)), zero: null }, time, new Rubble());
-      pose(
-        boxes,
-        solids.filter((s) => s.half),
-      );
-      pose(
-        posts,
-        solids.filter((s) => s.radius !== undefined),
-      );
+      if (street.cup && time < AT.absolutely + 1) cup.show(cue, owner, street);
+      turn.show(cue, owner, street, doom, night);
+      for (const [material, full] of days) material.envMapIntensity = full * mix(mix(1, 0.3, doom), 0.14, night);
+      if (street.stage && time > AT.tonight + 0.2) {
+        scene.add(kit.crowd.group);
+        kit.crowd.update(cue, { shape: 'field', present: ease(time, AT.tonight + 0.2, 2.4), hype: 0.4, lights: 0.55 * ease(time, AT.tonight + 1, 1.5), center: middle.set(street.stage.x, 0, street.stage.z), clear: 19, glow: 0.12 * night });
+        // The very lamps the chorus is played under.
+        scene.add(kit.pyro.group);
+        kit.pyro.update(cue, { beams: 0.55 * ease(time, AT.tonight + 0.7, 2), colors: [PALETTE.gold, PALETTE.poppy, PALETTE.white, PALETTE.sky], center: middle, span: 90, light: 0.6 });
+      } else for (const { group } of [kit.crowd, kit.pyro]) if (group.parent === scene) scene.remove(group);
+      grade.tint.copy(plain).lerp(sickly, doom);
+      grade.exposure = mix(mix(0.88, 0.86, doom), 0.88, night);
+      grade.saturation = mix(1.08, 0.95, doom);
+      grade.vignette = mix(mix(0.28, 0.45, doom), 0.32, night);
+      grade.split = cue.soft || time < AT.absolutely ? 0 : 4 * Math.exp(-9 * (time - AT.absolutely));
     },
     dispose() {
-      scene.remove(kit.colony.group);
+      scene.remove(kit.colony.group, kit.crowd.group, kit.pyro.group);
       start.dispose();
       paradise.dispose();
       cup.dispose();
+      turn.dispose();
       release(scene);
       assets.dispose();
     },

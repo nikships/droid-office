@@ -503,39 +503,55 @@ void main() { vec3 v = normalize(cameraPosition - vP); gl_FragColor = vec4(indoo
   );
   group.add(stamp);
 
-  // Dust in the sun. The far side of the room is drawn once more and looks back along the ray for light.
+  // Dust in the sun: a soft tube of light from every window it reaches, down to the floor. Only the far side of each is
+  // drawn, so it still shows from inside, and it is brightest where the look through it is longest.
+  const shafts: number[] = [];
+  const outward: number[] = [];
+  const which: number[] = [];
+  const index: number[] = [];
+  const AROUND = 28;
+  const wide = 0.3 * bay * R;
+  for (let b = 0; b < bays; b++) {
+    const a = (b + 0.5) * bay;
+    const [sin, cos] = [Math.sin(a), Math.cos(a)];
+    if (sin * SUN.x + cos * SUN.z < 0.25 * Math.hypot(SUN.x, SUN.z)) continue;
+    const base = shafts.length / 3;
+    for (let i = 0; i <= AROUND; i++) {
+      const t = (i / AROUND) * Math.PI * 2;
+      const [u, h] = [Math.cos(t) * wide, TOP + 2 + Math.sin(t) * 1.55];
+      const n = new THREE.Vector3((Math.cos(t) / wide) * cos, Math.sin(t) / 1.55, (-Math.cos(t) / wide) * sin);
+      n.addScaledVector(SUN, -n.dot(SUN) / SUN.lengthSq()).normalize();
+      for (const y of [h, 0]) {
+        const down = (h - y) / SUN.y;
+        shafts.push(R * sin + u * cos - SUN.x * down, y, R * cos - u * sin - SUN.z * down);
+        which.push(b);
+        outward.push(n.x, n.y, n.z);
+      }
+      if (i < AROUND) index.push(base + i * 2, base + i * 2 + 1, base + i * 2 + 2, base + i * 2 + 2, base + i * 2 + 1, base + i * 2 + 3);
+    }
+  }
+  const beams = new THREE.BufferGeometry();
+  beams.setAttribute('position', new THREE.Float32BufferAttribute(shafts, 3));
+  beams.setAttribute('normal', new THREE.Float32BufferAttribute(outward, 3));
+  beams.setAttribute('aBay', new THREE.Float32BufferAttribute(which, 1));
+  beams.setIndex(index);
   const dust = solid(
-    lathe(
-      [
-        [0, 0.01],
-        [R - 0.1, 0.01],
-        [R - 0.1, TOP + 3.9],
-        [ROOM.eye, TOP + 7.1],
-        [0, TOP + 7.1],
-      ],
-      48,
-    ),
+    beams,
     material(
       air,
       uniforms,
-      'varying vec3 vP; void main() { vP = position; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }',
-      /* glsl */ `varying vec3 vP;
-${INDOORS}
+      'attribute float aBay; varying vec3 vP, vN; varying float vBay; void main() { vP = position; vN = normal; vBay = aBay; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }',
+      /* glsl */ `varying vec3 vP, vN; varying float vBay; uniform float uBeat, uDay;
 void main() {
-  vec3 ray = vP - cameraPosition;
-  float far = min(length(ray), 34.0);
-  ray = normalize(ray);
-  float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-  float sum = 0.0;
-  for (int i = 0; i < 16; i++) {
-    float t = far * (float(i) + jitter) / 16.0;
-    vec3 p = cameraPosition + ray * t;
-    float mote = 0.75 + 0.25 * sin(p.x * 1.9 + uBeat * 0.21) * sin(p.y * 1.3 - uBeat * 0.17) * sin(p.z * 2.3 + 1.0);
-    sum += sunlit(p) * mote * smoothstep(0.0, 1.2, t);
-  }
-  gl_FragColor = vec4(vec3(1.0, 0.82, 0.5) * sum / 16.0 * far * 0.34 * mix(0.45, 1.0, smoothstep(1.4, 5.0, cameraPosition.y)) * uDay, 1.0);
+  vec3 v = normalize(vP - cameraPosition);
+  float facing = dot(normalize(vN), v);
+  if (facing < 0.0) discard;
+  // The dust hangs in slow curtains.
+  float curtain = 0.72 + 0.28 * sin(vP.x * 1.7 + vBay + uBeat * 0.2) * sin(vP.z * 1.3 - uBeat * 0.16);
+  float low = mix(0.5, 1.0, smoothstep(0.0, 9.0, vP.y));
+  gl_FragColor = vec4(vec3(1.0, 0.8, 0.46) * facing * facing * curtain * low * 0.3 * uDay, 1.0);
 }`,
-      { side: THREE.BackSide, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false },
+      { side: THREE.DoubleSide, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false },
     ),
   );
   dust.renderOrder = 20;

@@ -65,17 +65,23 @@ function chunksOf(model: WorkerModel): Chunk[] {
   return out;
 }
 
+/** Cosine of the sharpest corner that is still shaded round. */
+const CREASE = 0.6;
 // Snap a part's vertices to a grid and drop what collapses. Each cell keeps its
 // outermost real vertex, not an average, so flat panels stay flat and corners stay put.
+// It also keeps the way the real surface faced there, so a round helmet is still shaded round.
 function coarsen(chunk: Chunk, cell: number): Chunk | null {
   const { corners } = chunk;
   const middle = new THREE.Box3().setFromArray(corners).getCenter(new THREE.Vector3());
   const cells = new Map<string, number>();
   const at: number[] = [];
   const list: THREE.Vector3[] = [];
+  const faced: THREE.Vector3[] = [];
   const p = new THREE.Vector3();
+  const facing = new THREE.Vector3();
   for (let i = 0; i < corners.length; i += 3) {
     p.fromArray(corners, i);
+    facing.fromArray(chunk.normals, i);
     const key = p
       .clone()
       .sub(middle)
@@ -88,11 +94,14 @@ function coarsen(chunk: Chunk, cell: number): Chunk | null {
       cells.set(key, list.length);
       at.push(list.length);
       list.push(p.clone());
+      faced.push(facing.clone());
       continue;
     }
     at.push(id);
+    faced[id].add(facing);
     if (p.distanceToSquared(middle) > list[id].distanceToSquared(middle)) list[id].copy(p);
   }
+  for (const normal of faced) normal.normalize();
   const seen = new Set<string>();
   const out: Chunk = { ...chunk, corners: [], normals: [] };
   const n = new THREE.Vector3();
@@ -107,9 +116,10 @@ function coarsen(chunk: Chunk, cell: number): Chunk | null {
     n.subVectors(b, a).cross(e.subVectors(c, a));
     if (n.lengthSq() < 1e-12) continue;
     n.normalize();
-    for (const p of [a, b, c]) {
-      out.corners.push(p.x, p.y, p.z);
-      out.normals.push(n.x, n.y, n.z);
+    for (const id of ids) {
+      const round = faced[id].dot(n) > CREASE ? faced[id] : n;
+      out.corners.push(...list[id].toArray());
+      out.normals.push(round.x, round.y, round.z);
     }
   }
   return out.corners.length ? out : null;
@@ -245,8 +255,8 @@ export function droidWhole(): THREE.BufferGeometry {
   return assemble(model ? chunksOf(model) : slabs(SLABS, LIMBS, false));
 }
 
-/** The office droid at five levels of detail, posed by joint id in the vertex shader. `limbs` keeps thin arms from collapsing in the middle levels, at a third more triangles. */
-export function droidLods(limbs = false): THREE.BufferGeometry[] {
+/** The office droid at five levels of detail, posed by joint id in the vertex shader. */
+export function droidLods(): THREE.BufferGeometry[] {
   const model = getWorkerModel();
   const far = assemble(slabs(SLABS, LIMBS, false));
   const speck = assemble(slabs(SPECK, SPECK_LIMBS, true));
@@ -256,15 +266,15 @@ export function droidLods(limbs = false): THREE.BufferGeometry[] {
     const box = new THREE.Box3().setFromArray(chunk.corners);
     return box.getSize(new THREE.Vector3()).length();
   };
+  // Thin arms would collapse on the grid that suits a helmet.
   const fine = (chunk: Chunk, cell: number) => {
-    if (!limbs) return cell;
     const { x, y, z } = new THREE.Box3().setFromArray(chunk.corners).getSize(new THREE.Vector3());
     return Math.min(cell, Math.max(0.02, 0.55 * [x, y, z].sort((a, b) => a - b)[1]));
   };
   // Faces are what the stage sees, so eyes never go through the grid.
   const coarse = (cell: number, least: number, eyes: readonly Chunk[]) =>
     assemble([...full.filter((chunk) => chunk.bone !== BONE.eye && chunk.bone !== BONE.rotor && size(chunk) > least).flatMap((chunk) => coarsen(chunk, fine(chunk, cell)) ?? []), ...eyes]);
-  return [assemble(full), coarse(0.036, 0.11, [...full.filter((chunk) => chunk.bone === BONE.eye), ...emblem()]), coarse(0.085, 0.17, discs()), far, speck];
+  return [assemble(full), coarse(0.031, 0.08, [...full.filter((chunk) => chunk.bone === BONE.eye), ...emblem()]), coarse(0.085, 0.17, discs()), far, speck];
 }
 
 /** The office's task chair under a seated droid, or null while the model is still loading. It turns with its droid but bends with none of it. */

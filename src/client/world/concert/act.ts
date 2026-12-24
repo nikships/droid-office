@@ -25,6 +25,8 @@ export type Handle = {
   apart?: number;
   /** How far a wheel is turned, in radians, clockwise. */
   roll?: number;
+  /** A click works the thing itself, a stamp or a lever, so the hands go with it and do not reach out. */
+  works?: boolean;
 };
 
 /** A place kept for one of the owner's friends: a seat on a ride, a spot on a stage. */
@@ -101,6 +103,8 @@ export type Act = {
   venue(cue: Cue, owner: Owner): Venue;
   /** The thing worth looking at right now. Seams bring it to wherever the owner is looking. */
   focus(cue: Cue, out: THREE.Vector3, owner: Owner): THREE.Vector3;
+  /** How many metres across it is, if it is big. The owner's friends keep all of it clear. */
+  wide?(cue: Cue, owner: Owner): number;
   /** Runs once a frame while the owner is here, before their body moves: carry them, throw them, note what they set off. */
   play?(cue: Cue, owner: Owner, dt: number): void;
   /** A click. Return false to let them throw something instead. */
