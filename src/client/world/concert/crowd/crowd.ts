@@ -147,7 +147,7 @@ export type Casting = {
   soft: boolean;
 };
 
-type Seats = { at: Float32Array; count: number; near: number; texture: THREE.DataTexture; stand: Float32Array; knots: Knot[]; balls: THREE.Sphere[]; level: string };
+type Seats = { at: Float32Array; count: number; near: number; texture: THREE.DataTexture; stand: Float32Array; knots: Knot[]; balls: THREE.Sphere[]; level: string; settled: number };
 function seating(shape: Shape, clear: number, tube: number, escort: number, reach: number, barred: Ground['barred']): Seats {
   const near = seat(shape, shape === 'lawn' ? LYING : HEADCOUNT, clear, escort);
   const far = reach > 0 && (shape === 'ring' || shape === 'field') ? sea(shape, SEA, near, clear, reach, HEADCOUNT, barred) : { seats: new Float32Array(0), knots: [] };
@@ -159,19 +159,22 @@ function seating(shape: Shape, clear: number, tube: number, escort: number, reac
   data.set(at);
   const texture = new THREE.DataTexture(data, ROW, data.length / ROW / 4, THREE.RGBAFormat, THREE.FloatType);
   texture.needsUpdate = true;
-  return { at, count: at.length / 4, near: near.length / 4, texture, stand: new Float32Array((at.length / 4) * 3), knots: far.knots, balls: far.knots.map(() => new THREE.Sphere()), level: '' };
+  return { at, count: at.length / 4, near: near.length / 4, texture, stand: new Float32Array((at.length / 4) * 3), knots: far.knots, balls: far.knots.map(() => new THREE.Sphere()), level: '', settled: 0 };
 }
 
-/** Works out where everyone on the ground stands, once for each centre. */
-function settleOn({ at, count, texture, stand, knots, balls }: Seats, center: THREE.Vector3, hilly: boolean, ground: Ground) {
+/** Works out where the next `many` on the ground stand, once for each centre. */
+function settleOn(seats: Seats, center: THREE.Vector3, hilly: boolean, ground: Ground, many: number) {
+  const { at, count, texture, stand, knots, balls, settled } = seats;
   const data = texture.image.data as Float32Array;
-  for (let i = 0; i < count; i++) {
+  seats.settled = Math.min(count, settled + many);
+  for (let i = settled; i < seats.settled; i++) {
     const x = at[i * 4] + center.x;
     const y = at[i * 4 + 1] + center.y;
     const z = at[i * 4 + 2] + center.z;
     data[i * 4 + 1] = at[i * 4 + 1] + (hilly ? ground.uneven(x, z) : 0);
     stand.set(hilly ? ground.stand(x, y + 0.8, z) : [x, y + 0.8, z], i * 3);
   }
+  if (seats.settled < count) return;
   texture.needsUpdate = true;
   const box = new THREE.Box3();
   knots.forEach(({ from, to }, k) => {
@@ -603,9 +606,11 @@ void main() {
       else uniforms.uCenter.value.set(0, 0, 0);
       const level = `${hilly} ${ground.version()} ${uniforms.uCenter.value.toArray().map(Math.round)}`;
       if (shape !== 'float' && seats.level !== level) {
-        settleOn(seats, uniforms.uCenter.value, hilly, ground);
         seats.level = level;
+        seats.settled = 0;
       }
+      // All of them in one frame is a frame dropped, so whoever asks before anybody is there has it done a bit at a time.
+      if (shape !== 'float' && seats.settled < seats.count) settleOn(seats, uniforms.uCenter.value, hilly, ground, present > 0 ? seats.count : Math.ceil(seats.count / 16));
       if (lane) uniforms.uLane.value.set(lane.to.x, lane.to.y, lane.to.z, lane.radius);
       else if (friends) uniforms.uLane.value.set(uniforms.uCenter.value.x, uniforms.uCenter.value.y, uniforms.uCenter.value.z - 1000, ESCORT_ROOM);
       else uniforms.uLane.value.set(0, 0, 0, 0);
