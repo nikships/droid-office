@@ -15,9 +15,9 @@ export function buildGrab({ ex }: Kit) {
     group: cage.group,
     /**
      * The box round `at`, as far drawn as `drawn`, with the arrow's tip on the corner it is drawing. `toward` is the way it
-     * pulls. Before there is a box, `away` is how far off the arrow still is, in their sizes.
+     * pulls. Before there is a box, `away` is how far off the arrow still is, in their sizes, and `arrow` is its own size against theirs.
      */
-    show(cue: Cue, { at, size, toward, drawn, away, light, gone = 0 }: { at: THREE.Vector3; size: number; toward: number; drawn: number; away: number; light: number; gone?: number }) {
+    show(cue: Cue, { at, size, toward, drawn, away, light, gone = 0, arrow = 1.75 }: { at: THREE.Vector3; size: number; toward: number; drawn: number; away: number; light: number; gone?: number; arrow?: number }) {
       const { half, tall } = HELD;
       const [sx, sz] = [-Math.sin(toward), -Math.cos(toward)];
       // It starts at the near corner on their left and pulls out to the far one on their right, over their head.
@@ -33,7 +33,7 @@ export function buildGrab({ ex }: Kit) {
       tip.addScaledVector(v(0.5 * sx + 0.35 * sz, 1, 0.5 * sz - 0.35 * sx), away);
       if (gone > 0) tip.addScaledVector(v(0.4 * sx, 1, 0.4 * sz), gone);
       group.position.copy(at).addScaledVector(tip, size);
-      group.scale.setScalar(size * 1.75);
+      group.scale.setScalar(size * arrow);
       // Belly to whoever it is holding, tip down.
       group.rotation.set(0, toward, 2.35, 'YXZ');
       group.visible = away < 60;

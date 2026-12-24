@@ -42,9 +42,9 @@ export function typed(owner: Owner, tale: Tale): { line: string; sent: number } 
   let sent = 0;
   let loud = false;
   let once = false;
-  // Friends keep off it until the owner has written something: before that it is the headliner's note to them.
+  // Until the owner has written something it is the headliner's note to them, and only its feet count.
   const begun = owner.deeds.log.find(({ kind, what }) => kind === 'key' && Number(what) !== BAR)?.time ?? Infinity;
-  const keys = owner.deeds.log.filter(({ kind, time }) => kind === 'key' || (kind === 'friend' && time > begun)).map(({ time, kind, what }) => ({ time, key: kind === 'key' ? Number(what) : friendly(what) }));
+  const keys = owner.deeds.log.filter(({ kind, time }) => (kind === 'key' || kind === 'friend') && time >= begun).map(({ time, kind, what }) => ({ time, key: kind === 'key' ? Number(what) : friendly(what) }));
   const all = [...keys, ...hopped(tale.undone ? tale.kept : tale.t, owner)].filter((stroke) => tale.age(stroke) >= 0).sort((a, b) => a.time - b.time);
   for (const { key } of all) {
     if (key === BACK) line = line.slice(0, -1);

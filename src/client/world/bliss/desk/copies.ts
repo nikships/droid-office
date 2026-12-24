@@ -17,7 +17,9 @@ const EACH = 50;
 /** Metres between one pair left hanging in the air and the next. */
 const APART = 2.5;
 const ALONG = 26;
-const DOWN = 6;
+const DOWN = 4;
+/** How much of the fall into the bin they hang along: none of them is in there to be stood in. */
+const ABOVE = 0.62;
 
 const arms =
   (left: number, right: number, out: number): Pose =>
@@ -58,7 +60,7 @@ export async function buildHung() {
     const many = Math.min(ALONG, Math.floor(haul.length / APART));
     let shown = 0;
     for (let i = 0; i < many + DOWN; i++) {
-      const when = i < many ? haul.when((i + 0.4) / many) : T.drops + (T.binned - T.drops) * ((i - many + 0.6) / DOWN) ** 0.6;
+      const when = i < many ? haul.when((i + 0.4) / many) : T.drops + (T.binned - T.drops) * ABOVE * ((i - many + 0.6) / DOWN) ** 0.6;
       if (when > t - 0.03) break;
       haul.at(when, at);
       haul.along(Math.min(when, T.drops), along);

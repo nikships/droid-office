@@ -25,6 +25,8 @@ const SPRING = 0.42;
 const HULK = { ahead: 0.15 + 0.9, long: 3.55, wide: 1.95, tall: 2.3 } as const;
 export const ASLEEP: Solid = { x: PEN.heel - HULK.ahead * BOARD.scale, z: PEN.z, half: [HULK.long, HULK.wide], top: HULK.tall };
 export const LANDED: Solid = { x: PARKED.at.x - HULK.ahead * BOARD.scale, z: PARKED.at.z, half: [HULK.long, HULK.wide], top: ROOF.y + HULK.tall };
+/** Whether somebody is in the middle of it, and has to be let out before it can be solid to them. */
+export const amid = ({ x, z, half, top }: Solid, at: THREE.Vector3) => Math.abs(at.x - x) < half![0] + 0.3 && Math.abs(at.z - z) < half![1] + 0.3 && at.y < top - 0.35 && at.y > top - HULK.tall - 0.5;
 /** Where it throws whoever rode it: on the front of the monitor, beside the headliner, with the whole desk below. */
 const THROWN_TO = v(ROOF.x + 1.3, ROOF.y, ROOF.z + 1.6);
 export function bucked(from: THREE.Vector3, out: THREE.Vector3) {
@@ -93,7 +95,7 @@ export function gait(time: number, soft: boolean): Gait & { flying: number } {
   return {
     at: v(lerp(start.x, PARKED.at.x, k), y, lerp(start.z, PARKED.at.z, ramp(k, 0, 1))),
     yaw: from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * ramp(k, 0, 0.8),
-    rear: k < 1 ? 0.75 * (1 - k) ** 1.5 - 0.3 * k ** 3 * (1 - k) * 4 : (soft ? 0.03 : 0.1) * settle,
+    rear: k < 1 ? (0.75 * (1 - k) ** 1.5 - 0.3 * k ** 3 * (1 - k) * 4) * ramp(k, 0, 0.3) : (soft ? 0.03 : 0.1) * settle,
     roll: 0,
     fury: lerp(0.95, 0.16, ramp(time, T.roof, T.roof + 0.8)),
     flare: k < 1 ? 0.8 * (1 - k) : 0,
@@ -120,7 +122,7 @@ export const pillion = (time: number, soft: boolean, out: THREE.Vector3) => {
 
 /** Seconds the mouse can be ridden for. */
 export const RIDEABLE = [T.bucks + 0.1, T.roof + 0.4] as const;
-const CATCH = 0.4;
+const CATCH = { hard: 0.4, soft: 0.6 } as const;
 /** Whether they are on it at a moment, and since when. */
 export function rider(owner: Owner, tale: Tale) {
   const { t } = tale;
@@ -131,17 +133,19 @@ export function rider(owner: Owner, tale: Tale) {
 /** Hauled in along the cord first, then in the saddle. */
 export function ridden(from: THREE.Vector3, since: number, time: number, soft: boolean, out: THREE.Vector3) {
   pillion(time, soft, out);
-  const k = clamp((time - since) / CATCH, 0, 1);
+  const k = clamp((time - since) / (soft ? CATCH.soft : CATCH.hard), 0, 1);
   if (k >= 1) return out;
   const ease = k * k * (3 - 2 * k);
   spot.copy(out);
-  out.lerpVectors(from, spot, ease).y += 5 * k * (1 - k);
+  out.lerpVectors(from, spot, ease);
+  // Up first and along after, so that it goes under them and not through them.
+  out.y = lerp(from.y, spot.y, 1 - (1 - k) ** 3) + 5 * k * (1 - k);
   return out;
 }
 /** Whoever stands in its way is scooped up. */
 export function swept(at: THREE.Vector3, time: number, soft: boolean): boolean {
   if (time < T.rides + 0.1 || time > T.leaps) return false;
   const now = gait(time, soft);
-  onMouse(now, 0, 0, 0.4, spot);
-  return Math.hypot(at.x - spot.x, at.z - spot.z) < 3.1 && at.y < now.at.y + 2.6;
+  onMouse(now, 0, 0, 0.8, spot);
+  return Math.hypot(at.x - spot.x, at.z - spot.z) < 3.5 && at.y < now.at.y + 2.6;
 }

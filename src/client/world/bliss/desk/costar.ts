@@ -3,8 +3,8 @@ import { bearing, footprint, type Owner } from '../../concert/owner';
 import type { Performance, Touch } from '../performer';
 import { type Cue, cueAt, ramp, timeOfBeat } from '../score';
 import { haulFrom } from './drag';
-import { MARK, paperAt, topAt } from './ground';
-import { BIN, CAPS, capNamed, KEY_SINK, KEY_TOP, ROOF } from './place';
+import { BOTTOM, MARK, paperAt, topAt } from './ground';
+import { BIN, CAPS, capNamed, KEY_SINK, KEY_TOP, ROOF, SPACE } from './place';
 import { gait, onMouse } from './ride';
 import { type Tale, was } from './tale';
 import { T } from './times';
@@ -19,16 +19,17 @@ const HAUL = v(4.5, KEY_TOP, 2.4);
 export const PERCH = { at: v(ROOF.x - 1.4, ROOF.y, ROOF.z + 1.35), him: v(0.5, 0, -0.06), ex: v(-0.44, 1.66, 0) } as const;
 /** The two keys somebody threw away, on the paper. */
 export const THROWN = [
-  { at: v(BIN.x - 1.9, 0, BIN.z - 2.5), half: [1.62, 1.1] },
-  { at: v(BIN.x + 1.75, 0, BIN.z - 2.2), half: [1.1, 1.1] },
+  { at: v(BIN.x - 1.25, 0, BIN.z - 1.95), half: [1.62, 1.1] },
+  { at: v(BIN.x + 1.6, 0, BIN.z - 1.85), half: [1.1, 1.1] },
 ] as const;
-for (const { at } of THROWN) at.y = paperAt(at.x, at.z) + 0.72;
+// They stick up out of it, or whoever lies at the bottom would never see them.
+for (const { at } of THROWN) at.y = BOTTOM.y + 1.05;
 /** Beside them, in their box. */
 const ELBOW = 1.25;
 
 const print = footprint();
 const [p, q] = [v(0, 0, 0), v(0, 0, 0)];
-/** What it hops out for somebody who has not moved off the space bar, a key a beat. Their own bounces put in the spaces. */
+/** What it hops out for somebody who has not moved off the space bar, a key a beat. */
 const GREETS = ['U', 'O', 'K', 'M', '8', '8', '8'].map(capNamed);
 /** The first beat it hops on. */
 const HOPS = 18;
@@ -57,12 +58,16 @@ export function tread({ t, undone }: Tale, cue: Cue, owner: Owner) {
   return { key: keyOn(n, owner), down: pressed(cue.beat - n), age: cue.beat - n };
 }
 
+/** The spaces in that are left to whoever is bouncing on the space bar. */
+const GAPS = [18.5, 20.5];
 /** The letters it has hopped on by a moment, as `typed` counts them: a key it stays on is one letter. */
 export function hopped(until: number, owner: Owner): { time: number; key: number }[] {
   const list: { time: number; key: number }[] = [];
   for (let n = HOPS; timeOfBeat(n) < Math.min(until, T.wakes); n++) {
     const key = keyOn(n, owner);
     if (key !== list.at(-1)?.key) list.push({ time: timeOfBeat(n), key });
+    const gap = GAPS.find((beat) => beat > n && beat < n + 1);
+    if (gap && key === GREETS[n - HOPS]) list.push({ time: timeOfBeat(gap), key: SPACE });
   }
   return list;
 }

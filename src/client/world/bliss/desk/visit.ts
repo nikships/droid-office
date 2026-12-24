@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Owner } from '../../concert/owner';
+import { TANK } from '../ex/roof';
 import { ramp } from '../score';
 import type { Solid } from '../../concert/venue';
 import { PERCH } from './costar';
@@ -19,7 +20,14 @@ const print = { yaw: 0 };
 function fits(x: number, z: number, y: number) {
   const roof = SCREEN.top - 0.5 < y;
   // Up there it shares the front of the monitor with the two who are sitting on it, and the mouse has the back.
-  if (roof) return Math.abs(x - SCREEN.x) < SCREEN.half![0] - 0.9 && Math.abs(z - SCREEN.z) < SCREEN.half![1] - 0.9 && gap(LANDED, x, z) > 1.1 && Math.hypot(x - PERCH.at.x, z - PERCH.at.z) > 2.9;
+  if (roof)
+    return (
+      Math.abs(x - SCREEN.x) < SCREEN.half![0] - 0.9 &&
+      Math.abs(z - SCREEN.z) < SCREEN.half![1] - 0.9 &&
+      gap(LANDED, x, z) > 1.1 &&
+      Math.hypot(x - PERCH.at.x, z - PERCH.at.z) > 2.9 &&
+      Math.hypot(x - PERCH.at.x + TANK.x, z - PERCH.at.z + TANK.z) > TANK.reach + WIDE
+    );
   if (Math.abs(x) > 24 || Math.abs(z) > 10.4) return false;
   return SOLIDS.every((solid) => gap(solid, x, z) > WIDE);
 }
