@@ -10,6 +10,7 @@ import { measure } from '../night/palms';
 import { buildShells } from '../night/shells';
 import { height, LETTERS, T, topOf } from '../night/shot';
 import { stroller } from '../night/stroll';
+import { buildTurn } from '../night/turn';
 import { buildWalk, HANDED, type Lamp } from '../night/walk';
 import { answers } from '../pyro/answer';
 import { beatAt, envelope, ramp, timeOfBeat, type Cue } from '../score';
@@ -29,6 +30,8 @@ const SPREAD = 330;
 /** The heart: metres in front of the hands while the headliner looks at it with them, over them, and from its middle to either side. Then as it closes round them. */
 const HEART = { away: 165, up: 30, size: 84, near: 62, close: 46 };
 const UP = new THREE.Vector3(0, 1, 0);
+/** The page with the night on it begins to turn. */
+const TURNS = timeOfBeat(beatAt(T.end) - 2);
 
 /** Shells burst twice a beat round them while they fall, and once a beat round its hands. */
 const SHELLS = Array.from({ length: 60 }, (_, i) => timeOfBeat(Math.ceil(beatAt(T.drop) * 2) / 2 + i / 2)).filter((time, i) => time > T.drop + 0.25 && (time < T.still - 0.2 || i % 2 === 0) && time < T.end + 0.5);
@@ -46,7 +49,8 @@ export const chorus2: MakeAct = (kit) => {
   const overhead = buildOverhead(soft ? 4000 : 9000, host.workers.length ? host.workers.map(({ color }) => color) : [PALETTE.poppy, PALETTE.sky, PALETTE.wheat]);
   const shells = buildShells(soft, kit.colony.noise);
   const lamp = new THREE.PointLight('#ffb765', 0, 14, 1.7);
-  scene.add(shells.group, audience.points, blast.group, overhead.points, lamp);
+  const page = buildTurn();
+  scene.add(page.group, shells.group, audience.points, blast.group, overhead.points, lamp);
   const palms = measure(kit.performer);
   const singer = kit.performer.group;
   const grade = look({ bloom: 0.7, bloomThreshold: 1.05, vignette: 0.42, saturation: 1.1 });
@@ -206,6 +210,7 @@ export const chorus2: MakeAct = (kit) => {
   function update(cue: Cue, owner: Owner) {
     const { time } = cue;
     const out = time >= T.kick;
+    page.group.visible = time > TURNS;
     scene.add(kit.colony.group, singer);
     heaved(time, owner);
     for (const thing of [kit.crowd.group, kit.pyro.group])
@@ -347,6 +352,7 @@ export const chorus2: MakeAct = (kit) => {
       if (now(T.im - 0.3)) deeds.note('turned', time, to.set(at.x, fired(owner).foot.y + topOf(soft), at.z), owner.ahead, owner.yaw);
       if (now(T.drop)) host.sound('whoosh', 1);
       if (LETTERS.some(now)) host.sound('press', 0.45);
+      if (now(TURNS)) host.sound('rustle', 1);
       const shell = SHELLS.findIndex(now);
       if (shell >= 0) {
         // Under them and to one side as they fall, so they come down past it. Every fourth is dead ahead, and they go through the middle.
@@ -384,6 +390,7 @@ export const chorus2: MakeAct = (kit) => {
         return Object.assign(seat, { yaw: a + side * 1.2, size: 1, pose: 'fly' as const, settled: 1 });
       });
     },
+    gate: (_cue, { eye, yaw }, progress, gate) => page.turn(eye, yaw, progress, gate),
     press: (cue, owner) => walk.press(cue, owner),
     prompt(cue, { deeds }) {
       const { time } = cue;
