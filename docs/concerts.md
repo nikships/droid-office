@@ -75,7 +75,11 @@ What a place can do with it:
 
 ### Hands
 
-The owner's own hands are the nearest thing in every picture. They follow the body without being asked: loose on foot, out like wings when flying, spread and swimming in a long fall, up to meet the ground before a hard landing and thrown down by it. Speed flutters the fingers. A click reaches out when `press` takes it and throws when it doesn't, and what is thrown leaves the hand a tenth of a second later, from the left hand when two throws come close together.
+The owner's own hands are the nearest thing in every picture. They follow the body without being asked: low and loose on foot, out like wings when flying, spread and swimming in a long fall, up to meet the ground before a hard landing and thrown down by it. Speed flutters the fingers. A click reaches out when `press` takes it and throws when it doesn't, and what is thrown leaves the hand a tenth of a second later, from the left hand when two throws come close together.
+
+**On foot they rest at the bottom of the picture and come up for a reason**: the drums, a jump, a fast run, the air going by, or something to press. That last one is `prompt`: while it returns words, the right hand is up and ready, so return them only when a click would do something from here.
+
+Arms have elbows, and no pose covers more than about 12% of the picture, at 16:10 or at 16:9. `shots` prints it for every frame as `arms`, `all` of them and the `sleeves` alone, in percent. If a place's own handle pushes it past that, move the handle out or down.
 
 `grip(cue, owner)` puts them on something:
 

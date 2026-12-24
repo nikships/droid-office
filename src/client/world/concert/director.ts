@@ -316,7 +316,7 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
         .normalize()
         .setY(1.1),
     );
-    Object.assign(doing, { pitch: body.pitch, kick: cue.kick, lens: camera.fov, meets: doing.speed.y < 0 ? body.over / -doing.speed.y : Infinity });
+    Object.assign(doing, { ready: !!act.prompt?.(cue, owner), pitch: body.pitch, kick: cue.kick, lens: camera.fov, meets: doing.speed.y < 0 ? body.over / -doing.speed.y : Infinity });
   }
 
   function cast(cue: Cue): Scene<K> {
