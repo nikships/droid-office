@@ -73,7 +73,7 @@ test('nobody who rides the BLISS pinball is thrown, whichever keys they hold and
     [-1, 1],
   ].map(([ahead, right]) => ({ ahead, right, run: true, jump: ahead < 0, down: false, yaw: Math.PI, pitch: 0 }));
   for (const dt of [1 / 60, 1 / 120])
-    for (let who = 0; who < held.length + 40; who++) {
+    for (let who = 0; who < held.length + 80; who++) {
       const roams = who < held.length ? null : bot('roam', who);
       const way = ride(startOf);
       const body = new Body(false);
@@ -83,7 +83,7 @@ test('nobody who rides the BLISS pinball is thrown, whichever keys they hold and
       body.place(way.spawn(beatOf(time), new THREE.Vector3()), Math.PI, 1);
       watch(owner, body);
       let looking = { yaw: Math.PI, pitch: 0 };
-      for (; beatOf(time) < DRAIN - 0.05; time += dt) {
+      for (; beatOf(time) < DRAIN; time += dt) {
         const input = roams ? roams({} as never, dt, looking).input : held[who];
         looking = { yaw: input.yaw, pitch: input.pitch };
         body.step(dt, input, way.venue(beatOf(time), owner));

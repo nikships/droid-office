@@ -125,7 +125,11 @@ export function rolled(beat: number, out: THREE.Vector3, branch: Branch = 'loop'
     const x = Math.min(1, beat - FLIP);
     out.y += RAMP.high + RISE * x - (RAMP.high + RISE) * x * x;
   } else if (beat > RAMP.from) out.y += RAMP.high * ((beat - RAMP.from) / (FLIP - RAMP.from)) ** 2;
-  if (beat > DRAIN) out.y -= SINK * (beat - DRAIN);
+  if (beat > DRAIN) {
+    // On along the same curve: whoever rides it is steered by where it is about to be.
+    out.y -= SINK * (beat - DRAIN);
+    out.z += slope(KEYS.length - 1, 2) * (beat - DRAIN);
+  }
   return out;
 }
 const spare = new THREE.Vector3();

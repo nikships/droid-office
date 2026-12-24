@@ -100,7 +100,7 @@ export function ride(startOf: (beat: number) => number) {
       // It rolls back under them by itself, and they are always a little heavier than their jump.
       drift.copy(speed).addScaledVector(gap, -2.2);
       drift.y -= 3.6;
-      return Object.assign(venue, { mode: 'fly', bounds: undefined, solids: undefined, keep, lens: 68, pace: 1.1, ground: () => -Infinity });
+      return Object.assign(venue, { mode: 'fly', bounds: undefined, solids: undefined, keep, lens: 68, pace: 1.1 - 0.5 * tracked(beat), ground: () => -Infinity });
     },
     spawn(beat: number, out: THREE.Vector3): THREE.Vector3 {
       now = beat;
