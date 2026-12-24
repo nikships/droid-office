@@ -11,16 +11,31 @@ const BOX = [46, 64, 46] as const;
 export function buildAir(light: PaneLight, soft: boolean) {
   const random = seeded(88);
   const uniforms = Object.fromEntries(Object.entries(light).map(([key, value]) => [key, { value }]));
-  const fade = { value: 1 };
+  const lifted = { value: 0 };
   const dome = new THREE.Mesh(
     new THREE.SphereGeometry(900, 48, 32),
     new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
       transparent: true,
-      uniforms: { ...uniforms, fade },
+      uniforms: { ...uniforms, lifted },
       vertexShader: 'varying vec3 v; void main() { vec4 w = modelMatrix * vec4(position, 1.0); v = w.xyz - cameraPosition; gl_Position = projectionMatrix * viewMatrix * w; }',
-      fragmentShader: `varying vec3 v; uniform vec3 sun, sunColor, zenith, ground, haze; uniform float hazeSun, fade; ${AIR} void main() { gl_FragColor = vec4(air(normalize(v)), fade); }`,
+      fragmentShader: /* glsl */ `
+varying vec3 v;
+uniform vec3 sun, sunColor, zenith, ground, haze;
+uniform float hazeSun, lifted;
+${AIR}
+void main() {
+  vec3 d = normalize(v);
+  vec4 c = vec4(air(d), 1.0);
+  if (lifted > 0.0) {
+    // It goes up like a blind, first over the place where the last window was, with the daylight bright along its edge.
+    float high = asin(clamp(d.y, -1.0, 1.0)) / 1.5708, edge = lifted * 1.3 - 0.13 - 0.16 * (0.5 + 0.5 * d.z / max(length(d.xz), 1e-3));
+    c.rgb += vec3(0.75, 0.92, 1.0) * exp(-max(high - edge, 0.0) * 22.0) * 1.6;
+    c.a = smoothstep(edge - 0.012, edge + 0.012, high);
+  }
+  gl_FragColor = c;
+}`,
     }),
   );
   dome.renderOrder = 1;
@@ -109,11 +124,11 @@ void main() {
   return {
     dome,
     loose,
-    /** `fallen` is how far the owner has come down, `much` the share of the paper still in the air, `fade` how much of the canyon's own sky is left. */
-    update(cue: Cue, eye: THREE.Vector3, fallen: number, much: number, faded: number, gusts: readonly { at: THREE.Vector3; age: number }[]) {
+    /** `fallen` is how far the owner has come down, `much` the share of the paper still in the air, `up` how far the canyon's own sky has been drawn up. */
+    update(cue: Cue, eye: THREE.Vector3, fallen: number, much: number, up: number, gusts: readonly { at: THREE.Vector3; age: number }[]) {
       dome.position.copy(eye);
-      dome.visible = faded > 0.001;
-      fade.value = faded;
+      dome.visible = up < 1;
+      lifted.value = up;
       loose.visible = much > 0.001;
       wind.time.value = cue.time;
       wind.here.value.copy(eye);
