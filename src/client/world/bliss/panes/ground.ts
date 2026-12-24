@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { seeded } from '../../whitepill/stage/kit';
-import { MAX_SPROUTS } from '../hill/light';
+import { INDOORS_GLSL, type Indoors, indoorUniforms, MAX_SPROUTS, setIndoors } from '../hill/light';
 
 type Height = (x: number, z: number) => number;
 export type Sprout = { at: THREE.Vector3; radius: number };
@@ -71,6 +71,7 @@ export function buildDeadTurf(at: THREE.Vector3, height: Height, renderer: THREE
     sprouts: { value: Array.from({ length: MAX_SPROUTS }, () => new THREE.Vector3(0, 0, -9)) },
     /** Seconds since the owner landed. */
     age: { value: -1 },
+    ...indoorUniforms(),
   };
   const LIVING = /* glsl */ `
 uniform vec3 sprouts[${MAX_SPROUTS}];
@@ -101,13 +102,14 @@ uniform vec3 mist;
 uniform float thick;
 ${HASH}
 ${LIVING}
+${INDOORS_GLSL}
 void main() {
   vec2 q = vWorld.xz - vec2(${at.x.toFixed(3)}, ${at.z.toFixed(3)});
   float reach = length(q), broad = noise(q * 0.9), wide = noise(q * 0.23 + 7.0);
   // Laid twice at an angle, so that nobody finds the seams.
   vec3 a_ = texture2D(earth, q / ${TILE.toFixed(1)}).rgb, b_ = texture2D(earth, mat2(0.80, 0.60, -0.60, 0.80) * q / ${(TILE * 1.37).toFixed(3)} + 0.31).rgb;
   vec3 c = mix(a_, b_, smoothstep(0.42, 0.58, wide)) * (0.72 + 0.5 * broad);
-  c = mix(mist, c, exp(-thick * length(vWorld - cameraPosition)));
+  c = mix(mist, indoors(c, vWorld), exp(-thick * length(vWorld - cameraPosition)));
   float a = 1.0 - smoothstep(${(REACH * 0.55).toFixed(1)}, ${REACH.toFixed(1)}, reach);
   gl_FragColor = vec4(c, a * smoothstep(0.25, -0.1, living(vWorld.xz) + (broad - 0.5) * 0.5));
 }`,
@@ -138,6 +140,7 @@ void main() {
       vertexShader: /* glsl */ `
 attribute vec3 root; attribute vec4 look;
 varying vec2 vK;
+varying vec3 vWorld;
 ${LIVING}
 void main() {
   float k = position.y, a = look.z * k, tall = look.y * smoothstep(0.3, -0.1, living(root.xz));
@@ -145,9 +148,10 @@ void main() {
   float c = cos(look.x), s = sin(look.x);
   p.xz = mat2(c, s, -s, c) * p.xz;
   vK = vec2(k, look.w);
-  gl_Position = projectionMatrix * viewMatrix * vec4(root + p, 1.0);
+  vWorld = root + p;
+  gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
 }`,
-      fragmentShader: 'varying vec2 vK; void main() { gl_FragColor = vec4(mix(vec3(0.20, 0.13, 0.05), mix(vec3(0.62, 0.47, 0.20), vec3(0.78, 0.66, 0.36), vK.y), vK.x) * 0.95, 1.0); }',
+      fragmentShader: `varying vec2 vK; varying vec3 vWorld; ${INDOORS_GLSL} void main() { gl_FragColor = vec4(indoors(mix(vec3(0.20, 0.13, 0.05), mix(vec3(0.62, 0.47, 0.20), vec3(0.78, 0.66, 0.36), vK.y), vK.x) * 0.95, vWorld), 1.0); }`,
     }),
     count,
   );
@@ -200,11 +204,12 @@ varying vec3 vWorld;
 varying float vLit, vKind;
 uniform vec3 mist;
 uniform float thick;
+${INDOORS_GLSL}
 void main() {
   float line = step(0.5, fract(vUv.y * 11.0)) * step(0.14, vUv.x) * step(vUv.x, 0.84 - 0.3 * step(0.7, fract(vUv.y * 2.7))) * step(0.12, vUv.y) * step(vUv.y, 0.88);
   vec3 c = mix(vec3(0.95, 0.96, 1.0), vec3(0.45, 0.55, 0.78), line * 0.5);
   if (vKind > 0.85) c = vKind > 0.95 ? vec3(0.55, 0.88, 0.95) : vKind > 0.9 ? vec3(1.0, 0.86, 0.3) : vec3(0.72, 0.9, 0.3);
-  gl_FragColor = vec4(mix(mist, c * vLit, exp(-thick * length(vWorld - cameraPosition))), 1.0);
+  gl_FragColor = vec4(mix(mist, indoors(c * vLit, vWorld), exp(-thick * length(vWorld - cameraPosition))), 1.0);
 }`,
     }),
     sheets,
@@ -215,8 +220,9 @@ void main() {
   all.add(group, straw, litter);
   return {
     group: all,
-    update(age: number, sprouts: readonly Sprout[]) {
+    update(age: number, sprouts: readonly Sprout[], indoors: Indoors) {
       uniforms.age.value = age;
+      setIndoors(uniforms, indoors);
       uniforms.sprouts.value.forEach((slot, i) => {
         const sprout = sprouts[i];
         if (sprout) slot.set(sprout.at.x, sprout.at.z, sprout.radius);
