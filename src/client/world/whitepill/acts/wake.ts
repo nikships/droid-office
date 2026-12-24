@@ -2,37 +2,36 @@ import * as THREE from 'three';
 import { CEILING_GLYPH, FLOOR, JUKEBOX, LOFT } from '../../../../shared/layout';
 import type { Spot as Place } from '../../concert/act';
 import { flare, Outside, Shafts } from '../../concert/office/light';
-import { Screens } from '../../concert/office/screens';
 import { borrowSet, type Lamp, type Spot } from '../../concert/office/set';
 import { type Gaze, gazeAt, Shift } from '../../concert/office/shift';
 import { footprint, type Owner } from '../../concert/owner';
 import type { Solid, Venue } from '../../concert/venue';
 import { look, type MakeAct, release } from '../act';
 import { Beam, HANGING } from '../office/beam';
-import { CARD, EndingCard } from '../office/card';
-import { castReady, Launderer } from '../office/cast';
+import { borrowCargo, CASH, DOWN, OPENS } from '../office/cargo';
+import { CARD } from '../office/card';
 import { facing, HUNT, lines, type Marcher, marcher, paced, PAIRS, stood, sweep } from '../office/hunt';
-import { type Bell, bellAt, DEEP, Money, STEPS } from '../office/money';
-import { landing, plaster, type Stand } from '../office/places';
-import { LID, Rotary, WASHER } from '../office/rotary';
-import { PAGE, pages } from '../office/screens';
-import { GiftBox } from '../office/shell';
+import { type Bell, bellAt, DEEP, STEPS } from '../office/money';
+import { landing, type Stand } from '../office/places';
+import { LID, WASHER } from '../office/rotary';
+import { PAGE } from '../office/screens';
+import { GiftBox, walls } from '../office/shell';
 import { Socks } from '../office/wardrobe';
 import { hidden, Washing } from '../office/washing';
 import { type Cue, ramp, sung, timeOfBar } from '../score';
 import { clamp01, mix } from '../stage/kit';
-import { ADRIFT, vista } from '../colony/voyage';
+import { ADRIFT } from '../colony/voyage';
 
 const LIKELY = 'The most likely';
 const T = {
   ...HUNT,
-  universal: sung('Universal high', 'Universal'),
+  universal: CASH,
   high: sung('Universal high', 'high'),
   most: sung(LIKELY, 'most'),
   likely: sung(LIKELY, 'likely'),
   outcome: sung(LIKELY, 'outcome'),
   /** The bass comes in and the walls go out. */
-  open: timeOfBar(8) + 0.35,
+  open: OPENS,
   sinks: timeOfBar(8.5),
   /** The curve drops away, faster than anybody falls. */
   drops: timeOfBar(8.5) + 0.35,
@@ -45,7 +44,7 @@ const SKY = 8.4;
 /** The curve goes up to the ceiling, waits for it to leave, goes on through, and puts everyone down on the deck. */
 const curve = (t: number) => {
   const up = ramp(t, T.most - 0.1, T.outcome) * CEILING + ramp(t, T.open + 0.1, T.open + 0.95) * (SKY - CEILING);
-  return up * (1 - ramp(t, T.drops, T.bar9 - 0.12));
+  return up * (1 - ramp(t, T.drops, DOWN));
 };
 /** Signs and stickers go down with the lights. */
 const DIM = 0.12;
@@ -68,17 +67,15 @@ function findFan(room: THREE.Object3D) {
 
 export const wake: MakeAct = async (kit) => {
   const set = await borrowSet(kit);
-  const props = await castReady();
+  const { cargo, back } = await borrowCargo(kit, set);
+  const { props, screens, hero, rotary, money, card, beyond } = cargo;
   const { scene } = set;
   const solids = set.venue.solids ?? [];
   const { host } = kit;
-  const screens = new Screens(set, pages());
   const outside = new Outside();
   const shafts = new Shafts();
   const shift = new Shift(set, undefined, host.workers);
-  const hero = new Launderer(props);
   const socks = new Socks(props.Sock, PAIRS);
-  const rotary = new Rotary(props.Sock);
   set.begin();
   let beam: Beam;
   try {
@@ -87,13 +84,7 @@ export const wake: MakeAct = async (kit) => {
     set.end();
   }
   const washing = new Washing(beam);
-  const money = new Money(
-    screens.list.map(({ at, facing, desk }) => ({ at, facing, weight: desk < 0 ? 3 : 1 })),
-    4200,
-    plaster(1300, screens.list),
-  );
-  const beyond = vista(host.renderer, kit.colony, kit.soft);
-  const card = new EndingCard(beyond.texture);
+  const leaving = [...walls(set), outside.group];
   // The pictures of the walls are taken in the light they will fall in.
   set.begin();
   set.lease.add(scene, screens.group, outside.group);
@@ -103,14 +94,16 @@ export const wake: MakeAct = async (kit) => {
   set.light([], []);
   let box: GiftBox;
   try {
-    box = new GiftBox(host.renderer, set, beyond.texture);
+    box = new GiftBox(host.renderer, set, leaving, beyond.texture);
   } finally {
     set.end();
+    // Handing the scene back took them out of the group they came from.
+    cargo.group.add(screens.group);
   }
   const fan = findFan(set.room);
   const glare = flare('#ff9a3c');
   const guests = new THREE.Group();
-  guests.add(screens.group, outside.group, shafts.mesh, shift.droids.group, rotary.group, hero.group, socks.mesh, card.group, glare.mesh, washing.group, money.group, box.group, beam.group);
+  guests.add(outside.group, shafts.mesh, shift.droids.group, socks.mesh, glare.mesh, washing.group, box.group, beam.group);
 
   const red = new THREE.Color('#ff1206');
   const ember = new THREE.Color(1, 0.03, 0.01);
@@ -200,7 +193,7 @@ export const wake: MakeAct = async (kit) => {
 
   function pose({ time: t, soft }: Cue, owner: Owner) {
     const { lease } = set;
-    lease.add(scene, guests);
+    lease.add(scene, guests, cargo.group);
     const place = eyeFor(owner);
     const eye = EYES[place];
     const dawn = ramp(t, T.wake - 0.05, T.babe + 0.2);
@@ -253,7 +246,10 @@ export const wake: MakeAct = async (kit) => {
 
     const heading = lit > 0 ? Math.atan2(aim.x, aim.z) : Math.atan2(owner.at.x - eye.x, owner.at.z - eye.z);
     const lift = bellAt(bellFor(owner, t), eye.x, eye.z);
+    Object.assign(cargo.rest, { pace, phase }).eye.copy(eye);
+    Object.assign(cargo.rest.spot, spot);
     rotary.group.visible = t > T.dark + 0.22;
+    hero.group.visible = card.group.visible = true;
     rotary.show({
       at: eye,
       heading,
@@ -326,13 +322,10 @@ export const wake: MakeAct = async (kit) => {
     money.group.visible = cashAt > 0;
     if (money.group.visible) {
       wade(owner, t);
-      money.uniforms.start.value = T.universal;
-      money.uniforms.burst.value = 3.6;
-      money.uniforms.freed.value = T.open;
-      money.uniforms.key.value.setRGB(1, 0.8, 0.52).multiplyScalar(mix(0.62, 1.1, gold));
-      money.uniforms.fill.value.setRGB(0.3, 0.3, 0.3).multiplyScalar(mix(1, 1.5, gold));
+      cargo.count(gold);
       money.show(t, DEEP * ramp(t, T.high - 0.1, T.most - 0.8) * (1 - ramp(t, T.sinks + 0.2, T.bar9)), bellFor(owner, t));
     }
+    if (t > DOWN) cargo.sail(t, owner.at);
     const opening = clamp01((t - T.open) / (T.bar9 - 0.05 - T.open));
     box.show(set, opening, mix(1.7, 1, ramp(t, T.open, T.open + 1)), light.setRGB(1, 0.94, 0.86));
 
@@ -458,8 +451,8 @@ export const wake: MakeAct = async (kit) => {
       set.dispose();
       beam.dispose();
       box.dispose();
-      beyond.dispose();
       release(guests);
+      back();
     },
   };
 };

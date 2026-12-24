@@ -37,15 +37,20 @@ export class GiftBox {
   readonly group = new THREE.Group();
   private readonly flaps: { side: Side; hinge: THREE.Group; from: number; way: THREE.Vector3 }[] = [];
   private readonly targets: THREE.WebGLRenderTarget[] = [];
-  private readonly solid: readonly THREE.Object3D[];
   private readonly sky: { map: { value: THREE.CubeTexture }; bright: { value: number } };
   private readonly shade = { light: { value: new THREE.Color(1, 1, 1) } };
 
-  /** The caller has the room lit and dressed as it should look in the pictures. `beyond` is what is out there, seen from the middle of the floor. */
-  constructor(renderer: THREE.WebGLRenderer, set: OfficeSet, beyond: THREE.CubeTexture) {
+  /**
+   * The caller has the room lit and dressed as it should look in the pictures. `solid` is what goes with the walls, and
+   * `beyond` what is out there, seen from the middle of the floor.
+   */
+  constructor(
+    renderer: THREE.WebGLRenderer,
+    set: OfficeSet,
+    private readonly solid: readonly THREE.Object3D[],
+    beyond: THREE.CubeTexture,
+  ) {
     this.sky = { map: { value: beyond }, bright: { value: 1 } };
-    this.solid = walls(set);
-
     const { min, max } = { min: FLOOR.minX, max: FLOOR.maxX };
     const middle = { x: (min + max) / 2, z: (FLOOR.minZ + FLOOR.maxZ) / 2 };
     const hinges: Record<Side, { at: [number, number, number]; yaw: number }> = {
