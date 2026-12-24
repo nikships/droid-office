@@ -64,13 +64,13 @@ export const desktop: MakeAct = async (kit) => {
   sun.shadow.normalBias = 0.05;
   sun.shadow.radius = 3;
   const sky = new THREE.HemisphereLight('#cfe4ff', '#8a6a4c', 1.1);
-  const bulb = new THREE.PointLight('#ffce8a', 0, 60, 1.3);
-  bulb.position.set(LAMP.x - 2.25 * LAMP.scale, 5.2 * LAMP.scale, LAMP.z + 1.1 * LAMP.scale);
+  // A light costs every pixel whether it is on or not, so the lamp, the rocket and the bin take turns with one, and the mouse and the laptops with another.
+  const lit = new THREE.PointLight('#ffce8a', 0, 70, 1.4);
+  const BULB = v(LAMP.x - 2.25 * LAMP.scale, 5.2 * LAMP.scale, LAMP.z + 1.1 * LAMP.scale);
+  const DEPTHS = v(BIN.x + 3, BIN.rim - 1, BIN.z + 3);
+  const small = roof.glow;
   const screen = new THREE.PointLight('#7db8ff', 0, 40, 1.2);
   screen.position.set(MONITOR.x, 6.4, MONITOR.z + 7.5);
-  const jetLight = new THREE.PointLight('#ffd9b0', 0, 70, 1.5);
-  const depths = new THREE.PointLight('#8fb8ff', 0, 30, 1.2);
-  depths.position.set(BIN.x + 3, BIN.rim - 1, BIN.z + 3);
 
   const pad = new THREE.Group();
   pad.add(rocket.group);
@@ -78,6 +78,10 @@ export const desktop: MakeAct = async (kit) => {
   plume.add(smoke.mesh);
   roof.group.position.copy(PERCH.at);
   roof.group.rotation.y = Math.PI;
+  roof.group.updateMatrixWorld(true);
+  const laptops = roof.group.localToWorld(small.position.clone());
+  // After everything solid, or the most costly picture here is painted under all of it.
+  night.dome.renderOrder = 10;
   basket.group.position.set(BIN.x, BED.y, BIN.z);
   basket.group.scale.setScalar(BED.scale);
   for (const [i, { group }] of keys.entries()) {
@@ -86,7 +90,7 @@ export const desktop: MakeAct = async (kit) => {
     group.rotation.set(0.46, 0.1 - 0.26 * i, 0.05 - 0.09 * i);
     scene.add(group);
   }
-  scene.add(room.group, night.dome, roof.group, pad, plume, basket.group, grab.group, hung.group, pane.group, sun, sun.target, sky, bulb, screen, jetLight, depths);
+  scene.add(room.group, night.dome, roof.group, pad, plume, basket.group, grab.group, hung.group, pane.group, sun, sun.target, sky, lit, screen, small);
   const grade = look({ film: 0, bloom: 0.36, grain: 0.012, vignette: 0.16, saturation: 1.12 });
 
   const [spot, away, eye] = [v(0, 0, 0), v(0, 0, 0), v(0, 0, 0)];
@@ -386,7 +390,7 @@ export const desktop: MakeAct = async (kit) => {
       stage.group.position.set(0, 0, 0);
       stage.group.scale.setScalar(1);
       stage.group.visible = true;
-      stage.mouse.glow.visible = true;
+      stage.mouse.glow.visible = false;
       const dark = nightAt(story);
       const day = 1 - dark;
       const lamp = 1 - ramp(t, T.dark - 0.02, T.dark + 0.02) * (undone ? 0 : 1);
@@ -401,6 +405,7 @@ export const desktop: MakeAct = async (kit) => {
       const flash = comes ? thrust * near * (soft ? 0.35 : 1) : 0;
       room.uniforms.flash.value.setRGB(1.5, 1.05, 0.7).multiplyScalar(flash * 0.7);
       night.dome.visible = dark > 0.01;
+      room.heaven.visible = dark < 1;
       const scroll = Math.floor(told0.beat * 2) + ramp(told0.beat * 2 - Math.floor(told0.beat * 2), 0, 0.45);
       night.uniforms.uScroll.value = soft ? told0.beat : scroll;
       night.uniforms.uSkyGain.value = 1.4 + 0.25 * told0.mid;
@@ -410,12 +415,13 @@ export const desktop: MakeAct = async (kit) => {
       const risen = undone ? 1 : ramp(t, T.lands, T.lands + 0.55);
       sun.intensity = mix(0.85, mix(ARRIVING.sun, 2.5, risen), day);
       sky.intensity = mix(0.3, mix(ARRIVING.sky, 1.1, risen), day);
-      bulb.intensity = 95 * lamp * mix(1, 0.7, day) * risen;
+      lit.color.set('#ffce8a');
+      lit.position.copy(BULB);
+      lit.intensity = 105 * lamp * mix(1, 0.7, day) * risen;
       screen.intensity = mix(16 * risen, 70 + 20 * told0.kick, dark);
       scene.environment = room.mirrors[dark > 0.5 ? 1 : 0];
       scene.environmentIntensity = mix(1.1, mix(ARRIVING.air, 0.8, risen), day);
       stage.reflect(room.mirrors[dark > 0.5 ? 1 : 0], mix(1.5, mix(WELCOME, 1, risen), day));
-      depths.intensity = 0;
       grade.bloom = mix(0.3, 0.5, dark);
       grade.hands.setRGB(mix(0.34, 1, day), mix(0.46, 1, day), mix(0.8, 1, day)).lerp(WARM, Math.min(1, flash * 0.8));
 
@@ -453,6 +459,9 @@ export const desktop: MakeAct = async (kit) => {
       else {
         const now = gait(t, soft);
         stage.mouse.pose({ ...now, at: spot.copy(now.at).divideScalar(BOARD.scale) });
+        small.color.set('#ff2010');
+        onMouse(now, 0, 0.09, 0.4, small.position);
+        small.intensity = 14 * now.fury;
         const nose = stage.mouse.nose;
         if (t < T.rides) {
           const slack = v(0, 0, 0).lerpVectors(nose, tail0, 0.5);
@@ -474,11 +483,14 @@ export const desktop: MakeAct = async (kit) => {
       const sprung = ramp(t, T.roof - 0.1, T.roof + 0.35) * (1 - ramp(t, T.back, T.draws));
       roof.group.scale.set(1, Math.max(0.001, sprung), 1);
       roof.screen.uType.value = (told0.beat * 0.5) % 1;
-      roof.glow.intensity = roof.group.visible ? 2.2 * sprung : 0;
+      if (t > T.roof || idle) {
+        small.color.set('#a8e4ff');
+        small.position.copy(laptops);
+        small.intensity = roof.group.visible ? 2.2 * sprung : 0;
+      }
 
       // Him, who came and took it.
       pad.visible = comes;
-      jetLight.intensity = 0;
       if (comes) {
         pad.position.copy(landing);
         const facing = was(owner, Math.min(t, T.touch), eye);
@@ -492,8 +504,9 @@ export const desktop: MakeAct = async (kit) => {
           squash: 1 - (soft ? 0.04 : 0.15) * Math.exp(-Math.max(0, down) * 7) * Math.cos(down * 17) * Number(down >= 0),
           time: t,
         });
-        jetLight.position.copy(landing).y += Math.max(1.4, height);
-        jetLight.intensity = thrust * (160 + 3 * Math.min(height, 40) ** 1.7) * (soft ? 0.5 : 1);
+        lit.color.set('#ffd9b0');
+        lit.position.copy(landing).y += Math.max(1.4, height);
+        lit.intensity = thrust * (160 + 3 * Math.min(height, 40) ** 1.7) * (soft ? 0.5 : 1);
       }
       plume.visible = !undone && t > T.touch - 0.12 && t < T.drags + 1;
       if (plume.visible) {
@@ -547,7 +560,11 @@ export const desktop: MakeAct = async (kit) => {
       // The bin, with the two keys somebody threw away in it.
       const deep = !undone && t > T.draws;
       basket.group.visible = true;
-      depths.intensity = deep ? 42 * ramp(t, T.drops - 0.3, T.binned) : 0;
+      if (deep && t > T.drops - 0.3) {
+        lit.color.set('#8fb8ff');
+        lit.position.copy(DEPTHS);
+        lit.intensity = 42 * ramp(t, T.drops - 0.3, T.binned);
+      }
       for (const [i, { group: key, plastic }] of keys.entries()) {
         const since = t - (i ? T.z : T.control);
         key.visible = !undone;
