@@ -8,8 +8,8 @@ type Shared = Record<string, THREE.IUniform>;
 
 const WALL = -4.4;
 const RIGHT = 4.9;
-const BACK = 9.5;
-const PANE = { y: [1.25, 2.35], z: [0.7, 2.1] } as const;
+const BACK = 6.4;
+const PANE = { y: [1.25, 2.35], z: [-2.7, -1.3] } as const;
 const DESK = { x: 2.9, z: 0.9 } as const;
 const CHAIR = { x: 2.3, z: 1.85 } as const;
 export const FURNITURE: readonly Solid[] = [
@@ -34,9 +34,15 @@ float stars(vec3 d) {
   return step(0.62, h.z) * smoothstep(0.075, 0.02, length(fract(p) - 0.15 - 0.7 * h.xy)) * (0.3 + h.x);
 }`;
 
+// The light of a wall of picture comes from what is near, not from all its thirteen metres.
+const SPAN = '#define SPAN vec2(6.0, 4.5)';
 /** Everything flat in the room is lit by the picture alone, taken as nine lamps, and keeps the shadows of the two who sit in front of it. */
 const LIT = /* glsl */ `
+${SPAN}
+// Nobody has ever seen the ceiling.
+#define DARK smoothstep(4.3, 2.2, vAt.y)
 varying vec3 vAt;
+flat varying vec4 vLamp[9];
 uniform vec3 globe, body, head, trunk;
 uniform float bright, moon;
 ${ONTO}
@@ -52,24 +58,39 @@ float open(vec3 p, vec3 d, float soft) {
 }
 vec3 lit(vec3 p, vec3 n, float soft) {
   vec3 c = vec3(0.0);
-  // The light of a wall of picture comes from what is near, not from all its thirteen metres.
-  vec2 span = min(glass.xy, vec2(6.0, 4.5));
+  vec2 span = min(glass.xy, SPAN);
   for (int i = 0; i < 9; i++) {
-    vec2 at = ((vec2(float(i % 3), float(i / 3)) + 0.5) / 3.0 - 0.5) * span;
-    vec3 to = vec3(at.x, max(0.15, glass.z + at.y), glass.w) - p;
+    vec3 to = vec3((float(i % 3) - 1.0) / 3.0 * span.x, vLamp[i].w, glass.w) - p;
     float l = length(to);
     to /= l;
-    c += picture(vec2(at.x / glass.x, (max(0.15, glass.z + at.y) - glass.z) / glass.y) + 0.5, 7.0) * max(0.0, dot(to, n)) * max(0.0, -to.z) * span.x * span.y / 12.0 / (0.35 + l * l) * open(p, to, soft);
+    c += vLamp[i].rgb * max(0.0, dot(to, n)) * max(0.0, -to.z) * span.x * span.y / 12.0 / (0.35 + l * l) * open(p, to, soft);
   }
   // Most of it comes from the middle, so whoever sits there throws a shadow with an edge to it.
   vec3 middle = normalize(vec3(0.0, min(glass.z, 1.5), glass.w) - p);
   // The moon's patch on the boards lights the rest of the room a very little.
-  vec3 patch_ = vec3(-2.3, 0.0, 1.9) - p;
+  vec3 patch_ = vec3(-2.3, 0.0, -1.5) - p;
   float off = length(patch_);
   vec3 moonlit = vec3(0.045, 0.080, 0.170) * moon * (0.25 + 0.75 * max(0.0, dot(patch_ / off, n))) / (1.5 + off * off);
   return moonlit + c * bright * mix(vec3(1.0), vec3(1.45, 1.0, 0.66), smoothstep(2.0, 10.0, glass.x)) * mix(0.3, 1.0, open(p, middle, soft * 0.6));
 }`;
-const vertexShader = 'varying vec3 vAt; void main() { vec4 p = modelMatrix * vec4(position, 1.0); vAt = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }';
+// The colour and the height of each of the nine, once for a whole wall.
+const vertexShader = /* glsl */ `
+${SPAN}
+varying vec3 vAt;
+flat varying vec4 vLamp[9];
+uniform vec4 glass;
+${PICTURE}
+void main() {
+  vec2 span = min(glass.xy, SPAN);
+  for (int i = 0; i < 9; i++) {
+    vec2 at = (vec2(float(i % 3), float(i / 3)) - 1.0) / 3.0 * span;
+    float y = max(0.15, glass.z + at.y);
+    vLamp[i] = vec4(picture(vec2(at.x / glass.x, (y - glass.z) / glass.y) + 0.5, 7.0), y);
+  }
+  vec4 p = modelMatrix * vec4(position, 1.0);
+  vAt = p.xyz;
+  gl_Position = projectionMatrix * viewMatrix * p;
+}`;
 
 /** A cushion somebody has sat on before. */
 function cushion(color: string) {
@@ -94,9 +115,17 @@ export function buildRoom(shared: Shared, glass: THREE.IUniform<THREE.Vector4>) 
     head: { value: new THREE.Vector3() },
     trunk: { value: new THREE.Vector3() },
     bright: { value: 1 },
-    moon: { value: 1 },
+    moon: { value: 2.2 },
   };
-  const surface = (geometry: THREE.BufferGeometry, main: string) => new THREE.Mesh(geometry, new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader: `${LIT}\nvoid main() {${main}}` }));
+  const surface = (geometry: THREE.BufferGeometry, main: string) =>
+    new THREE.Mesh(
+      geometry,
+      new THREE.ShaderMaterial({
+        uniforms,
+        vertexShader,
+        fragmentShader: `${LIT}\nvoid main() {\n// Behind the picture once it is wider than the room, where nobody sees it.\nif (glass.x > 11.0 && vAt.z < glass.w - 0.02) discard;\n${main}}`,
+      }),
+    );
   const within = ([from, to]: readonly [number, number], at: string) => `smoothstep(${from.toFixed(3)}, ${(from + 0.03).toFixed(3)}, ${at}) * smoothstep(${to.toFixed(3)}, ${(to - 0.03).toFixed(3)}, ${at})`;
   const beside = ([from, to]: readonly [number, number], at: string) => `smoothstep(0.02, 0.04, abs(${at} - ${((from + to) / 2).toFixed(3)}))`;
   const pane = `${within(PANE.y, 'w.x')} * ${within(PANE.z, 'w.y')}`;
@@ -119,7 +148,9 @@ export function buildRoom(shared: Shared, glass: THREE.IUniform<THREE.Vector4>) 
     if (d.z < -0.001) {
       vec3 hit = onto(vAt, d);
       float fresnel = 0.03 + 0.7 * pow(1.0 - max(0.0, -eye.y), 5.0);
-      c += picture(hit.xy, clamp(2.5 + 1.6 * hit.z, 0.0, 7.0)) * fresnel * open(vAt, d, 0.12) * (0.5 + 0.6 * worn) * gap;
+      // The further its light has come, the softer the edge of it.
+      vec2 rim = smoothstep(vec2(0.0), vec2(0.02 + 0.07 * hit.z), min(hit.xy, 1.0 - hit.xy) * glass.xy);
+      c += picture(hit.xy, clamp(2.5 + 1.6 * hit.z, 0.0, 7.0)) * rim.x * rim.y * fresnel * open(vAt, d, 0.12) * (0.5 + 0.6 * worn) * gap;
     }
     c += lit(vAt, vec3(0.0, 1.0, 0.0), 0.25) * mix(vec3(0.34, 0.22, 0.15), vec3(0.62, 0.45, 0.32), wood) * gap;
     // The moon, through the window and down across the boards.
@@ -130,7 +161,7 @@ export function buildRoom(shared: Shared, glass: THREE.IUniform<THREE.Vector4>) 
     gl_FragColor = vec4(c, 1.0);`,
   );
   const left = surface(
-    new THREE.PlaneGeometry(11, 4.4).rotateY(Math.PI / 2).translate(WALL, 2.2, 4),
+    new THREE.PlaneGeometry(13, 4.4).rotateY(Math.PI / 2).translate(WALL, 2.2, 1.5),
     /* glsl */ `
     vec2 w = vAt.yz;
     float through = ${pane};
@@ -140,17 +171,20 @@ export function buildRoom(shared: Shared, glass: THREE.IUniform<THREE.Vector4>) 
     float disc = dot(to, normalize(vec3(-1.0, 0.55, 0.12)));
     night += vec3(0.85, 0.90, 1.0) * smoothstep(0.9990, 0.9993, disc) + vec3(0.05, 0.08, 0.16) * pow(max(0.0, disc), 60.0);
     night += vec3(0.45, 0.55, 0.8) * stars(to);
-    vec3 c = lit(vAt, vec3(1.0, 0.0, 0.0), 0.35) * 0.30 * (0.8 + 0.3 * texture2D(grain, vAt.zy * 0.4).r);
+    vec3 c = lit(vAt, vec3(1.0, 0.0, 0.0), 0.35) * 0.30 * DARK * (0.8 + 0.3 * texture2D(grain, vAt.zy * 0.4).r);
     c = mix(c, mix(vec3(0.003, 0.004, 0.008), night * moon, sash), through);
     gl_FragColor = vec4(c, 1.0);`,
   );
-  const right = surface(new THREE.PlaneGeometry(11, 4.4).rotateY(-Math.PI / 2).translate(RIGHT, 2.2, 4), 'gl_FragColor = vec4(lit(vAt, vec3(-1.0, 0.0, 0.0), 0.35) * 0.30 * (0.8 + 0.3 * texture2D(grain, vAt.zy * 0.4 + 0.5).r), 1.0);');
+  const right = surface(
+    new THREE.PlaneGeometry(13, 4.4).rotateY(-Math.PI / 2).translate(RIGHT, 2.2, 1.5),
+    'gl_FragColor = vec4(lit(vAt, vec3(-1.0, 0.0, 0.0), 0.35) * 0.30 * DARK * (0.8 + 0.3 * texture2D(grain, vAt.zy * 0.4 + 0.5).r), 1.0);',
+  );
   const back = surface(
     new THREE.PlaneGeometry(9.3, 4.4).rotateY(Math.PI).translate(0.25, 2.2, BACK),
     /* glsl */ `
     float door = step(abs(vAt.x - 0.15), 0.5) * step(vAt.y, 2.1);
     float trim = step(abs(vAt.x - 0.15), 0.58) * step(vAt.y, 2.18) - door;
-    vec3 c = lit(vAt, vec3(0.0, 0.0, -1.0), 0.2) * (0.75 + 0.25 * trim) * (0.85 + 0.3 * texture2D(grain, vAt.xy * 0.4).r);
+    vec3 c = lit(vAt, vec3(0.0, 0.0, -1.0), 0.2) * DARK * (0.75 + 0.25 * trim) * (0.85 + 0.3 * texture2D(grain, vAt.xy * 0.4).r);
     c = mix(c, (vec3(0.006, 0.013, 0.040) * (0.6 + 0.3 * vAt.y) + vec3(0.45, 0.55, 0.8) * stars(normalize(vAt - cameraPosition))) * moon, door);
     gl_FragColor = vec4(c, 1.0);`,
   );
