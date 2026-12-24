@@ -61,7 +61,7 @@ What the body does by itself, everywhere:
 - **A wall** takes away the speed into it. Thrown at one faster than a run, they come back off it, and a jump just after touching one kicks away from it, twice before they have to come down.
 - **A landing** from high up is rolled out of when they are going somewhere, and otherwise takes a moment to stand up from.
 - **Flying** (`fly`) steers where they look. A dive is nearly twice as fast, and what it wins lasts a while after levelling out. **Falling** (`fall`) steers across, drops faster with Shift and slower with Space.
-- The view leans into turns and opens with speed, a little. None of that happens in reduced motion, and `soft` places need not think of it.
+- The view leans into turns and opens with speed, a little.
 
 What a place can do with it:
 
@@ -170,7 +170,7 @@ All of it comes from the trail, the deeds and the clock (`regard.ts`), so it sur
 
 The seam into a slot runs from `lead` beats before its bar to `tail` beats after it, and the body crosses on the bar line. `ring` swells out of a point, `level` is a plane sweeping up or across, `door` is a rectangle in the world. All three draw both places from the same eyes and let depth decide, so the next place really is behind, under or inside this one. Give the way out a cause in the place being left: a button pressed, a window that closes, a page that turns, water that rises. `cut` is only for two places that already look identical at the moment of the cut. `mix` and `white` are for reduced motion and last resorts.
 
-With `soft` (reduced motion) seams become `mix`, launches are weaker and nothing shakes; the owner still walks around in first person. Drop spins, flashes and rushing walls, keep the story and the verb. No second of either version flashes a quarter of the picture more than three times.
+No second of a show flashes a quarter of the picture more than three times.
 
 ### Time
 
