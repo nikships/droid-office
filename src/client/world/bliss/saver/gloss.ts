@@ -115,7 +115,7 @@ export const material = (air: Atmosphere, uniforms: Record<string, THREE.IUnifor
   new THREE.ShaderMaterial({
     uniforms: { ...air.uniforms, ...uniforms, ...(air.even && { uEven: air.even }) },
     vertexShader: SHIFTED + vertexShader,
-    fragmentShader: `${SHIFTED}${GLOSS}\n${air.even && !options.transparent ? evened(fragmentShader) : fragmentShader}`,
+    fragmentShader: `${SHIFTED}${GLOSS}\n${air.even && options.blending !== THREE.AdditiveBlending ? evened(fragmentShader) : fragmentShader}`,
     ...options,
   });
 
