@@ -81,7 +81,9 @@ void main() {
   float sheen = pow(1.0 - abs(dot(n, normalize(v + uSunAt))), 2.0);
   // A pulse of light a beat runs out ahead along it.
   float run = fract(vAlong.x * 1.5 - uBeat * 2.5);
-  vec3 c = candy(skin, n, v, 0.12) * 0.85 + skin * (0.28 + 0.7 * exp(-pow((run - 0.5) * 8.0, 2.0)) + 0.2 * uKick) + (skin * 0.5 + 0.5) * sheen * 0.16;
+  // White is bright enough lying still. Lit like the rest, it would fill the view with nothing.
+  float chalk = min(skin.r, min(skin.g, skin.b));
+  vec3 c = candy(skin, n, v, 0.12) * (0.85 - 0.2 * chalk) + skin * (1.0 - 0.7 * chalk) * (0.28 + 0.7 * exp(-pow((run - 0.5) * 8.0, 2.0)) + 0.2 * uKick) + (skin * 0.5 + 0.5) * sheen * 0.16;
   c = mix(c, vec3(1.0, 0.97, 0.88) * (0.9 + 0.5 * uKick), seam);
   c += vec3(1.0, 0.95, 0.85) * (exp(-tip * 9.0) + exp(-tail * 7.0)) * 1.2;
   gl_FragColor = vec4(distant(back ? c * 0.75 : c, toEye), 1.0);
