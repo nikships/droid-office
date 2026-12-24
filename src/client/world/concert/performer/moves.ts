@@ -541,15 +541,15 @@ function palms({ time, beat, energy }: Beat, wrist: V3, bow: number): Pose {
   p.hips = [0, -0.03, 0];
   p.neck = [bow, 0, 0];
   p.head = [bow + 0.05 * sink(beat) * energy, 0.05 * Math.sin(time * 0.8), 0.07 * Math.sin((Math.PI * beat) / 4) * energy];
-  p.left = { ...wristAt(wrist, [0.9, -0.8, -0.2]), fingers: [-0.1, 0.1, 1], thumb: [0.9, 0.45, 0.1], curl: 0.16, point: 0, pinch: 0 };
+  p.left = { ...wristAt(wrist, [0.9, -0.8, -0.2]), fingers: [0.02, 0.1, 1], thumb: [0.9, 0.45, 0.1], curl: 0.16, point: 0, pinch: 0 };
   p.right = mirrorArm(p.left);
   p.legL = { ball: [0.17, 0, 0.03], yaw: 0.3, heel: 0, knee: 0 };
   p.legR = { ball: [-0.17, 0, -0.03], yaw: -0.3, heel: 0, knee: 0 };
   p.wide = 0.4;
   return p;
 }
-const cup = (at: Beat) => palms(at, [0.046, 1.47, 0.37], 0.12);
-const raise = (at: Beat) => palms(at, [0.046, 1.735, 0.17], -0.2);
+const cup = (at: Beat) => palms(at, [0.05, 1.47, 0.37], 0.12);
+const raise = (at: Beat) => palms(at, [0.05, 1.735, 0.17], -0.2);
 
 export const MOVES: Record<Move, (at: Beat) => Pose> = { idle, groove, point, spin, jump, float, present, reach, sleep, walk, kneel, crouch, stomp, conduct, hoist, carry, cup, raise };
 

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { FLOOR } from '../../../../shared/layout';
+import type { Host } from '../../concert/act';
 import type { Owner } from '../../concert/owner';
 import type { Arrival } from '../../concert/seam';
 import type { Colony, ColonyLight } from '../colony';
@@ -148,16 +149,19 @@ export const daylight = (time: number): ColonyLight => ({
 });
 
 /** The whole colony as it looks from the raft at the moment it opens. */
-export function vista(renderer: THREE.WebGLRenderer, colony: Colony, soft: boolean): THREE.WebGLCubeRenderTarget {
+export async function vista(host: Host, colony: Colony, soft: boolean): Promise<THREE.WebGLCubeRenderTarget> {
   const picture = new THREE.WebGLCubeRenderTarget(2048, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
   const scene = new THREE.Scene();
   scene.fog = colony.fog;
-  scene.add(colony.group);
   const camera = new THREE.CubeCamera(1, 4000, picture);
   camera.position.set(RAFT.x, RAFT.y + 3, RAFT.z);
   const cue = cueAt(timeOfBar(9), soft);
-  colony.update(cue, { ...daylight(cue.time), path: 2.2, clear: [] });
-  camera.update(renderer, scene);
-  colony.group.removeFromParent();
+  const run = () => {
+    scene.add(colony.group);
+    colony.update(cue, { ...daylight(cue.time), path: 2.2, clear: [] });
+    camera.update(host.renderer, scene);
+    colony.group.removeFromParent();
+  };
+  await (host.picture ? host.picture(run) : run());
   return picture;
 }

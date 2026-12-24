@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { footprint, type Owner } from '../../concert/owner';
 import type { Cue } from '../score';
 import { ramp } from '../score';
-import { long, POINTS } from './bend';
+import { long, POINTS, soften } from './bend';
 
 /** Where a drawing stands: its middle, and the way it faces, with 0 facing somebody who looks along -z. */
 export type Stand = { x: number; z: number; yaw: number };
@@ -12,6 +12,13 @@ const print = footprint();
 export function whereabouts({ trail }: Owner, time: number, otherwise: Stand): Stand {
   const step = trail.when(time, print) ?? trail.steps[0];
   return step ? { x: step.at.x, z: step.at.z, yaw: step.yaw } : otherwise;
+}
+
+/** Where the owner will be `ahead` seconds after a moment if they keep going as they are. */
+export function heading(owner: Owner, time: number, otherwise: Stand, ahead: number): Stand {
+  const now = whereabouts(owner, time, otherwise);
+  const was = whereabouts(owner, time - 0.1, now);
+  return { ...now, x: now.x + (now.x - was.x) * 10 * ahead, z: now.z + (now.z - was.z) * 10 * ahead };
 }
 
 /** A stand that puts the drawing's own point (x, z) where somebody is, facing them. */
@@ -58,8 +65,66 @@ const ROUND = 7.2;
 /** How far round each end goes before it turns back on itself, in radians, and how much further out it comes back. */
 const HALF = 3.5;
 const FOLD = 0.9;
-/** How close the wire comes to somebody before it bends out of their way. */
+/** How close the wire comes to somebody before it bends out of their way, and how far off it starts to. */
 const ROOM = 0.42;
+const HEEDS = 1.4;
+/** It takes this many seconds to swing from one side of somebody to the other as they walk through. */
+const SWINGS = 0.12;
+const LOOKS = 6;
+const aside = [new Float32Array(POINTS), new Float32Array(POINTS)];
+const steps = new Float32Array(LOOKS * 2);
+
+/**
+ * Bends the wire round somebody at (x, z), in the drawing's own axes. Each point moves off the line of the wire and never
+ * along it: pushed straight away from their middle, a wire that runs through it would have to go round them in two or three points.
+ */
+function giveWay(places: Float32Array, size: number, floor: number) {
+  const [x, z] = steps;
+  const [ax, az] = aside;
+  let first = POINTS;
+  let last = -1;
+  for (let i = 0; i < POINTS; i++) {
+    const n = i * 3;
+    const dx = places[n] - x;
+    const dz = places[n + 2] - z;
+    const above = places[n + 1] - floor;
+    if (dx * dx + dz * dz > HEEDS * HEEDS || above < -0.2 || above > 1.9 * size) continue;
+    const a = Math.max(0, i - 4) * 3;
+    const b = Math.min(POINTS - 1, i + 4) * 3;
+    let tx = places[b] - places[a];
+    let tz = places[b + 2] - places[a + 2];
+    const length = long(tx, places[b + 1] - places[a + 1], tz) || 1;
+    tx /= length;
+    tz /= length;
+    const along = dx * tx + dz * tz;
+    let mx = dx - tx * along;
+    let mz = dz - tz * along;
+    let off = long(mx, mz);
+    if (off < 1e-4) [mx, mz, off] = [tz, -tx, long(tx, tz) || 1];
+    mx /= off;
+    mz /= off;
+    let side = 0;
+    for (let j = 0; j < LOOKS; j++) side += Math.sign((places[n] - steps[j * 2]) * mx + (places[n + 2] - steps[j * 2 + 1]) * mz) / LOOKS;
+    const give = ROOM * size * Math.exp(-(dx * dx + dz * dz) / 0.5625) * ramp(above, -0.2, 0.25) * ramp(above / size, 1.9, 1.6);
+    const clear = dx * mx + dz * mz;
+    const push = side * long(clear, give) - Math.abs(side) * clear;
+    if (last < 0) first = i;
+    else for (let j = last + 1; j < i; j++) ax[j] = az[j] = 0;
+    last = i;
+    ax[i] = mx * push;
+    az[i] = mz * push;
+  }
+  if (last < 0) return;
+  const reach = 12;
+  const from = Math.max(0, first - reach * 2);
+  const to = Math.min(POINTS, last + 1 + reach * 2);
+  for (const [axis, push] of [ax, az].entries()) {
+    push.fill(0, from, first);
+    push.fill(0, last + 1, to);
+    soften(push.subarray(from, to), reach);
+    for (let i = from; i < to; i++) places[i * 3 + axis * 2] += push[i];
+  }
+}
 
 /**
  * Takes a drawing out of its own flat space and puts it in the room with somebody: its loose ends run round behind
@@ -76,6 +141,12 @@ export function settle(places: Float32Array, stand: Stand, owner: Owner, cue: Cu
   const far = Math.hypot(ox, oz) || 1;
   const lean = (attention * 0.07 * Math.min(1, far / 2)) / far;
   const hops = [...owner.deeds.log].filter(({ kind, time }) => (kind === 'jump' || kind === 'land') && cue.time - time < 1.4);
+  for (let j = 0; j < LOOKS; j++) {
+    const was = whereabouts(owner, cue.time - (SWINGS * j) / (LOOKS - 1), { x: at.x, z: at.z, yaw: 0 });
+    const [dx, dz] = j ? [was.x - stand.x, was.z - stand.z] : [at.x - stand.x, at.z - stand.z];
+    steps[j * 2] = dx * c - dz * s;
+    steps[j * 2 + 1] = dx * s + dz * c;
+  }
   for (let i = 0; i < POINTS; i++) {
     let x = places[i * 3];
     let y = places[i * 3 + 1];
@@ -100,18 +171,15 @@ export function settle(places: Float32Array, stand: Stand, owner: Owner, cue: Cu
       const high = kind === 'jump' ? 0.42 : Math.min(0.3, strength * 0.03);
       y += (cue.soft ? 0.3 : 1) * high * Math.exp(-3.4 * late) * Math.abs(Math.sin(late * 9)) * Math.exp(-away * 0.09);
     }
-    const dx = x - ox;
-    const dz = z - oz;
-    const near = long(dx, dz);
-    const above = y - at.y;
-    if (near < 1.4 && above > -0.2 && above < 1.9 * size) {
-      const give = ROOM * size * Math.exp(-((near / 0.75) ** 2)) * ramp(above, -0.2, 0.25);
-      const k = near > 1e-3 ? (long(near, give) - near) / near : 0;
-      x += dx * k;
-      z += dz * k;
-    }
-    places[i * 3] = stand.x + x * c + z * s;
+    places[i * 3] = x;
     places[i * 3 + 1] = y;
+    places[i * 3 + 2] = z;
+  }
+  giveWay(places, size, at.y);
+  for (let i = 0; i < POINTS; i++) {
+    const x = places[i * 3];
+    const z = places[i * 3 + 2];
+    places[i * 3] = stand.x + x * c + z * s;
     places[i * 3 + 2] = stand.z - x * s + z * c;
   }
 }

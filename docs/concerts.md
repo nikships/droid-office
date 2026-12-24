@@ -88,6 +88,15 @@ What a place can do with it:
 
 Give every ride a `kind` of its own: it is the name of its deeds, with `-off` for getting off and `-pull` on a rope. Nobody is taken by a ride while their feet are on the ground, so put a rail where a jump reaches it.
 
+### Throws
+
+A click that `press` doesn't take throws something, and **it goes through whatever is in the middle of the view**, up to 40 of the owner's sizes away. It comes off solids and the ground on the way, up to three times, more off a solid with `bounce`, and bursts on a beat: the next one, or the first after it gets to what it was aimed at. The throw, each knock and the burst are heard by themselves.
+
+- Only the venue is in the way. Something that should be hit has to be one of its `solids`, also where the owner never gets to: the towers they fly between, a headliner's shins. Far away it costs next to nothing.
+- All of its way is settled as it leaves the hand, against the place as it is then, and kept with the deed. `inFlight(owner.deeds, cue)` lists what is in the air or bursting, and `whereabouts(thrown, after, out)` says where one is so many seconds after `thrown.at`, in sizes of whoever threw it: multiply by `thrown.size` for metres.
+- **To have the place answer**, look at `thrown.hits`, each with `after`, `at`, and `on`, the solid it came off, or at `thrown.burst`, the second it goes off. Everything in it is known beforehand, so a lamp can swing round to where a pill is about to burst. `whitepill/pyro/answer.ts` is the example.
+- A new thing to throw is built with `buildThrowable`. Its shaders work in sizes: `flight(i, t)`, `facing(p, off)` and `seen(p)` take care of bounces, of the owner's size and of being seen from far off.
+
 ### Hands
 
 The owner's own hands are the nearest thing in every picture. They follow the body without being asked: low and loose on foot, loose and treading the air when flying slowly, out flat like wings with the wind on them, spread and swimming in a long fall, up to meet the ground before a hard landing and thrown down by it. Speed flutters the fingers. A click reaches out when `press` takes it and throws when it doesn't, and what is thrown leaves the hand a tenth of a second later, from the left hand when two throws come close together.

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Solid } from '../src/client/world/concert/venue';
-import { covered, landing, NEAREST } from '../src/client/world/whitepill/office/places';
+import { covered, inTheWay, landing, NEAREST } from '../src/client/world/whitepill/office/places';
 import { cardSolids, leaning, pushed, TOPPLES } from '../src/client/world/whitepill/office/topple';
 import { DESK_SIZE, DESKS, FLOOR, LOFT, STAIRS } from '../src/shared/layout';
 
@@ -12,6 +12,7 @@ const solids: Solid[] = [
   { x: 10.5, z: 0, half: [0.5, 2.2], top: 0.55 },
   { x: 13, z: 0, half: [0.8, 0.8], top: 0.46 },
 ];
+const near = inTheWay(solids, TALL);
 
 test('the card finds the owner wherever they stand and whichever way they face', () => {
   let ahead = 0;
@@ -20,7 +21,7 @@ test('the card finds the owner wherever they stand and whichever way they face',
     for (let z = FLOOR.minZ + 0.5; z < FLOOR.maxZ; z += 1.5)
       for (let i = 0; i < 8; i++) {
         const yaw = (i * Math.PI) / 4;
-        const spot = landing(solids, { x, z, yaw }, WIDE, TALL);
+        const spot = landing(near, { x, z, yaw }, WIDE);
         const where = `standing at ${x}, ${z}, facing ${i * 45}, it lands at ${spot.x.toFixed(1)}, ${spot.z.toFixed(1)}`;
         const away = Math.hypot(spot.x - x, spot.z - z);
         assert.ok(away > NEAREST && away < 12.1, where);
@@ -48,7 +49,7 @@ test('the card comes down where the star of the show does not stand in front of 
   for (let x = FLOOR.minX + 1; x < FLOOR.maxX; x += 1.5)
     for (let z = FLOOR.minZ + 1; z < FLOOR.maxZ; z += 1.5) {
       if (Math.hypot(x - star.x, z - star.z) < 1.5) continue;
-      const spot = landing(solids, { x, z, yaw: Math.atan2(x - star.x, z - star.z) }, WIDE, TALL, star);
+      const spot = landing(solids, { x, z, yaw: Math.atan2(x - star.x, z - star.z) }, WIDE, star);
       const away = Math.hypot(spot.x - x, spot.z - z);
       stands++;
       if (covered({ x, z }, spot.yaw, away, WIDE, star) > 0.5) hidden++;

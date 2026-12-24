@@ -9,7 +9,7 @@ import { buildButtons, type Press } from '../wire/buttons';
 import { type Change, type Knock, shiver, train } from '../wire/mind';
 import { BUTTONS, DOOR, FALL, outside, ROOM, SUN } from '../wire/outside';
 import { buildPlates, dip, goes } from '../wire/plates';
-import { attend, before, pointedAt, settle, shift, type Stand, touching, whereabouts } from '../wire/stand';
+import { attend, before, heading, pointedAt, settle, shift, type Stand, touching, whereabouts } from '../wire/stand';
 import { buildStudio } from '../wire/studio';
 
 const ASK = "It looks like you're trying to go outside";
@@ -35,7 +35,7 @@ const KNOCKS: readonly Knock[] = [...[17, 18, 19].flatMap((bar) => [0.25, 0.75].
 /** Before anybody comes in it is playing by itself: two skipping ropes, one up while the other is down, with nobody at the ends. Metres long, half as high as they go, seconds a turn. */
 const SKIPS = { long: 3.3, high: 1.2, turn: timeOfBar(1.25) - timeOfBar(1) } as const;
 const FIRST: Stand = { x: 0, z: 4.6, yaw: 0 };
-/** What each drawing is drawn round: its own point (x, z) that lands on whoever is there, when, and for how long it travels. */
+/** What each drawing is drawn round: its own point (x, z) that lands on whoever is there, or will be if they are walking, when, and for how long it travels. */
 const PLACED = [
   { at: T.sits, own: [-0.3, 3.5], over: 0.6 },
   { at: T.room, own: [0, 1.4], over: 0.7 },
@@ -109,7 +109,7 @@ export const help: MakeAct = (kit) => {
 
   const standOf = (owner: Owner, time: number): Stand => {
     let stand: Stand = { x: 0, z: 0, yaw: 0 };
-    for (const { at, own, over } of PLACED) if (time > at) stand = shift(stand, before(whereabouts(owner, at, FIRST), own), ramp(time, at, at + over));
+    for (const { at, own, over } of PLACED) if (time > at) stand = shift(stand, before(heading(owner, at, FIRST, over), own), ramp(time, at, at + over));
     if (time <= T.silence) return stand;
     // Everything lies flat in the silence, so it can be somewhere else when it gets up.
     return attend(owner, whereabouts(owner, T.silence, FIRST), ASKED, T.silence, Math.min(time, T.breaks));

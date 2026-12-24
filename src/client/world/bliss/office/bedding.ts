@@ -3,50 +3,13 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { roundedBox } from '../../toon';
 import { Droids, type Pose } from '../../concert/office/droids';
 
-/** Metres along the sleeping bag from its foot to the droid's chin. */
-const LONG = 1.12;
+/** Arms down by its sides, under the covers. */
 const asleep: Pose = (rig) => {
-  rig.armL.rotation.set(-0.25, 0, -0.1);
-  rig.armR.rotation.set(-0.25, 0, 0.1);
-  rig.forearmL.rotation.set(-1.5, 0, 0.75);
-  rig.forearmR.rotation.set(-1.5, 0, -0.75);
+  rig.armL.rotation.set(-0.08, 0, -0.06);
+  rig.armR.rotation.set(-0.08, 0, 0.06);
+  rig.forearmL.rotation.set(-0.25, 0, 0.12);
+  rig.forearmR.rotation.set(-0.25, 0, -0.12);
 };
-
-/** A quilted bag lying along +x with its open end at `top`, over somebody 0.3 m deep. */
-function quilt(top: number) {
-  const along = 72;
-  const around = 40;
-  const position: number[] = [];
-  const index: number[] = [];
-  for (let i = 0; i <= along; i++) {
-    const f = i / along;
-    const x = f * top;
-    const s = x / LONG;
-    const toe = Math.min(1, Math.sqrt(Math.max(0, 1 - (1 - Math.min(1, s / 0.16)) ** 2)));
-    const wide = (0.25 + 0.13 * THREE.MathUtils.smoothstep(s, 0.1, 0.75)) * toe;
-    const high = (0.17 + 0.05 * Math.exp(-(((s - 0.12) / 0.09) ** 2)) + 0.05 * THREE.MathUtils.smoothstep(s, 0.4, 0.8)) * toe;
-    // Baffles: fat between the seams, pinched on them. The last few centimetres roll outwards as a hem.
-    const puff = 0.028 * Math.sqrt(Math.abs(Math.sin((x / 0.13) * Math.PI))) * toe;
-    const hem = 0.035 * THREE.MathUtils.smoothstep(f, 0.93, 0.98);
-    for (let j = 0; j <= around; j++) {
-      const a = (j / around) * Math.PI * 2;
-      const c = Math.cos(a);
-      const n = Math.sin(a);
-      const r = puff + hem + 0.008 * Math.sin(a * 5 + x * 9);
-      const y = n > 0 ? (high + r) * 1.55 * n ** 0.8 : -0.02 * -n;
-      position.push(x, Math.max(0.004, y + 0.03), (wide + r) * Math.sign(c) * Math.abs(c) ** 0.75);
-      if (i < along && j < around) {
-        const p = i * (around + 1) + j;
-        index.push(p, p + around + 1, p + 1, p + 1, p + around + 1, p + around + 2);
-      }
-    }
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
-  geo.setIndex(index);
-  geo.computeVertexNormals();
-  return geo;
-}
 
 const PROFILE = [
   [0.245, 0],
@@ -137,7 +100,6 @@ function reading() {
   return { group, bulb };
 }
 
-export type Bed = { tuck: number; lamp: number; time: number };
 /** Somebody asleep on the floor beside the machine, with its head towards +x. */
 export class Bedding {
   readonly group = new THREE.Group();
@@ -145,7 +107,6 @@ export class Bedding {
   /** Where a hat sits on the sleeping head. */
   readonly brow = new THREE.Matrix4();
   private readonly droid: Droids;
-  private readonly bag: THREE.Mesh;
   private readonly bulb: THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>;
   private readonly body = new THREE.Matrix4();
   private readonly head = { yaw: 0.42, pitch: 0.1, roll: 0.08 };
@@ -153,27 +114,19 @@ export class Bedding {
   constructor() {
     this.droid = new Droids(1, asleep, ['#6f97b8']);
     this.droid.count = 1;
-    const loose = quilt(LONG * 0.62);
-    const snug = quilt(LONG * 0.93);
-    loose.morphAttributes.position = [snug.getAttribute('position')];
-    loose.morphAttributes.normal = [snug.getAttribute('normal')];
-    this.bag = new THREE.Mesh(loose, new THREE.MeshPhysicalMaterial({ color: '#2f5fb8', roughness: 0.62, sheen: 1, sheenColor: new THREE.Color('#9fc4ff'), sheenRoughness: 0.5, side: THREE.DoubleSide }));
-    this.bag.position.x = -0.72;
     const pillow = new THREE.Mesh(roundedBox(0.44, 0.13, 0.6, 0.06).translate(0.62, 0.065, 0), new THREE.MeshStandardMaterial({ color: '#8f9bb5', roughness: 0.9 }));
     const mat = new THREE.Mesh(roundedBox(1.9, 0.035, 0.94, 0.017).translate(0.02, 0.018, 0), new THREE.MeshStandardMaterial({ color: '#3d5f58', roughness: 0.9 }));
     const { group: lamp, bulb } = reading();
     this.bulb = bulb;
     lamp.position.set(this.lampAt.x + 0.19, 0, this.lampAt.z);
-    this.group.add(this.droid.group, this.bag, pillow, mat, lamp);
+    this.group.add(this.droid.group, pillow, mat, lamp);
     this.group.traverse((node) => {
       if (node instanceof THREE.Mesh && node !== bulb) node.castShadow = node.receiveShadow = true;
     });
   }
 
-  show({ tuck, lamp, time }: Bed) {
-    const breath = Math.sin(time * 1.05);
-    this.bag.morphTargetInfluences![0] = tuck;
-    this.bag.scale.y = 1 + 0.045 * breath;
+  /** `breath` goes from -1, all out, to 1. */
+  show(lamp: number, breath: number) {
     // On its back, feet towards -x, face up and a little towards the lens.
     this.body
       .makeRotationY(-Math.PI / 2)
