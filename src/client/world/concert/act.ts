@@ -15,6 +15,19 @@ export type Sound = 'step' | 'jump' | 'land' | 'bounce' | 'launch' | 'bump' | 'c
 /** What the owner's hands are doing. 'free' is walking about, as in the office. */
 export type Grip = 'free' | 'fly' | 'fall' | 'hang' | 'hold' | 'steer' | 'push';
 
+/** A place kept for one of the owner's friends: a seat on a ride, a spot on a stage. */
+export type Spot = {
+  at: THREE.Vector3;
+  /** The way they face, as the owner's yaw is. */
+  yaw: number;
+  /** Against their size in the office. The owner's own unless given. */
+  size?: number;
+  /** 0 still running along with the owner, 1 there. Ramp it, and they get in and out by themselves. 1 unless given. */
+  settled?: number;
+  /** 'stand' dances, 'hang' has both hands on something overhead, 'hold' on something in front. */
+  pose?: 'stand' | 'sit' | 'hang' | 'hold' | 'fly';
+};
+
 export type Host = {
   renderer: THREE.WebGLRenderer;
   remaster: Remaster;
@@ -82,6 +95,11 @@ export type Act = {
   prompt?(cue: Cue, owner: Owner): string | null;
   /** What their hands hold or do. Left out, they follow the body: 'free' on foot, 'fly' and 'fall' in the air. */
   grip?(cue: Cue, owner: Owner): Grip;
+  /**
+   * Where the owner's friends are, when running along with them won't do: a spot each, in their order, null for whoever
+   * still runs along, or 'away' while nobody can come. Left out, they find their own way on the ground of `venue`.
+   */
+  squad?(cue: Cue, owner: Owner): readonly (Spot | null)[] | 'away' | null;
   /** Reshapes the seam out of this place. `gate` arrives with the usual shape for `progress`, 0 to 1. */
   gate?(cue: Cue, owner: Owner, progress: number, gate: Gate): void;
   /** Pose everything for this instant, from the cue and the owner alone. No state may survive between calls. */
