@@ -8,6 +8,8 @@ export const NEST = 0.11;
 /** Metres between the camera and the middle of the capsules, whatever their size, so a lean always feels the same. */
 const REACH = 40;
 const DEPTH = 4;
+/** Half the straight part of a capsule, in its radii. */
+export const HALF = 1.5;
 
 /** The weather inside one capsule. */
 export type Weather = { zenith: string; horizon: string; light: string; cloud: string; shade: string };
@@ -26,9 +28,10 @@ varying vec3 vRay;
 uniform sampler2D tLand, tLandmarks, tClouds;
 uniform float scale, pixel, drift, outside, porcelain, bend, veil, stars, caustic;
 uniform vec3 sun, sunColor;
+uniform float rib, open, joy, whither;
 uniform float roll[${DEPTH}], landmark[${DEPTH}];
 uniform vec3 zenith[${DEPTH}], horizon[${DEPTH}], light[${DEPTH}], cloud[${DEPTH}], shade[${DEPTH}];
-const float HALF = 1.5;
+const float HALF = ${HALF.toFixed(1)};
 const float NEST = ${NEST.toFixed(3)};
 const vec3 LAMP = vec3(-0.40, 0.80, 0.447);
 ${windowChunk}
@@ -105,6 +108,74 @@ vec3 world(int i, vec3 p, float footprint) {
   }
   return mix(c, fields, clamp(ground.a, 0.0, 1.0));
 }
+/** iq's ray and capsule, from a to b. Below 0 is a miss. */
+float rod(vec3 ro, vec3 rd, vec3 a, vec3 b, float r) {
+  vec3 ba = b - a, oa = ro - a;
+  float baba = dot(ba, ba), bard = dot(ba, rd), baoa = dot(ba, oa);
+  float A = baba - bard * bard, B = baba * dot(rd, oa) - baoa * bard, C = baba * dot(oa, oa) - baoa * baoa - r * r * baba;
+  float h = B * B - A * C;
+  if (h < 0.0) return -1.0;
+  float t = (-B - sqrt(h)) / A, y = baoa + t * bard;
+  if (y > 0.0 && y < baba) return t;
+  vec3 oc = y <= 0.0 ? oa : ro - b;
+  B = dot(rd, oc);
+  h = B * B - dot(oc, oc) + r * r;
+  return h > 0.0 ? -B - sqrt(h) : -1.0;
+}
+/** What is outside the glass: the night they came from, and whoever has been holding them all along. Radii of the capsule. */
+vec3 holder(vec3 ro, vec3 rd) {
+  ro.xz = turn(whither) * ro.xz; rd.xz = turn(whither) * rd.xz;
+  float up = rd.y * 0.5 + 0.5;
+  vec3 c = mix(vec3(0.022, 0.012, 0.045), vec3(0.24, 0.07, 0.10), exp(-abs(rd.y - 0.02) * 6.0)) + vec3(0.16, 0.06, 0.03) * pow(up, 6.0);
+  // The lights of thirty thousand droids, out of focus.
+  for (int k = 0; k < 3; k++) {
+    vec2 q = equirect(rd) * vec2(40.0, 20.0) * (1.0 + 0.9 * float(k)), cell = floor(q);
+    float dice = hash(vec3(cell, float(k) + 2.0));
+    float far = length(fract(q) - 0.5 - 0.3 * (vec2(hash(vec3(cell, 5.0)), hash(vec3(cell, 9.0))) - 0.5));
+    float size = 0.10 + 0.16 * hash(vec3(cell, 12.0));
+    float hue = hash(vec3(cell, 7.0));
+    vec3 tone = hue < 0.62 ? mix(vec3(1.0, 0.42, 0.12), vec3(1.0, 0.80, 0.48), hue * 1.6) : hue < 0.82 ? vec3(1.0, 0.16, 0.20) : vec3(0.25, 0.50, 1.0);
+    // A field full of them below, and more on the land overhead.
+    float crowded = smoothstep(0.30, -0.05, rd.y) * smoothstep(-0.95, -0.55, rd.y) + 0.55 * smoothstep(0.62, 0.85, rd.y);
+    c += step(1.0 - 0.62 * crowded, dice) * smoothstep(size, size * 0.84, far) * (0.75 + 0.5 * smoothstep(size * 0.6, size * 0.95, far)) * tone * (0.55 + 0.28 * sin(drift * 2.0 + dice * 60.0));
+  }
+  const vec3 KEY = vec3(-0.42, 0.66, 0.62);
+  const vec3 HEAD = vec3(0.3, 1.5, -8.2);
+  const float BIG = 1.5;
+  float nearest = 1e3, part = 0.0;
+  vec3 n = vec3(0.0);
+  float t = rod(ro, rd, HEAD - vec3(0.0, 0.72 * BIG, 0.0), HEAD + vec3(0.0, 0.72 * BIG, 0.0), 1.95 * BIG);
+  if (t > 0.0) { nearest = t; part = 1.0; vec3 p = ro + rd * t - HEAD; n = normalize(p - vec3(0.0, clamp(p.y, -0.72 * BIG, 0.72 * BIG), 0.0)); }
+  // Four fingers come up round the far side, and the palm is underneath.
+  for (int k = 0; k < 4; k++) {
+    float x = (float(k) - 1.5) * 1.02;
+    vec3 a = vec3(x * 1.05, -1.65, -1.5), b = vec3(x, -0.62 + 0.10 * cos(x), -2.12), e = vec3(x * 0.92, 0.22 - 0.16 * x * x, -1.86);
+    float u = rod(ro, rd, a, b, 0.40), w = rod(ro, rd, b, e, 0.37);
+    if (u > 0.0 && u < nearest) { nearest = u; part = 2.0; vec3 p = ro + rd * u; n = normalize(p - a - (b - a) * clamp(dot(p - a, b - a) / dot(b - a, b - a), 0.0, 1.0)); }
+    if (w > 0.0 && w < nearest) { nearest = w; part = 2.0; vec3 p = ro + rd * w; n = normalize(p - b - (e - b) * clamp(dot(p - b, e - b) / dot(e - b, e - b), 0.0, 1.0)); }
+  }
+  float palm = -(ro.y + 1.75) / min(rd.y, -1e-4);
+  if (rd.y < 0.0 && palm < nearest && length((ro + rd * palm).xz - vec2(0.0, 0.6)) < 3.1) { nearest = palm; part = 3.0; vec3 p = ro + rd * palm; n = normalize(vec3(-p.x * 0.16, 1.0, -p.z * 0.16)); }
+  if (part > 0.5) {
+    float key = clamp(dot(n, KEY) * 0.75 + 0.25, 0.0, 1.0), rim = pow(1.0 - clamp(-dot(n, rd), 0.0, 1.0), 3.0);
+    // It is lit by the little sky it holds.
+    vec3 p = ro + rd * nearest;
+    float glow = 1.0 / (0.6 + dot(p, p) * 0.32) * clamp(dot(n, normalize(-p)) * 0.6 + 0.4, 0.0, 1.0);
+    c = vec3(0.92, 0.86, 0.80) * (vec3(0.17, 0.11, 0.17) + vec3(0.62, 0.42, 0.36) * key * key + horizon[0] * glow * 0.8) + vec3(1.0, 0.45, 0.2) * rim * 0.5;
+    if (part < 1.5) {
+      vec3 h = (p - HEAD) / BIG;
+      vec2 eye = vec2(abs(h.x) - 0.62, h.y - 0.42);
+      float slot = length(vec2(eye.x, max(abs(eye.y) - 0.30, 0.0))) - 0.17;
+      float arc = abs(length(eye + vec2(0.0, 0.14)) - 0.34) - 0.11 + 0.4 * step(eye.y, -0.10);
+      float lit = smoothstep(0.03, -0.03, mix(slot, arc, joy)) * step(0.0, h.z);
+      float line = exp(-pow((h.y + 0.62) / 0.045, 2.0));
+      c = mix(c, vec3(1.0, 0.33, 0.05) * 1.9, max(lit, line * 0.9));
+      c += vec3(1.0, 0.30, 0.05) * 0.16 * exp(-max(slot, 0.0) * 5.0) * step(0.0, h.z);
+    }
+  }
+  return c;
+}
+
 /** Two banks of cloud hang inside the wall, so gliding past them has depth. */
 vec4 floating(int i, vec3 ro, vec3 rd, float until, float r, float shift, float pace) {
   float t = leave(ro, rd, r);
@@ -191,12 +262,34 @@ void main() {
     if (inside) {
       float wall = leave(ro, rd, 1.0);
       float until = cover > 0.5 ? t * NEST : wall;
-      vec4 near = floating(level, ro, rd, until, 0.52, 0.37, 0.0060);
+      float cloudy = level == 0 ? 1.0 - 0.98 * open : 1.0;
+      vec4 near = floating(level, ro, rd, until, 0.52, 0.37, 0.0060) * cloudy;
       col += through * near.rgb; through *= 1.0 - near.a;
-      vec4 mid = floating(level, ro, rd, until, 0.78, 0.71, 0.0034);
+      vec4 mid = floating(level, ro, rd, until, 0.78, 0.71, 0.0034) * cloudy;
       col += through * mid.rgb; through *= 1.0 - mid.a;
       if (cover < 1.0) {
-        col += through * (1.0 - cover) * world(level, ro + rd * wall, pixel * (reach + wall));
+        vec3 at = ro + rd * wall;
+        vec3 seen = world(level, at, pixel * (reach + wall));
+        if (level == 0 && rib > 0.0) {
+          // The two halves of the capsule meet in a rolled lip that runs right round the sky, and the glaze above catches the light.
+          float soft = pixel * (reach + wall) + 0.0015, across = (at.x - 0.02) / 0.05;
+          float lip = smoothstep(-soft, soft, at.x - 0.02) * smoothstep(-soft, soft, 0.07 - at.x);
+          float tuck = exp(-max(0.02 - at.x, 0.0) / 0.022) * (1.0 - smoothstep(-soft, soft, at.x - 0.02));
+          float high = smoothstep(-0.12, 0.25, at.y);
+          vec3 r = reflect(rd, -normalAt(at));
+          seen = mix(seen, vec3(1.0, 0.97, 0.92) * light[0] * (1.0 + 0.2 * at.y + 0.45 * exp(-pow((across - 0.68) * 5.0, 2.0))), rib * lip * 0.92);
+          seen *= 1.0 - rib * tuck * 0.35;
+          seen += rib * high * softbox(r, 0.0) * 0.30 * light[0] * (1.0 - smoothstep(1.0, 1.5, abs(at.x)));
+        }
+        if (level == 0 && open > 0.0) {
+          // Porcelain turns to glass from that lip outwards.
+          float front = open * 3.4 - 0.4, edge = abs(at.x - 0.04);
+          float clear_ = smoothstep(front, front - 0.5, edge);
+          float grazing = pow(1.0 - clamp(dot(rd, normalAt(at)), 0.0, 1.0), 3.0);
+          vec3 out_ = holder(ro, rd) * (1.0 - 0.4 * grazing) + seen * (0.012 + 0.13 * grazing) + softbox(reflect(rd, -normalAt(at)), 0.4) * 0.16 * (1.0 - smoothstep(1.0, 1.5, abs(at.x)));
+          seen = mix(seen, out_, clear_) + vec3(1.0, 0.86, 0.6) * exp(-pow((edge - front + 0.25) / 0.06, 2.0)) * 0.9 * step(open, 0.999);
+        }
+        col += through * (1.0 - cover) * seen;
         through *= cover;
       }
     } else if (cover < 1.0) {
@@ -257,12 +350,22 @@ void main() {
   gl_FragColor = vec4(max(col, 0.0), 1.0);
 }`;
 
+/** Metres from a point to the skin of the pill in the middle of a capsule `radius` metres in radius. */
+export function nextPill({ x, y, z }: { x: number; y: number; z: number }, radius: number, roll: number): number {
+  const along = Math.cos(roll) * x - Math.sin(roll) * y;
+  const up = Math.sin(roll) * x + Math.cos(roll) * y;
+  const r = NEST * radius;
+  return Math.hypot(along - THREE.MathUtils.clamp(along, -HALF * r, HALF * r), up, z) - r;
+}
+
 const painted = new WeakMap<Kit, { panorama: Panorama; uses: number }>();
 
 export type Glass = {
   scene: THREE.Scene;
   /** `depth` counts walls: 0 is on the skin of the first capsule, 1 on the skin of the pill inside it, below 0 is space. */
   pose(camera: THREE.PerspectiveCamera, depth: number, tilt: number, side: number, rise: number): void;
+  /** For an eye that goes where it likes inside capsule `level`, `radius` metres in radius with its middle on the origin. */
+  roam(eye: THREE.Vector3, radius: number, level?: number): void;
   /** Weather of the capsule the camera is in, then of each one further in. */
   weather(at: (level: number) => Weather, depth: number): void;
   /** What stands in the fields of those same capsules, from `LANDMARK`. */
@@ -292,6 +395,14 @@ export function buildGlass(kit: Kit, rolls: (level: number) => number): Glass {
     veil: { value: 0 },
     stars: { value: 1 },
     caustic: { value: 1 },
+    /** 1 shows the lip where the two halves of the capsule meet, from inside. */
+    rib: { value: 0 },
+    /** 1 has turned the wall of the capsule to glass, and there is somebody outside. */
+    open: { value: 0 },
+    /** 1 has them smiling. */
+    joy: { value: 0 },
+    /** The way somebody inside is looking when they turn up, as a yaw, so they turn up there. */
+    whither: { value: 0 },
     sun: { value: new THREE.Vector3(0, 0.3, -1).normalize() },
     sunColor: { value: new THREE.Color('#ffe2b0') },
     roll: { value: Array.from({ length: DEPTH }, () => 0) },
@@ -301,6 +412,8 @@ export function buildGlass(kit: Kit, rolls: (level: number) => number): Glass {
   const material = new THREE.ShaderMaterial({ vertexShader: vertex, fragmentShader: fragment, depthTest: false, depthWrite: false, uniforms });
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
   quad.frustumCulled = false;
+  // It neither reads nor writes depth, so whatever was drawn before it would be gone.
+  quad.renderOrder = -1;
   const size = new THREE.Vector2();
   quad.onBeforeRender = (renderer, _scene, camera) => {
     const target = renderer.getRenderTarget();
@@ -324,6 +437,12 @@ export function buildGlass(kit: Kit, rolls: (level: number) => number): Glass {
       camera.position.set(side * REACH, rise * REACH, REACH * Math.sqrt(Math.max(0, 1 - side * side - rise * rise)));
       camera.up.set(Math.sin(tilt), Math.cos(tilt), 0);
       camera.lookAt(0, 0, 0);
+    },
+    roam(eye, radius, level = 0) {
+      uniforms.scale.value = 1 / radius;
+      uniforms.outside.value = 0;
+      for (let i = 0; i < DEPTH; i++) uniforms.roll.value[i] = rolls(level + i + 1);
+      uniforms.bend.value = THREE.MathUtils.smoothstep(nextPill(eye, radius, rolls(level + 1)) / (NEST * radius), 0, 0.9);
     },
     weather(at, depth) {
       const level = Math.max(0, Math.floor(depth));
