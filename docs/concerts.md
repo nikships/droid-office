@@ -87,12 +87,12 @@ Arms have elbows, and no pose covers more than about 12% of the picture, at 16:1
 | Grip | For |
 | --- | --- |
 | `hang` | Both hands on something overhead: a bar, a rope, a glider. |
-| `hold` | A rail, a lap bar, reins, the edge of a basket. |
+| `hold` | A rail, a lap bar, reins, the edge of a basket. With `upright`, the two ropes of a swing. |
 | `steer` | A wheel or handlebars. |
 | `push` | Flat hands on something heavy. |
 | `fly`, `fall`, `free` | What the body does by itself. Ask for one only to overrule it. |
 
-Return the name alone and the hands go to a good place in front of the eyes, which is enough when the thing is out of sight. **When the thing can be seen, return a `Handle`**, `{ grip, at, yaw, apart, roll, works }`, and they are on it: `at` is midway between the hands (the hub of a wheel) in the place's own metres, `yaw` the way somebody faces who has hold of it, `apart` the gap between the hands in the owner's sizes, `roll` how far a wheel is turned, `works` that a click moves the thing itself (a stamp, a lever), so the hands go down with it and do not reach out. They stay there while the owner looks around, and let go past 0.7 of the owner's sizes from the eyes, so put the thing within reach: a bar 0.6 above the eyes and 0.4 ahead, a rail 0.35 below them and 0.45 ahead. Return null, or stop returning it, and they come away by themselves. Every change is blended.
+Return the name alone and the hands go to a good place in front of the eyes, which is enough when the thing is out of sight. **When the thing can be seen, return a `Handle`**, `{ grip, at, yaw, apart, roll, upright, works }`, and they are on it: `at` is midway between the hands (the hub of a wheel) in the place's own metres, `yaw` the way somebody faces who has hold of it, `apart` the gap between the hands in the owner's sizes, `roll` how far a wheel is turned, `upright` that there is a rope or a post for each hand instead of one rail, `works` that a click moves the thing itself (a stamp, a lever), so the hands go down with it and do not reach out. They stay there while the owner looks around, and let go past 0.7 of the owner's sizes from the eyes, so put the thing within reach: a bar 0.6 above the eyes and 0.4 ahead, a rail 0.35 below them and 0.45 ahead. Return null, or stop returning it, and they come away by themselves. Every change is blended.
 
 `look.hands` is the light on them, from the side of `focus`. Set it to what the place is lit with, or they look pasted on.
 
