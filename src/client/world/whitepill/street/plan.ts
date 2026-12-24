@@ -19,6 +19,10 @@ type Stop = {
   until?: number;
   /** Metres in front of the owner on that word. */
   away: number;
+  /** Radians to the left of where they are looking that it would rather stand, so the street winds. */
+  bend?: number;
+  /** Metres across, for the owner's friends to keep clear. */
+  wide: number;
   /** What it covers, in its own metres. */
   covers: readonly Disc[];
   /** More ground it only wants the wheat off. */
@@ -35,13 +39,13 @@ export const GOAL_AWAY = 55;
 /** When the owner's body comes in. */
 const HERE = timeOfBar(16.5);
 export const STOPS: readonly Stop[] = [
-  { name: 'race', call: HERE, word: ON.end, away: 16, covers: [-6.6, 6.6].map((x) => ({ x, z: 0, r: 3.6 })), usual: { x: 0, z: -17, yaw: 0 }, from: 16 },
-  { name: 'zero', call: ON.zero - 1.05, word: ON.zero, until: ON.face, away: 14, covers: [{ x: -7.2, z: 0, r: 5.4 }], usual: { x: 0, z: -38, yaw: 0 }, from: 17 },
-  { name: 'years', call: ON.stair - 0.9, word: ON.stair, away: 9, covers: line(2, -7, 5.4, 2), usual: { x: 0, z: -59, yaw: 0 }, from: 10 },
-  { name: 'paradise', call: ON.pope - 1.15, word: ON.pope, away: 13, covers: [-14, -5, 5, 14].map((x) => ({ x, z: 0, r: 5 })), clears: [{ x: 0, z: 7, r: 10 }], usual: { x: 0, z: -86, yaw: 0 }, from: 13 },
-  { name: 'cup', call: ON.world - 1.5, word: ON.world, away: 11, covers: [{ x: 0, z: 0, r: 7 }], usual: { x: 0, z: -116, yaw: 0 }, from: 11 },
-  { name: 'dominoes', call: ON.eighty - 0.75, word: ON.eighty, until: ON.years, away: 4, covers: line(-14, -72, 4, 7), usual: { x: 7, z: -120, yaw: -0.5 }, from: 1 },
-  { name: 'clock', call: timeOfBar(32.4), word: timeOfBar(33), away: 0, covers: [{ x: 0, z: -26, r: 10 }], usual: { x: 14, z: -134, yaw: -0.1 }, from: 0 },
+  { name: 'race', call: HERE, word: ON.end, away: 16, wide: 19, covers: [-6.6, 6.6].map((x) => ({ x, z: 0, r: 3.6 })), usual: { x: 0, z: -17, yaw: 0 }, from: 16 },
+  { name: 'zero', call: ON.zero - 1.05, word: ON.zero, until: ON.jacket, away: 20, bend: 0.4, wide: 10, covers: [{ x: -4.5, z: 0, r: 5.4 }], usual: { x: 0, z: -38, yaw: 0 }, from: 17 },
+  { name: 'years', call: ON.stair - 0.9, word: ON.stair, away: 9, bend: 0.4, wide: 11, covers: line(2, -7, 5.4, 2), usual: { x: 0, z: -59, yaw: 0 }, from: 10 },
+  { name: 'paradise', call: ON.pope - 1.15, word: ON.pope, away: 17, bend: -0.4, wide: 26, covers: [-14, -5, 5, 14].map((x) => ({ x, z: 0, r: 5 })), clears: [{ x: 0, z: 7, r: 10 }], usual: { x: 0, z: -86, yaw: 0 }, from: 13 },
+  { name: 'cup', call: ON.world - 1.5, word: ON.world, away: 14, bend: -0.4, wide: 12, covers: [{ x: 0, z: 0, r: 7 }], usual: { x: 0, z: -116, yaw: 0 }, from: 11 },
+  { name: 'dominoes', call: ON.eighty - 0.75, word: ON.eighty, until: ON.years, away: 4, wide: 5, covers: line(-14, -72, 4, 7), usual: { x: 7, z: -120, yaw: -0.5 }, from: 1 },
+  { name: 'clock', call: timeOfBar(32.4), word: timeOfBar(33), away: 0, wide: 22, covers: [{ x: 0, z: -34, r: 10 }], usual: { x: 14, z: -134, yaw: -0.1 }, from: 0 },
 ];
 export const stop = (name: StopName) => STOPS.find((s) => s.name === name)!;
 
@@ -74,7 +78,7 @@ const clash = (a: Disc, b: Disc) => max(0, a.r + b.r - hypot(a.x - b.x, a.z - b.
  * nearest thing to that which is level and not already built on.
  */
 export function choose(name: StopName, at: { x: number; z: number }, yaw: number, speed: { x: number; z: number }, built: ReadonlyMap<StopName, Frame>): Frame {
-  const { away, word, until = word, call } = stop(name);
+  const { away, word, until = word, call, bend = 0 } = stop(name);
   const wait = until - call;
   const old = [...built].filter(([other]) => other !== 'dominoes').map(([other, frame]) => covered(other, frame));
   const them = { x: at.x + speed.x * wait * 0.9, z: at.z + speed.z * wait * 0.9, r: 2.2 };
@@ -86,7 +90,7 @@ export function choose(name: StopName, at: { x: number; z: number }, yaw: number
       const pace = max(0, -speed.x * sin(heading) - speed.z * cos(heading));
       const reach = (away + pace * wait * 0.9) * stretch;
       const frame = { x: at.x - sin(heading) * reach, z: at.z - cos(heading) * reach, yaw: heading };
-      let cost = abs(turn) * 3 + (stretch - 1) * 6;
+      let cost = abs(turn - bend) * 3 + (stretch - 1) * 6;
       const discs = covered(name, frame);
       for (const disc of discs) cost += (max(0, abs(disc.x) + disc.r * 0.8 - LEVEL) + max(0, disc.z + disc.r * 0.8 - SHORE)) * 2 + clash(disc, them) * 3;
       // Whatever has had its moment folds away, so a clear site is worth only a glance to the side.
@@ -166,6 +170,15 @@ export function road(all: readonly Site[], time: number) {
   }
   return points;
 }
+
+/** Whether a point is on the paving. */
+export const paved = (points: readonly { x: number; z: number }[], x: number, z: number) =>
+  points.slice(1).some((to, i) => {
+    const from = points[i];
+    const [ax, az, bx, bz] = [x - from.x, z - from.z, to.x - from.x, to.z - from.z];
+    const k = min(1, max(0, (ax * bx + az * bz) / max(0.01, bx * bx + bz * bz)));
+    return hypot(ax - bx * k, az - bz * k) < ROAD;
+  });
 
 /** Something that stands beside the street: it goes up with the stretch it is on, and folds when a later site needs the ground. */
 export type Fitting = Frame & { since: number; folds: number };
@@ -248,12 +261,12 @@ export class Rubble {
   clear() {
     this.solids.length = 0;
   }
-  box(x: number, z: number, halfX: number, halfZ: number, top: number, more: { bottom?: number; yaw?: number; moves?: THREE.Vector3 } = {}) {
+  box(x: number, z: number, halfX: number, halfZ: number, top: number, more: Pick<Solid, 'bottom' | 'yaw' | 'moves' | 'footing'> = {}) {
     if (top * this.stands < 0.02) return;
     world(this.frame, this.spot.set(x, 0, z));
     this.solids.push({ x: this.spot.x, z: this.spot.z, half: [halfX, halfZ], ...more, ...(more.bottom && { bottom: more.bottom * this.stands }), top: top * this.stands, yaw: this.frame.yaw + (more.yaw ?? 0) });
   }
-  post(x: number, z: number, radius: number, top: number, more: { bottom?: number; moves?: THREE.Vector3 } = {}) {
+  post(x: number, z: number, radius: number, top: number, more: Pick<Solid, 'bottom' | 'moves' | 'footing'> = {}) {
     if (top * this.stands < 0.02) return;
     world(this.frame, this.spot.set(x, 0, z));
     this.solids.push({ x: this.spot.x, z: this.spot.z, radius, ...more, top: top * this.stands });

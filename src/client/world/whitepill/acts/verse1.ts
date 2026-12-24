@@ -15,9 +15,10 @@ import { buildCup } from '../street/cup';
 import { buildDigit } from '../street/digit';
 import { buildDressing } from '../street/dressing';
 import { buildFolk } from '../street/folk';
+import { lightAt } from '../street/light';
 import { buildParadise } from '../street/paradise';
-import { clearings, FENCE, goalFor, local, ROAD, road, Rubble, stop as stopFor, STOPS, survey, turned, world, type Frame } from '../street/plan';
-import { BALL, boot, CLOCK_Z, flight, goalFolds, LANDINGS, lift, nearest, read, ride, rubble, STAIR, touch, treads, wave, type Street } from '../street/shape';
+import { clearings, FENCE, goalFor, local, paved, ROAD, road, Rubble, stop as stopFor, STOPS, survey, turned, world, type Frame } from '../street/plan';
+import { BALL, boot, CLOCK_Z, DIGIT, flight, goalFolds, KEEP, LANDINGS, lift, nearest, read, ride, rubble, STAIR, touch, treads, wave, type Street } from '../street/shape';
 import { buildStart } from '../street/race';
 import { buildStair } from '../street/stair';
 import { buildTallies } from '../street/tallies';
@@ -82,8 +83,8 @@ export const verse1: MakeAct = async (kit) => {
       at.x = THREE.MathUtils.clamp(at.x, -FENCE.x, FENCE.x);
       at.z = Math.min(at.z, FENCE.back);
       // Nobody stands where the answer is about to.
-      if (!land.clock || local(land.clock, spot.copy(at)).z >= -9) return;
-      world(land.clock, spot.setZ(-9));
+      if (!land.clock || local(land.clock, spot.copy(at)).z >= KEEP) return;
+      world(land.clock, spot.setZ(KEEP));
       at.set(spot.x, at.y, spot.z);
     },
   };
@@ -118,7 +119,10 @@ export const verse1: MakeAct = async (kit) => {
       // Whoever is still beside the raft is brought up from the water.
       const ashore = Math.max(0, owner.at.z - FENCE.shore);
       venue.drift = clock && crowded > 0 ? turned(clock.yaw, crush.set(0, 0, 2.8 * crowded)) : ashore > 0 ? crush.set(0, 0, -Math.min(5, 2 + ashore)) : undefined;
-      land.ground = (x, z) => kit.colony.height(x, z) + (heave ? heaveAt(heave, x, z) : 0);
+      // The wave throws them once. It does not also carry them up on its crest.
+      const thrown = cue.time - (owner.deeds.last('blast')?.time ?? -Infinity) < 1.2;
+      land.ground = (x, z) => kit.colony.height(x, z) + (heave && !thrown ? heaveAt(heave, x, z) : 0);
+      venue.footing = paved(road(street.all, cue.time), owner.at.x, owner.at.z) ? 'floor' : 'grass';
       return venue;
     },
     focus(cue, out, owner) {
@@ -128,7 +132,11 @@ export const verse1: MakeAct = async (kit) => {
       const stop = street.all.at(-1) ?? { ...STOPS[0].usual, name: STOPS[0].name };
       const height = { race: 5, zero: 7, years: 4, paradise: 4, cup: 5, dominoes: 3, clock: 14 }[stop.name];
       if (time > AT.tonight && street.stage) return out.set(street.stage.x, 8, street.stage.z);
-      return world(stop, out.set(0, height, stop.name === 'clock' ? CLOCK_Z : stop.name === 'dominoes' ? -40 : 0));
+      return world(stop, out.set(0, height, stop.name === 'clock' ? CLOCK_Z : stop.name === 'dominoes' ? -40 : 0).setX(stop.name === 'zero' ? DIGIT.x : 0));
+    },
+    wide(cue, owner) {
+      const last = read(owner, cue.time).all.at(-1);
+      return last && cue.time < AT.tonight ? stopFor(last.name).wide : 0;
     },
     play(cue, owner, dt) {
       const { time } = cue;
@@ -192,11 +200,12 @@ export const verse1: MakeAct = async (kit) => {
       const { street, heave } = shape(cue, owner);
       const doom = ease(time, AT.world - 0.3, 0.5) * (1 - ease(time, AT.absolutely, 0.4));
       const night = ease(time, AT.tonight - 0.4, 3.2);
-      // Dread for each headline, sun for its punchline.
-      const dread = Math.max(1 - ease(time, ON.race - 0.1, 0.5), ease(time, ON.kill - 0.4, 0.5) * (1 - ease(time, ON.week, 0.6)));
+      const light = lightAt(time, grade.tint);
       kit.colony.update(cue, {
-        day: mix(mix(0.88 - 0.34 * dread, 0.24, doom), 0.18, night),
-        gold: 0.75,
+        day: mix(mix(light.day, 0.24, doom), 0.18, night),
+        gold: mix(light.gold, 0.75, night),
+        haze: mix(light.haze, 1, night),
+        clouds: light.clouds,
         wind: 0.5 * (1 - doom),
         heave: heave ?? undefined,
         path: 0,
@@ -207,7 +216,7 @@ export const verse1: MakeAct = async (kit) => {
         shadow: { x: owner.at.x, z: owner.at.z - 14, reach: 44 },
       });
       const bounced = owner.deeds.last('awning');
-      dressing.show(time, street.all, Math.max(0.8 * dread, doom, night), bounced ? { at: bounced.at, since: time - bounced.time } : null);
+      dressing.show(time, street.all, Math.max(Math.min(0.8, Math.max(0, (0.72 - light.day) * 2.5)), doom, night), bounced ? { at: bounced.at, since: time - bounced.time } : null);
       folk.show(cue, owner, street, heave && ((x, z) => heaveAt(heave, x, z)));
       if (seat('race', start.group, street, time)) start.show(cue, owner, street);
       digit.show(cue, street);
@@ -227,14 +236,23 @@ export const verse1: MakeAct = async (kit) => {
       for (const [material, full] of days) material.envMapIntensity = full * mix(mix(1, 0.3, doom), 0.14, night);
       if (street.stage && time > AT.tonight + 0.2) {
         scene.add(kit.crowd.group);
-        kit.crowd.update(cue, { shape: 'field', present: ease(time, AT.tonight + 0.2, 2.4), hype: 0.4, lights: 0.55 * ease(time, AT.tonight + 1, 1.5), center: middle.set(street.stage.x, 0, street.stage.z), clear: 19, glow: 0.12 * night });
+        kit.crowd.update(cue, {
+          shape: 'field',
+          present: ease(time, AT.tonight + 0.2, 2.4),
+          hype: 0.4,
+          lights: 0.55 * ease(time, AT.tonight + 1, 1.5),
+          center: middle.set(street.stage.x, 0, street.stage.z),
+          clear: 19,
+          glow: 0.12 * night,
+          owner,
+        });
         // The very lamps the chorus is played under.
         scene.add(kit.pyro.group);
         kit.pyro.update(cue, { beams: 0.55 * ease(time, AT.tonight + 0.7, 2), colors: [PALETTE.gold, PALETTE.poppy, PALETTE.white, PALETTE.sky], center: middle, span: 90, light: 0.6 });
       } else for (const { group } of [kit.crowd, kit.pyro]) if (group.parent === scene) scene.remove(group);
-      grade.tint.copy(plain).lerp(sickly, doom);
-      grade.exposure = mix(mix(0.88, 0.86, doom), 0.88, night);
-      grade.saturation = mix(1.08, 0.95, doom);
+      grade.tint.lerp(sickly, doom).lerp(plain, night);
+      grade.exposure = mix(mix(light.exposure, 0.86, doom), 0.88, night);
+      grade.saturation = mix(mix(light.saturation, 0.95, doom), 1.08, night);
       grade.vignette = mix(mix(0.28, 0.45, doom), 0.32, night);
       grade.split = cue.soft || time < AT.absolutely ? 0 : 4 * Math.exp(-9 * (time - AT.absolutely));
     },

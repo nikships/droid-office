@@ -52,7 +52,7 @@ export function buildWorks(quarry: Quarry, body: THREE.Mesh) {
     return ray.intersectObject(body, false)[0]?.point.applyMatrix4(inverse) ?? null;
   };
   const back = (x: number, y: number) => skin(new THREE.Vector3(x, y, -30), new THREE.Vector3(0, 0, 1))?.z ?? -6.9;
-  const flank = (y: number, z: number) => skin(new THREE.Vector3(30, y, z), new THREE.Vector3(-1, 0, 0))?.x ?? 11;
+  const flank = (y: number, z: number) => skin(new THREE.Vector3(30, y, z), new THREE.Vector3(-1, 0, 0))?.x;
 
   const copper = quarry.paint({ color: '#b5683c', roughness: 0.32, metalness: 0.9, baked: false, envMapIntensity: 0.9 });
   const brass = quarry.paint({ color: '#d9a441', roughness: 0.3, metalness: 1, baked: false, envMapIntensity: 1.1 });
@@ -117,9 +117,15 @@ export function buildWorks(quarry: Quarry, body: THREE.Mesh) {
   for (const side of [-1, 1]) {
     for (let i = 0; i < 9; i++) {
       const y = 9 + i * 0.95;
-      add(iron, box(0.4, 0.5, 6.4), side * (flank(y, 0) + 0.06), y, 0, [0, 0, side * 0.5]);
+      add(iron, box(0.4, 0.5, 6.4), side * ((flank(y, 0) ?? 9) + 0.06), y, 0, [0, 0, side * 0.5]);
     }
-    for (let y = 2; y < 25; y += 1.6) for (const z of [-4.9, 4.9]) add(brass, new THREE.SphereGeometry(0.17, 10, 8), side * (flank(y, z) + 0.02), y, z);
+    for (let y = 2; y < 25; y += 1.6)
+      for (const end of [-1, 1]) {
+        // The case narrows as it goes up, and a rivet sits just inside whatever edge there is.
+        const z = [5.6, 5.2, 4.8, 4.4, 4, 3.6, 3.2, 2.8].map((z) => z * end).find((z) => flank(y, z + 0.35 * end) !== undefined);
+        const x = z === undefined ? undefined : flank(y, z);
+        if (z !== undefined && x !== undefined) add(brass, new THREE.SphereGeometry(0.17, 10, 8), side * (x + 0.02), y, z);
+      }
   }
   // Feet, and a hatch between them, for whoever goes up underneath it.
   for (const x of [-8.6, 8.6]) for (const z of [-4.8, 4.8]) add(iron, new THREE.CylinderGeometry(1.1, 1.35, 0.6, 28), x, -0.4, z);

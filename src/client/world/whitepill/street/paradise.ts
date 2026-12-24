@@ -8,11 +8,11 @@ import { newTurn, splice } from '../monuments/materials';
 import { after, cos, ease, max, PI, ring, sin } from '../monuments/motion';
 import { Troupe } from '../monuments/troupe';
 import type { Owner } from '../../concert/owner';
-import { PARADISE, ROSES } from './shape';
+import { PARADISE, ROSES, SWING } from './shape';
 import { local, type Frame } from './plan';
 
 const BOWERS = 4;
-const HIDING = new THREE.Vector3(5.2, 0, 7.6);
+const HIDING = new THREE.Vector3(4.4, 0, 3.7);
 /** Even points on a shape's surface, the same ones every time. */
 function scatter(geometry: THREE.BufferGeometry, random: () => number) {
   const corners = geometry.index ? geometry.toNonIndexed().getAttribute('position') : geometry.getAttribute('position');
@@ -147,7 +147,7 @@ export function buildParadise({ quarry, droid, model, shape }: Assets) {
   can.matrixAutoUpdate = false;
   const troupe = new Troupe(4, droid, quarry);
   const fall = flurry(quarry, { shape: 'petal', count: 520, colors: ['#fff6ea', '#ffe9dc', '#fffaf2'], box: [30, 8, 14], size: 0.42, throw: [3, 3.5], fall: 1.7, over: 2.6, seed: 5 });
-  fall.mesh.position.set(0, 13, 4);
+  fall.mesh.position.set(0, 13, -4);
   const glow = new THREE.Mesh(
     new THREE.PlaneGeometry(34, 34),
     quarry.keep(
@@ -273,16 +273,16 @@ export function buildParadise({ quarry, droid, model, shape }: Assets) {
       const { time } = cue;
       // Up to look; down again when he hears where he is; up as far as the eyes.
       const look = pop(after(time, at.pope - 0.25, 0.3)) - 0.85 * ease(time, at.afraid + 0.05, 0.16) + 0.62 * ease(time, at.fear + 0.1, 0.5) + 0.23 * ease(time, at.father, 0.4);
-      const wide = after(time, at.open - 0.42, 1.15);
+      const wide = after(time, SWING, 1.15);
       roses(cue, owner, frame, after(time, since + 0.25, 1));
       show(cue, {
-        shine: 1 - ease(time, at.open + 0.9, 1.2),
+        shine: (0.45 + 0.55 * ease(time, at.open - 0.3, 0.4)) * (1 - ease(time, at.open + 0.9, 1.2)),
         up: max(0, look),
         shake: ease(time, at.afraid, 0.1) * (1 - ease(time, at.father, 0.5)),
-        calm: ease(time, at.had, 0.4),
-        walk: after(time, at.open + 0.18, 1.35),
-        open: ease(wide, 0, 0.8) + 0.06 * ring(time, at.open + 0.35, 7, 3.4),
-        flip: ease(time, at.had - 0.05, 0.34),
+        calm: ease(time, at.father, 0.4),
+        walk: after(time, at.had, 1.5),
+        open: ease(wide, 0, 0.8) + 0.06 * ring(time, SWING + 0.77, 7, 3.4),
+        flip: ease(time, SWING - 0.38, 0.34),
         bloom: ease(time, at.open - 0.4, 0.9),
         petals: time - at.open + 0.35,
       });

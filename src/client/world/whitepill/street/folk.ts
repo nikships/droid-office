@@ -66,14 +66,14 @@ const SEATS: Record<StopName, Seat> = {
   paradise: (side, a, b) => [side * (9.6 + 11 * a), 3.2 + 10 * b],
   cup: (side, a, b) => [side * (9 + 8 * a), 2 - 48 * b],
   dominoes: (side, a, b) => [side * (6 + 7 * a), -5 - 72 * b],
-  clock: (side, a, b) => [side * (1 + 11 * a), 26 * b - 38],
+  clock: (side, a, b) => [side * (1 + 11 * a), 26 * b - 46],
 };
 /** How far behind the clock's front they start, and over how many metres. */
-const START = { back: -64, deep: 58 };
+const START = { back: -72, deep: 58 };
 /** Where somebody running from the clock is `since` seconds after they set off: round it, then straight at the owner. */
 const fleeing = (side: number, a: number, b: number, since: number, out: THREE.Vector3) => {
   const z = START.back + START.deep * b + PANIC * since;
-  return out.set(side * (0.7 + 10 * a + 9 * (1 - ease(z, -21, 15))), 0, z);
+  return out.set(side * (0.7 + 10 * a + 9 * (1 - ease(z, -29, 15))), 0, z);
 };
 
 /**
