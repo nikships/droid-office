@@ -9,6 +9,8 @@ const [HALF, LONG] = [FLOOR.maxZ, FLOOR.maxX];
 const CORNER = 3.2;
 /** The earth starts to turn here, and is level again before anybody steps off. */
 const [CUTS, LEVEL] = [timeOfBar(15.42), timeOfBar(16.45)];
+/** How high the earth stands round the bow, from 0 to 1. */
+export const piled = (time: number) => ramp(time, CUTS, timeOfBar(15.8)) * (1 - ramp(time, STOPPED - 0.05, LEVEL));
 const CLODS = 420;
 
 /** Round the hull from the stern on one side, over the bow, to the stern on the other. Its bow is −z here. */
@@ -175,7 +177,7 @@ export function buildPlough(u: AirUniforms) {
     group,
     update(time: number, kick: number, soft: boolean) {
       group.visible = time > CUTS && time < LEVEL;
-      uniforms.power.value = ramp(time, CUTS, timeOfBar(15.8)) * (1 - ramp(time, STOPPED - 0.05, LEVEL)) * (soft ? 0.55 : 1);
+      uniforms.power.value = piled(time) * (soft ? 0.55 : 1);
       uniforms.beat.value = kick;
       uniforms.hull.value.set(RAFT.x, RAFT.z - sailed(time).gone);
       uniforms.since.value = time - CUTS;

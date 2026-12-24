@@ -1,43 +1,42 @@
 import * as THREE from 'three';
-import { colourful } from '../../concert/crowd/crowd';
-import { lens, look, release, type MakeAct } from '../act';
-import { STRANGERS, unorange } from '../crowd';
-import { buildCircle, buildMeteors, through, type View } from '../city/circle';
-import { droidWhole } from '../city/droid';
+import { footprint, type Owner } from '../../concert/owner';
+import type { Venue } from '../../concert/venue';
+import { look, release, type MakeAct } from '../act';
 import { buildHeavens } from '../city/heavens';
 import { buildLast } from '../city/last';
+import { buildMarket, DENTS } from '../city/market';
 import { moonlit } from '../city/moonlit';
-import { buildOffice } from '../city/office';
-import { buildPark } from '../city/park';
-import { FIRST_OUT, KERB, lawnAt, STOREY } from '../city/plan';
+import { buildPark, PAVED } from '../city/park';
+import { KERB, lawnAt } from '../city/plan';
 import { buildSkyline } from '../city/towers';
-import { ramp, sung, timeOfBar, type Cue } from '../score';
+import { aboard, AVENUE, GIVES, groundAt, hopped, inPark, KNEES, type Lay, layFor, local, OVER, PALM, palmAt, palmFloor, picked, pullFor, riding, SET, solids, STREET, T, thrownTo, wading } from '../city/way';
+import { ramp, type Cue } from '../score';
+import { buildCanal } from '../swing/canal';
+import { AIR, buildDusk } from '../swing/dusk';
 
-const START = 53;
-const T = {
-  go: sung('Go touch', 'Go', 1),
-  touch: sung('Go touch', 'touch', 1),
-  grass: sung('Go touch', 'grass', 1),
-  close: sung('Close all', 'Close', 3),
-  windows: sung('Close all', 'windows', 3),
-  bliss: sung('Bliss is', 'Bliss', 1),
-  real: sung('Bliss is', 'real', 1),
-  place: sung('Bliss is', 'place', 1),
-  lawn: timeOfBar(55.5),
-  wide: timeOfBar(56),
-  giant: timeOfBar(57),
-  up: timeOfBar(58.25),
-  end: timeOfBar(61),
-};
-/** Metres tall: head and shoulders with the towers. */
+/** The headliner at its full height, 150 m, head and shoulders with the towers. */
 const GIANT = 150 / 1.8;
-const mix = (a: number, b: number, k: number) => a + (b - a) * k;
-const DUSK = { air: new THREE.Color(0.12, 0.2, 0.52), high: new THREE.Color(0.012, 0.042, 0.23) };
+/** Its size as it lets go of the swing beside them. */
+const RIDER = 1.25;
+/** Where it comes down in the canal, how far in front of its knees the hand lies, and where it stops to set them down. */
+const LANDS = -300;
+const REACH = 42;
 const NIGHT = { air: new THREE.Color(0.008, 0.022, 0.06), high: new THREE.Color(0.0015, 0.004, 0.015) };
+const { lerp } = THREE.MathUtils;
+/** The last lit window, and the hand that holds it, over where they were set down. */
+const WINDOW = new THREE.Vector3(-20, 74, -86);
+const WALKS = 4.6;
+/** Where they lie in the grass, and how far from there they can stroll. */
+const GRASS = { x: 0, z: -48, radius: 26 } as const;
+const cameIn = footprint();
+/** Their first landing. Everything in the city spreads from there. */
+const landing = ({ deeds }: Owner) => deeds.log.find(({ kind }) => kind === 'land' || kind === 'bounce');
 
 export const city: MakeAct = ({ host, performer, crowd, soft }) => {
   const scene = new THREE.Scene();
+  const dusk = buildDusk(host.renderer);
   const uniforms: Record<string, THREE.IUniform> = {
+    ...dusk.sky,
     uBeat: { value: 0 },
     uTime: { value: 0 },
     uKick: { value: 0 },
@@ -45,13 +44,11 @@ export const city: MakeAct = ({ host, performer, crowd, soft }) => {
     uTown: { value: 1 },
     uStars: { value: 0 },
     uDusk: { value: 1 },
-    uAir: { value: DUSK.air.clone() },
-    uHigh: { value: DUSK.high.clone() },
+    uAir: { value: AIR.air.clone() },
+    uHigh: { value: AIR.high.clone() },
     uLamps: { value: [0, 0] },
     uFlies: { value: 0 },
     uLoose: { value: 0 },
-    /** Whether the first window looks into the modelled room. */
-    uHole: { value: 0 },
     uShoes: { value: 0 },
     uMiddle: { value: new THREE.Vector3() },
     /** Height of the frame in pixels. */
@@ -60,259 +57,268 @@ export const city: MakeAct = ({ host, performer, crowd, soft }) => {
   const heavens = buildHeavens(host.renderer, uniforms);
   const skyline = buildSkyline(uniforms);
   const park = buildPark(uniforms);
+  const market = buildMarket(uniforms);
+  const canal = buildCanal(dusk.sky, soft, PAVED - 0.1);
+  canal.uniforms.uAir.value = uniforms.uAir.value;
+  canal.uniforms.uHigh.value = uniforms.uHigh.value;
+  // The street is level with the paving round the park here, so that nobody trips at the gate.
+  canal.group.position.y = -0.5;
   const last = buildLast(uniforms);
-  const colors = [...host.workers.map(({ color }) => color).filter(colourful), ...STRANGERS].map(unorange);
-  const droid = droidWhole();
-  const office = buildOffice(droid, colors[0]);
-  office.group.position.set(skyline.first.x, skyline.first.y - STOREY / 2, skyline.first.z);
   const shell = moonlit(performer.group);
-  const rim = new THREE.Color();
-  const circle = buildCircle(droid, colors);
-  // The light that got out of the last window goes over on "real"; the rest follow on the bars.
-  const meteors = buildMeteors([
-    { from: [-0.42, 0.46], to: [0.66, -0.02], at: T.real - 0.04, long: 0.75, size: 1 },
-    { from: [0.3, 0.7], to: [0.72, 0.18], at: timeOfBar(59.75), long: 0.4, size: 0.4 },
-    { from: [-0.1, 0.42], to: [-0.6, -0.12], at: timeOfBar(60), long: 0.5, size: 0.55 },
-    { from: [-0.42, 0.5], to: [-0.08, 0.06], at: timeOfBar(60.5), long: 0.35, size: 0.35 },
-    { from: [0.42, 0.55], to: [-0.12, -0.2], at: timeOfBar(60.75), long: 0.5, size: 0.6 },
-  ]);
-  const sky = new THREE.HemisphereLight('#ffffff', '#20301c', 1);
+  const street = solids();
+  const sky = new THREE.HemisphereLight('#a7a4f2', '#ffa06a', 2.7);
   const galaxy = new THREE.DirectionalLight('#a9c6ff', 0);
   galaxy.position.copy(heavens.heart).multiplyScalar(100);
-  const lamps = [0, 1, 2].map(() => new THREE.PointLight('#ffb060', 0, 60, 1.6));
   const candle = new THREE.PointLight('#ffc070', 0, 260, 1.1);
-  const grade = look();
-  scene.add(skyline.mesh, heavens.group, park.group, last.window, last.spark, office.group, circle.group, meteors.mesh, shell.group, sky, galaxy, candle, ...lamps);
+  scene.add(skyline.mesh, heavens.group, park.group, market.group, canal.group, last.window, last.spark, shell.group, sky, galaxy, candle);
+  const grade = look({ exposure: 1, bloom: 0.75, bloomThreshold: 0.95, vignette: 0.22, saturation: 1.1 });
 
-  const grip = new THREE.Vector3();
-  const spot = new THREE.Vector3();
-  const pinch = new THREE.Vector3();
-  const target = new THREE.Vector3();
-  const rise = new THREE.Vector3();
-  const kerbside = new THREE.Vector3(-9, 0.3, KERB - 4);
-  let sparked = 0;
-  const view: View = { at: new THREE.Vector3(), quaternion: new THREE.Quaternion(), fov: 64, aspect: 1.6 };
-  const facing = new THREE.Euler();
-  /** On your back in the grass, feet to the avenue. */
-  const lying = (cue: Cue) => {
-    const k = cue.soft ? 4 : local(cue) - 21;
-    view.at.set(0, 0.42 + lawnAt(0, 1.9), 1.9);
-    view.quaternion.setFromEuler(facing.set(1.4 - 0.12 * (1 - ramp(k, 0, 3)), 0, 0.012 * k - 0.06, 'YXZ'));
-    view.fov = 64 - 0.35 * k;
-    const { width, height } = host.remaster.sizes().render;
-    view.aspect = width / height;
-    return view;
+  const [spot, there, palm, before, step] = Array.from({ length: 5 }, () => new THREE.Vector3());
+  const rim = new THREE.Color();
+  const day = { sky: new THREE.Color('#a7a4f2'), ground: new THREE.Color('#ffa06a') };
+  const night = { sky: new THREE.Color(0.5, 0.66, 1), ground: new THREE.Color('#20301c') };
+  const middle = new THREE.Vector3();
+
+  const taken = ({ deeds }: Owner) => deeds.last('taken');
+  /** Thrown over the gate by the headliner's step, not carried. */
+  const thrown = ({ deeds }: Owner) => deeds.last('thrown');
+  const lay = (owner: Owner): Lay => layFor(owner);
+  const venue: Venue = {
+    ground: groundAt,
+    solids: street.all,
+    keep(at) {
+      if (inPark(at.x, at.z)) return;
+      if (at.z < -KERB) at.x = THREE.MathUtils.clamp(at.x, -AVENUE, AVENUE);
+      at.z = Math.max(at.z, KNEES);
+    },
   };
-  const local = (cue: Cue) => cue.beat - (START - 1) * 4;
-  const shot = (time: number) => (time < T.lawn ? 0 : time < T.wide ? 1 : time < T.giant ? 2 : time < T.up ? 3 : 4);
+
+  /** Where the headliner stands, and how big it is. */
+  const giantAt = (time: number, owner: Owner, out: THREE.Vector3) => {
+    const b = local(time);
+    const at = lay(owner);
+    const grown = RIDER * (GIANT / RIDER) ** ramp(b, 0, 4);
+    const kneels = at.z - REACH;
+    const sets = SET.z - REACH;
+    const walked = lerp(kneels, sets, ramp(b, 11.3, 15.8));
+    const z = b < 11 ? lerp(LANDS, kneels, ramp(b, 6, 9)) : walked;
+    out.set(0, STREET - 1.2, z);
+    if (b < 4) {
+      const k = Math.max(0, b / 4);
+      // Ahead of them from the first moment, and further ahead the bigger it gets, so that all of it stays in view.
+      const from = owner.trail.seen(T.start, cameIn)?.at ?? there.set(0, 79, -189);
+      out.set(lerp(from.x + 1.7, 0, k), lerp(from.y - 1.5, STREET - 1.2, k * k), lerp(from.z - 7, LANDS, k ** 0.8));
+    }
+    return grown;
+  };
 
   return {
     id: 'city',
     scene,
     look: grade,
-    update(cue) {
+    spawn({ time }) {
+      if (time < T.windows) return { at: new THREE.Vector3(0, 79, -189), yaw: 0 };
+      return time < T.sets ? { at: new THREE.Vector3(0, STREET, -165), yaw: 0 } : { at: new THREE.Vector3(SET.x, lawnAt(SET.x, SET.z), SET.z), yaw: 0 };
+    },
+    // Both places stand on the same ground, so they are simply still falling.
+    arrive: (_, { at, yaw }) => ({ at: at.clone(), yaw, from: { at: at.clone(), yaw } }),
+    focus(cue, out, owner) {
       const { time } = cue;
-      const beat = local(cue);
-      const on = shot(time);
+      const b = local(time);
+      const size = giantAt(time, owner, out);
+      out.y += lerp(1.3, 0.85, ramp(b, 1, 4)) * size;
+      palmAt(time, lay(owner), soft, there);
+      // The hand while it comes, and the way ahead of it while it carries them.
+      out.lerp(there, ramp(b, 8, 9) * (1 - ramp(b, 11, 12)));
+      return out.lerp(WINDOW, ramp(time, T.sets - 0.8, T.sets)).lerp(there.copy(heavens.heart).multiplyScalar(600), ramp(time, T.last, T.bliss));
+    },
+    wide: () => 12,
+    venue({ time }, owner) {
+      const { at, velocity, body } = owner;
+      const landed = Boolean(landing(owner));
+      street.soft(landed);
+      palmAt(time, lay(owner), soft, palm);
+      venue.ground = (x, z) => Math.max(groundAt(x, z), palmFloor(palm, time, x, z));
+      venue.bounds = time > T.sets + 0.4 && inPark(at.x, at.z) ? GRASS : undefined;
+      const folded = time > T.hand - 0.5;
+      const flying = !owner.grounded && (thrown(owner)?.time ?? Infinity) < time;
+      venue.solids = flying ? undefined : folded ? street.bare : street.all;
+      venue.footing = inPark(at.x, at.z) ? 'grass' : wading(at.x, at.z) ? 'water' : 'floor';
+      if (landed || time > T.windows + 0.6) {
+        const lying = ramp(time, T.bliss, T.bliss + 1.2);
+        return Object.assign(venue, { mode: 'walk', gravity: 1.5, bounce: 0, pace: lerp(wading(at.x, at.z) ? 0.6 : 1, 0.6, lying), jump: 1.2, lens: lerp(66, 62, lying) } as const);
+      }
+      const pull = pullFor({ height: at.y, speed: Math.max(0, -velocity.y), seconds: T.windows - time, run: body.wish.run, jump: body.wish.jump });
+      return Object.assign(venue, { mode: 'fall', gravity: pull, bounce: GIVES.street, pace: 1, jump: 1, lens: 76 } as const);
+    },
+    play({ time }, owner, dt) {
+      const { deeds, body, at } = owner;
+      const now = (moment: number) => time >= moment && time - dt < moment;
+      if (now(T.hand)) {
+        host.sound('thud', 1);
+        body.shake(0.4);
+      }
+      if (time >= T.lifts && time < T.sets && !taken(owner) && !thrown(owner) && !inPark(at.x, at.z)) {
+        palmAt(time, lay(owner), soft, palm);
+        if (picked(palm, at) && time < T.stamps) {
+          deeds.note('taken', time, at);
+          host.sound('launch', 0.8);
+        } else if (time >= T.stamps) {
+          deeds.note('thrown', time, at);
+          body.lob(thrownTo(at, spot), soft ? OVER * 1.8 : OVER);
+          body.shake(0.6);
+        }
+      }
+      const up = taken(owner);
+      if (!up || !riding(time)) return;
+      const hop = deeds.last('hop');
+      if (body.wish.hop && time - (hop?.time ?? -9) > 0.7) {
+        deeds.note('hop', time, at);
+        host.sound('jump', 0.8);
+      }
+      palmAt(time - dt, lay(owner), soft, before);
+      palmAt(time, lay(owner), soft, palm);
+      step.copy(body.wish.way).multiplyScalar(WALKS * (body.wish.run ? 1.6 : 1) * dt);
+      body.hold(aboard(before, palm, at, step, hopped(time - (deeds.last('hop')?.time ?? -9)), spot));
+    },
+    press({ time }, owner) {
+      if (time < T.close - 0.3 || owner.deeds.last('closed')) return false;
+      if (time > T.last) return false;
+      spot.subVectors(WINDOW, owner.eye).normalize();
+      if (spot.dot(owner.ahead) < 0.86) return false;
+      owner.deeds.note('closed', time, WINDOW, owner.ahead);
+      host.sound('click', 1);
+      host.sound('chime', 1);
+      return true;
+    },
+    prompt({ time }, { deeds }) {
+      if (time > T.close - 0.2 && time < T.last - 0.1 && !deeds.last('closed')) return 'Click to close the last window';
+      return null;
+    },
+    grip({ time }, owner) {
+      if (taken(owner) && riding(time)) return 'free';
+      return owner.grounded ? 'free' : 'fall';
+    },
+    update(cue: Cue, owner: Owner) {
+      const { time } = cue;
+      const b = local(time);
+      const { deeds } = owner;
       scene.add(crowd.group, performer.group);
-      const { height } = host.remaster.sizes().render;
-      // Every beat a little less of the city, and so a little more of the sky.
-      const gone = Math.max(0, beat - FIRST_OUT - 0.5);
-      const stepped = (Math.floor(gone) + ramp(gone - Math.floor(gone), 0, 0.35)) / 5;
-      const town = Math.max(0, 1 - stepped);
+      const gone = Math.max(0, b - 3);
+      const town = Math.max(0, 1 - gone / 6);
       const dark = 1 - town;
-      const out = ramp(time, T.windows, T.windows + 0.12);
-      uniforms.uBeat.value = beat;
+      const evening = 1 - ramp(b, 3, 9);
+      const shut = Math.min(deeds.last('closed')?.time ?? T.last, T.last);
+      const out = ramp(time, shut, shut + 0.12);
+      const way = ramp(time, shut + 0.25, shut + 1.3);
+      uniforms.uBeat.value = b;
       uniforms.uTime.value = time;
       uniforms.uKick.value = cue.kick;
       uniforms.uTown.value = town * town;
-      uniforms.uDusk.value = 1 - ramp(beat, 2, 8);
-      uniforms.uStars.value = 0.9 * dark ** 1.6 + 0.35 * ramp(time, T.windows, T.windows + 0.9);
-      uniforms.uAir.value.copy(DUSK.air).lerp(NIGHT.air, ramp(beat, 1, 8));
-      uniforms.uHigh.value.copy(DUSK.high).lerp(NIGHT.high, ramp(beat, 1, 8));
-      uniforms.uLamps.value[0] = ramp(beat, 8, 11);
-      uniforms.uLamps.value[1] = ramp(beat, 11.5, 13);
-      // Stepped on, the lawn lets go of its fireflies.
-      uniforms.uFlies.value = ramp(time, T.grass - 0.05, T.grass + 0.5);
-      uniforms.uLoose.value = Math.max(0, time - T.grass);
-      uniforms.uShoes.value = ramp(beat, 8.6, 13.5) * 0.8 + 0.2 * ramp(beat, 7.5, 10);
-      uniforms.uTall.value = height;
+      uniforms.uDusk.value = evening;
+      uniforms.uStars.value = 0.45 * dark ** 1.6 + 0.8 * way;
+      uniforms.uAir.value.copy(AIR.air).lerp(NIGHT.air, 1 - evening);
+      uniforms.uHigh.value.copy(AIR.high).lerp(NIGHT.high, 1 - evening);
+      uniforms.uLamps.value[0] = ramp(b, 8, 11) * (1 - 0.75 * way);
+      uniforms.uLamps.value[1] = ramp(b, 11.5, 13) * (1 - way);
+      uniforms.uFlies.value = ramp(b, 15.5, 17);
+      uniforms.uLoose.value = Math.max(0, time - T.sets);
+      uniforms.uShoes.value = ramp(b, 12, 17);
+      uniforms.uTall.value = host.remaster.sizes().render.height;
+      uniforms.uMiddle.value.set(owner.at.x, 0, owner.at.z).addScaledVector(spot.copy(owner.ahead).setY(0), 7);
+      canal.uniforms.uTime.value = time;
 
-      // Above the park or away among the stars there is nobody near enough to see the grass.
-      const high = on === 4;
-      park.blades.visible = on > 0 && !high;
-      park.shoes.visible = on === 1;
-      park.flies.visible = on > 0 && !high;
-      park.group.visible = !high;
-      skyline.mesh.visible = !high;
-      uniforms.uHole.value = on === 0 ? 1 : 0;
-      office.group.visible = on === 0;
-      if (on === 0) office.update(beat, { air: uniforms.uAir.value, high: uniforms.uHigh.value }, soft);
-      circle.group.visible = meteors.mesh.visible = on === 4;
+      const near = Math.hypot(owner.at.x, owner.at.z) < KERB + 14 && owner.at.y < 25;
+      park.blades.visible = park.shoes.visible = park.flies.visible = near;
+      canal.group.visible = b < 21 || !near;
 
-      const night = ramp(beat, 1, 8);
-      sky.color.setRGB(0.5, 0.66, 1);
-      sky.intensity = mix(1.5, on === 2 || on === 4 ? 0.8 : 0.55, night);
-      galaxy.intensity = (on === 3 ? 0.55 + 2.6 * out : 0.55) * dark;
-      const near = [
-        [4, KERB + 3],
-        [-14, KERB + 1],
-        [20, KERB - 6],
-      ];
-      lamps.forEach((lamp, i) => {
-        if (on < 2) lamp.position.set(near[i][0], 4.2, near[i][1]);
-        else if (on === 2) lamp.position.set([0, 21, -21][i], 7, [38, 32, 32][i]);
-        else lamp.position.set([13, -13, 0][i], 5, [36, 36, 8][i]);
-        lamp.intensity = [90, 80, 80][i] * ramp(beat, 9, 11) * (0.9 + 0.35 * cue.kick) * (on === 4 ? 0.7 : 1);
+      const trod = deeds.log.filter(({ kind }) => kind === 'land' || kind === 'bounce').slice(-DENTS);
+      market.uniforms.uDents.value.forEach((dent, i) => {
+        const deed = trod[i];
+        if (deed) dent.set(deed.at.x, deed.at.z, time - deed.time, Math.min(1.5, 0.2 + deed.strength * 0.05));
+        else dent.set(0, 0, 9, 0);
       });
+      market.uniforms.uFold.value = ramp(b, 7.6, 9);
+      market.uniforms.uBulbs.value = 1 - 0.8 * ramp(b, 9, 12);
 
-      const present = on === 0 || high ? 0 : 1;
+      sky.color.lerpColors(night.sky, day.sky, evening);
+      sky.groundColor.lerpColors(night.ground, day.ground, evening);
+      sky.intensity = lerp(0.6, 2.7, evening);
+      galaxy.intensity = 0.5 * dark + 2.4 * way;
+
+      const inGrass = b > 12;
+      middle.set(0, 0, inGrass ? -40 : -182);
       crowd.update(cue, {
         shape: 'lawn',
-        present,
-        hype: 0,
+        present: b < 3 ? 0 : 1,
+        hype: 0.5 * town,
         glow: 0,
-        clear: on === 4 ? 0.9 : on === 3 ? 4.5 : 3,
-        ground: lawnAt,
-        lane: on === 1 ? { to: kerbside, radius: 1.2, wide: 2.2 } : undefined,
-        kerb: KERB,
-        barefoot: 1,
-        stroll: { from: on === 1 ? 46 : 26, arrived: on === 1 ? ramp(beat, 7, 15) : on === 2 ? 0.45 + 0.55 * Math.min(1, (beat - 12) / 2.6) : 1 },
-        lie: on === 1 ? 0 : on === 2 ? Math.min(1, Math.max(0, (beat - 12.6) / 2.6)) : 1,
+        center: middle,
+        clear: 3,
+        ground: inGrass ? lawnAt : 'flat',
+        barefoot: inGrass ? 1 : 0,
+        run: inGrass ? undefined : { amount: ramp(b, 4, 6), heading: 0 },
+        lie: inGrass ? ramp(b, 17, 21) : 0,
+        owner,
       });
 
-      performer.group.visible = shell.group.visible = on >= 3;
-      last.window.visible = on === 3;
-      if (on === 3) {
-        performer.group.position.set(6, -4, -128);
-        // He leans in to the window, and back to watch the light go.
-        const near = ramp(time, T.close - 0.3, T.windows - 0.1) * (1 - ramp(time, T.windows + 0.15, T.windows + 0.9));
-        performer.group.rotation.set(0.02 * near, 0.06 - 0.1 * near, 0.012 * Math.sin((beat * Math.PI) / 4));
-        performer.group.scale.setScalar(GIANT);
-        // Held by its edge, between finger and thumb, and brought up to the globe to be looked at.
-        last.window.position.set(-43, 92 + 1.2 * Math.sin((beat * Math.PI) / 4), -92);
-        grip.copy(last.window.position).add(spot.set(12.5, -3, 5));
-        // One finger, held back and then flicked at it on the word, as at a switch.
-        const flick = ramp(time, T.windows - 0.14, T.windows);
-        const wick = last.window.position.clone().add(spot.set(mix(24, 13, flick), mix(-12, -9, flick), mix(40, 26, flick)));
-        const heart = heavens.heart.clone().normalize().multiplyScalar(500);
-        performer.update(cue, {
-          move: 'idle',
-          energy: 0.6,
-          sing: false,
-          night: 1,
-          storm: 0,
-          room: 0.05 + 0.04 * out,
-          gaze: pinch.copy(last.window.position).lerp(heart, ramp(time, T.windows + 0.05, T.windows + 0.75)),
-          touch: [
-            { hand: 'right', at: grip, amount: 1, point: 0.25 },
-            { hand: 'left', at: wick, amount: near, point: 1, palm: 0.5 },
-          ],
-        });
-      }
+      const { group } = performer;
+      const size = giantAt(time, owner, spot);
+      group.position.copy(spot);
+      group.scale.setScalar(size);
+      group.rotation.set(0, 0, 0);
+      group.visible = shell.group.visible = true;
+      palmAt(time, lay(owner), soft, palm);
+      const hands = ramp(b, 8, 9.2) * (1 - ramp(b, 16.4, 17.6));
+      const holds = ramp(b, 14.5, 16.2) * (1 - ramp(time, shut + 0.2, shut + 1.2));
+      const down1 = ramp(b, 8.2, 9.4) * (1 - ramp(b, 11.2, 12)) + ramp(b, 14.6, 16) * (1 - ramp(b, 17, 18.4));
+      const walks = ramp(b, 5.8, 6.4) * (1 - ramp(b, 8.4, 9)) + ramp(b, 11.6, 12.2) * (1 - ramp(b, 14.8, 15.6));
+      const stooped = down1 >= walks;
+      // Half time: at this size a step to a beat would be faster than anybody can be carried.
+      const slow: Cue = { ...cue, time: T.start + (time - T.start) / 2 };
+      last.window.position.copy(WINDOW).y += Math.sin((b * Math.PI) / 4);
+      performer.update(walks > 0.02 && !stooped ? slow : cue, {
+        move: b < 4 ? 'float' : stooped ? 'kneel' : 'walk',
+        was: 'idle',
+        blend: b < 4 ? 1 : Math.max(down1, walks),
+        energy: 0.6,
+        sing: b < 20,
+        gaze: b < 14.5 ? owner.eye : last.window.position,
+        night: 1 - evening,
+        sun: 0.4 * evening,
+        room: lerp(0.08, 0.8, evening),
+        touch: [
+          { hand: 'left', at: there.set(palm.x, palm.y + PALM.thick * 0.4, palm.z), amount: hands, palm: 1 },
+          { hand: 'right', at: step.copy(last.window.position).add(before.set(9, -2, -3)), amount: holds, point: 0.25 },
+        ],
+      });
       shell.update({
         behind: spot.copy(heavens.heart).setY(0.75).setX(0.75).normalize(),
-        edge: rim.setRGB(0.55, 0.85, 1.5).multiplyScalar((on === 3 ? 1.2 + 1 * out : 0.8) * dark),
+        edge: rim.setRGB(0.55, 0.85, 1.5).multiplyScalar((0.7 + 1.1 * way) * dark),
         lamp: last.window.position,
-        warm: on === 3 ? 1 - out : 0,
-        solid: 0.62,
-        standing: on === 3,
+        warm: b > 14 ? 1 - out : 0,
+        solid: 0.62 * dark,
+        standing: b > 16,
       });
-      if (on === 4) {
-        const { real } = T;
-        lying(cue);
-        circle.update(view, beat - 21.1, time - real, uniforms.uStars.value, soft);
-        meteors.update(view, time);
-        performer.group.scale.setScalar(1);
-        grip.copy(circle.seat(performer.group, view, beat - 21.1, 1.6));
-        // Follow it across, and stay pointing at where it went.
-        const over = ramp(time, real, real + 0.6);
-        spot.subVectors(grip, view.at);
-        grip.add(through(view, mix(-0.2, 0.3, over), mix(0.5, 0.1, over), target).multiplyScalar(0.25));
-        performer.update(cue, { move: 'idle', energy: 0.25, sing: false, night: 1, storm: 0, room: 0.12, gaze: grip, touch: { hand: 'left', at: grip, amount: ramp(beat, 22.2, 23.4), point: 1 } });
-      }
-      last.window.rotation.set(0.1, 0.12, 0.04 * Math.sin((beat * Math.PI) / 4));
-      last.window.scale.setScalar(24);
-      const lit = 1 - out;
-      candle.position.copy(last.window.position).add(spot.set(-3, 0, 22));
-      candle.intensity = on === 3 ? 900 * lit : 0;
 
-      // Put out, the light gets away: up from between two fingers, and on up into the sky, where it stays.
-      const flight = ramp(time, T.windows + 0.05, T.place);
-      rise.set(-43, 92, -88);
-      spot
-        .copy(heavens.heart)
-        .lerp(target.set(0, 1, -0.05), 0.62)
-        .normalize()
-        .multiplyScalar(1400);
-      sparked = flight ** 2.2;
-      last.update(lit, beat, { size: on === 4 ? 0.2 + 0.1 * ramp(time, T.bliss, T.real) : 0.12, glow: out * (on === 4 ? 1 - ramp(time, T.real - 0.02, T.real + 0.05) : 0.8) });
-
-      grade.exposure = 1;
-      grade.bloom = 0.75;
-      grade.bloomThreshold = 0.95;
-      grade.vignette = 0.22;
-      grade.saturation = 1.1;
-    },
-    camera(cue, camera) {
-      const { time } = cue;
-      const beat = cue.soft ? Math.floor(local(cue) / 4) * 4 + 2 : local(cue);
-      const at = camera.position;
-      switch (shot(time)) {
-        case 0: {
-          // Out of one window until there is a city round it.
-          const k = ramp(beat, 2, 5.5) ** 1.8;
-          const { first } = skyline;
-          at.set(mix(first.x + 0.42 - 0.05 * beat, 0, k), mix(first.y - 0.02, 64, k), mix(first.z + 3.25 + 0.12 * beat, 78 + 1.4 * (beat - 4), k));
-          target.set(mix(first.x + 0.02, 0, k ** 0.9), mix(first.y - 0.08, 92 + 1.6 * Math.max(0, beat - 3), k), first.z - 1);
-          camera.lookAt(target);
-          lens(camera, mix(38, 58, k));
-          break;
-        }
-        case 1: {
-          const k = beat - 10;
-          at.set(2.6 - k * 0.45, 0.95, KERB + 1.25);
-          camera.lookAt(-9, -0.9, KERB - 1.6);
-          lens(camera, 40);
-          break;
-        }
-        case 2: {
-          const k = ramp(beat, 11.5, 17);
-          at.set(mix(5, -3, k), mix(3.4, 11.5, k), mix(34, 47, k));
-          camera.lookAt(0, mix(3, 9.5, k), mix(-6, -20, k));
-          lens(camera, 50);
-          break;
-        }
-        case 3: {
-          const k = ramp(beat, 15.5, 21.5);
-          at.set(mix(-7, -5, k), 2.3, mix(38, 33, k));
-          camera.lookAt(-7, mix(64, 70, k), -128);
-          lens(camera, 46);
-          break;
-        }
-        default: {
-          lying(cue);
-          at.copy(view.at);
-          camera.quaternion.copy(view.quaternion);
-          lens(camera, view.fov);
-        }
-      }
-      uniforms.uMiddle.value.set(at.x, 0, at.z).addScaledVector(target.set(0, 0, -1).applyQuaternion(camera.quaternion).setY(0), shot(time) === 4 ? 4 : 9);
-      last.window.lookAt(at);
-      if (shot(time) === 4)
-        last.spark.position
-          .copy(through(view, -0.42, 0.46, target))
-          .multiplyScalar(900)
-          .add(at);
-      else last.spark.position.copy(rise).lerp(spot.add(at), sparked);
-    },
-    standing(cue) {
-      return local(cue) < 12 ? null : { position: new THREE.Vector3(0, lawnAt(0, 30), 30), facing: new THREE.Vector3(0, 40, -100), radius: 40, gravity: 4 };
+      last.window.visible = b > 14;
+      last.window.scale.setScalar(15 * ramp(b, 14, 16));
+      // Its room is towards them, wherever they stand.
+      last.window.lookAt(owner.eye);
+      last.window.rotateZ(0.04 * Math.sin((b * Math.PI) / 4));
+      candle.position.copy(last.window.position).add(spot.subVectors(owner.eye, last.window.position).setLength(16));
+      candle.intensity = b > 14 ? 260 * (1 - out) : 0;
+      const flight = ramp(time, shut + 0.05, T.real);
+      last.spark.position.copy(last.window.position).lerp(spot.copy(heavens.heart).multiplyScalar(1400), flight ** 2.2);
+      last.update(1 - out, b, { size: 0.12, glow: out * 0.8 * (1 - ramp(time, T.real, T.real + 0.2)) });
+      grade.hands.setRGB(lerp(0.3, 0.86, evening), lerp(0.36, 0.66, evening), lerp(0.55, 0.72, evening));
     },
     dispose() {
       scene.remove(crowd.group, performer.group);
       performer.group.visible = true;
       heavens.dispose();
+      dusk.dispose();
+      canal.dispose();
       release(scene);
     },
   };

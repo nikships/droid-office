@@ -52,4 +52,7 @@ export const ON = {
   end: timeOfBar(66.5),
 } as const;
 
+/** The bedside table comes up while they are still on their way up themselves. */
+export const CLOCK = ON.being - 0.25;
+
 export const BEAT = timeOfBeat(233) - timeOfBeat(232);

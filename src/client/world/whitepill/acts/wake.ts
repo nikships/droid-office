@@ -7,7 +7,7 @@ import { type Gaze, gazeAt, Shift } from '../../concert/office/shift';
 import { footprint, type Owner } from '../../concert/owner';
 import { breathe } from '../../concert/turns';
 import type { Solid, Venue } from '../../concert/venue';
-import { look, type MakeAct, release } from '../act';
+import { look, type MakeAct, release, unculled } from '../act';
 import { Beam, HANGING } from '../office/beam';
 import { borrowCargo, CASH, DOWN, OPENS } from '../office/cargo';
 import { CARD } from '../office/card';
@@ -117,6 +117,7 @@ export const wake: MakeAct = async (kit) => {
   const glare = flare('#ff9a3c');
   const guests = new THREE.Group();
   guests.add(outside.group, shafts.mesh, shift.droids.group, socks.mesh, glare.mesh, washing.group, box.group, beam.group, haunted.mesh);
+  const seen = unculled(host, guests, cargo.group);
 
   const red = new THREE.Color('#ff1206');
   const ember = new THREE.Color(1, 0.03, 0.01);
@@ -590,6 +591,7 @@ export const wake: MakeAct = async (kit) => {
       return shoveable(cue, owner) ? 'Click to push it over' : null;
     },
     update(cue, owner) {
+      seen();
       set.begin();
       set.guard(() => pose(cue, owner));
     },
