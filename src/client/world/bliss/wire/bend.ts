@@ -21,7 +21,7 @@ const sums = new Float64Array(POINTS + 1);
 export const long = (x: number, y: number, z = 0) => Math.sqrt(x * x + y * y + z * z);
 
 /** A moving average, `reach` points to each side, twice over. */
-function soften(data: Float32Array | Float64Array, reach: number) {
+export function soften(data: Float32Array | Float64Array, reach: number) {
   const count = data.length;
   const r = Math.min(Math.round(reach), (count - 1) >> 1);
   if (r < 1) return;
