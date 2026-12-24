@@ -1,16 +1,19 @@
 import * as THREE from 'three';
 import { FLOOR, JUKEBOX, LOFT } from '../../../../shared/layout';
+import type { Spot as Berth } from '../../concert/act';
 import { borrowSet, type Lamp, type Spot } from '../../concert/office/set';
 import { Shift } from '../../concert/office/shift';
+import { footprint } from '../../concert/owner';
 import { breathe } from '../../concert/turns';
 import type { Venue } from '../../concert/venue';
 import { look, type MakeAct, release } from '../act';
 import { buildFlotilla, FLEET_CREW } from '../colony/flotilla';
 import { buildPlough } from '../colony/plough';
 import { buildRush } from '../colony/rush';
+import { buildSplash } from '../colony/splash';
 import { buildSpray, SOIL } from '../colony/spray';
 import { titlePill } from '../colony/title';
-import { aboard, ADRIFT, daylight, digs, LAKE, ploughed, ROAD, sailed, shine, skims, STOPPED, swung, wave } from '../colony/voyage';
+import { aboard, ADRIFT, daylight, digs, drenched, LAKE, ploughed, ROAD, sailed, shine, skims, SKIPS, STOPPED, swung, touched, wave } from '../colony/voyage';
 import { buildWonders, FALLS, WHALE_SHOWS, WHALE_SIZE, whaleAt } from '../colony/wonders';
 import { borrowCargo } from '../office/cargo';
 import { Islands } from '../office/islands';
@@ -25,6 +28,8 @@ const BAR = { sets: timeOfBar(9), clear: timeOfBar(11), dive: timeOfBar(12), ski
 const PILL = { y: 112, z: -300, radius: 33, length: 206 } as const;
 /** Where the headliner stands: right up in the bow, their back to the way they are going. */
 const BOW = new THREE.Vector3(-15.6, 0, 0);
+/** How fast each touch of the water throws whoever is standing, in metres a second. */
+const HOPS = [3.4, 2.5, 1.5, 2.2] as const;
 /** How long the wind takes to put somebody back who went over the side. */
 const CAUGHT = 1.7;
 /** How far below the floor is too far to climb back from. Nobody may be under it when it closes. */
@@ -44,6 +49,7 @@ export const unfold: MakeAct = async (kit) => {
   const guests = new THREE.Group();
   const spray = buildSpray(colony.noise);
   const soil = buildSpray(colony.noise, SOIL);
+  const splash = buildSplash(colony.noise);
   const fleet = await buildFlotilla();
   await breathe();
   const islands = await Islands.make(set, gone, cargo.beyond.texture, colony.noise);
@@ -61,8 +67,8 @@ export const unfold: MakeAct = async (kit) => {
   /** What stands in the colony and not on the deck. */
   const ashore = new THREE.Group();
   ashore.matrixAutoUpdate = false;
-  ashore.add(pill.mesh, wonders.group, plough.group);
-  guests.add(shift.droids.group, spray.group, soil.group, fleet.group, islands.group, crew.mesh, rush.group, ashore);
+  ashore.add(pill.mesh, wonders.group, plough.group, splash.foam);
+  guests.add(shift.droids.group, spray.group, splash.aboard, soil.group, fleet.group, islands.group, crew.mesh, rush.group, ashore);
   // The office has its own lights, and a different number of them would mean compiling every one of its materials again.
   const lamps: THREE.Object3D[] = [];
   colony.group.traverse((node) => {
@@ -72,7 +78,7 @@ export const unfold: MakeAct = async (kit) => {
   const ship = new THREE.Matrix4();
   /** From the deck's metres to the whale's own. */
   const whale = new THREE.Matrix4();
-  const touch = new THREE.Vector3();
+  const palm = new THREE.Vector3();
   const onWhale = (time: number) => whale.copy(whaleAt(time, whale).invert()).multiply(aboard(time, soft, ship));
   const swims = (time: number) => time > WHALE_SHOWS.from && time < WHALE_SHOWS.to;
   const afloat = new THREE.Matrix4();
@@ -99,6 +105,13 @@ export const unfold: MakeAct = async (kit) => {
     islands.sail(time, soft, BOW, swung);
   };
   const wind = new THREE.Vector3();
+  const grabbed = footprint();
+  /** Edges towards the stern for friends to hold on to: the ends of the desks and the back of the sofa. */
+  const ends = solids.flatMap(({ x, z, half, top }) => {
+    if (!half || top < 0.5 || top > 0.9) return [];
+    return (half[1] > 1.5 ? [-0.7, 0, 0.7] : [0]).map((share) => ({ x: x + half[0], z: z + share * half[1], top }));
+  });
+  const berths: Berth[] = Array.from({ length: 4 }, () => ({ at: new THREE.Vector3(), yaw: Math.PI / 2, pose: 'cling', settled: 0 }));
   const adrift: Venue = { ...raft, ground: () => -Infinity };
   const weight = (time: number) => mix(ADRIFT, 1, ramp(time, BAR.ploughs, STOPPED)) * mix(1, 0.45, ramp(time, BAR.dive, BAR.dive + 0.8) * (1 - ramp(time, BAR.skims - 0.5, BAR.skims)));
 
@@ -117,16 +130,49 @@ export const unfold: MakeAct = async (kit) => {
       const under = islands.solids(at, 11);
       return { ...adrift, solids: under, gravity, drift: body.grounded ? undefined : islands.draught(at, wind) };
     },
+    // It drops from under them, and they grab whatever is nearest and stream out behind it until it is on land.
+    squad({ time }, owner) {
+      const settled = ramp(time, BAR.dive + 0.5, BAR.dive + 1.4) * (1 - ramp(time, timeOfBar(15.1), timeOfBar(15.45)));
+      if (settled <= 0 || !broken(time)) return null;
+      sail(time);
+      const stood = owner.trail.when(BAR.dive + 0.5, grabbed)?.at ?? owner.at;
+      const free = [...ends];
+      for (const [i, berth] of berths.entries()) {
+        const side = i % 2 ? -1 : 1;
+        const cost = (end: (typeof ends)[number]) => Math.hypot(end.x - stood.x, end.z - stood.z - side * 3.5) + (Math.hypot(end.x + 0.9 - stood.x, end.z - stood.z) < 3.4 ? 20 : 0);
+        const end = free.reduce((a, b) => (cost(b) < cost(a) ? b : a));
+        free.splice(free.indexOf(end), 1);
+        const under = islands.under(end.x - 0.5, end.z);
+        berth.at.set(end.x + 0.02, end.top + 0.03, end.z).applyMatrix4(under);
+        berth.yaw = Math.PI / 2 + Math.atan2(under.elements[8], under.elements[10]);
+        // Somebody who comes up to them has the place to themselves.
+        // Their feet go up as the deck drops away, and come down when it hits something.
+        const { since, hard } = touched(time - 0.04 * i);
+        berth.tip = (soft ? 0.3 : 1) * (mix(0.85, 0.5, ramp(time, BAR.skims, BAR.quiet)) - 1.5 * hard * Math.exp(-5 * since) * ramp(since, 0, 0.09));
+        berth.settled = settled * ramp(Math.hypot(owner.at.x - berth.at.x - 0.8, owner.at.z - berth.at.z), 1.8, 3);
+      }
+      return berths;
+    },
     play({ time }, { at, eye, body, deeds, size }) {
+      const touch = SKIPS.findLastIndex((skip) => time >= skip.time && time < skip.time + 0.25);
+      if (touch >= 0 && deeds.last('skip')?.what !== String(touch)) {
+        const { hard } = SKIPS[touch];
+        deeds.note('skip', time, at, undefined, hard, String(touch));
+        // Everybody comes off the deck, and is back on it for the next one.
+        if (body.grounded) body.launch(-1.2 * hard, HOPS[touch], 0);
+        body.shake(0.9 * hard);
+        host.sound('splash', hard);
+        host.sound('thud', 0.8 * hard);
+      }
       // Within a hand's reach of the whale, it feels it.
       if (swims(time) && time - (deeds.last('whale')?.time ?? -9) > 1.1) {
-        touch
+        palm
           .copy(eye)
           .setY(eye.y + 0.9 * size)
           .applyMatrix4(onWhale(time));
-        const beside = Math.hypot(touch.x / WHALE_SIZE.half, touch.y / WHALE_SIZE.belly);
-        if (beside < 1.02 && Math.abs(touch.z) < WHALE_SIZE.long * 0.4) {
-          deeds.note('whale', time, at, touch, 1);
+        const beside = Math.hypot(palm.x / WHALE_SIZE.half, palm.y / WHALE_SIZE.belly);
+        if (beside < 1.02 && Math.abs(palm.z) < WHALE_SIZE.long * 0.4) {
+          deeds.note('whale', time, at, palm, 1);
           host.sound('whoosh', 0.7);
         }
       }
@@ -162,7 +208,7 @@ export const unfold: MakeAct = async (kit) => {
         for (const lamp of lamps) lease.hide(lamp);
         sail(time);
         const going = sailed(time);
-        islands.group.visible = islands.show(time, BOW, { gone: going.gone, clouded: ramp(time, timeOfBar(9.6), timeOfBar(10.4)) * (1 - ramp(time, timeOfBar(13), timeOfBar(13.6))), over: onWhale(time) });
+        islands.group.visible = islands.show(time, BOW, { gone: going.gone, clouded: ramp(time, timeOfBar(9.6), timeOfBar(10.4)) * (1 - ramp(time, timeOfBar(13), timeOfBar(13.6))), wet: drenched(time), over: onWhale(time) });
         cargo.sail(time, owner.at, broken(time) ? islands.under : undefined);
         if (scene.background) lease.set(scene, 'background', null);
         colony.update(cue, { ...daylight(time), path: 2.2, clear: [], lake: LAKE, furrow: ploughed(time), heave: wave(time, soft), ripple: shine(time), afloat: afloat.copy(aboard(time, soft, ship)).invert() });
@@ -192,6 +238,7 @@ export const unfold: MakeAct = async (kit) => {
         const { performer } = kit;
         lease.add(scene, performer.group);
         performer.group.position.copy(BOW);
+        if (broken(time)) performer.group.position.applyMatrix4(islands.under(BOW.x, BOW.z));
         performer.group.rotation.set(0, Math.PI / 2, 0);
         performer.group.scale.setScalar(1);
         const [move, was, since] =
@@ -204,7 +251,9 @@ export const unfold: MakeAct = async (kit) => {
                 : (['present', 'groove', BAR.quiet] as const);
         performer.update(cue, { move, was, blend: ramp(time, since, since + 0.5), energy: 0.8, gaze: owner.eye });
         // The colony's sun, through the office's own lamp.
-        lease.copy(set.sun.position, sunward.copy(colony.sun.position).sub(colony.sun.target.position).transformDirection(afloat).multiplyScalar(60));
+        sunward.copy(colony.sun.position).sub(colony.sun.target.position).transformDirection(afloat);
+        splash.update(time, ship, sunward, soft);
+        lease.copy(set.sun.position, sunward.multiplyScalar(60));
         lease.copy(set.sun.color, colony.sun.color);
         lease.set(set.sun, 'intensity', 2.4 * clear);
         const awake = time > BREAK.cracks;

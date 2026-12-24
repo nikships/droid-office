@@ -96,16 +96,12 @@ const speeds = (soft: boolean) =>
 
 const EVERY = 1 / 240;
 const FROM = T.drop - 0.1;
-/** Seconds from the top of one side to the top of the other. */
-export const PASS = T.end - T.drop;
 
 export type Arc = {
   /** Metres along, `time` being the song's. */
   gone(time: number): number;
   /** Where the seat's rider has their feet. */
   at(time: number, out: THREE.Vector3): THREE.Vector3;
-  /** Unit vector the seat travels along. */
-  along(time: number, out: THREE.Vector3): THREE.Vector3;
 };
 
 /** The ride everybody is on, from the first draw back to the quiet at the top, as a function of the song's time alone. */
@@ -127,6 +123,5 @@ export function buildArc(soft: boolean): Arc {
   return {
     gone,
     at: (time, out) => curve.getPointAt(gone(time) / long, out),
-    along: (time, out) => curve.getTangentAt(gone(time) / long, out),
   };
 }

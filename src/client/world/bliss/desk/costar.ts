@@ -4,7 +4,7 @@ import { hanging } from '../office/arrow';
 import type { Performance, Touch } from '../performer';
 import { type Cue, cueAt, ramp, timeOfBeat } from '../score';
 import { haulFrom } from './drag';
-import { BOTTOM, MARK, paperAt, topAt } from './ground';
+import { BOTTOM, markAt, MARKS, paperAt, topAt } from './ground';
 import { BIN, CAPS, capNamed, KEY_SINK, KEY_TOP, ROOF, SPACE } from './place';
 import { gait, onMouse } from './ride';
 import { floor, type Tale, was } from './tale';
@@ -12,8 +12,6 @@ import { T } from './times';
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const { clamp, lerp } = THREE.MathUtils;
-/** The key it waits on for whoever is set down at the end of them. */
-export const WAITS = capNamed('G');
 /** On the last letters, with the mouse's tail in its hands. */
 const HAUL = v(4.5, KEY_TOP, 2.4);
 /** Side by side in the middle of the monitor, turned a little to whoever is thrown down at the end of it, who can see them both that way. */
@@ -60,12 +58,14 @@ const HOPS = 18;
 const AHEAD = 4.6;
 /** The key it is on from beat `n`: on ahead of them, whichever way they look, where they can see it. */
 function keyOn(n: number, owner: Owner): number {
-  if (n < HOPS) return WAITS;
+  const mark = markAt(owner.deeds.last('set')?.at ?? owner.at) ?? MARKS[0];
+  if (n < HOPS) return mark.waits;
   const then = owner.trail.when(timeOfBeat(n) - 0.34, print);
-  if (!then || Math.hypot(then.at.x - MARK.x, then.at.z - MARK.z) < 1.6) return GREETS[Math.min(n - HOPS, GREETS.length - 1)];
+  // Nobody reads a greeting on a screen behind them: it dances in front of those instead.
+  if (!then || (!mark.away && Math.hypot(then.at.x - mark.at.x, then.at.z - mark.at.z) < 1.6)) return GREETS[Math.min(n - HOPS, GREETS.length - 1)];
   const toward = (Math.round(then.yaw / (Math.PI / 4)) * Math.PI) / 4 - 0.25;
   const [x, z] = [then.at.x - Math.sin(toward) * AHEAD, then.at.z - Math.cos(toward) * AHEAD];
-  let best = WAITS;
+  let best = mark.waits;
   let least = Infinity;
   for (const [i, cap] of CAPS.entries()) {
     if (cap.row === 0 || cap.half[0] > 1.4 || Math.hypot(cap.x - then.at.x, cap.z - then.at.z) < 0.6 * AHEAD) continue;

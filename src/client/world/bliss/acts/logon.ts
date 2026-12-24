@@ -1,28 +1,38 @@
 import * as THREE from 'three';
+import { JUKEBOX } from '../../../../shared/layout';
 import type { Lamp } from '../../concert/office/set';
 import { bearing, footprint, type Owner } from '../../concert/owner';
 import { mix } from '../../whitepill/stage/kit';
 import { look, type MakeAct, release } from '../act';
-import { CAPS, capNamed, KEY_TOP, MONITOR, SMALL, toOffice, TOP_AT, TURNED } from '../desk/place';
+import { markFor } from '../desk/ground';
+import { CAPS, KEY_TOP, MONITOR, SMALL, toOffice, TOP_AT, TURNED } from '../desk/place';
 import { openRoom } from '../desk/room';
 import { openStage, WELCOME } from '../desk/stage';
 import { buildGrab, hanging } from '../office/arrow';
 import { clearDesk, ownDesk } from '../office/desk';
-import { carried, HEADED, LANDING, LIFT, sizeAt } from '../office/lift';
+import { carried, HEADED, landing, LIFT, sizeAt, type Taken } from '../office/lift';
 import { HOUR, openMorning } from '../office/morning';
-import { colourOf, RUSH, Steps } from '../office/steps';
-import { ramp, timeOfBar, timeOfBeat } from '../score';
+import { colourOf, RUSH, Steps, type Tread } from '../office/steps';
+import { type Cue, ramp, timeOfBar, timeOfBeat } from '../score';
 
-/** By the jukebox, which is where people start a concert. */
-const DOOR = { at: new THREE.Vector3(14.2, 0, 4.6), yaw: Math.PI / 2 };
+/** With their nose to the jukebox, which is where people start a concert. */
+const DOOR = { at: new THREE.Vector3(16.28, 0, JUKEBOX.z), yaw: -Math.PI / 2 };
+/** How far from it they are put on the second word, where they can see their office answer. */
+const ROOM = 3.9;
+const PUT: Taken = { at: new THREE.Vector3(JUKEBOX.x - ROOM, 0, JUKEBOX.z), yaw: DOOR.yaw };
 /** The machine arrives on the desk a piece at a time, on the beat. */
 const PLUGGED = (piece: number) => timeOfBeat(4 + Math.min(piece, 4) + Math.max(0, piece - 4) * 0.25);
+/** The jukebox sends a ring out over the floor with every beat, until they are off it. */
+const SPEAKER = new THREE.Vector3(JUKEBOX.x - JUKEBOX.depth, 0, JUKEBOX.z);
+function drums({ beat, soft }: Cue): Tread[] {
+  const list: Tread[] = [];
+  for (let n = Math.max(0, Math.floor(beat) - 4); n <= beat && timeOfBeat(n) < LIFT.up; n++) if (!soft || n % 2 === 0) list.push({ id: n, kind: 'land', time: timeOfBeat(n), at: SPEAKER, strength: 5 });
+  return list;
+}
 /** What there is to look at before anything has come for them. */
 const HOLD = new THREE.Vector3(0, 2.2, 0);
 const SCREEN = new THREE.Vector3(MONITOR.x, 5, MONITOR.z).applyMatrix4(toOffice);
 const ARROW = { comes: timeOfBar(2.5), here: timeOfBar(3.2), draws: timeOfBar(3.25), drawn: timeOfBar(3.48) } as const;
-/** In the middle of the letters, where somebody who comes down at the end of them sees all of it. */
-const WAITS = CAPS[capNamed('G')];
 const turned = (from: number, to: number, k: number) => from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * k;
 
 export const logon: MakeAct = async (kit) => {
@@ -40,23 +50,31 @@ export const logon: MakeAct = async (kit) => {
   const grade = look({ film: 0, bloom: 0.36, grain: 0.012, vignette: 0.16, saturation: 1.12 });
   const foot: Lamp = { at: new THREE.Vector3(), reach: 5, color: new THREE.Color(), power: 0 };
   const then = footprint();
-  const waits = new THREE.Vector3(WAITS.x, KEY_TOP, WAITS.z).applyMatrix4(toOffice);
+  const waits = new THREE.Vector3();
   const land = new THREE.Vector3();
   const ahead = new THREE.Vector3();
   let heard = 0;
 
   /** Where they were when the arrow took hold. Somebody dropped into the middle of it was by the jukebox. */
-  const taken = (owner: Owner) => owner.deeds.last('lift')?.at ?? DOOR.at;
+  const taken = (owner: Owner): Taken => {
+    const deed = owner.deeds.last('lift');
+    return deed ? { at: deed.at, yaw: Math.atan2(-deed.toward.x, -deed.toward.z) } : PUT;
+  };
+  /** The headliner is on the key the owner will find in front of them. */
+  const waiting = (owner: Owner) => {
+    const { x, z } = CAPS[markFor(taken(owner).yaw - TURNED).waits];
+    return waits.set(x, KEY_TOP, z).applyMatrix4(toOffice);
+  };
   /** The box is drawn square to what they are looking at, and turns the way it is going. */
-  const pull = (owner: Owner, time: number) => turned(owner.trail.when(ARROW.comes, then)?.yaw ?? owner.yaw, bearing(carried(taken(owner), Math.min(time, HEADED), ahead), LANDING), ramp(time, LIFT.up, LIFT.dive));
+  const pull = (owner: Owner, time: number) => turned(owner.trail.when(ARROW.comes, then)?.yaw ?? owner.yaw, bearing(carried(taken(owner), Math.min(time, HEADED), ahead), landing(taken(owner).yaw)), ramp(time, LIFT.up, LIFT.dive));
 
   return {
     id: 'logon',
     scene,
     look: grade,
-    spawn: ({ time }) => (time > LIFT.up ? { at: carried(DOOR.at, time, new THREE.Vector3()), yaw: 0 } : DOOR),
+    spawn: ({ time }) => (time > LIFT.up ? { at: carried(PUT, time, new THREE.Vector3()), yaw: PUT.yaw } : time > HOUR.back ? PUT : DOOR),
     // The desk as it grows, and then the length of it, with somebody waiting there.
-    focus: ({ time }, out) => (time < ARROW.comes ? out.copy(HOLD) : out.lerpVectors(SCREEN, waits, ramp(time, LIFT.dive + 0.3, LIFT.land - 0.35))),
+    focus: ({ time }, out, owner) => (time < ARROW.comes ? out.copy(HOLD) : out.lerpVectors(SCREEN, waiting(owner), ramp(time, LIFT.dive + 0.3, LIFT.land - 0.35))),
     venue: ({ time }) => ({ ...set.venue, size: sizeAt(time) }),
     play(cue, owner) {
       const { deeds, body } = owner;
@@ -64,9 +82,16 @@ export const logon: MakeAct = async (kit) => {
       const step = deeds.log.findLast(({ kind }) => kind === 'step' || kind === 'land');
       if (step && step.id !== heard && cue.time - step.time < 0.1) host.sound('chime', Math.min(1, 0.35 + step.strength * 0.1));
       heard = step?.id ?? 0;
+      // "Welcome", says the jukebox, and "back", and that is where whoever still has their nose to it goes.
+      const gap = JUKEBOX.x - owner.at.x;
+      if (cue.time > HOUR.back && cue.time < HOUR.back + 0.15 && !deeds.last('back') && body.grounded && owner.at.y < 0.5 && gap < ROOM - 0.6 && Math.abs(owner.at.z - JUKEBOX.z) < 1.4) {
+        deeds.note('back', cue.time, owner.at);
+        body.lob(land.set(JUKEBOX.x - ROOM, 0, owner.at.z), 0.3);
+      }
       if (cue.time < LIFT.up) return;
       if (!deeds.last('lift')) {
-        deeds.note('lift', cue.time, cue.time < LIFT.up + 0.1 ? owner.at : DOOR.at);
+        if (cue.time < LIFT.up + 0.1) deeds.note('lift', cue.time, owner.at, owner.ahead);
+        else deeds.note('lift', cue.time, PUT.at, land.set(-Math.sin(PUT.yaw), 0, -Math.cos(PUT.yaw)));
         host.sound('whoosh', 1);
       }
       body.hold(carried(taken(owner), cue.time, land));
@@ -86,7 +111,7 @@ export const logon: MakeAct = async (kit) => {
         }
         foot.power = 6 * Math.exp(-age * 3.2) * (owner.size > 0.5 ? 1 : 0);
         const day = morning.show(cue, { from, eye: owner.eye, stir: (x, z) => (soft ? 0.3 : 1) * Steps.stir(cue, owner, x, z) }, foot);
-        steps.show(cue, owner, from, (time - HOUR.welcome) * RUSH, day);
+        steps.show(cue, owner, from, (time - HOUR.welcome) * RUSH, day, drums(cue));
 
         // The show's desk is standing there from the first piece on.
         const plugged = (piece: number) => {
@@ -110,7 +135,7 @@ export const logon: MakeAct = async (kit) => {
 
         const { group } = performer;
         group.visible = plugged(1) > 0.5;
-        group.position.copy(waits);
+        group.position.copy(waiting(owner));
         group.scale.setScalar(SMALL);
         group.rotation.set(0, bearing(owner.at, waits), 0);
         performer.update(cue, { move: 'groove', energy: 0.8, gaze: owner.eye, sun: 1, room: 0.85, glow: 0.14 });
