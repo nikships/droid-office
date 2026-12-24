@@ -22,6 +22,8 @@ export type Assembly = {
   clear?: number;
   /** A stadium wave running round the crowd, 0 to 1. Left out, one passes every eight bars. */
   wave?: number;
+  /** The beat travels out from the centre: how many beats later it is a metre further out, and how many early everyone's dance begins. */
+  surge?: { delay: number; lead: number };
   /** Follow the ground. True unless said otherwise; false is a flat floor. */
   land?: boolean;
   /** Light thrown on them from the stage, 0 to 1. Follows `hype` by default. */
@@ -206,6 +208,8 @@ export function gather({ workers, strangers, glow, kicks, ground, lamp: held, bu
     uGroove: { value: 0 },
     uHype: { value: 0 },
     uWave: { value: 0 },
+    /** Beats later for each metre from the centre, and beats early. */
+    uSurge: { value: new THREE.Vector2() },
     uSway: { value: 1 },
     uLights: { value: 0 },
     uPresent: { value: 1 },
@@ -469,6 +473,7 @@ void main() {
         ball.center.set(x + center.x, at[i * 4 + 1] + center.y + 0.8, z);
       } else {
         ball.center.fromArray(stand, i * 3);
+        if (ground.lifted && uniforms.uLand.value) ball.center.y += ground.lifted(at[i * 4] + center.x, at[i * 4 + 2] + center.z);
         if (from1 > 0) {
           const arrived = THREE.MathUtils.clamp(arrive * 1.5 - 0.5 * dice[((i % ROW) + (Math.floor(i / ROW) * 2 + 1) * ROW) * 4 + 1], 0, 1);
           const far1 = ((1 - arrived) * from1) / Math.max(0.01, Math.hypot(at[i * 4], at[i * 4 + 2]));
@@ -500,7 +505,13 @@ void main() {
     for (let i = 0; i < near; i++) consider(i);
     // Nearest knots first, so the cards behind them are hidden before they are drawn.
     seen.length = 0;
-    balls.forEach((knot, k) => void (frustum.intersectsSphere(knot) && seen.push({ who: k, distance: knot.center.distanceTo(eye) })));
+    const heaved = uniforms.uLand.value ? (ground.liftedMost?.() ?? 0) : 0;
+    balls.forEach((knot, k) => {
+      ball.center.copy(knot.center);
+      ball.radius = knot.radius + heaved;
+      if (frustum.intersectsSphere(ball)) seen.push({ who: k, distance: knot.center.distanceTo(eye) });
+    });
+    ball.radius = 1.6;
     seen.sort((a, b) => a.distance - b.distance);
     for (const { who: k, distance } of seen) {
       const { from, to } = knots[k];
@@ -585,6 +596,8 @@ void main() {
       uniforms.uGroove.value = on * (calm ? 0.35 : 1);
       uniforms.uHype.value = calm ? Math.min(0.4, hype) : hype;
       uniforms.uWave.value = calm ? 0 : (wave ?? Math.sin(Math.PI * eight) ** 2 * ramp(hype, 0.3, 0.7));
+      // Left out, sound takes a moment to reach the back rows.
+      uniforms.uSurge.value.set(gathering.surge?.delay ?? 0.007, gathering.surge?.lead ?? 0);
       uniforms.uSway.value = calm ? 0.5 : 1;
       uniforms.uLights.value = lights;
       uniforms.uPresent.value = present;
