@@ -38,18 +38,17 @@ function tube(every: number, sides: number) {
  * and `vec3 finish(vec3 color, vec3 place, float facing, float mirrored)`.
  * `every` skips points along the wire, for one that is only seen from a distance.
  */
-export function buildSilver(around: string, uniforms: Record<string, THREE.IUniform>, { every = 1, sides = 10 } = {}) {
+export function buildSilver(around: string, uniforms: Record<string, THREE.IUniform>, { every = 1, sides = 16 } = {}) {
   const places = new Float32Array(POINTS * 3);
   const data = new Float32Array(POINTS * 2 * 4);
   const across = data.subarray(POINTS * 4);
   const texture = new THREE.DataTexture(data, POINTS, 2, THREE.RGBAFormat, THREE.FloatType);
   texture.minFilter = texture.magFilter = THREE.NearestFilter;
   const geometry = tube(every, sides);
-  const rough = tube(every * 3, 6);
   const all = { ...uniforms, tWire: { value: texture }, uGlint: { value: new THREE.Vector3(0, 0, 0.5) }, uHot: { value: new THREE.Vector3() }, uHeat: { value: new THREE.Color('#ffb43c') } };
   const cast = (mirrored: boolean) => {
     const mesh = new THREE.Mesh(
-      mirrored ? rough : geometry,
+      geometry,
       new THREE.ShaderMaterial({
         uniforms: { ...all, uMirror: { value: mirrored ? -1 : 1 } },
         side: mirrored ? THREE.BackSide : THREE.FrontSide,
@@ -137,7 +136,6 @@ void main() {
     dispose() {
       texture.dispose();
       geometry.dispose();
-      rough.dispose();
       depth.dispose();
       line.material.dispose();
     },

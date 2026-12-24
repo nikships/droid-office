@@ -6,7 +6,7 @@ import { buildSilver, wireChunk } from './silver';
 const LAMPS = 40;
 const GLOOM = 24;
 /** Points of the wire left out between two corners of its shadow. */
-const SKIP = 6;
+const SKIP = 3;
 const SHADE = 2048;
 
 /** What a polished wire sees: a white floor with its own shadow on it, a dark room above, one big window and one tall one. */
@@ -191,7 +191,7 @@ ${flattenChunk}
 void main() {
   int i = int(position.x + 0.5);
   vec2 at = fallen(wireAt(i));
-  vec2 d = fallen(wireAt(i + ${SKIP / 2})) - fallen(wireAt(i - ${SKIP / 2}));
+  vec2 d = fallen(wireAt(i + ${SKIP})) - fallen(wireAt(i - ${SKIP}));
   float reach = length(d);
   d = reach > 1e-4 ? d / reach : vec2(1.0, 0.0);
   gl_Position = onFloor(at + vec2(-d.y, d.x) * position.y * ${GAUGE.toFixed(4)});
