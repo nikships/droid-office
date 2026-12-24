@@ -142,7 +142,7 @@ export function outside(envMap: THREE.Texture) {
             vec2 q = abs(fract(cell) - 0.5);
             float lit = step(0.72, h(dot(floor(cell), vec2(1.0, 17.0)) + id * 3.0)) * step(q.x, 0.24) * step(q.y, 0.3);
             vec3 house = mix(vec3(0.12, 0.17, 0.42), vec3(0.03, 0.045, 0.14), f / 2.0) + lit * vec3(1.0, 0.82, 0.5) * (0.35 + 0.18 * f);
-            c = mix(c, house * shown * mix(0.02, 1.0, bright), step(y, top));
+            c = mix(c, house * shown * mix(0.085, 1.0, bright), step(y, top));
           }
           gl_FragColor = vec4(c, 1.0);
         }`,
@@ -190,5 +190,43 @@ export function roots(clock: THREE.IUniform<number>) {
   const mesh = new THREE.Mesh(mergeGeometries(tubes), jacket);
   for (const tube of tubes) tube.dispose();
   mesh.castShadow = mesh.receiveShadow = true;
-  return mesh;
+  const lines = ROOTS.map(({ thick, along }, i) => {
+    const curve = new THREE.CatmullRomCurve3(
+      along.map(([x, z]) => new THREE.Vector3(x, thick * PROUD, z)),
+      false,
+      'catmullrom',
+      0.2,
+    );
+    const long = curve.getLength();
+    const line = new THREE.TubeGeometry(curve, Math.round(long * 8), thick + 0.006, 40);
+    const run = new Float32Array(line.getAttribute('position').count * 2);
+    for (let v = 0; v < run.length / 2; v++) run.set([line.getAttribute('uv').getX(v) * long, i], v * 2);
+    return line.setAttribute('run', new THREE.BufferAttribute(run, 2));
+  });
+  const running = new THREE.Mesh(
+    mergeGeometries(lines),
+    new THREE.ShaderMaterial({
+      uniforms: { clock },
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      vertexShader: 'attribute vec2 run; varying vec2 vRun; varying float vUp; void main() { vRun = run; vUp = normal.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      // Everything the machine is told arrives along these, so the lights lead to it.
+      fragmentShader: /* glsl */ `
+        uniform float clock;
+        varying vec2 vRun;
+        varying float vUp;
+        void main() {
+          float line = exp(-pow((vUp - 0.86) * 34.0, 2.0)) + 0.16 * exp(-pow((vUp - 0.86) * 7.0, 2.0));
+          float at = fract((vRun.x + clock * (2.6 + 0.7 * vRun.y)) / 3.1 + vRun.y * 0.37);
+          float pulse = 0.05 + smoothstep(0.0, 0.03, at) * exp(-at * 7.0);
+          vec3 tint = mix(vec3(0.25, 0.62, 1.0), vec3(0.3, 1.0, 0.75), step(2.5, vRun.y));
+          gl_FragColor = vec4(tint * line * pulse * 1.5, 1.0);
+        }`,
+    }),
+  );
+  for (const line of lines) line.dispose();
+  const group = new THREE.Group();
+  group.add(mesh, running);
+  return group;
 }

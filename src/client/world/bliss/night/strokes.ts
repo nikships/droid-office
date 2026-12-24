@@ -5,7 +5,7 @@ import { dancer, T } from './way';
 
 /** Points along each stroke. One is laid every sixtieth of a second, from just before the floor goes black. */
 const ALONG = 480;
-const EVERY = 1 / 60;
+export const EVERY = 1 / 60;
 export const BEGINS = T.mirror - 0.3;
 const THROWS = 12;
 /** What lays a stroke, in rows of the table: the owner's hands, what they look at, each dancer's hands, and what is thrown. */
@@ -96,12 +96,15 @@ export class Strokes {
   };
   private readonly laid = this.uniforms.tLaid.value.image.data as unknown as Float32Array;
   private readonly hands = new Float32Array(ALONG * 4 * 3);
+  /** The hands of one dancer who stays on the spot, for `Pairs`. */
+  readonly steps: THREE.DataTexture;
   private readonly middles = new Float32Array(ALONG * 3);
   private readonly facings = new Float32Array(ALONG);
   /** Points that are worked out and will not change, for this owner, while the song only goes forward. */
   private done = 0;
   private last = -Infinity;
   private whose: Owner | null = null;
+  private readonly landed: number[] = [];
   private readonly print = footprint();
   private readonly earlier = footprint();
   private readonly at = new THREE.Vector3();
@@ -116,6 +119,10 @@ export class Strokes {
         left.toArray(this.hands, (i * 4 + d * 2) * 3);
         right.toArray(this.hands, (i * 4 + d * 2 + 1) * 3);
       }
+
+    const steps = new Float32Array(ALONG * 2 * 4);
+    for (let i = 0; i < ALONG; i++) for (const hand of [0, 1]) steps.set(this.hands.subarray((i * 4 + hand) * 3, (i * 4 + hand + 1) * 3), (hand * ALONG + i) * 4);
+    this.steps = table(steps, ALONG, 2);
 
     const geometry = new THREE.InstancedBufferGeometry();
     const strip = new Float32Array(ALONG * 2 * 3);
@@ -161,6 +168,11 @@ void main() {
     if (owner !== this.whose || time < this.last || time - this.last > 0.25) this.done = 0;
     this.whose = owner;
     this.last = time;
+    if (time < BEGINS) {
+      this.centre.copy(owner.at).setY(0);
+      this.facing = this.began = owner.yaw;
+      return;
+    }
     this.began = owner.trail.seen(BEGINS, this.print)?.yaw ?? owner.yaw;
     const drawn = THREE.MathUtils.clamp(Math.floor((time - BEGINS) / EVERY) + 1, 0, ALONG);
     for (let i = this.done; i < drawn; i++) this.lay(i, BEGINS + i * EVERY, owner);
@@ -180,6 +192,7 @@ void main() {
   show(cue: Cue, owner: Owner) {
     const { time } = cue;
     this.follow(time, owner);
+    if (time < BEGINS) return;
     this.fling(time, owner);
     this.uniforms.tLaid.value.needsUpdate = true;
     this.uniforms.uTime.value = time;
@@ -240,6 +253,10 @@ void main() {
     const { at, spot } = this;
     for (let n = 0; n < THROWS; n++) {
       const deed = thrown[n];
+      // A line that has landed does not change, and neither does one that was never thrown.
+      const key = deed ? (time > deed.time + FLIGHT ? deed.id : NaN) : -1;
+      if (this.landed[n] === key) continue;
+      this.landed[n] = key;
       for (let i = 0; i < ALONG; i++) {
         if (!deed) {
           this.put(THROWN + n, i, at.set(0, -50, 0), time);

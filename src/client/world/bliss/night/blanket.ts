@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
-const ALONG = 84;
-const ACROSS = 52;
+const ALONG = 64;
+const ACROSS = 42;
 /** Of the cloth itself, from its foot to its hem and to either side of the middle. */
 const LONG = 1.24;
 const HALF = 0.68;
@@ -34,6 +34,7 @@ export class Blanket {
         index.push(p, p + 1, p + ACROSS + 1, p + 1, p + ACROSS + 2, p + ACROSS + 1);
       }
     geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array((ALONG + 1) * (ACROSS + 1) * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    geometry.setAttribute('normal', new THREE.BufferAttribute(new Float32Array((ALONG + 1) * (ACROSS + 1) * 3), 3).setUsage(THREE.DynamicDrawUsage));
     geometry.setIndex(index);
     this.mesh = new THREE.Mesh(geometry, new THREE.MeshPhysicalMaterial({ color: '#2f5fb8', roughness: 0.66, sheen: 1, sheenColor: new THREE.Color('#9fc4ff'), sheenRoughness: 0.5, side: THREE.DoubleSide }));
     this.mesh.castShadow = this.mesh.receiveShadow = true;
@@ -87,6 +88,35 @@ export class Blanket {
       }
     }
     position.needsUpdate = true;
-    this.mesh.geometry.computeVertexNormals();
+    this.smooth();
+  }
+
+  /** The normals of a grid, from each point's four neighbours. */
+  private smooth() {
+    const { position, normal } = this.mesh.geometry.attributes as Record<string, THREE.BufferAttribute>;
+    const [at, out] = [position.array, normal.array];
+    const row = ACROSS + 1;
+    for (let i = 0; i <= ALONG; i++)
+      for (let j = 0; j <= ACROSS; j++) {
+        const p = (i * row + j) * 3;
+        const a = (Math.min(i + 1, ALONG) * row + j) * 3;
+        const b = (Math.max(i - 1, 0) * row + j) * 3;
+        const c = (i * row + Math.min(j + 1, ACROSS)) * 3;
+        const d = (i * row + Math.max(j - 1, 0)) * 3;
+        const ux = at[a] - at[b];
+        const uy = at[a + 1] - at[b + 1];
+        const uz = at[a + 2] - at[b + 2];
+        const vx = at[c] - at[d];
+        const vy = at[c + 1] - at[d + 1];
+        const vz = at[c + 2] - at[d + 2];
+        const x = vy * uz - vz * uy;
+        const y = vz * ux - vx * uz;
+        const z = vx * uy - vy * ux;
+        const size = Math.sqrt(x * x + y * y + z * z) || 1;
+        out[p] = x / size;
+        out[p + 1] = y / size;
+        out[p + 2] = z / size;
+      }
+    normal.needsUpdate = true;
   }
 }

@@ -8,7 +8,8 @@ import { look, release, type MakeAct } from '../act';
 import { doorway } from '../night/doorway';
 import { Blanket, type Held } from '../night/blanket';
 import { furniture, KERB, outside, roots } from '../night/office';
-import { Strokes } from '../night/strokes';
+import { DANCING as CROWD, Pairs } from '../night/pairs';
+import { BEGINS, Strokes } from '../night/strokes';
 import { approach, BED, beside, blanket, CAUGHT, caught, comesOn, dancer, darkness, DESKS, door, DOOR, hemAt, KEEPER, LETS_GO, lifted, OFFICE, opened, PULL, rootsAt, SET_DOWN, SLAB, swept, switches, T, takes } from '../night/way';
 import { Bedding, hardHat } from '../office/bedding';
 import { Homeward } from '../office/homeward';
@@ -63,8 +64,7 @@ export const night: MakeAct = async (kit) => {
   const home = new Homeward(15, colors, OFFICE.glass + 1.1, [OFFICE.far + 2, 14]);
   home.group.position.y = KERB;
   world.room.add(home.group);
-  const copies = await buildCopies(DESKS.length, ['type', 'sit']);
-  desks.group.add(copies.mesh);
+  const copies = await buildCopies(Math.max(DESKS.length, CROWD), ['type', 'groove']);
 
   const pair = [
     { who: performer, side: 1 },
@@ -82,6 +82,7 @@ export const night: MakeAct = async (kit) => {
     left.copy(who.hands.left);
     right.copy(who.hands.right);
   });
+  const pairs = new Pairs(strokes.steps);
   const way = doorway(DOOR);
 
   // These light everything from the first frame to the last, so no shader changes in the middle of the song.
@@ -101,7 +102,7 @@ export const night: MakeAct = async (kit) => {
   wash.position.set(-3.5, 0.6, 9);
   const sky = new THREE.HemisphereLight('#5f82d8', '#141a30', 0.6);
   const lamps = [new THREE.PointLight('#ff8a3a', 0, 12, 1.6), new THREE.PointLight('#8fc4ff', 0, 12, 1.6)];
-  scene.add(tower.group, cables, bedside, hat, floor.mesh, desks.group, world.group, strokes.mesh, way.mesh, lamp, lamp.target, wash, wash.target, moon, screens, screens.target, sky, ...lamps);
+  scene.add(tower.group, cables, bedside, hat, floor.mesh, desks.group, world.group, copies.mesh, strokes.mesh, pairs.mesh, way.mesh, lamp, lamp.target, wash, wash.target, moon, screens, screens.target, sky, ...lamps);
 
   const grade = look({ bloom: 0.55, bloomThreshold: 1, exposure: 1.15, vignette: 0.34, saturation: 1.12, grain: 0.02 });
   const m = new THREE.Matrix4();
@@ -292,6 +293,7 @@ export const night: MakeAct = async (kit) => {
       desks.light(levels);
       floor.light(levels, cells);
       desks.group.visible &&= t > T.lift;
+      const pixel = (2 * Math.tan(THREE.MathUtils.degToRad(33))) / Math.max(1, host.remaster.sizes().render.height);
       let n = 0;
       for (const [i, desk] of DESKS.entries()) {
         if (i === FAVOURITE) continue;
@@ -300,7 +302,7 @@ export const night: MakeAct = async (kit) => {
         const level = Math.hypot(spot.x, spot.z);
         const minds = ramp(level, 7.5, 4) * ramp(spot.z / level, -0.35, 0.25);
         copies.set(n++, {
-          matrix: m.makeTranslation(desk.at),
+          matrix: m.makeTranslation(desk.at.x, -sunk, desk.at.z),
           move: 'type',
           beat: Math.min(cue.beat, beatAt(dark[i])) + ((i * 7) % 16) * 0.5,
           night: 0.25 + 0.75 * (1 - levels[i]),
@@ -309,7 +311,13 @@ export const night: MakeAct = async (kit) => {
           pitch: minds * THREE.MathUtils.clamp(Math.atan2(spot.y - 1.05, level) + 0.18, -0.2, 0.6),
         });
       }
-      copies.commit(n, t, 0.12 + 0.43 * office);
+      if (desks.group.visible) copies.commit(n, t, 0.12 + 0.43 * office);
+      else if (t > SINKS[1]) {
+        const stood = owner.trail.seen(BEGINS, print);
+        pairs.show(cue, stood?.at ?? owner.at, stood?.yaw ?? owner.yaw, copies, pixel);
+      }
+      copies.mesh.visible = desks.group.visible || t > SINKS[1];
+      pairs.mesh.visible = t > SINKS[1] && t < T.yours + 0.6;
 
       if (t < DANCING) {
         performer.group.position.copy(KEEPER);
@@ -322,7 +330,8 @@ export const night: MakeAct = async (kit) => {
         corner(tuck, owner, near.at).sub(bedside.position).y -= BED.y;
         const breath = Math.sin(t * 1.05);
         bed.show(1 - dim * 0.94, breath);
-        quilt.show(tuck, near, far, breath);
+        // Nobody sees the cloth breathe from between the desks.
+        if (t < T.shift || tuck < 1) quilt.show(tuck, near, far, breath);
         bed.brow.decompose(worn.at, worn.q, worn.size);
         worn.at.add(BED);
         const taking = ramp(t, hatted - 0.35, hatted) * (1 - ramp(t, hatted + 0.55, hatted + 0.8));
@@ -370,7 +379,7 @@ export const night: MakeAct = async (kit) => {
       u.uRush.value = rush;
       u.uBeat.value = cue.kick;
       u.uGain.value = mix(0.6, 0.42, wound) + (soft ? 0 : 0.14 * cue.kick);
-      u.uPixel.value = (2 * Math.tan(THREE.MathUtils.degToRad(33))) / Math.max(1, host.remaster.sizes().render.height);
+      u.uPixel.value = pixel;
       const yaw = approach(owner, t, at);
       u.uDoor.value.copy(at).setY(DOOR.high * 0.45);
       way.mesh.position.copy(at);
@@ -408,6 +417,7 @@ export const night: MakeAct = async (kit) => {
       copies.dispose();
       strokes.mesh.removeFromParent();
       strokes.dispose();
+      pairs.dispose();
       floor.mesh.removeFromParent();
       floor.dispose();
       way.dispose();
