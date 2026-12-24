@@ -7,7 +7,9 @@ import { buildLast } from '../city/last';
 import { buildMarket, DENTS } from '../city/market';
 import { moonlit } from '../city/moonlit';
 import { buildPark, PAVED } from '../city/park';
-import { KERB, lawnAt } from '../city/plan';
+import { buildShutters, darkAt, faceSeen } from '../city/hours';
+import { KERB, lawnAt, towers } from '../city/plan';
+import { buildSparks } from '../city/sparks';
 import { buildSkyline } from '../city/towers';
 import { aboard, AVENUE, GIVES, groundAt, hopped, inPark, KNEES, type Lay, layFor, local, OVER, PALM, palmAt, palmFloor, picked, pullFor, riding, SET, solids, STREET, T, thrownTo, wading } from '../city/way';
 import { ramp, type Cue } from '../score';
@@ -35,6 +37,8 @@ const landing = ({ deeds }: Owner) => deeds.log.find(({ kind }) => kind === 'lan
 export const city: MakeAct = ({ host, performer, crowd, soft }) => {
   const scene = new THREE.Scene();
   const dusk = buildDusk(host.renderer);
+  const shutters = buildShutters();
+  const all = towers();
   const uniforms: Record<string, THREE.IUniform> = {
     ...dusk.sky,
     uBeat: { value: 0 },
@@ -53,6 +57,8 @@ export const city: MakeAct = ({ host, performer, crowd, soft }) => {
     uMiddle: { value: new THREE.Vector3() },
     /** Height of the frame in pixels. */
     uTall: { value: 1000 },
+    uFrom: { value: new THREE.Vector2() },
+    tShut: { value: shutters.texture },
   };
   const heavens = buildHeavens(host.renderer, uniforms);
   const skyline = buildSkyline(uniforms);
@@ -63,14 +69,16 @@ export const city: MakeAct = ({ host, performer, crowd, soft }) => {
   canal.uniforms.uHigh.value = uniforms.uHigh.value;
   // The street is level with the paving round the park here, so that nobody trips at the gate.
   canal.group.position.y = -0.5;
+  canal.unmirrored([park.group, market.group, crowd.group]);
   const last = buildLast(uniforms);
+  const sparks = buildSparks(uniforms);
   const shell = moonlit(performer.group);
   const street = solids();
   const sky = new THREE.HemisphereLight('#a7a4f2', '#ffa06a', 2.7);
   const galaxy = new THREE.DirectionalLight('#a9c6ff', 0);
   galaxy.position.copy(heavens.heart).multiplyScalar(100);
   const candle = new THREE.PointLight('#ffc070', 0, 260, 1.1);
-  scene.add(skyline.mesh, heavens.group, park.group, market.group, canal.group, last.window, last.spark, shell.group, sky, galaxy, candle);
+  scene.add(skyline.mesh, heavens.group, park.group, market.group, canal.group, last.window, last.spark, shell.group, sparks, sky, galaxy, candle);
   const grade = look({ exposure: 1, bloom: 0.75, bloomThreshold: 0.95, vignette: 0.22, saturation: 1.1 });
 
   const [spot, there, palm, before, step] = Array.from({ length: 5 }, () => new THREE.Vector3());
@@ -83,6 +91,8 @@ export const city: MakeAct = ({ host, performer, crowd, soft }) => {
   /** Thrown over the gate by the headliner's step, not carried. */
   const thrown = ({ deeds }: Owner) => deeds.last('thrown');
   const lay = (owner: Owner): Lay => layFor(owner);
+  /** The faces they have closed with a click. */
+  const shutBy = ({ deeds }: Owner) => deeds.log.filter(({ kind }) => kind === 'shut');
   const venue: Venue = {
     ground: groundAt,
     solids: street.all,
@@ -154,6 +164,9 @@ export const city: MakeAct = ({ host, performer, crowd, soft }) => {
     play({ time }, owner, dt) {
       const { deeds, body, at } = owner;
       const now = (moment: number) => time >= moment && time - dt < moment;
+      // The windows, a ring of towers at a time.
+      const half = Math.floor(local(time) * 2);
+      if (half !== Math.floor(local(time - dt) * 2) && half >= 6 && half < 26) host.sound('click', half % 2 ? 0.2 : 0.42);
       if (now(T.hand)) {
         host.sound('thud', 1);
         body.shake(0.4);
@@ -182,16 +195,28 @@ export const city: MakeAct = ({ host, performer, crowd, soft }) => {
       body.hold(aboard(before, palm, at, step, hopped(time - (deeds.last('hop')?.time ?? -9)), spot));
     },
     press({ time }, owner) {
-      if (time < T.close - 0.3 || owner.deeds.last('closed')) return false;
+      const { deeds } = owner;
+      if (time > T.windows && time < T.sets) {
+        const face = faceSeen(all, owner.eye, owner.ahead);
+        if (!face || local(time) > darkAt(face.tower, landing(owner)?.at ?? owner.at)) return false;
+        const what = `${face.tower.id} ${face.side} ${face.storey}`;
+        if (shutBy(owner).some((deed) => deed.what!.startsWith(what.slice(0, what.lastIndexOf(' ') + 1)))) return false;
+        deeds.note('shut', time, face.at, owner.ahead, 1, what);
+        host.sound('click', 1);
+        host.sound('whoosh', 0.6);
+        return true;
+      }
+      if (time < T.close - 0.3 || deeds.last('closed')) return false;
       if (time > T.last) return false;
       spot.subVectors(WINDOW, owner.eye).normalize();
       if (spot.dot(owner.ahead) < 0.86) return false;
-      owner.deeds.note('closed', time, WINDOW, owner.ahead);
+      deeds.note('closed', time, WINDOW, owner.ahead);
       host.sound('click', 1);
       host.sound('chime', 1);
       return true;
     },
     prompt({ time }, { deeds }) {
+      if (time > T.windows + 0.9 && time < T.hand && !deeds.last('shut')) return 'Click a tower to close all its windows';
       if (time > T.close - 0.2 && time < T.last - 0.1 && !deeds.last('closed')) return 'Click to close the last window';
       return null;
     },
@@ -204,10 +229,15 @@ export const city: MakeAct = ({ host, performer, crowd, soft }) => {
       const b = local(time);
       const { deeds } = owner;
       scene.add(crowd.group, performer.group);
-      const gone = Math.max(0, b - 3);
-      const town = Math.max(0, 1 - gone / 6);
+      const town = 1 - ramp(b, 3, 13.5);
       const dark = 1 - town;
-      const evening = 1 - ramp(b, 3, 9);
+      const evening = 1 - ramp(b, 4, 12.5);
+      const closed = shutBy(owner);
+      shutters.update(closed, local);
+      const from = landing(owner)?.at ?? owner.at;
+      uniforms.uFrom.value.set(from.x, from.z);
+      // Every face they close buys them some more stars.
+      const bought = 0.3 * (1 - closed.reduce((left, { time: at }) => left * (1 - 0.3 * ramp(time, at + 0.3, at + 1.6)), 1));
       const shut = Math.min(deeds.last('closed')?.time ?? T.last, T.last);
       const out = ramp(time, shut, shut + 0.12);
       const way = ramp(time, shut + 0.25, shut + 1.3);
@@ -216,7 +246,7 @@ export const city: MakeAct = ({ host, performer, crowd, soft }) => {
       uniforms.uKick.value = cue.kick;
       uniforms.uTown.value = town * town;
       uniforms.uDusk.value = evening;
-      uniforms.uStars.value = 0.45 * dark ** 1.6 + 0.8 * way;
+      uniforms.uStars.value = Math.min(1.25, 0.45 * dark ** 1.6 + bought + 0.8 * way);
       uniforms.uAir.value.copy(AIR.air).lerp(NIGHT.air, 1 - evening);
       uniforms.uHigh.value.copy(AIR.high).lerp(NIGHT.high, 1 - evening);
       uniforms.uLamps.value[0] = ramp(b, 8, 11) * (1 - 0.75 * way);
@@ -226,7 +256,12 @@ export const city: MakeAct = ({ host, performer, crowd, soft }) => {
       uniforms.uShoes.value = ramp(b, 12, 17);
       uniforms.uTall.value = host.remaster.sizes().render.height;
       uniforms.uMiddle.value.set(owner.at.x, 0, owner.at.z).addScaledVector(spot.copy(owner.ahead).setY(0), 7);
+      sparks.visible = b > 2.9 && b < 23;
       canal.uniforms.uTime.value = time;
+      // Worth drawing the place twice for only while they are over the water.
+      canal.uniforms.uMirror.value = 1 - ramp(b, 1.4, 2.7);
+      canal.uniforms.uDusk.value = evening;
+      canal.uniforms.uLit.value = town * town;
 
       const near = Math.hypot(owner.at.x, owner.at.z) < KERB + 14 && owner.at.y < 25;
       park.blades.visible = park.shoes.visible = park.flies.visible = near;
@@ -318,6 +353,7 @@ export const city: MakeAct = ({ host, performer, crowd, soft }) => {
       performer.group.visible = true;
       heavens.dispose();
       dusk.dispose();
+      shutters.texture.dispose();
       canal.dispose();
       release(scene);
     },

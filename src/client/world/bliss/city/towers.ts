@@ -1,21 +1,18 @@
 import * as THREE from 'three';
-import { BAY, FIRST_OUT, HERO, KERB, STOREY, towers, type Tower } from './plan';
+import { buildShutters, HOURS_GLSL } from './hours';
+import { BAY, STOREY, towers, type Tower } from './plan';
 
 /** What a face of a tower is, for the shader. */
 const FACE = { windows: 0, solid: 1, lobby: 2 } as const;
 
-export type Skyline = {
-  mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
-  /** Middle of the first window to go, and the direction it faces. */
-  first: THREE.Vector3;
-};
+export type Skyline = { mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> };
 
 class Builder {
   position: number[] = [];
   normal: number[] = [];
   cell: number[] = [];
   about: number[] = [];
-  hours: number[] = [];
+  hub: number[] = [];
   index: number[] = [];
   quad(corners: readonly number[][], normal: readonly number[], cells: readonly number[][], face: number, tower: Tower) {
     const at = this.position.length / 3;
@@ -24,7 +21,7 @@ class Builder {
       this.normal.push(...normal);
       this.cell.push(...cells[i]);
       this.about.push(tower.id, face, tower.style, tower.storeys);
-      this.hours.push(tower.from, tower.to);
+      this.hub.push(tower.tiers[0].x, tower.tiers[0].z, tower.late);
     });
     this.index.push(at, at + 1, at + 2, at, at + 2, at + 3);
   }
@@ -119,15 +116,16 @@ function raise(all: readonly Tower[]): THREE.BufferGeometry {
   );
   geometry.setAttribute('aCell', new THREE.Float32BufferAttribute(b.cell, 2));
   geometry.setAttribute('aAbout', new THREE.Float32BufferAttribute(b.about, 4));
-  geometry.setAttribute('aHours', new THREE.Float32BufferAttribute(b.hours, 2));
+  geometry.setAttribute('aHub', new THREE.Float32BufferAttribute(b.hub, 3));
   geometry.setIndex(b.index);
   geometry.computeBoundingSphere();
   return geometry;
 }
 
+export const HASH_GLSL = /* glsl */ `float hash1(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }`;
 /** A lit room behind the glass, by parallax alone: walls, a lamp, a picture, a desk, and somebody at it. Metres, looking in along +z. */
 export const ROOM_GLSL = /* glsl */ `
-float hash1(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
+${HASH_GLSL}
 float slab2(vec2 p, vec2 half1, float r) { vec2 d = abs(p) - half1 + r; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - r; }
 float cover(float d, float px) { return clamp(0.5 - d / px, 0.0, 1.0); }
 vec3 candy(float h) {
@@ -215,15 +213,19 @@ vec3 room(vec3 at, vec3 ray, vec2 size, vec4 dice, vec4 more, float beat, float 
   return c;
 }`;
 
+/** Metres to the furthest window with a room behind it. Beyond that nobody can tell it from a lit pane. */
+const ROOMS = 170;
+
 const vertexShader = /* glsl */ `
-attribute vec2 aCell, aHours;
+attribute vec2 aCell;
+attribute vec3 aHub;
 attribute vec4 aAbout;
 varying vec2 vCell;
 varying vec3 vAt, vN;
 flat varying vec4 vAbout;
-flat varying vec2 vHours;
+flat varying vec3 vHub;
 void main() {
-  vCell = aCell; vAbout = aAbout; vHours = aHours;
+  vCell = aCell; vAbout = aAbout; vHub = aHub;
   vAt = position; vN = normal;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }`;
@@ -231,10 +233,11 @@ const fragmentShader = /* glsl */ `
 varying vec2 vCell;
 varying vec3 vAt, vN;
 flat varying vec4 vAbout;
-flat varying vec2 vHours;
-uniform float uBeat, uDusk, uTown, uStars, uHole, uWake;
-uniform vec3 uAir, uHigh, uFirst;
+flat varying vec3 vHub;
+uniform float uBeat, uDusk, uTown, uStars, uWake;
+uniform vec3 uAir, uHigh;
 ${ROOM_GLSL}
+${HOURS_GLSL}
 // 1 while it is lit, a quick fall on its beat, and a last ember in the filament.
 float lit(float off) { float since = uBeat - off; return since < 0.0 ? 1.0 : 0.16 * exp(-since * 3.0) + 0.84 * exp(-since * 26.0); }
 // Seconds since a window came on, when the evening is only starting: from the far end of the avenue in towards the park.
@@ -246,15 +249,15 @@ void main() {
   ray /= far;
   int face = int(vAbout.y + 0.5);
   float tower = vAbout.x;
-  float own = hash1(vec3(tower, 7.0, 3.0));
+  float own = ownOf(tower);
+  vec2 shut = shutOf(tower, n.z > 0.5 ? 0.0 : n.x > 0.5 ? 1.0 : n.z < -0.5 ? 2.0 : 3.0);
   vec3 stone = mix(vec3(0.3, 0.33, 0.42), vec3(0.42, 0.4, 0.42), own);
   if (vAbout.z > 1.5) stone = vec3(0.16, 0.22, 0.32);
   float open1 = clamp(vAt.y / 150.0, 0.0, 1.0);
   vec3 sky = mix(uAir, uHigh, 0.5 + 0.5 * n.y);
   // Dusk still has a bright side; after it there is only the sky.
   float west = max(0.0, dot(n, normalize(vec3(-0.8, 0.25, -0.5))));
-  float fromTop = clamp((vAbout.w - vAt.y / ${STOREY.toFixed(1)}) / vAbout.w, 0.0, 1.0);
-  float ownOff = mix(vHours.x, vHours.y, floor(fromTop * 8.0) / 8.0);
+  float ownOff = outAt(vHub, tower, vAbout.w, vAt.y / ${STOREY.toFixed(1)});
   vec3 c = stone * (sky * (0.35 + 0.5 * open1) + vec3(1.0, 0.72, 0.42) * uDusk * west * 0.55);
   // Light thrown out by the windows beside it.
   c += stone * vec3(1.0, 0.72, 0.38) * 0.3 * uTown * lit(ownOff) * smoothstep(0.0, 0.4, woken(0.0)) * (1.0 - abs(n.y)) * (face == 1 ? 1.0 : 0.6);
@@ -273,39 +276,31 @@ void main() {
     float small = smoothstep(0.35, 1.1, max(wide.x, wide.y));
     glass = mix(glass, (frame.z - frame.x) * (frame.w - frame.y), small);
     float storey = cell.y;
-    float steps = max(1.0, (vHours.y - vHours.x) * 2.0);
-    float order = clamp((vAbout.w - storey) / vAbout.w, 0.0, 0.999);
-    if (own > 0.7) order = 0.999 - order;
-    float off = mix(vHours.x, vHours.y, floor(order * steps) / steps) + 0.16 * dice.y * dice.y + 0.012 * mod(cell.x, 40.0);
-    if (lobby) off = 11.0 + floor(own * 7.0) * 0.5;
-    bool first = distance(vAt, uFirst) < 3.4 && abs(uFirst.y - (storey + 0.5) * ${STOREY.toFixed(1)}) < 1.0 && abs(vAt.x - uFirst.x) < ${(BAY / 2).toFixed(2)};
-    // The room behind this one is modelled.
-    #ifdef HOLE
-    if (first && uHole > 0.5 && glass > 0.5) discard;
-    #endif
-    if (first) off = ${FIRST_OUT.toFixed(1)};
-    // Next door has gone home, so there is one light to look at.
-    bool next = n.z > 0.5 && storey == floor(uFirst.y / ${STOREY.toFixed(1)}) && abs(vAt.x + (0.5 - in1.x) * ${BAY.toFixed(1)} - uFirst.x) < ${(BAY * 1.5).toFixed(1)} && abs(vAt.z - uFirst.z) < 1.0;
-    float home = first || lobby ? 1.0 : next ? 0.0 : step(0.11, dice.x);
+    // Everybody has to get out past the lobbies, so those are last.
+    float out1 = lobby ? 12.5 + floor(own * 4.0) * 0.5 : outAt(vHub, tower, vAbout.w, storey);
+    float off = out1 + (lobby ? 0.0 : 0.16 * dice.y * dice.y + 0.012 * mod(cell.x, 40.0));
+    float home = lobby ? 1.0 : step(0.11, dice.x);
+    // A bright line runs up and down a face somebody shuts, and it is dark behind it.
+    float ago = lobby ? -1.0 : shutAt(shut, storey, uBeat);
+    float swept = shut.x < 0.0 || lobby ? 1.0 : (ago > 0.0 ? exp(-ago * 14.0) : 1.0) * (1.0 + 1.6 * exp(-abs(ago) * 9.0) * step(shut.x, uBeat));
     float woke = woken(dice.z);
     // A lamp jumps up brighter than it stays.
-    float on = lit(off) * home * step(0.0, woke) * (1.0 + 1.1 * exp(-max(0.0, woke) * 7.0));
-    float mean = lit(mix(vHours.x, vHours.y, floor(order * steps) / steps)) * 0.89 * smoothstep(0.0, 0.42, woken(0.0));
+    float on = lit(off) * swept * home * step(0.0, woke) * (1.0 + 1.1 * exp(-max(0.0, woke) * 7.0));
+    float mean = lit(out1) * swept * 0.89 * smoothstep(0.0, 0.42, woken(0.0));
     vec4 more = vec4(hash1(vec3(cell + 3.0, tower)), hash1(vec3(cell + 5.0, tower)), hash1(vec3(cell + 7.0, tower)), hash1(vec3(cell + 11.0, tower)));
-    if (first) { dice = vec4(0.5, 0.55, 0.1, 0.1); more = vec4(0.42, 0.1, 0.86, 0.9); }
     vec3 lamp = lampOf(dice.w);
     vec3 inside = wallOf(dice.z) * lamp * (0.42 + 0.55 * in1.y) * 1.15;
     if (lobby) inside = vec3(1.5, 1.05, 0.55) * (0.5 + 0.7 * in1.y);
-    else if (px < 0.32 && on > 0.002) {
+    else if (px < 0.32 && far < ${ROOMS.toFixed(1)} && on > 0.002) {
       vec3 side = normalize(cross(vec3(0.0, 1.0, 0.0), n));
       vec3 look1 = vec3(dot(ray, side), ray.y, -dot(ray, n));
       vec3 seen = room(vec3(in1.x * ${BAY.toFixed(1)}, in1.y * ${STOREY.toFixed(1)}, 0.0), look1, vec2(${BAY.toFixed(1)}, ${STOREY.toFixed(1)}), dice, more, uBeat, px * 1.3);
       // Some have a blind half way down.
-      if (more.x > 0.74 && !first) {
+      if (more.x > 0.74) {
         float blind = step(1.0 - 0.45 * more.y, in1.y);
         seen = mix(seen, lamp * vec3(0.9, 0.84, 0.7) * (0.55 + 0.25 * step(0.35, fract(in1.y * 22.0))), blind);
       }
-      inside = mix(seen, inside, smoothstep(0.16, 0.32, px));
+      inside = mix(seen, inside, max(smoothstep(0.16, 0.32, px), smoothstep(${(ROOMS * 0.7).toFixed(1)}, ${ROOMS.toFixed(1)}, far)));
     }
     inside = mix(inside * on, vec3(1.0, 0.66, 0.31) * 0.85 * mean, lobby ? 0.0 : small);
     vec3 back = reflect(ray, n);
@@ -313,7 +308,7 @@ void main() {
     vec3 mirrored = mix(uAir, uHigh, smoothstep(-0.05, 0.7, back.y)) * 0.75;
     vec3 pane = inside * 1.45 + (mirrored + vec3(0.012, 0.016, 0.03)) * mix(0.16, 1.0, fresnel) * mix(1.0, 0.45, on);
     // A mullion across the bigger windows, and the reveal's shadow.
-    float bar = lobby ? 0.0 : cover(abs(in1.x - 0.5) * ${BAY.toFixed(1)} - 0.045, px) * (1.0 - small) * step(vAbout.z, 1.5) * (first ? 0.0 : 1.0);
+    float bar = lobby ? 0.0 : cover(abs(in1.x - 0.5) * ${BAY.toFixed(1)} - 0.045, px) * (1.0 - small) * step(vAbout.z, 1.5);
     float reveal = 1.0 - 0.45 * smoothstep(0.09, 0.0, frame.w - in1.y) * (1.0 - small);
     c = mix(c, mix(pane * reveal, c * 0.6, bar), glass);
   }
@@ -324,17 +319,13 @@ void main() {
 
 /**
  * `uWake`, when given, is how many seconds ago the city started to put its lights on. Left out, they are all on.
- * `uHole` cuts the first window out for a place that has modelled the room behind it.
+ * They go out again in rings round `uFrom` once `uBeat` gets that far, and at once on any face in `tShut`.
  */
 export function buildSkyline(uniforms: Record<string, THREE.IUniform>): Skyline {
   const all = towers();
-  const hero = all.find((tower) => tower.hero)!;
-  const { x, z, w, d } = hero.tiers[0];
-  const first = new THREE.Vector3(x - w / 2 + (HERO.bay + 0.5) * BAY, (HERO.storey + 0.5) * STOREY, z + d / 2);
-  const material = new THREE.ShaderMaterial({ defines: 'uHole' in uniforms ? { HOLE: 1 } : {}, uniforms: { uWake: { value: 1e3 }, ...uniforms, uFirst: { value: first } }, vertexShader, fragmentShader });
+  const material = new THREE.ShaderMaterial({ uniforms: { uWake: { value: 1e3 }, uFrom: { value: new THREE.Vector2() }, tShut: { value: buildShutters().texture }, ...uniforms }, vertexShader, fragmentShader });
   // Nearest first, so the ones behind are hidden before they are shaded.
   const mesh = new THREE.Mesh(raise([...all].sort((a, b) => b.tiers[0].z - a.tiers[0].z)), material);
   mesh.frustumCulled = false;
-  return { mesh, first };
+  return { mesh };
 }
-export const PLAZA = KERB + 6;
