@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
 import { heightAt } from '../src/client/world/bliss/hill/shape.js';
-import { BLOCKS, BROW, Course, DOUBLINGS, FOOT, lightAt, LIGHTS, loaded, STOP, WHOLE } from '../src/client/world/bliss/render/course.js';
+import { BLOCKS, BROW, Course, DOUBLINGS, FOOT, lightAt, LIGHTS, loaded, START, STOP, WHOLE } from '../src/client/world/bliss/render/course.js';
 import { Body, STILL, type Input } from '../src/client/world/concert/body.js';
 import { newOwner, watch } from '../src/client/world/concert/owner.js';
 
@@ -21,7 +21,7 @@ function run(way: Way, seen: (course: Course, body: Body, time: number) => void 
   const body = new Body(false);
   const owner = newOwner(body);
   owner.here = true;
-  const start = DOUBLINGS[0] - 0.4;
+  const start = START - 0.4;
   body.place(FOOT.clone().setY(course.at({ time: start }, owner).groundAt(FOOT.x, FOOT.z)), 0, 1);
   watch(owner, body);
   for (let time = start; time < STOP; time += STEP) {
@@ -67,6 +67,11 @@ test('the world is whole when it stops, and rough, blocky ground before that', (
     assert.equal(course.levelAt(x, z), WHOLE);
     assert.equal(course.groundAt(x, z), heightAt(x, z));
   }
+  for (const [x, z] of [
+    [3, 88],
+    [0, 0],
+  ])
+    assert.equal(course.at({ time: DOUBLINGS[0] - 0.01 }, owner).levelAt(x, z), 0, 'one colour everywhere until the second beat');
   course.at({ time: DOUBLINGS[2] - 0.05 }, owner);
   const steps = new Set(Array.from({ length: 80 }, (_, i) => course.groundAt(3, 80 - i * 0.5).toFixed(3)));
   assert.ok(steps.size < 30, `${steps.size} heights along the way is no staircase`);
@@ -93,8 +98,8 @@ test('the headliner keeps ahead of the owner, waits under the brow and never jum
     let fastest = 0;
     let nearest = Infinity;
     const { course } = run(way, ({ hero }, { pos }, time) => {
-      if (time < DOUBLINGS[0]) return;
-      nearest = Math.min(nearest, Math.hypot(hero.at.x - pos.x, hero.at.z - pos.z));
+      if (time < START) return;
+      if (pos.y < hero.at.y + 1) nearest = Math.min(nearest, Math.hypot(hero.at.x - pos.x, hero.at.z - pos.z));
       if (last.lengthSq()) fastest = Math.max(fastest, Math.hypot(hero.at.x - last.x, hero.at.z - last.z) / STEP);
       last.copy(hero.at);
       assert.ok(hero.at.z > BROW - 3, `${name}: it crosses the brow`);
@@ -120,7 +125,7 @@ test('any moment looks the same however it is come to', () => {
 test('the sun is loaded on the bar line that lights the world, with or without help', () => {
   const { owner } = run(ways.still);
   const alone = loaded(DOUBLINGS[3], owner);
-  assert.ok(loaded(DOUBLINGS[0], owner) < 0.01);
+  assert.ok(loaded(START, owner) < 0.01);
   assert.equal(loaded(DOUBLINGS[6], owner), BLOCKS);
   owner.deeds.note('light', DOUBLINGS[1], owner.at, undefined, 1, '0');
   assert.ok(loaded(DOUBLINGS[3], owner) > alone);
