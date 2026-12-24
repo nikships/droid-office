@@ -50,7 +50,8 @@ export function slid(time: number): number {
 
 /** Seconds from landing on the mattress to being thrown off it again. */
 export const CONTACT = 0.3;
-const SINKS = 0.16;
+/** How much further than anybody else somebody goes who holds jump. */
+export const PUMP = 1.28;
 /** Metres a second at which the last throw leaves the mattress. */
 const LAST = 25.4;
 const { throws } = ON;
@@ -80,22 +81,27 @@ export function sinks(owner: Owner): Sink[] {
   const found = deeds
     .all('sink')
     .slice(-3)
-    .map(({ time, at, strength, what }) => ({ time, x: at.x, z: at.z, speed: strength, flop: what === 'flop', kick: kickAfter(time) }));
+    .map(({ time, at, strength, what }) => {
+      const kick = kickAfter(time);
+      return { time, x: at.x, z: at.z, speed: strength, flop: what === 'flop', kick: what === 'pump' ? { ...kick, speed: kick.speed * PUMP } : kick };
+    });
   known = { owner, count: deeds.log.length, id: last?.id ?? 0, sinks: found };
   return found;
 }
 
-/** How deep the mattress is under somebody it has caught, metres. It gives at the speed they had, waits for the kick, and comes back. */
-export function depth({ time, speed, flop, kick }: Sink, now: number): number {
+/** How far down it takes somebody: as far as it can and still have them back up by the throw. */
+const deepest = ({ time, speed, flop, kick }: Sink) => min(clamp01(speed / 15) * (flop ? 2.1 : 1.7) + 0.12, (kick.time - time) / (2 / max(1, speed) + 2 / kick.speed));
+/** How deep the mattress is under somebody it has caught, metres. It gives at the speed they had, and comes back up to the speed it throws them at, so nobody feels a knock. */
+export function depth(sink: Sink, now: number): number {
+  const { time, speed, kick } = sink;
   const age = now - time;
   if (age <= 0) return 0;
-  const most = clamp01(speed / 15) * (flop ? 2.1 : 1.5) + 0.12;
+  const most = deepest(sink);
   if (now < kick.time) {
-    const back = min((2 * most) / kick.speed, 0.6 * (kick.time - time));
+    const down = (2 * most) / max(1, speed);
+    const back = (2 * most) / kick.speed;
     const left = kick.time - now;
     if (left < back) return most * (1 - (1 - left / back) ** 2);
-    // It starts down at the speed they came with, so nobody feels a knock.
-    const down = min(max(SINKS, (2 * most) / max(1, speed)), kick.time - time - back);
     return age < down ? most * (1 - (1 - age / down) ** 2) : most;
   }
   const after = now - kick.time;

@@ -4,7 +4,7 @@ import { wrap, type Owner } from '../../concert/owner';
 import type { Venue } from '../../concert/venue';
 import { PaintBox } from '../abundance/paint';
 import { look, PALETTE, release, type MakeAct } from '../act';
-import { BED, bounceAt, caught, CONTACT, ground, keep, kickAfter, mattress, slid, slide, SLIDE, SPEEDS, WINDOW, type Bounce, thrownOut } from '../gifts/bed/shape';
+import { BED, bounceAt, caught, CONTACT, ground, keep, mattress, PUMP, sinks, slid, slide, SLIDE, SPEEDS, WINDOW, type Bounce, thrownOut } from '../gifts/bed/shape';
 import { buildBed } from '../gifts/bed/build';
 import { buildCastle } from '../gifts/castle/build';
 import { buildRide } from '../gifts/ride/build';
@@ -106,7 +106,7 @@ export const verse2: MakeAct = async (kit) => {
       const held = caught(owner, time);
       base.jump = held || !over ? 0 : 1;
       if (time > ON.throws[3] && over && !held && owner.velocity.y < 1.2) base.gravity = 0.06;
-      else if (owner.deeds.last('sink')?.what === 'pump') base.gravity = 1.28;
+      else if (owner.deeds.last('sink')?.what === 'pump') base.gravity = PUMP;
       return base;
     },
     focus({ time }, out, owner) {
@@ -203,11 +203,10 @@ export const verse2: MakeAct = async (kit) => {
         host.sound('bounce', clamp01(landed.strength / 12));
         return;
       }
-      const last = deeds.last('sink');
       const { velocity } = owner;
-      if (last && now(kickAfter(last.time).time)) {
-        const { speed } = kickAfter(last.time);
-        body.launch(velocity.x, last.what === 'pump' ? speed * 1.28 : speed, velocity.z);
+      const kick = sinks(owner).at(-1)?.kick;
+      if (kick && now(kick.time)) {
+        body.launch(velocity.x, kick.speed, velocity.z);
       } else if (now(ON.throws[3]) && velocity.y < SPEEDS[3]) {
         // The last one is for everybody, wherever they are.
         const left = max(2, 17 - (at.y - BED.top));

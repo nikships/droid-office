@@ -12,7 +12,7 @@ import { buildPlough } from '../colony/plough';
 import { buildRush } from '../colony/rush';
 import { buildSplash } from '../colony/splash';
 import { buildSpray, SOIL } from '../colony/spray';
-import { titlePill } from '../colony/title';
+import { TITLE_SHOWS, titleAt, titlePill, titleShade } from '../colony/title';
 import { aboard, ADRIFT, daylight, digs, drenched, LAKE, ploughed, ROAD, sailed, shine, skims, SKIPS, STOPPED, swung, touched, wave } from '../colony/voyage';
 import { buildWonders, FALLS, WHALE_SHOWS, WHALE_SIZE, whaleAt } from '../colony/wonders';
 import { borrowCargo } from '../office/cargo';
@@ -25,7 +25,7 @@ import { clamp01, mix } from '../stage/kit';
 
 const BAR = { sets: timeOfBar(9), clear: timeOfBar(11), dive: timeOfBar(12), skims: timeOfBar(14), quiet: timeOfBar(15), ploughs: timeOfBar(15.75) } as const;
 
-const PILL = { y: 112, z: -300, radius: 33, length: 206 } as const;
+const PILL = { radius: 33, length: 206 } as const;
 /** Where the headliner stands: right up in the bow, their back to the way they are going. */
 const BOW = new THREE.Vector3(-15.6, 0, 0);
 /** How fast each touch of the water throws whoever is standing, in metres a second. */
@@ -64,10 +64,12 @@ export const unfold: MakeAct = async (kit) => {
   const plough = buildPlough(colony.air);
   await breathe();
   const pill = titlePill(TITLE, PILL.radius, PILL.length);
+  const shade = titleShade(PILL.radius, PILL.length);
+  const title = { ahead: 0, y: 0, roll: 0 };
   /** What stands in the colony and not on the deck. */
   const ashore = new THREE.Group();
   ashore.matrixAutoUpdate = false;
-  ashore.add(pill.mesh, wonders.group, plough.group, splash.foam);
+  ashore.add(pill.mesh, shade, wonders.group, plough.group, splash.foam);
   guests.add(shift.droids.group, spray.group, splash.aboard, soil.group, fleet.group, islands.group, crew.mesh, rush.group, ashore);
   // The office has its own lights, and a different number of them would mean compiling every one of its materials again.
   const lamps: THREE.Object3D[] = [];
@@ -121,8 +123,13 @@ export const unfold: MakeAct = async (kit) => {
     look: grade,
     spawn: () => ({ at: new THREE.Vector3(JUKEBOX.x - 1.3, 0, JUKEBOX.z), yaw: Math.PI / 2 }),
     arrive: (_cue, owner) => ({ at: owner.at.clone(), yaw: owner.yaw, from: { at: owner.at.clone(), yaw: owner.yaw } }),
-    focus: ({ time }, out) => (time < BAR.quiet - 0.3 ? out.copy(BOW).setY(1.6) : out.set(0, PILL.y, PILL.z).applyMatrix4(afloat.copy(aboard(time, soft, ship)).invert())),
-    wide: ({ time }) => (time < BAR.quiet - 0.3 ? 2 : PILL.length),
+    // Not the title once it is on its way over, or everybody would spin round after it.
+    focus({ time }, out) {
+      if (time < BAR.quiet - 0.3) return out.copy(BOW).setY(1.6);
+      const { ahead, y } = titleAt(time, title);
+      return out.set(-Math.max(150, ahead), y - 4, 0).lerp(to.set(-60, 6, 0), ramp(time, timeOfBar(15.5), timeOfBar(16)));
+    },
+    wide: ({ time }) => (time < BAR.quiet - 0.3 ? 2 : mix(PILL.length, 8, ramp(time, timeOfBar(15.5), timeOfBar(16)))),
     venue({ time }, { at, body }) {
       const gravity = weight(time);
       if (!broken(time)) return { ...raft, solids: [...solids, ...cargo.solids(time)], ground: time < STOPPED ? deck : landed, gravity };
@@ -154,6 +161,11 @@ export const unfold: MakeAct = async (kit) => {
       return berths;
     },
     play({ time }, { at, eye, body, deeds, size }) {
+      if (time >= TITLE_SHOWS.over - 0.25 && time < TITLE_SHOWS.over + 0.2 && !deeds.last('title')) {
+        deeds.note('title', time, at);
+        body.shake(0.45);
+        host.sound('whoosh', 1);
+      }
       const touch = SKIPS.findLastIndex((skip) => time >= skip.time && time < skip.time + 0.25);
       if (touch >= 0 && deeds.last('skip')?.what !== String(touch)) {
         const { hard } = SKIPS[touch];
@@ -230,10 +242,17 @@ export const unfold: MakeAct = async (kit) => {
         plough.update(time, cue.kick, soft);
         wonders.update(cue, to, owner.deeds.last('whale'));
         rush.update(cue, owner.eye, going, clamp01(1 - (Math.abs(to.z - FALLS.z) - 16) / 12));
-        pill.mesh.visible = time > BAR.quiet - 0.05;
-        const rolls = 1 - 2 ** (-9 * clamp01((time - BAR.quiet) / (timeOfBar(15.5) - BAR.quiet)));
-        pill.mesh.position.set(0, PILL.y + 1.5 * Math.sin(time * 0.5), PILL.z);
-        pill.mesh.rotation.set(soft ? 0.02 : mix(0.95, 0.02, rolls), 0, 0.012 * Math.sin(time * 0.6));
+        pill.mesh.visible = time > TITLE_SHOWS.from;
+        titleAt(time, title);
+        pill.mesh.position.set(0, title.y, to.z - title.ahead);
+        pill.mesh.rotation.set(title.roll, 0, 0.012 * Math.sin(time * 0.6));
+        const { sun } = colony;
+        sunward.copy(sun.position).sub(sun.target.position);
+        shade.visible = pill.mesh.visible;
+        shade.position.set(0, 1, pill.mesh.position.z - (sunward.z / Math.max(0.3 * sunward.length(), sunward.y)) * title.y);
+        shade.material.uniforms.deck.value = to.z - shade.position.z;
+        const shaded = shade.visible ? 1 - THREE.MathUtils.smoothstep(Math.abs(shade.position.z - to.z), 22, 52) : 0;
+        grade.tint.multiplyScalar(1 - 0.22 * shaded);
 
         const { performer } = kit;
         lease.add(scene, performer.group);
@@ -255,7 +274,7 @@ export const unfold: MakeAct = async (kit) => {
         splash.update(time, ship, sunward, soft);
         lease.copy(set.sun.position, sunward.multiplyScalar(60));
         lease.copy(set.sun.color, colony.sun.color);
-        lease.set(set.sun, 'intensity', 2.4 * clear);
+        lease.set(set.sun, 'intensity', 2.4 * clear * (1 - 0.7 * shaded));
         const awake = time > BREAK.cracks;
         shift.droids.group.visible = !awake;
         crew.mesh.visible = awake;

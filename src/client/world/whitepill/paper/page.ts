@@ -9,6 +9,10 @@ export const CELL = 0.5;
 export const SIDE = 257;
 export const HALF = ((SIDE - 1) / 2) * CELL;
 
+/** Metres they are thrown, through the middle of the protein, and how far in front of the middle of the basket they stand in it. */
+export const THROWN = 34;
+export const STANDS = 0.5;
+
 /** One leaf of an accordion: 1 on the fold and -1 half a period away. */
 const leaf = (x: number) => 1 - 4 * Math.abs(x - Math.floor(x + 0.5));
 const smooth = (x: number, from: number, to: number) => {
@@ -57,10 +61,16 @@ export const LANDINGS = (() => {
   return [1, 5, 6].map((day) => (settled[day] + settled[day + 1]) / 2);
 })();
 
+const PIER = -7;
+
 export type FormName = 'plain' | 'pleats' | 'linen' | 'rotor' | 'book' | 'bits' | 'week' | 'field';
 /** Heights of the sheet, `u` metres to the right of where the owner stood when it was folded, and `v` ahead of them. */
 const FORMS: Record<FormName, (u: number, v: number) => number> = {
-  plain: (u, v) => 0.32 * leaf(u / 14) + 0.3 * leaf((v + 4) / 14) + 0.25 * leaf((u + v) / 28) + 5 * smooth(Math.hypot(u, v), 26, 60) * hills(u / 17 + 9, v / 17),
+  // An open page: flat where they stand on the full stop, and rising all round so that it can be read from there.
+  plain: (u, v) => {
+    const r = Math.hypot(u, v);
+    return 21 * smooth(r, 7, 58) + 0.2 * leaf(u / 14) + 0.2 * leaf((v + 4) / 14);
+  },
   // A Miura fold, like a map that opens and shuts in one pull. They stand on a crest.
   pleats: (u, v) => {
     const zag = 3.4 * Math.abs(leaf(u / 26 + 0.5));
@@ -84,9 +94,13 @@ const FORMS: Record<FormName, (u: number, v: number) => number> = {
     return (Math.round(swell / 0.32) * 0.32 + swell) / 2 + 2.6 * smooth(v, 34, 48) * (1 - smooth(v, 52, 60));
   },
   bits: (u, v) => 6 * smooth(Math.hypot(u, v), 34, 52) * hills(u / 11, v / 11 + 5),
-  // The week stands over the rest of the sheet like a pier.
-  week: (u, v) => -7 * smooth(Math.abs(u), DAY.wide, DAY.wide + 3.5) + 9 * smooth(Math.abs(u), 20, 46) * hills(u / 15 + 3, v / 15),
-  field: (u, v) => 5.5 * smooth(Math.hypot(u, v), 7, 34) * hills(u / 13 + 20, v / 13 + 7) + 0.4 * smooth(Math.hypot(u, v), 6, 14) * leaf(u / 9) * leaf(v / 9),
+  // A valley with the week standing in it like a pier.
+  week: (u, v) => PIER + 13 * smooth(Math.abs(u), 17, 44) * hills(u / 15 + 3, v / 15),
+  // What is left of the sheet once the middle of it has been taken up.
+  field: (u, v) => {
+    const r = Math.hypot(u, v);
+    return 7 * smooth(r, 29, 46) * (0.35 + 0.65 * hills(u / 13 + 20, v / 13 + 7)) + 1.4 * smooth(r, 29, 36) * leaf(u / 9) * leaf(v / 9);
+  },
 };
 
 const ACROSS = Math.ceil(HALF / BIT);
@@ -112,14 +126,14 @@ const ALIVE: Partial<Record<FormName, (time: number) => Alive>> = {
     const away = Array.from({ length: 7 }, (_, day) => gone(day, time));
     return (u, v) => {
       const across = 1 - smooth(Math.abs(u), DAY.wide - 0.2, DAY.wide + 0.6);
-      if (across <= 0) return 0;
-      if (v < edges[0] || v > edges[7]) return -7 * smooth(v < edges[0] ? edges[0] - v : v - edges[7], 0, 4) * across;
+      const ends = 1 - smooth(Math.max(edges[0] - v, v - edges[7]), 0, 0.8);
+      if (across * ends <= 0) return 0;
       let day = 0;
       while (day < 6 && v >= edges[day + 1]) day++;
-      const at = (v - edges[day]) / Math.max(0.01, edges[day + 1] - edges[day]);
+      const at = clamp01((v - edges[day]) / Math.max(0.01, edges[day + 1] - edges[day]));
       // Midweek goes up in a pleat and shuts. A day they have left falls away behind them.
-      const lift = day >= 2 && day <= 4 ? 3.4 * Math.sin(away[day] * Math.PI) * (1 - Math.abs(2 * at - 1)) : -7 * away[day];
-      return across * (lift + 0.16 * Math.min(1, Math.min(at, 1 - at) * 14));
+      const lift = day >= 2 && day <= 4 ? 3.4 * Math.sin(away[day] * Math.PI) * (1 - Math.abs(2 * at - 1)) : PIER * away[day];
+      return across * ends * (lift - PIER + 0.16 * Math.min(1, Math.min(at, 1 - at) * 14));
     };
   },
 };
@@ -133,16 +147,18 @@ type Fold = {
   spread: number;
   /** How high the creases stand on the way. */
   busy: number;
+  /** It begins at the far edge, and runs in towards them. */
+  inward?: true;
 };
 export const FOLDS: readonly Fold[] = [
   { form: 'plain', at: -1e6, takes: 1, spread: 1e6, busy: 0 },
-  { form: 'pleats', at: W.start, takes: 0.82, spread: 150, busy: 0 },
+  { form: 'pleats', at: W.start - 0.12, takes: 0.44, spread: 125, busy: 0, inward: true },
   { form: 'linen', at: W.flick, takes: 0.42, spread: 110, busy: 1.2 },
   { form: 'rotor', at: W.flick + 0.72, takes: 0.5, spread: 130, busy: 2.4 },
   { form: 'book', at: W.book, takes: 0.5, spread: 110, busy: 2.2 },
   { form: 'bits', at: W.number - 0.05, takes: 0.45, spread: 110, busy: 2 },
   { form: 'week', at: W.week, takes: 0.5, spread: 110, busy: 2 },
-  { form: 'field', at: W.ever + 0.26, takes: 1.5, spread: 60, busy: 3 },
+  { form: 'field', at: W.ever + 0.26, takes: 0.7, spread: 60, busy: 3 },
 ];
 const NAMES = Object.keys(FORMS) as FormName[];
 export const FORM = Object.fromEntries(NAMES.map((name, i) => [name, i])) as Record<FormName, number>;
@@ -181,6 +197,8 @@ export class Page {
   private readonly baked: Record<FormName, Float32Array>;
   private readonly out = new Float32Array(SIDE * SIDE);
   private readonly print = footprint();
+  private readonly point = new THREE.Vector3();
+  private readonly thrown: Anchor = { x: 0, z: 0, yaw: 0 };
   private posed = '';
 
   constructor() {
@@ -201,9 +219,18 @@ export class Page {
     for (let j = 0; j < SIDE; j++) for (let i = 0; i < SIDE; i++) this.out[j * SIDE + i] = Math.hypot(i * CELL - HALF, j * CELL - HALF);
   }
 
+  /** Laid out from where they were, but for the two things that come to meet them: what they are thrown at, and what is folded up round them. */
   anchor(i: number, owner: Owner, out: Anchor): Anchor {
-    const step = owner.trail.seen(Math.max(FOLDS[i].at, W.start + 0.02), this.print);
-    return Object.assign(out, { x: step?.at.x ?? owner.at.x, z: step?.at.z ?? owner.at.z, yaw: step?.yaw ?? owner.yaw });
+    const { form, at } = FOLDS[i];
+    const step = owner.trail.seen(Math.max(at, W.start + 0.02), this.print);
+    Object.assign(out, { x: step?.at.x ?? owner.at.x, z: step?.at.z ?? owner.at.z, yaw: step?.yaw ?? owner.yaw });
+    if (form === 'plain') return Object.assign(out, { x: 0, z: 0, yaw: 0 });
+    if (form === 'field') toWorld(out, 0, -STANDS, this.point);
+    else if (form === 'rotor') toWorld(this.anchor(FORM.pleats, owner, this.thrown), 0, THROWN, this.point);
+    else return out;
+    out.x = this.point.x;
+    out.z = this.point.z;
+    return out;
   }
 
   /** Folds it as it is at this moment. Cheap to ask again for the same one. */
@@ -216,7 +243,7 @@ export class Page {
     const steps = owner.deeds.log.filter(({ kind, time: at, strength }) => kind === 'land' && time - at < 1.4 && strength > 2).slice(-2);
     const key = [time, now.x, now.z, now.yaw, steps.length].join();
     if (key === this.posed) return;
-    const { form, at, takes, spread, busy } = FOLDS[i];
+    const { form, at, takes, spread, busy, inward } = FOLDS[i];
     const last = FOLDS[Math.max(0, i - 1)].form;
     const done = time > at + takes + (HALF * 1.45) / spread;
     const moves = !!ALIVE[form] || steps.length > 0;
@@ -237,7 +264,7 @@ export class Page {
       for (let x = 0; x < SIDE; x++, n++) {
         const u = x * CELL - HALF;
         const r = this.out[n];
-        const k = clamp01((time - at - r / spread) / takes);
+        const k = clamp01((time - at - (inward ? Math.max(0, HALF - r) : r) / spread) / takes);
         let h = heights[n] + (live !== STILL && r < 58 ? live(u, v) : 0);
         if (k < 1) {
           const [a, b] = [middle.u + u * c + v * s, middle.v - u * s + v * c];
