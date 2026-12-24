@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { GLOBE_GLSL, globeUniforms } from '../city/globe';
 import { KERB } from '../city/plan';
 import { WATER } from './arc';
 import { AIR, DUSK_GLSL } from './dusk';
@@ -33,6 +34,7 @@ function streets(uniforms: Record<string, THREE.IUniform>, park: number) {
 varying vec3 vAt;
 uniform vec3 uAir, uHigh;
 uniform float uTime;
+${GLOBE_GLSL}
 ${NOISE}
 ${HAZE}
 // One street: across it, along it, and which one it is.
@@ -83,6 +85,8 @@ void main() {
     else if (across) c = street(q.y, vAt.x, block.y + 40.5, px);
     c += vec3(1.0, 0.55, 0.24) * 0.07 * float(down || across);
   }
+  c += vec3(0.17, 0.17, 0.2) * dayOn(vAt, vec3(0.0, 1.0, 0.0));
+  c += wetAt(vAt, to / far, (vec2(noise2(vAt.xz * 1.7), noise2(vAt.xz * 1.9 + 9.0)) - 0.5) * 0.1) * 0.55;
   gl_FragColor = vec4(hazed(c, far), 1.0);
 }`,
     }),
@@ -112,6 +116,7 @@ uniform vec3 uAir, uHigh;
 uniform float uTime, uMirror, uDusk, uLit;
 uniform vec4 uWakes[${WAKES}];
 ${DUSK_GLSL}
+${GLOBE_GLSL}
 ${NOISE}
 ${HAZE}
 void main() {
@@ -148,6 +153,7 @@ void main() {
     // Too small to count from further off, so there it is only a glow.
     float lit = 0.62 * mix(step(0.18, hash2(floor(pane) + side * 9.0)), 0.8, smoothstep(12.0, 50.0, far + t));
     seen = mix(seen, uAir * 0.35 + vec3(1.0, 0.66, 0.31) * lit * uLit, wall);
+    if (uDay.b > 0.0) seen += globeIn(vAt, ray);
   }
   if (uMirror > 0.0) {
     vec4 uv = vUv;
@@ -248,6 +254,7 @@ export function buildCanal(sky: { tDusk: THREE.IUniform }, soft: boolean, park =
     /** Without the mirror: how much is left of the dusk, and of the light in the windows. */
     uDusk: { value: 1 },
     uLit: { value: 1 },
+    ...globeUniforms(),
     uWakes: { value: Array.from({ length: WAKES }, () => new THREE.Vector4()) },
   };
   const group = new THREE.Group();

@@ -15,7 +15,7 @@ const WADES = -16;
 const LOW = 22 - FACE;
 /** In front of its feet that its open hand is, how far off it stays until it reaches out, and where it lands. */
 const REACH = 46;
-const OFF = 80;
+const OFF = 72;
 const LANDS = -322;
 /** Up to its chin in the canal at the edge of the park, both hands on the rim. */
 export const RESTS = new THREE.Vector3(0, LOW, -131);
@@ -35,8 +35,8 @@ export function giantAt(time: number, owner: Owner, lay: Lay, palm: THREE.Vector
     const from = owner.trail.seen(T.start, cameIn)?.at ?? first.set(0, 79, -189);
     out.set(lerp(from.x + 1.7, 0, k), lerp(from.y - 1.5, deep, k * k), lerp(from.z - 7, LANDS, k ** 0.8));
   } else {
-    const comes = ramp(b, 5.8, 8.8);
-    const reaches = ramp(b, 9.2, 10.9);
+    const comes = ramp(b, 5.8, 8.6);
+    const reaches = ramp(b, 8.7, 10.1);
     const up = ramp(time, T.lifts, T.tops);
     out.set(0, lerp(lerp(deep, LOW, comes), 8 - 1.13 * GIANT, reaches), lerp(LANDS, lay.z - OFF, comes));
     out.z = lerp(out.z, palm.z - REACH, reaches);

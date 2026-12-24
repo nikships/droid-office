@@ -4,6 +4,8 @@ import { seeded } from '../../concert/crowd/seating';
 export const KERB = 82;
 export const BAY = 3.4;
 export const STOREY = 3.6;
+/** Two pairs of doors on every face along the avenue, this far to either side of its middle. */
+export const DOORS = 4.2;
 const BLOCK = 40;
 const REACH = 560;
 

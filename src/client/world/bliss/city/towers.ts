@@ -1,6 +1,7 @@
 import * as THREE from 'three';
+import { GLOBE_GLSL, globeUniforms } from './globe';
 import { buildShutters, HOURS_GLSL } from './hours';
-import { BAY, STOREY, towers, type Tower } from './plan';
+import { BAY, DOORS, STOREY, towers, type Tower } from './plan';
 
 /** What a face of a tower is, for the shader. */
 const FACE = { windows: 0, solid: 1, lobby: 2 } as const;
@@ -236,8 +237,17 @@ flat varying vec4 vAbout;
 flat varying vec3 vHub;
 uniform float uBeat, uDusk, uTown, uStars, uWake;
 uniform vec3 uAir, uHigh;
+uniform mat3 uGalaxy;
 ${ROOM_GLSL}
 ${HOURS_GLSL}
+${GLOBE_GLSL}
+// The Milky Way and a few stars, in a pane.
+vec3 starsIn(vec3 back) {
+  vec3 g = uGalaxy * back;
+  vec3 q = back * 90.0;
+  float star = step(0.985, hash1(floor(q))) * smoothstep(0.4, 0.1, length(fract(q) - 0.5));
+  return uStars * smoothstep(0.0, 0.25, back.y) * (vec3(0.34, 0.46, 0.7) * exp(-g.y * g.y * 28.0) * (0.55 + 0.45 * g.x) + vec3(0.9, 0.95, 1.1) * star * 1.4);
+}
 // 1 while it is lit, a quick fall on its beat, and a last ember in the filament.
 float lit(float off) { float since = uBeat - off; return since < 0.0 ? 1.0 : 0.16 * exp(-since * 3.0) + 0.84 * exp(-since * 26.0); }
 // Seconds since a window came on, when the evening is only starting: from the far end of the avenue in towards the park.
@@ -261,6 +271,8 @@ void main() {
   vec3 c = stone * (sky * (0.35 + 0.5 * open1) + vec3(1.0, 0.72, 0.42) * uDusk * west * 0.55);
   // Light thrown out by the windows beside it.
   c += stone * vec3(1.0, 0.72, 0.38) * 0.3 * uTown * lit(ownOff) * smoothstep(0.0, 0.4, woken(0.0)) * (1.0 - abs(n.y)) * (face == 1 ? 1.0 : 0.6);
+  // The daylight he carries, on every wall that can see it.
+  c += stone * dayOn(vAt, n);
   if (face != 1) {
     vec2 cell = floor(vCell);
     vec2 in1 = vCell - cell;
@@ -290,7 +302,21 @@ void main() {
     vec4 more = vec4(hash1(vec3(cell + 3.0, tower)), hash1(vec3(cell + 5.0, tower)), hash1(vec3(cell + 7.0, tower)), hash1(vec3(cell + 11.0, tower)));
     vec3 lamp = lampOf(dice.w);
     vec3 inside = wallOf(dice.z) * lamp * (0.42 + 0.55 * in1.y) * 1.15;
-    if (lobby) inside = vec3(1.5, 1.05, 0.55) * (0.5 + 0.7 * in1.y);
+    if (lobby) {
+      // A lit hall behind the glass, and two pairs of doors on the avenue that everybody comes out of.
+      vec3 look1 = ray / max(0.05, -dot(ray, n));
+      vec2 hall = vec2(dot(vAt.xz, vec2(n.z, -n.x)), vAt.y) + vec2(dot(look1.xz, vec2(n.z, -n.x)), look1.y) * 5.0;
+      float floor1 = smoothstep(0.2, -0.3, hall.y), top = smoothstep(4.6, 5.2, hall.y);
+      inside = vec3(1.4, 0.98, 0.52) * (0.6 + 0.5 * exp(-pow(fract(hall.x / 3.4) * 3.4 - 1.7, 2.0) * 1.4) * smoothstep(0.0, 3.0, hall.y));
+      inside = mix(mix(inside, vec3(0.5, 0.36, 0.22), floor1), vec3(1.9, 1.5, 0.95), top * step(0.35, fract(hall.x / 1.7)));
+      if (n.x * vHub.x < -0.5 && vAt.y < 3.1) {
+        float leaf = abs(abs(vAt.z - vHub.y) - ${DOORS.toFixed(1)});
+        float open = 1.35 * smoothstep(4.0, 4.5, uBeat);
+        float line = max(cover(abs(leaf - open) - 0.05, px), cover(abs(leaf - open - 1.35) - 0.05, px)) * step(leaf, 2.8);
+        line = max(line, cover(abs(vAt.y - 3.0) - 0.07, px) * step(leaf, 2.8));
+        inside = mix(inside * mix(1.0, 1.7, cover(leaf - open, px)), vec3(0.05, 0.06, 0.09), line);
+      }
+    }
     else if (px < 0.32 && far < ${ROOMS.toFixed(1)} && on > 0.002) {
       vec3 side = normalize(cross(vec3(0.0, 1.0, 0.0), n));
       vec3 look1 = vec3(dot(ray, side), ray.y, -dot(ray, n));
@@ -306,6 +332,10 @@ void main() {
     vec3 back = reflect(ray, n);
     float fresnel = 0.05 + 0.95 * pow(1.0 - max(0.0, dot(-ray, n)), 5.0);
     vec3 mirrored = mix(uAir, uHigh, smoothstep(-0.05, 0.7, back.y)) * 0.75;
+    // No two panes hang quite straight, so whatever they show is broken up between them.
+    vec3 bent = normalize(back + vec3(n.z, 0.0, -n.x) * (dice.y - 0.5) * 0.05 + vec3(0.0, (dice.w - 0.5) * 0.04, 0.0));
+    if (uDay.b > 0.0) mirrored += globeIn(vAt, bent) * 2.4;
+    if (uStars > 0.0) mirrored += starsIn(bent) * 2.0;
     vec3 pane = inside * 1.45 + (mirrored + vec3(0.012, 0.016, 0.03)) * mix(0.16, 1.0, fresnel) * mix(1.0, 0.45, on);
     // A mullion across the bigger windows, and the reveal's shadow.
     float bar = lobby ? 0.0 : cover(abs(in1.x - 0.5) * ${BAY.toFixed(1)} - 0.045, px) * (1.0 - small) * step(vAbout.z, 1.5);
@@ -319,11 +349,23 @@ void main() {
 
 /**
  * `uWake`, when given, is how many seconds ago the city started to put its lights on. Left out, they are all on.
+ * `uGlobe` and `uDay` are where the headliner's globe is and how bright, for its light on the walls and in the glass.
  * They go out again in rings round `uFrom` once `uBeat` gets that far, and at once on any face in `tShut`.
  */
 export function buildSkyline(uniforms: Record<string, THREE.IUniform>): Skyline {
   const all = towers();
-  const material = new THREE.ShaderMaterial({ uniforms: { uWake: { value: 1e3 }, uFrom: { value: new THREE.Vector2() }, tShut: { value: buildShutters().texture }, ...uniforms }, vertexShader, fragmentShader });
+  const material = new THREE.ShaderMaterial({
+    uniforms: {
+      uWake: { value: 1e3 },
+      uFrom: { value: new THREE.Vector2() },
+      tShut: { value: buildShutters().texture },
+      ...globeUniforms(),
+      uGalaxy: { value: new THREE.Matrix3() },
+      ...uniforms,
+    },
+    vertexShader,
+    fragmentShader,
+  });
   // Nearest first, so the ones behind are hidden before they are shaded.
   const mesh = new THREE.Mesh(raise([...all].sort((a, b) => b.tiers[0].z - a.tiers[0].z)), material);
   mesh.frustumCulled = false;

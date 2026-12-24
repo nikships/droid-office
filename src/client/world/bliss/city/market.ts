@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { GLOBE_GLSL } from './globe';
 import { AWNING, CANAL, CAR, CARS, MARKET, STALLS, STREET } from './way';
 
 /** What a part of a stall is made of, for the shader. */
@@ -76,8 +77,8 @@ const STRIPES = ['#3f8fe8', '#3c9f38', '#d8456b', '#f2c21f', '#22a7b8', '#7b5bd6
 
 export type Market = {
   group: THREE.Group;
-  /** `dents` are the last places somebody landed on: x, z, seconds ago and how hard. */
-  uniforms: { uFold: THREE.IUniform<number>; uDents: THREE.IUniform<THREE.Vector4[]>; uBulbs: THREE.IUniform<number> };
+  /** `uDents` are the last places somebody landed on: x, z, seconds ago and how hard. `uSlap` is where the giant's hand came down, and how many seconds ago. */
+  uniforms: { uFold: THREE.IUniform<number>; uDents: THREE.IUniform<THREE.Vector4[]>; uSlap: THREE.IUniform<THREE.Vector3>; uBulbs: THREE.IUniform<number> };
 };
 export const DENTS = 6;
 
@@ -87,6 +88,7 @@ export function buildMarket(shared: Record<string, THREE.IUniform>): Market {
     /** 0 while the stalls are up, 1 when they are folded away into the deck. */
     uFold: { value: 0 },
     uDents: { value: Array.from({ length: DENTS }, () => new THREE.Vector4(0, 0, 9, 0)) },
+    uSlap: { value: new THREE.Vector3(0, 0, 9) },
     uBulbs: { value: 1 },
   };
   const material = (folds: boolean) =>
@@ -132,13 +134,14 @@ varying vec3 vAt, vN, vTint, vIn;
 varying float vPart;
 uniform vec3 uAir, uHigh;
 uniform float uTown, uStars, uBulbs, uKick;
+${GLOBE_GLSL}
 void main() {
   if (vAt.y < ${(STREET - 0.02).toFixed(2)}) discard;
   vec3 to = cameraPosition - vAt;
   float far = length(to);
   vec3 n = normalize(vN) * (gl_FrontFacing ? 1.0 : -1.0);
   float warm = uBulbs * (0.85 + 0.3 * uKick);
-  vec3 light = uHigh * (1.4 + n.y) + uAir * 0.75 + vec3(1.0, 0.7, 0.4) * 0.22 * uTown + vec3(0.07, 0.1, 0.16) * uStars;
+  vec3 light = uHigh * (1.4 + n.y) + uAir * 0.75 + vec3(1.0, 0.7, 0.4) * 0.22 * uTown + vec3(0.07, 0.1, 0.16) * uStars + dayOn(vAt, n);
   vec3 c;
   if (vPart < 0.5) {
     #ifdef FOLDS
@@ -177,14 +180,24 @@ void main() {
 
   const long = MARKET.from - MARKET.to;
   const deck = new THREE.Mesh(
-    new THREE.BoxGeometry(CANAL.half * 2 + 1.4, 0.4, long).translate(0, STREET - 0.19, (MARKET.from + MARKET.to) / 2),
+    new THREE.BoxGeometry(CANAL.half * 2 + 1.4, 0.4, long, 12, 1, 60).translate(0, STREET - 0.19, (MARKET.from + MARKET.to) / 2),
     new THREE.ShaderMaterial({
       uniforms: { ...shared, ...own },
-      vertexShader: 'varying vec3 vAt, vN; void main() { vAt = position; vN = normal; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      vertexShader: /* glsl */ `
+varying vec3 vAt, vN;
+uniform vec3 uSlap;
+void main() {
+  vAt = position; vN = normal;
+  // The planks buck in a ring when the hand comes down on them.
+  float d = distance(position.xz, uSlap.xy), late = uSlap.z - d / 70.0;
+  if (late > 0.0) vAt.y += 1.1 * exp(-d * 0.028) * exp(-late * 5.0) * sin(late * 15.0) * smoothstep(${(CANAL.half + 0.7).toFixed(1)}, ${(CANAL.half - 3).toFixed(1)}, abs(position.x));
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(vAt, 1.0);
+}`,
       fragmentShader: /* glsl */ `
 varying vec3 vAt, vN;
 uniform vec3 uAir, uHigh;
 uniform float uTown, uStars, uBulbs, uKick;
+${GLOBE_GLSL}
 float hash2(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 void main() {
   float far = distance(vAt, cameraPosition), fine = 1.0 - smoothstep(14.0, 60.0, far);
@@ -196,7 +209,10 @@ void main() {
   vec2 near = vec2((fract(vAt.x / 6.0 + 0.5) - 0.5) * 6.0, (fract((vAt.z - ${STALLS[0].z.toFixed(1)}) / 9.5 + 0.5) - 0.5) * 9.5 - 2.0);
   vec3 light = uHigh * 1.8 + uAir * 0.6 + vec3(1.0, 0.7, 0.4) * 0.1 * uTown + vec3(0.07, 0.1, 0.16) * uStars;
   light += vec3(1.0, 0.68, 0.36) * uBulbs * (0.85 + 0.3 * uKick) * 1.1 / (1.0 + 0.22 * dot(near, near));
-  c *= light * (vN.y > 0.5 ? 1.0 : 0.4);
+  c *= (light + dayOn(vAt, vN)) * (vN.y > 0.5 ? 1.0 : 0.4);
+  // Hosed down for the night. Every plank lies a little differently.
+  vec2 lie = vec2(hash2(floor(plank) + 3.0) - 0.5, hash2(floor(plank) + 7.0) - 0.5) * vec2(0.05, 0.02) + (hash2(floor(vAt.xz * 11.0)) - 0.5) * 0.02 * fine;
+  c += wetAt(vAt, (vAt - cameraPosition) / far, lie) * (1.0 - 0.8 * gap) * 0.62;
   gl_FragColor = vec4(mix(c, uAir * 0.9, 0.7 * (1.0 - exp(-max(0.0, far - 60.0) / 420.0))), 1.0);
 }`,
     }),

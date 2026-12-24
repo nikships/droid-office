@@ -1,9 +1,12 @@
 import * as THREE from 'three';
 import type { Spot } from '../../concert/act';
+import { colourful } from '../../concert/crowd/crowd';
 import type { Owner } from '../../concert/owner';
 import type { Venue } from '../../concert/venue';
 import { look, release, type MakeAct } from '../act';
+import { STRANGERS, unorange } from '../crowd';
 import { carrier, giantAt, GIANT, RIM } from '../city/giant';
+import { globeUniforms } from '../city/globe';
 import { buildHeavens } from '../city/heavens';
 import { buildShutters, darkAt, faceSeen } from '../city/hours';
 import { buildLast } from '../city/last';
@@ -11,9 +14,10 @@ import { buildMarket, DENTS } from '../city/market';
 import { moonlit } from '../city/moonlit';
 import { buildPark, PAVED } from '../city/park';
 import { KERB, lawnAt, towers } from '../city/plan';
+import { buildRunners } from '../city/runners';
 import { buildSparks } from '../city/sparks';
 import { buildSkyline } from '../city/towers';
-import { aboard, above, AVENUE, GIVES, glideAt, gliding, groundAt, hopped, inPark, KNEES, layFor, local, PALM, palmAt, palmFloor, picked, pullFor, riding, SET, solids, STREET, T, TOP, wading } from '../city/way';
+import { aboard, AVENUE, GIVES, glideAt, gliding, groundAt, hopped, inPark, KNEES, layFor, local, PALM, palmAt, palmFloor, pullFor, riding, SET, solids, STREET, T, thrownAt, TOP, wading } from '../city/way';
 import { GLOBE } from '../performer/rig';
 import { cueAt, ramp, type Cue } from '../score';
 import { buildCanal } from '../swing/canal';
@@ -54,10 +58,13 @@ export const city: MakeAct = ({ host, performer, crowd, soft }) => {
     uFlies: { value: 0 },
     uLoose: { value: 0 },
     uShoes: { value: 0 },
+    /** How bright the lobbies are. */
+    uDoors: { value: 1 },
     uMiddle: { value: new THREE.Vector3() },
     /** Height of the frame in pixels. */
     uTall: { value: 1000 },
     uFrom: { value: new THREE.Vector2() },
+    ...globeUniforms(),
     tShut: { value: shutters.texture },
   };
   const heavens = buildHeavens(host.renderer, uniforms);
@@ -67,11 +74,14 @@ export const city: MakeAct = ({ host, performer, crowd, soft }) => {
   const canal = buildCanal(dusk.sky, soft, PAVED - 0.1);
   canal.uniforms.uAir.value = uniforms.uAir.value;
   canal.uniforms.uHigh.value = uniforms.uHigh.value;
+  canal.uniforms.uGlobe.value = uniforms.uGlobe.value;
+  canal.uniforms.uDay.value = uniforms.uDay.value;
   // The street is level with the paving round the park here, so that nobody trips at the gate.
   canal.group.position.y = -0.5;
   canal.unmirrored([park.group, market.group, crowd.group]);
   const last = buildLast(uniforms);
   const sparks = buildSparks(uniforms);
+  const runners = buildRunners(uniforms, [...host.workers.map(({ color }) => unorange(color)).filter(colourful), ...STRANGERS]);
   const shell = moonlit(performer.group);
   const carry = carrier(performer, cueAt(T.lifts, true));
   const street = solids();
@@ -80,7 +90,7 @@ export const city: MakeAct = ({ host, performer, crowd, soft }) => {
   galaxy.position.copy(heavens.heart).multiplyScalar(100);
   const candle = new THREE.PointLight('#ffc070', 0, 260, 1.1);
   const daylight = new THREE.PointLight('#cfeaff', 0, 260, 1);
-  scene.add(skyline.mesh, heavens.group, park.group, market.group, canal.group, last.window, last.spark, shell.group, sparks, sky, galaxy, candle, daylight);
+  scene.add(skyline.mesh, heavens.group, park.group, market.group, canal.group, last.window, last.spark, shell.group, sparks, runners.group, sky, galaxy, candle, daylight);
   const grade = look({ exposure: 1, bloom: 0.75, bloomThreshold: 0.95, vignette: 0.22, saturation: 1.1 });
 
   const [spot, there, palm, before, step, feet] = Array.from({ length: 6 }, () => new THREE.Vector3());
@@ -122,7 +132,10 @@ export const city: MakeAct = ({ host, performer, crowd, soft }) => {
     spawn({ time }) {
       if (time < T.windows) return { at: new THREE.Vector3(0, 79, -189), yaw: 0 };
       if (time < T.lifts) return { at: new THREE.Vector3(0, STREET, -165), yaw: 0 };
-      if (time < T.flies) return { at: palmAt(time, { x: 0, z: -165 }, new THREE.Vector3()).setY(palm.y + PALM.floor), yaw: 0 };
+      if (time < T.flies) {
+        palmAt(time, { x: 0, z: -165 }, palm);
+        return { at: palm.clone().setY(palm.y + PALM.floor), yaw: 0 };
+      }
       return { at: new THREE.Vector3(SET.x, lawnAt(SET.x, SET.z), SET.z), yaw: 0 };
     },
     // Both places stand on the same ground, so they are simply still falling.
@@ -136,7 +149,7 @@ export const city: MakeAct = ({ host, performer, crowd, soft }) => {
     },
     wide: () => 12,
     squad({ time }, owner) {
-      if (time < T.lifts - 0.3 || !(taken(owner) || time < T.lifts)) return null;
+      if (!taken(owner)) return null;
       if (time < T.flies) palmAt(time, layFor(owner, time), palm);
       const flying = time >= T.flies;
       const landed = time > T.lands;
@@ -148,7 +161,7 @@ export const city: MakeAct = ({ host, performer, crowd, soft }) => {
         friend.at.set(at.x + x, landed ? lawnAt(at.x + x, at.z + z) : flying ? Math.max(at.y + 0.8 * Math.sin(turn * 3 + time * 2.1), lawnAt(at.x + x, at.z + z)) : at.y + PALM.floor + 0.4, at.z + z);
         friend.yaw = flying && !landed ? Math.PI : turn;
         friend.pose = landed ? 'sit' : flying ? 'fly' : 'stand';
-        friend.settled = ramp(time, T.lifts - 0.3, T.lifts + 0.4);
+        friend.settled = ramp(time, T.slap, T.lifts + 0.1);
       });
       return spots;
     },
@@ -170,7 +183,8 @@ export const city: MakeAct = ({ host, performer, crowd, soft }) => {
       const pull = pullFor({ height: at.y, speed: Math.max(0, -velocity.y), seconds: T.windows - time, run: body.wish.run, jump: body.wish.jump });
       return Object.assign(venue, { mode: 'fall', gravity: pull, bounce: GIVES.street, pace: 1, jump: 1, lens: 76 } as const);
     },
-    play({ time }, owner, dt) {
+    play(cue, owner, dt) {
+      const { time } = cue;
       const { deeds, body, at } = owner;
       const now = (moment: number) => time >= moment && time - dt < moment;
       const b = local(time);
@@ -188,17 +202,17 @@ export const city: MakeAct = ({ host, performer, crowd, soft }) => {
           host.sound('thud', 0.8);
           body.shake(0.3);
         }
-      if (now(T.hand)) {
+      if (now(T.hand)) host.sound('whoosh', 0.8);
+      if (now(T.slap)) {
         host.sound('thud', 1);
-        body.shake(0.4);
+        host.sound('splash', 0.8);
+        body.shake(0.8);
       }
-      if (time >= T.lifts && time < T.flies && !taken(owner)) {
-        palmAt(time, layFor(owner, time), palm);
-        if (picked(palm, at)) {
-          deeds.note('taken', time, at, owner.ahead, above(palm, at));
-          host.sound('launch', 0.8);
-        }
+      if (time >= T.slap && time < T.flies && !taken(owner)) {
+        deeds.note('taken', time, at, owner.ahead);
+        host.sound('launch', 1);
       }
+      if (now(T.lifts)) host.sound('bump', 0.8);
       const up = taken(owner);
       if (!up) return;
       if (now(T.flies)) {
@@ -226,8 +240,8 @@ export const city: MakeAct = ({ host, performer, crowd, soft }) => {
         palmAt(time - dt, layFor(owner, time - dt), before);
         palmAt(time, layFor(owner, time), palm);
         step.copy(body.wish.way).multiplyScalar(WALKS * (body.wish.run ? 1.6 : 1) * dt);
-        body.hold(aboard(before, palm, at, step, { hop: hopped(time - (deeds.last('hop')?.time ?? -9)), since: time - up.time, off: up.strength }, spot));
-      }
+        body.hold(aboard(before, palm, at, step, hopped(time - (deeds.last('hop')?.time ?? -9)), spot));
+      } else if (time < T.lifts) body.hold(thrownAt(time, up.at, palmAt(time, layFor(owner, time), palm), cue.soft, spot));
     },
     press({ time }, owner) {
       const { deeds } = owner;
@@ -257,7 +271,7 @@ export const city: MakeAct = ({ host, performer, crowd, soft }) => {
       return null;
     },
     grip({ time }, owner) {
-      if (!taken(owner)) return owner.grounded ? 'free' : 'fall';
+      if (!taken(owner) || time < T.lifts) return owner.grounded && !taken(owner) ? 'free' : 'fall';
       return gliding(time) ? 'fly' : 'free';
     },
     update(cue: Cue, owner: Owner) {
@@ -308,6 +322,8 @@ export const city: MakeAct = ({ host, performer, crowd, soft }) => {
         if (deed) dent.set(deed.at.x, deed.at.z, time - deed.time, Math.min(1.5, 0.2 + deed.strength * 0.05));
         else dent.set(0, 0, 9, 0);
       });
+      palmAt(time, layFor(owner, time), palm);
+      market.uniforms.uSlap.value.set(palm.x, palm.z, time < T.slap ? 9 : time - T.slap);
       market.uniforms.uFold.value = ramp(b, 5, 7.4);
       market.uniforms.uBulbs.value = 1 - 0.8 * ramp(b, 9, 12);
 
@@ -316,19 +332,21 @@ export const city: MakeAct = ({ host, performer, crowd, soft }) => {
       sky.intensity = lerp(0.6, 2.7, evening);
       galaxy.intensity = 0.5 * dark + 2.4 * way;
 
-      const inGrass = b > 12;
-      middle.set(0, 0, inGrass ? -40 : -182);
+      uniforms.uDoors.value = 1 - 0.85 * ramp(b, 12.5, 14.5);
+      // Out of every door, down both quays and into the grass. The rest of the town comes in from the other sides.
+      runners.update(time, owner, b > 1, time > T.slap - 0.15 && b < 13 ? palm : null);
+      middle.set(0, 0, -30);
       crowd.update(cue, {
         shape: 'lawn',
-        present: b < 3 ? 0 : 1,
-        hype: 0.5 * town,
+        present: b < 10.5 ? 0 : 1,
+        hype: 0,
         glow: 0,
         center: middle,
         clear: 3,
-        ground: inGrass ? lawnAt : 'flat',
-        barefoot: inGrass ? 1 : 0,
-        run: inGrass ? undefined : { amount: ramp(b, 4, 6), heading: 0 },
-        lie: inGrass ? ramp(b, 17, 21) : 0,
+        ground: lawnAt,
+        barefoot: 1,
+        stroll: { from: 60, arrived: ramp(b, 9, 24) },
+        lie: ramp(b, 19, 25),
         owner,
       });
 
@@ -337,7 +355,7 @@ export const city: MakeAct = ({ host, performer, crowd, soft }) => {
       const size = giantAt(time, owner, layFor(owner, time), palm, feet);
       group.position.copy(feet);
       group.scale.setScalar(size);
-      const holds = ramp(b, 9.2, 10) * (1 - ramp(b, 19.9, 21));
+      const holds = ramp(b, 8.9, 9.7) * (1 - ramp(b, 19.9, 21));
       // Its right shoulder comes forward with the hand, or it could not reach that far.
       group.rotation.set(0, 0.5 * holds, 0);
       group.visible = shell.group.visible = true;
@@ -374,6 +392,10 @@ export const city: MakeAct = ({ host, performer, crowd, soft }) => {
         solid: 0.62 * dark,
         standing: false,
       });
+      // Its day until the last window is shut, and moonlight after.
+      const shines = ramp(b, 4.5, 9);
+      uniforms.uGlobe.value.set(...performer.globe.center.toArray(), GLOBE.radius * size);
+      uniforms.uDay.value.setRGB(lerp(0.8, 0.2, way), lerp(0.95, 0.32, way), lerp(1.1, 0.62, way)).multiplyScalar(shines);
       daylight.position.copy(performer.globe.center).add(spot.subVectors(owner.eye, performer.globe.center).setLength(0.3 * GIANT));
       daylight.intensity = 60 * (1 - way) * ramp(b, 5, 9);
 
