@@ -196,7 +196,7 @@ export const happy: MakeAct = async (kit) => {
         if (to !== (deeds.last(kind)?.strength ?? 0)) deeds.note(kind, time, at, owner.ahead, to);
       };
       if (time < T.silence) step('pump', body.wish.ahead);
-      step('lean', body.asked.x);
+      step('lean', body.wish.way.x);
       if (body.wish.jump && time > T.drop + 0.12 && time < T.silence + 0.3 && !airborne(owner, time)) {
         deeds.note('leap', time, at);
         host.sound('jump', 1);
@@ -250,7 +250,7 @@ export const happy: MakeAct = async (kit) => {
       seatAt(arc, owner.deeds, time, soft, spot);
       const { at, top: end } = hang(own, spot, 0, 0, 1, time, 0);
       const up = there.subVectors(end, at).normalize();
-      return { grip: 'steer', at: at.clone().addScaledVector(up, HANDS), yaw: 0, apart: SEAT.half * 2 + 0.1, roll: 0 };
+      return { grip: 'hold', upright: true, at: at.clone().addScaledVector(up, HANDS), yaw: 0, apart: SEAT.half * 2 };
     },
     update(cue: Cue, owner: Owner) {
       const { time } = cue;
