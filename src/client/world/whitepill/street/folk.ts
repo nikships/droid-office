@@ -7,6 +7,7 @@ import type { Quarry } from '../monuments/materials';
 import { ease, max, min, PI, sin } from '../monuments/motion';
 import type { Cue } from '../score';
 import { clamp01, seeded } from '../stage/kit';
+import { keeper } from './dressing';
 import { PANIC } from './panic';
 import { world, type Frame, type StopName } from './plan';
 import { BUBBLE, WAVE, type Street } from './shape';
@@ -160,14 +161,18 @@ export function buildFolk(quarry: Quarry, colors: readonly string[]) {
       const clock = street.find('clock');
       const blast = clock && time > AT.absolutely - 0.1 ? world(clock, new THREE.Vector3(BUBBLE.x, 0, BUBBLE.z)) : null;
       const away = street.string;
-      for (const one of folk) {
+      const manned = street.fittings.stalls;
+      for (const [i, one] of folk.entries()) {
         const { side, a, b, c } = one;
         let yaw = 0;
         let run = 0;
         let focus: Frame = street.all[0];
         let fear = 0;
+        const stall = manned[i];
+        const minds = stall && time > stall.since + 0.2 && time < stall.folds;
         for (const [n, site] of street.all.entries()) {
           if (site.name === 'clock' && n) {
+            if (minds) keeper(stall, spot);
             const since = time - site.since - 0.3 * c;
             if (since <= 0) continue;
             // Until the wave reaches them.
@@ -197,6 +202,11 @@ export function buildFolk(quarry: Quarry, colors: readonly string[]) {
             yaw = Math.atan2(from.x, from.z);
           }
           focus = site;
+        }
+        if (minds && !street.find('clock')) {
+          keeper(stall, spot);
+          run = 0;
+          focus = { x: at.x, z: at.z, yaw: 0 };
         }
         if (away) {
           const k = max(0, time - away.time - 0.4 - 0.8 * c);

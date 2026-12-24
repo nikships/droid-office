@@ -6,7 +6,7 @@ import { AT, drift } from '../clockout/times';
 import { ease } from '../monuments/motion';
 import { timeOfBar } from '../score';
 import { clamp01, mix } from '../stage/kit';
-import { goalFor, local, type Rubble, sites, turned, world, type Frame, type Site, type StopName } from './plan';
+import { furnish, goalFor, local, type Rubble, sites, turned, world, type Frame, type Site, type StopName } from './plan';
 import { ON } from './times';
 
 const { sin, cos, abs, min, max, hypot, exp } = Math;
@@ -19,6 +19,16 @@ export const PARADISE = { open: 4.3, half: 21, rose: 1.2, scale: 0.52 };
 export const BALL = { radius: 5, flight: 1.5, reach: 4.2 };
 export const GOAL = { half: 16, high: 14 };
 export const TALLIES = 87;
+/** A stall beside the street, its front along +z, and the crates somebody can climb it by. The awning bounces. */
+export const STALL = {
+  half: 1.95,
+  deep: 1.15,
+  top: 2.75,
+  crates: [
+    { x: 2.75, z: 0.55, top: 0.95 },
+    { x: 2.75, z: -0.5, top: 1.9 },
+  ],
+} as const;
 /** How far in front of the owner the clock stands, and how far the desks' own middle is from the front of their floor. */
 export const CLOCK_Z = -26;
 export const OFFICE_Z = -18.5;
@@ -85,7 +95,7 @@ export function read(owner: Owner, time: number) {
   const hung = string?.at ?? here;
   const stage = hung ? { x: min(12, max(-12, hung.x)), z: hung.z - RIDE.far - RIDE.short } : null;
 
-  return { all, find, tape, tapeAt: burst?.at, plinth, hopped: Boolean(hop) || keeps, zero, cup, kick, topple, office, stage, string, dropped: deeds.last('let go') };
+  return { all, fittings: furnish(all), find, tape, tapeAt: burst?.at, plinth, hopped: Boolean(hop) || keeps, zero, cup, kick, topple, office, stage, string, dropped: deeds.last('let go') };
 }
 export type Street = ReturnType<typeof read>;
 
@@ -215,6 +225,18 @@ export function rubble(street: Street, time: number, out: Rubble): Rubble {
       });
     }
   }
+  const { lamps, stalls } = street.fittings;
+  for (const [at, isLamp] of [...lamps.map((lamp) => [lamp, true] as const), ...stalls.map((stall) => [stall, false] as const)]) {
+    if (time < at.since + 0.1) continue;
+    out.frame = at;
+    out.stands = left(at.folds);
+    if (isLamp) out.post(0, 0, 0.2, 4.6);
+    else {
+      out.box(0, 0.55, STALL.half, 0.5, 1.05);
+      out.box(0, 0, STALL.half, STALL.deep, STALL.top - 0.2, { bottom: STALL.top - 0.6 });
+      for (const crate of STALL.crates) out.box(crate.x, crate.z, 0.49, 0.49, crate.top);
+    }
+  }
   out.stands = 1;
   const { plinth, zero, office } = street;
   if (office && time > AT.office - 0.2 && time < AT.tonight + 0.35) {
@@ -288,6 +310,19 @@ export function touch(owner: Owner, street: Street, time: number, sound: (kind: 
       const keep = body.soft ? 1 : 1.15;
       body.launch(velocity.x * keep, 10.5, velocity.z * keep);
       deeds.note('bounce', time, at, owner.ahead);
+      sound('bounce', 1);
+    }
+  }
+
+  if (velocity.y <= 0.5 && at.y > STALL.top - 0.5 && at.y < STALL.top + 0.3 && !has(deeds.last('awning'), time - 0.25)) {
+    const under = street.fittings.stalls.find((stall) => {
+      if (time < stall.since || time > stall.folds) return false;
+      local(stall, spot.copy(at));
+      return abs(spot.x) < STALL.half + 0.2 && abs(spot.z) < STALL.deep + 0.2;
+    });
+    if (under) {
+      body.launch(velocity.x, 9.5, velocity.z);
+      deeds.note('awning', time, new THREE.Vector3(under.x, 0, under.z), owner.ahead);
       sound('bounce', 1);
     }
   }

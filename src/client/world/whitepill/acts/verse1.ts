@@ -12,6 +12,7 @@ import type { Cue } from '../score';
 import { mix } from '../stage/kit';
 import { buildCup } from '../street/cup';
 import { buildDigit } from '../street/digit';
+import { buildDressing } from '../street/dressing';
 import { buildFolk } from '../street/folk';
 import { buildParadise } from '../street/paradise';
 import { clearings, FENCE, goalFor, local, ROAD, road, Rubble, stop as stopFor, STOPS, survey, turned, world, type Frame } from '../street/plan';
@@ -34,7 +35,8 @@ export const verse1: MakeAct = async (kit) => {
   scene.add(start.group, digit.group, stair.group, tallies.group, paradise.group, cup.near, cup.far, cup.loose, cup.flags);
   const folk = buildFolk(assets.quarry, [...kit.host.workers.map((w) => w.color), PALETTE.poppy, PALETTE.sky, PALETTE.wheat, PALETTE.mint, PALETTE.orange, PALETTE.gold]);
   const turn = buildTurn(assets, kit.host.workers.length ? kit.host.workers.map((w) => w.color) : [PALETTE.poppy, PALETTE.sky, PALETTE.wheat, PALETTE.mint]);
-  scene.add(folk.group, turn.group);
+  const dressing = buildDressing(assets.quarry);
+  scene.add(folk.group, turn.group, dressing.group);
   const TALL = { race: 18, years: 11, dominoes: 8, paradise: 13, cup: 15 };
   /** Puts a monument on its site, sunk as far as it has folded, and says whether it is there at all. */
   const seat = (name: keyof typeof TALL, group: THREE.Object3D, street: Street, time: number, folds = street.find(name)?.folds ?? Infinity, at?: (site: Frame) => Frame) => {
@@ -194,6 +196,8 @@ export const verse1: MakeAct = async (kit) => {
         road: { points: road(street.all, time), half: ROAD },
         shadow: { x: owner.at.x, z: owner.at.z - 14, reach: 44 },
       });
+      const bounced = owner.deeds.last('awning');
+      dressing.show(time, street.all, Math.max(0.8 * dread, doom, night), bounced ? { at: bounced.at, since: time - bounced.time } : null);
       folk.show(cue, owner, street, heave && ((x, z) => heaveAt(heave, x, z)));
       if (seat('race', start.group, street, time)) start.show(cue, owner, street);
       digit.show(cue, street);

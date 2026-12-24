@@ -49,7 +49,7 @@ export const LEVEL = 47;
 export const FENCE = { x: 32, back: 120 };
 const TURNS = [0, 0.2, -0.2, 0.4, -0.4, 0.65, -0.65, 0.95, -0.95, 1.3, -1.3, 1.7, -1.7, 2.2, -2.2, 2.8, -2.8];
 
-const { sin, cos, abs, max, hypot } = Math;
+const { sin, cos, abs, min, max, hypot } = Math;
 /** From a frame's own metres into the world's, and back. */
 export const world = ({ x, z, yaw }: Frame, p: THREE.Vector3): THREE.Vector3 => p.set(x + p.x * cos(yaw) + p.z * sin(yaw), p.y, z - p.x * sin(yaw) + p.z * cos(yaw));
 export const local = ({ x, z, yaw }: Frame, p: THREE.Vector3): THREE.Vector3 => {
@@ -151,17 +151,74 @@ export function clearings(all: readonly Site[], time: number, most: number, firs
 export const ROAD = 4.2;
 /** The street as far as it has got: off the raft and on from site to site, running out to each as it is taken. */
 export function road(all: readonly Site[], time: number) {
-  const points = [{ x: RAFT.x, z: 2 }];
+  const points = [{ x: RAFT.x, z: 2, since: -Infinity }];
   for (const site of all) {
     const from = points.at(-1)!;
     const k = Math.min(1, max(0, (time - site.since) / 0.8));
     const run = 1 - (1 - k) ** 3;
-    points.push({ x: from.x + (site.x - from.x) * run, z: from.z + (site.z - from.z) * run });
+    points.push({ x: from.x + (site.x - from.x) * run, z: from.z + (site.z - from.z) * run, since: site.since });
     if (site.name !== 'dominoes') continue;
     const far = 74 * run;
-    points.push({ x: site.x - sin(site.yaw) * far, z: site.z - cos(site.yaw) * far });
+    points.push({ x: site.x - sin(site.yaw) * far, z: site.z - cos(site.yaw) * far, since: site.since });
   }
   return points;
+}
+
+/** Something that stands beside the street: it goes up with the stretch it is on, and folds when a later site needs the ground. */
+export type Fitting = Frame & { since: number; folds: number };
+const LAMP_GAP = 6.5;
+const STALL_GAP = 15;
+/** How far the lamps and the middle of a stall stand from the middle of the street. */
+const VERGE = { lamp: ROAD + 0.35, stall: ROAD + 2.7 };
+
+/** The lamps, in pairs across the street, and the stalls behind them, wherever nothing else stands. */
+export function furnish(all: readonly Site[]): { lamps: (Fitting & { pair: number })[]; stalls: Fitting[] } {
+  const points = road(all, Infinity);
+  const stretches = points.slice(1).map((to, i) => ({ from: points[i], to, since: to.since }));
+  const discs = all.flatMap((site) => covered(site.name, site).map((disc) => ({ ...disc, since: site.since })));
+  /** When its ground is wanted, or null if it never could stand there. */
+  const until = (x: number, z: number, r: number, since: number, own: number) => {
+    if (abs(x) + r > LEVEL || hypot(x - RAFT.x, z - RAFT.z) < RAFT.r + r) return null;
+    let folds = Infinity;
+    for (const disc of discs) {
+      if (hypot(disc.x - x, disc.z - z) >= disc.r + r) continue;
+      if (disc.since <= since) return null;
+      folds = min(folds, disc.since);
+    }
+    for (const [i, { from, to, since: then }] of stretches.entries()) {
+      if (i === own) continue;
+      const [ax, az, bx, bz] = [x - from.x, z - from.z, to.x - from.x, to.z - from.z];
+      const k = min(1, max(0, (ax * bx + az * bz) / max(0.01, bx * bx + bz * bz)));
+      if (hypot(ax - bx * k, az - bz * k) >= ROAD + r - 0.2) continue;
+      if (then <= since) return null;
+      folds = min(folds, then);
+    }
+    return folds;
+  };
+  const lamps: (Fitting & { pair: number })[] = [];
+  const stalls: Fitting[] = [];
+  let pair = 0;
+  for (const [i, { from, to, since }] of stretches.entries()) {
+    const [dx, dz] = [to.x - from.x, to.z - from.z];
+    const length = hypot(dx, dz);
+    if (length < 4) continue;
+    const [ux, uz] = [dx / length, dz / length];
+    const line = (gap: number, off: number, r: number, add: (fitting: Fitting, n: number, side: number) => void) => {
+      const count = Math.floor(length / gap);
+      for (let n = 0; n < count; n++)
+        for (const side of [-1, 1]) {
+          const along = ((n + 0.5) * length) / count;
+          const [x, z] = [from.x + ux * along - uz * off * side, from.z + uz * along + ux * off * side];
+          const folds = until(x, z, r, since, i);
+          // Its front looks across the street.
+          if (folds !== null) add({ x, z, yaw: Math.atan2(uz * side, -ux * side), since: since + 0.15 + (along / length) * 0.7, folds }, n, side);
+        }
+    };
+    line(LAMP_GAP, VERGE.lamp, 0.9, (fitting, n) => lamps.push({ ...fitting, pair: pair + n }));
+    pair += Math.floor(length / LAMP_GAP) + 1;
+    line(STALL_GAP, VERGE.stall, 2.4, (fitting) => stalls.push(fitting));
+  }
+  return { lamps, stalls };
 }
 
 /** Chooses the sites that are due. For `play`. */
