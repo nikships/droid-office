@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { look, type MakeAct } from '../act';
-import type { Owner } from '../../concert/owner';
+import type { Spot } from '../../concert/act';
+import { bearing, type Owner } from '../../concert/owner';
 import type { Venue } from '../../concert/venue';
 import { type Cue, ramp, sung, timeOfBar } from '../score';
 import { POINTS } from '../wire/bend';
@@ -41,6 +42,22 @@ const PLACED = [
 ] as const;
 const ASKED: readonly [number, number] = [0, 5.2];
 const ANSWERS = ['yes', 'also'] as const;
+/** What there is to look at in each drawing: where it is, how high, and how many metres across. */
+const SIGHTS = [
+  { at: T.sits, x: -0.5, z: 0, high: 1.1, wide: 2.6 },
+  { at: T.room, x: 0.4, z: -1.4, high: 1.4, wide: 4.4 },
+  { at: T.leaves, x: 1.5, z: -2.2, high: 1.6, wide: 3.4 },
+  { at: T.knot, x: 0.3, z: -0.6, high: 1.7, wide: 3.6 },
+  { at: T.would - 0.4, x: 0, z: BUTTONS.face, high: 1.5, wide: BUTTONS.apart + BUTTONS.width + 0.5 },
+] as const;
+const sightAt = (time: number) => SIGHTS.findLast(({ at }) => time > at);
+/** Two friends stand by the outer edges of the buttons like doormen, and two at the owner's elbows. */
+const BESIDE = [
+  [3.5, 0.75],
+  [-3.5, 0.75],
+  [2.7, 4.7],
+  [-2.7, 4.7],
+] as const;
 const INDOORS = { paper: new THREE.Color('#aebcd8'), dusk: new THREE.Color('#7f93c0') };
 const OUTDOORS = { paper: new THREE.Color('#dcecff'), dusk: new THREE.Color('#2f86ee') };
 const PLAIN = { paper: new THREE.Color('#f4f8fd'), dusk: new THREE.Color('#cfdff4') };
@@ -126,7 +143,24 @@ export const help: MakeAct = (kit) => {
     look: grade,
     spawn: () => ({ at: new THREE.Vector3(FIRST.x, 0, FIRST.z), yaw: FIRST.yaw }),
     arrive: () => ({ at: new THREE.Vector3(FIRST.x, 0, FIRST.z) }),
-    focus: ({ time }, out) => out.set(0, time < T.sits ? 0.9 : 1.5, 0),
+    focus({ time }, out, owner) {
+      const sight = sightAt(time);
+      return sight ? onFloor(standOf(owner, time), sight.x, sight.z, out).setY(sight.high) : out.set(0, 0.9, 0);
+    },
+    wide: ({ time }) => sightAt(time)?.wide ?? 0,
+    squad(cue, owner) {
+      const { time, soft } = cue;
+      const settled = ramp(time, T.would - 0.5, T.you) * (1 - ramp(time, T.breaks + 0.1, T.breaks + 0.5));
+      if (settled <= 0) return null;
+      const stand = standOf(owner, time);
+      const struck = struckAt(owner, time, new THREE.Vector3());
+      return BESIDE.map(([u, v]): Spot => {
+        const at = onFloor(stand, u, v, new THREE.Vector3());
+        const falls = soft ? 0 : Math.max(0, time - goes(at.distanceTo(struck), T.breaks));
+        at.y = -9 * falls * falls;
+        return { at, yaw: v < 2 ? bearing(at, owner.at) : stand.yaw + 0.55 * Math.sign(u), settled };
+      });
+    },
     venue(cue, owner) {
       const { time, soft } = cue;
       const struck = struckAt(owner, time, spot);
