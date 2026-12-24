@@ -14,7 +14,7 @@ const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 type Frame = { time: number; owner: Owner; squad: Squad; body: Body };
 /** An owner with friends, living through a script on some ground. */
-function outing(venue: Venue, seconds: number, act: (time: number) => Partial<Input>, each: (frame: Frame) => void = () => {}, { dt = 1 / 60, size = 1, at = new THREE.Vector3() } = {}) {
+function outing(venue: Venue, seconds: number, act: (time: number) => Partial<Input>, each: (frame: Frame) => void = () => {}, { dt = 1 / 60, size = 1, at = new THREE.Vector3(), wide = 0 } = {}) {
   const body = new Body();
   const owner = newOwner(body);
   owner.here = true;
@@ -33,7 +33,7 @@ function outing(venue: Venue, seconds: number, act: (time: number) => Partial<In
     body.step(dt, { ...STILL, ...act(time - START) }, place);
     note();
     for (const { kind, strength } of body.cues) owner.deeds.note(kind, time, owner.at, owner.ahead, strength);
-    squad.follow(cueAt(time), owner, place, focus);
+    squad.follow(cueAt(time), owner, place, { focus: (_, out) => out.copy(focus), wide: () => wide });
     each({ time: time - START, owner, squad, body });
   }
   return { owner, squad, body, place, focus, time };
@@ -80,7 +80,7 @@ test('friends never stand in the owner, in each other, in anything solid or unde
 test('where friends are depends on the way the owner came, not on how often anybody looked', () => {
   const lived = outing(YARD, 7, wander);
   const fresh = new Squad(company(workers), { cueAt });
-  fresh.follow(cueAt(lived.time), lived.owner, lived.place, lived.focus);
+  fresh.follow(cueAt(lived.time), lived.owner, lived.place, { focus: (_, out) => out.copy(lived.focus) });
   fresh.friends.forEach((friend, i) => assert.deepEqual(friend, lived.squad.friends[i]));
   assert.deepEqual(fresh.bones, lived.squad.bones);
 });
@@ -98,6 +98,21 @@ test('they run along with the owner, and gather where they can be seen without s
     `in the way at ${off}`,
   );
   assert.ok(off.filter((angle) => Math.abs(angle) < 0.75).length >= 2, `nobody in sight at ${off}`);
+});
+
+test('nobody stands between the owner and what there is to see, whichever way they came', () => {
+  const across = (wide: number) => {
+    let least = Infinity;
+    for (let yaw = -3.1; yaw < 3.2; yaw += 0.1) {
+      const { squad, owner } = outing({ ground: () => 0 }, 2.5, () => ({ yaw }), undefined, { dt: 1 / 20, wide });
+      for (const { at } of squad.friends) least = Math.min(least, Math.abs(wrap(Math.atan2(owner.at.x - at.x, owner.at.z - at.z))));
+    }
+    return least;
+  };
+  const usual = across(0);
+  assert.ok(usual > 0.33, `${usual.toFixed(2)} off the line to it`);
+  const broad = across(70);
+  assert.ok(broad > Math.atan(35 / 60), `${broad.toFixed(2)} off the middle of something seventy metres wide`);
 });
 
 test('they jump when the owner jumps, one after another, and land again', () => {
@@ -167,10 +182,10 @@ test('nobody pops from one frame to the next, whatever the owner does', () => {
 test('a place can seat them, or go without them', () => {
   const { squad, owner, place, focus, time } = outing({ ground: () => 0 }, 2, () => ({}));
   const seat = new THREE.Vector3(4, 7, -9);
-  squad.follow(cueAt(time), owner, place, focus, [{ at: seat, yaw: 1, pose: 'sit' }, null]);
+  squad.follow(cueAt(time), owner, place, { focus: (_, out) => out.copy(focus) }, [{ at: seat, yaw: 1, pose: 'sit' }, null]);
   assert.ok(squad.friends[0].at.distanceTo(seat) < 1e-6 && Math.abs(wrap(squad.friends[0].yaw - 1)) < 1e-6);
   assert.ok(squad.friends[1].at.y === 0 && squad.friends[1].present === 1);
-  squad.follow(cueAt(time), owner, place, focus, 'away');
+  squad.follow(cueAt(time), owner, place, { focus: (_, out) => out.copy(focus) }, 'away');
   assert.ok(squad.friends.every(({ present }) => present === 0));
 });
 

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { Host, Spot } from './act';
+import type { Act, Host, Spot } from './act';
 import { bearing, footprint, lately, since, wrap, type Footprint, type Friend, type Owner } from './owner';
 import { ramp, type Cue, type Score } from './score';
 import type { Figure } from './squad/figures';
@@ -21,6 +21,12 @@ const SLACK = 1.1;
 const OUTSIDE = 3.8;
 /** Half the width of the view towards the focus that they keep out of, in radians. */
 const VIEW = 0.36;
+/** The most of it they give up to something wide, or they would be out of sight themselves. */
+const BROAD = 0.66;
+/** Half a droid at arm's length, in radians. */
+const HALF = 0.14;
+/** The second pair stand this much further round than the first. */
+const FANNED = 0.32;
 /** Which way from the owner's own, in radians to the right, how far, and how high in the air, in owner sizes. */
 type Post = readonly [angle: number, away: number, high?: number];
 const RUNNING: readonly Post[] = [
@@ -78,8 +84,11 @@ export class Squad {
   private readonly early = footprint();
   private readonly spare = footprint();
   private readonly foot: { y: number; on: Solid | null } = { y: 0, on: null };
-  /** Where the owner is for this friend, and which way and how far off that they keep. */
-  private readonly spot = { x: 0, y: 0, z: 0, toward: 0, away: 0, ok: false };
+  /** Where the owner is for this friend, how far round from the focus on their own side they keep, and how far off. */
+  private readonly spot = { x: 0, y: 0, z: 0, show: 0, half: 0, aside: 0, away: 0, ok: false };
+  /** What there was to see at the moments looked at this frame. */
+  private readonly sights: { time: number; at: THREE.Vector3; wide: number }[] = [];
+  private looked = 0;
 
   constructor(
     readonly friends: readonly Friend[],
@@ -92,7 +101,7 @@ export class Squad {
   }
 
   /** Where everyone is and what they are doing at this instant. `spots` are places a set has for them. */
-  follow(cue: Cue, owner: Owner, venue: Venue, focus: THREE.Vector3, spots: readonly (Spot | null)[] | 'away' | null = null) {
+  follow(cue: Cue, owner: Owner, venue: Venue, act: Pick<Act, 'focus' | 'wide'>, spots: readonly (Spot | null)[] | 'away' | null = null) {
     const last = owner.trail.steps.at(-1);
     if (spots === 'away' || !last) {
       for (const [i, friend] of this.friends.entries()) {
@@ -101,15 +110,27 @@ export class Squad {
       }
       return;
     }
+    this.looked = 0;
     this.near.length = 0;
     for (const solid of venue.solids ?? []) if (distance(solid, owner.at.x, owner.at.z) < 14 * owner.size) this.near.push(solid);
     const here: Venue = { ...venue, solids: this.near };
     let groove = 0;
     lately(cue.time, 1, (time, weight) => void (groove += this.score.cueAt(time, cue.soft).driving ? weight : 0));
-    for (const i of this.friends.keys()) this.one(i, cue, owner, here, focus, spots?.[i] ?? null, last, groove);
+    for (const i of this.friends.keys()) this.one(i, cue, owner, here, act, spots?.[i] ?? null, last, groove);
   }
 
-  private one(i: number, cue: Cue, owner: Owner, venue: Venue, focus: THREE.Vector3, spot: Spot | null, last: Footprint, groove: number) {
+  /** What there is to see at a moment. It may be something else than a moment later. */
+  private sight(time: number, owner: Owner, act: Pick<Act, 'focus' | 'wide'>, soft: boolean) {
+    for (let n = 0; n < this.looked; n++) if (this.sights[n].time === time) return this.sights[n];
+    const sight = (this.sights[this.looked++] ??= { time, at: new THREE.Vector3(), wide: 0 });
+    const cue = this.score.cueAt(time, soft);
+    sight.time = time;
+    act.focus(cue, sight.at, owner);
+    sight.wide = act.wide?.(cue, owner) ?? 0;
+    return sight;
+  }
+
+  private one(i: number, cue: Cue, owner: Owner, venue: Venue, act: Pick<Act, 'focus' | 'wide'>, spot: Spot | null, last: Footprint, groove: number) {
     const friend = this.friends[i];
     const dice = this.dice[i];
     const { trail } = owner;
@@ -118,13 +139,21 @@ export class Squad {
     const at = friend.at.set(0, 0, 0);
     let [size, aloft, there, way, vx, vz, toward, away, turning, parting] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     const facing = trail.seen(cue.time, this.spare)!.way;
-    const usual = facing - RESTING[i][0];
+    const focus = this.sight(cue.time, owner, act, cue.soft).at;
+    const view = bearing(owner.at, focus);
+    const side = Math.sign(RESTING[i][0]);
+    let [before, swung, unrest, half] = [view, 0, 0, 0];
     lately(cue.time - lag, WINDOW, (time, weight, change) => {
       trail.seen(time, step);
-      this.stand(i, time, owner, venue, focus, last, cue);
+      this.stand(i, time, owner, venue, this.sight(time, owner, act, cue.soft), last, cue);
       const { x, y, z, ok } = this.spot;
       // Bearings and distances are averaged rather than places, or a turn would take everyone straight through the owner.
-      const round = wrap(this.spot.toward - usual);
+      // They are counted from the focus of their moment, round their own side, so no average of them is ever in the view.
+      swung += wrap(this.spot.show - before);
+      before = this.spot.show;
+      unrest += Math.abs(swung) * weight;
+      half += this.spot.half * weight;
+      const round = swung - side * this.spot.aside;
       toward += round * weight;
       turning += round * change;
       away += this.spot.away * weight;
@@ -140,7 +169,7 @@ export class Squad {
       way += wrap(step.way - facing) * weight;
     });
     way += facing;
-    toward += usual;
+    toward += view;
     // However suddenly the owner sets off, nobody is left so far behind that catching up would take them through the owner.
     const [tx, tz] = [at.x - owner.at.x, at.z - owner.at.z];
     const trailing = Math.hypot(tx, tz);
@@ -178,7 +207,8 @@ export class Squad {
       climb += (high + (step.at.y / step.size) * flying(step)) * change;
     });
 
-    this.makeRoom(i, owner, venue, hop * size);
+    // While the view itself swings round, they are on their way out of it and not there yet.
+    this.makeRoom(i, owner, venue, hop * size, focus, half * (1 - ramp(unrest, 0.06, 0.5)));
     under(venue, at.x, at.z, Math.max(at.y, aloft > 0.5 ? at.y : owner.at.y), size, this.foot, 1.4);
     const floor = this.foot.y;
     const sunk = Number.isFinite(floor) && aloft < 0.5 ? clamp((floor - at.y) / size, 0, 0.22) : 0;
@@ -247,7 +277,7 @@ export class Squad {
   }
 
   /** Where somebody running after the owner would have been at one moment of the way here. */
-  private stand(i: number, time: number, owner: Owner, venue: Venue, focus: THREE.Vector3, last: Footprint, cue: Cue) {
+  private stand(i: number, time: number, owner: Owner, venue: Venue, { at: focus, wide }: { at: THREE.Vector3; wide: number }, last: Footprint, cue: Cue) {
     const { step, early, spot } = this;
     const { trail } = owner;
     const { size } = step;
@@ -266,12 +296,17 @@ export class Squad {
 
     const angle = lerp(lerp(RUNNING[i][0], RESTING[i][0], rest), FLYING[i][0], air) + 0.07 * Math.sin(cue.time * 0.45 + i * 2.1);
     const away = lerp(lerp(RUNNING[i][1], RESTING[i][1], rest), FLYING[i][1], air) * (1 + 0.05 * Math.sin(cue.time * 0.37 + i * 1.3));
-    const show = bearing(from, focus);
-    // Across the middle of the view in a stride, never standing in it.
-    const off = wrap(step.way - angle - show);
-    const open = Math.hypot(focus.x - from.x, focus.z - from.z) > away * size && Math.abs(off) < VIEW ? VIEW * Math.tanh((6 * off) / VIEW) : off;
-    const toward = show + open;
-    spot.toward = toward;
+    const side = Math.sign(RESTING[i][0]);
+    const show = bearing(step.at, focus);
+    const far = Math.hypot(focus.x - step.at.x, focus.z - step.at.z);
+    const half = clamp(Math.atan2(wide / 2, far) + HALF, VIEW, BROAD) * ramp(far / size, 0.9, 2);
+    // Whoever's place would be over on the other side has it mirrored on their own, and nobody crosses the view.
+    const aside = Math.max(Math.abs(wrap(step.way - angle - show)), half + (i > 1 ? FANNED : 0));
+    const toward = show - side * aside;
+    const round = (x: number, z: number) => THREE.MathUtils.euclideanModulo(side * (show - Math.atan2(-x, -z)), Math.PI * 2);
+    spot.show = show;
+    spot.half = half;
+    spot.aside = aside;
     const dx = -Math.sin(toward) * away * size;
     const dz = -Math.cos(toward) * away * size;
 
@@ -305,7 +340,7 @@ export class Squad {
       }
       if (!this.walkable(venue, from, x - from.x, z - from.z, level, size)) continue;
       spot.away = Math.hypot(px, pz);
-      if (spot.away > 1e-3 * size) spot.toward = Math.atan2(-px, -pz);
+      if (spot.away > 1e-3 * size) spot.aside = clamp(round(px, pz), half, Math.PI * 2 - half);
       spot.x -= px;
       spot.z -= pz;
       return;
@@ -315,11 +350,12 @@ export class Squad {
     const file = back ? ahead.copy(early.at).add(last.carried).sub(early.carried) : from;
     under(venue, file.x, file.z, Math.max(file.y, level), size, this.foot);
     spot.away = Math.hypot(file.x - from.x, file.z - from.z);
-    if (spot.away > 1e-3 * size) spot.toward = bearing(from, file);
+    if (spot.away > 1e-3 * size) spot.aside = round(file.x - from.x, file.z - from.z);
+    const seen = spot.aside < half || spot.aside > Math.PI * 2 - half;
     spot.x = from.x;
     spot.z = from.z;
     spot.y = Number.isFinite(this.foot.y) ? this.foot.y : level;
-    spot.ok = !!back && Number.isFinite(this.foot.y);
+    spot.ok = !!back && !seen && Number.isFinite(this.foot.y);
   }
 
   /** Whether somebody could get from the owner to a spot this far off without climbing a wall or stepping off an edge. */
@@ -350,9 +386,14 @@ export class Squad {
     return true;
   }
 
-  /** Steps out of the owner's way, off each other's toes and out of whatever is solid. */
-  private makeRoom(i: number, owner: Owner, venue: Venue, hop: number) {
-    const { at, size } = this.friends[i];
+  /** Steps out of the owner's way and view, off each other's toes and out of whatever is solid. Who can't get out of the view isn't there. */
+  private makeRoom(i: number, owner: Owner, venue: Venue, hop: number, focus: THREE.Vector3, half: number) {
+    const friend = this.friends[i];
+    const { at, size } = friend;
+    const view = bearing(owner.at, focus);
+    const beyond = Math.hypot(focus.x - owner.at.x, focus.z - owner.at.z);
+    /** How far to the left of the view they are, and at what distance. */
+    const across = () => ({ off: wrap(bearing(owner.at, at) - view), far: Math.hypot(at.x - owner.at.x, at.z - owner.at.z) });
     const give = (x: number, z: number, room: number) => {
       const dx = at.x - x;
       const dz = at.z - z;
@@ -368,12 +409,20 @@ export class Squad {
     for (let pass = 0; pass < 3; pass++) {
       if (Math.abs(at.y - owner.at.y) < 1.7 * owner.size) give(owner.at.x, owner.at.z, ROOM * Math.max(size, owner.size));
       for (let j = 0; j < i; j++) if (Math.abs(this.friends[j].at.y - at.y) < TALL * size) give(this.friends[j].at.x, this.friends[j].at.z, ELBOWS * size);
+      const { off, far } = across();
+      if (far < beyond && Math.abs(off) < half) {
+        const edge = view + half * (off ? Math.sign(off) : -Math.sign(RESTING[i][0]));
+        at.x = owner.at.x - Math.sin(edge) * far;
+        at.z = owner.at.z - Math.cos(edge) * far;
+      }
       venue.keep?.(at);
       const out = clear(venue, at.x, at.z, at.y + hop, TALL * size, size);
       at.x = out.x;
       at.z = out.z;
       if (!out.touched) break;
     }
+    const { off, far } = across();
+    if (far < beyond && half > 0) friend.present *= ramp(Math.abs(off) / half, 0.4, 0.85);
   }
 
   /** 1 once the owner has had their eyes on somebody for a moment, and back to 0 when they have been waved at long enough. */

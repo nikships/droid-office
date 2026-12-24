@@ -92,7 +92,8 @@ window.stage = { ready: false, duration: 0, bot: () => undefined, seek: () => un
     document.body.append(over);
   }
   function live(dt: number, input?: Input, presses?: number) {
-    const own = input ? { input, presses: presses ?? 0 } : mind(show, dt, { yaw, pitch });
+    const own: ReturnType<Bot> = input ? { input, presses: presses ?? 0 } : mind(show, dt, { yaw, pitch });
+    if (own.emote) void (show.emote(own.emote), hands.emote(own.emote));
     show.step(dt, own.input, own.presses);
     yaw = body.yaw;
     pitch = own.input.pitch;

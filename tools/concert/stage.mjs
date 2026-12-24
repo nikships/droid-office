@@ -10,7 +10,7 @@
 //   node tools/concert/stage.mjs check --act verse1 --from 30 --to 61              thirteen kinds of owner at once: nobody falls out, jumps or breaks it
 //   node tools/concert/stage.mjs play  --act verse1 --t 30                         a URL to walk through it yourself
 //
-// The owner is a bot: --bot follow (default), stand, roam, spin, jump, or keys and seconds such as "W@0-2.5,Space@1,Click@2".
+// The owner is a bot: --bot follow (default), stand, roam, spin, jump, or keys and seconds such as "W@0-2.5,Space@1,Click@2,dance@3".
 // --yaw and --pitch turn a shot away from where the bot looks, in degrees. --lead is how many seconds it lives through
 // before a shot (4). --lyrics shows the words, --soft is reduced motion.
 // --grip fly, fall, hang, hold, steer or push puts the owner's hands in that grip, whatever the place asks for.

@@ -11,7 +11,7 @@ import { Spring } from './spring';
 export type HandsOn = {
   grip: Grip;
   /** Something real in the place that they are on: midway between the hands from the eyes, right, up and back, on the level. */
-  handle: { at: THREE.Vector3 /** Turned from where the owner looks. */; yaw: number; roll: number; apart: number } | null;
+  handle: { at: THREE.Vector3 /** Turned from where the owner looks. */; yaw: number; roll: number; apart: number /** A click moves the thing, and the hands with it. */; works?: boolean } | null;
   /** What a click just did, and with which hand. */
   did: { kind: 'press' | 'throw'; side: 1 | -1 } | null;
   /** Right, up and back, a second, on the level. */
