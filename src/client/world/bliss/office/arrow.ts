@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { Kit } from '../act';
+import { type Kit, release } from '../act';
 import { buildCage } from '../ex/cage';
 import type { Cue } from '../score';
 
@@ -41,6 +41,7 @@ export function buildGrab({ ex }: Kit) {
     },
     dispose() {
       cage.group.removeFromParent();
+      release(cage.group);
     },
   };
 }
