@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { breathe } from '../concert/turns';
 import { release } from './act';
 import { airUniforms, buildLights, MAX_CLEARINGS, setAir } from './colony/air';
 import { type Heave, setHeave } from './colony/heave';
@@ -67,14 +68,15 @@ export type Colony = {
   dispose(): void;
 };
 
-export function buildColony(soft: boolean): Colony {
+export async function buildColony(soft: boolean): Promise<Colony> {
   const group = new THREE.Group();
   const survey = paintSurvey(8);
-  const noise = noiseTexture();
-  const clouds = cloudTexture();
+  const noise = await noiseTexture();
+  const clouds = await cloudTexture();
   const u = airUniforms(noise, survey.color, survey.data);
   const lights = buildLights(group);
   const land = buildLand(u, lights.sun);
+  await breathe();
   const scatter = buildScatter(u, survey, clouds);
   group.add(land, buildWheat(u, soft), scatter.group);
   const fog = new THREE.FogExp2('#fff', FOG);

@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import type { Host } from '../concert/act';
 import { direct, type Production, type ShowOptions, type Slot } from '../concert/director';
 import type { Kit } from './act';
@@ -17,7 +18,9 @@ import { verse2 } from './acts/verse2';
 import { wake } from './acts/wake';
 import { buildColony } from './colony';
 import { buildCrowd } from './crowd';
+import { readyGrain } from './monuments/materials';
 import { buildPerformer } from './performer';
+import { paintPanorama } from './pill/panorama';
 import { buildPyro } from './pyro';
 import { buildThrown } from './pyro/throw';
 import { beatAt, cueAt, timeOfBar, timeOfBeat } from './score';
@@ -45,13 +48,18 @@ const PRODUCTION: Production<Kit> = {
   end: 123,
   throwable: buildThrown,
   async kit(host, soft) {
-    const kit: Kit = { host, soft, colony: buildColony(soft), performer: await buildPerformer(soft), crowd: buildCrowd(host.workers, soft), pyro: buildPyro(soft) };
+    const kit: Kit = { host, soft, colony: await buildColony(soft), performer: await buildPerformer(soft), crowd: buildCrowd(host.workers, soft), pyro: buildPyro(soft) };
     return {
       ...kit,
       dispose() {
         for (const part of [kit.colony, kit.performer, kit.crowd, kit.pyro]) part.dispose();
       },
     };
+  },
+  async paints({ host: { renderer }, colony, soft }, paint) {
+    await readyGrain();
+    await paint(() => paintPanorama(renderer).dispose());
+    await paint(() => colony.reflections(renderer, cueAt(0, soft), { day: 1, gold: 1, wind: 0 }, new THREE.Vector3()).dispose());
   },
 };
 

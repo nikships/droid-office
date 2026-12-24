@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { release } from '../concert/act';
+import { drained } from '../concert/rehearsal';
+import { atOnce } from '../concert/turns';
 import { buildGrass, thin, type Trodden } from './hill/grass';
 import { buildLand, readShadow } from './hill/land';
 import { lightUniforms, MAX_TOUCHES, setHour } from './hill/light';
@@ -48,6 +50,8 @@ export type Hill = {
   update(cue: Cue, weather: Weather, camera?: THREE.Camera): void;
   /** Turn on shadow maps in the renderer for the length of the show. */
   useShadows(renderer: THREE.WebGLRenderer): void;
+  /** Paint the clouds a few at a time. Otherwise the first draw stops for all of them. */
+  bake(renderer: THREE.WebGLRenderer, signal?: AbortSignal): Promise<void>;
   /** Photograph the place from a point, for glossy things to reflect. Use its texture as `scene.environment` and dispose it with the act. */
   reflections(renderer: THREE.WebGLRenderer, cue: Cue, weather: Weather, from: THREE.Vector3): THREE.WebGLRenderTarget;
   dispose(): void;
@@ -58,22 +62,22 @@ export const WALLPAPER = { position: new THREE.Vector3(4, 6.2, 68), target: new 
 /** How far the wave of a touch has run after `age` seconds: a walking pace at first, then as fast as the wind. */
 export const waveReach = (age: number) => 2.2 * age + 7.5 * age * age;
 
-export function buildHill(soft: boolean): Hill {
+export async function buildHill(soft: boolean): Promise<Hill> {
   const group = new THREE.Group();
-  const height = heightTexture();
-  const noise = noiseTexture();
+  const height = await heightTexture();
+  const noise = await noiseTexture();
   const u = lightUniforms(noise, height);
   const sun = new THREE.DirectionalLight('#fff', 1);
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.04;
   const fill = new THREE.HemisphereLight('#fff', '#fff', 1);
-  const land = buildLand(u);
+  const land = await buildLand(u);
   const sky = buildSky(u);
   const { group: grass, tread } = buildGrass(u, quickHeight(height));
   // Whichever of these is drawn first finds the shadow map ready for the rest.
   const ready = (renderer: THREE.WebGLRenderer) => {
-    sky.bake(renderer);
+    atOnce(sky.bake(renderer));
     readShadow(u, sun);
   };
   for (const mesh of [...land.children, ...grass.children]) {
@@ -141,12 +145,15 @@ export function buildHill(soft: boolean): Hill {
       shadowing ??= { renderer, before: renderer.shadowMap.enabled };
       renderer.shadowMap.enabled = true;
     },
+    async bake(renderer, signal) {
+      for (const _ of sky.bake(renderer)) await drained(renderer.getContext() as WebGL2RenderingContext, signal);
+    },
     reflections(renderer, cue, weather, from) {
       const parent = group.parent;
       const studio = new THREE.Scene();
       studio.add(group);
       hill.update(cue, weather);
-      sky.bake(renderer);
+      atOnce(sky.bake(renderer));
       grass.visible = false;
       const generator = new THREE.PMREMGenerator(renderer);
       const target = generator.fromScene(studio, 0, 0.1, 4000, { position: from });

@@ -770,6 +770,7 @@ const automation = mountOfficeAutomation({ store, office, player, camera, hanger
   gunTrick,
   wandSpell,
   lumos: () => sidearm.lumos,
+  remaster,
   concert,
 };
 (window as any).__sound = sound;

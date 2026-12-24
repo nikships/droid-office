@@ -130,7 +130,7 @@ float value(vec3 p) {
 float fbm(vec3 p) { float a = 0.5, s = 0.0; for (int i = 0; i < 6; i++) { s += a * value(p); p = p * 2.03 + 7.1; a *= 0.5; } return s; }`;
 
 /** Fair-weather clouds all round the sky, painted once: r is how much cloud, g how brightly it is lit. */
-function cloudscape(renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
+export function cloudscape(renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
   const target = new THREE.WebGLRenderTarget(2048, 1024, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
   target.texture.wrapS = THREE.RepeatWrapping;
   const paint = new THREE.ShaderMaterial({
