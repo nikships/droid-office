@@ -36,7 +36,8 @@ const toDesk = toOffice.clone().invert();
 const THROWS = CAPS.filter(({ row }) => row === 0).map((_, i) => 8 + i * 1.15);
 /** What a jump off the space bar is worth against one off the desk, more each time it is made without a rest. */
 const BOUNCES = [1.8, 2.2, 2.6] as const;
-const DIVE = 11.5;
+/** Seconds the arrow keeps hold of whoever it has set down, so that they stand where they were put and do not skid on over the keys. */
+const SET_DOWN = 0.12;
 /** Off beyond the rocket from whoever it was near, over the walls and under nothing. */
 const HEART = { at: v(0, 17, -24), size: 8.5 } as const;
 /** The box round the two of them. */
@@ -315,6 +316,15 @@ export const desktop: MakeAct = async (kit) => {
       }
       if (time > T.draws && time < T.drags && once(owner, 'boxed', time)) host.sound('click', 0.8);
 
+      if (time < T.lands + SET_DOWN && at.distanceTo(MARK) < 1) {
+        if (once(owner, 'set', time)) {
+          host.sound('land', 1);
+          body.shake(0.3);
+        }
+        body.hold(MARK);
+        return;
+      }
+
       const mounted = rider(owner, story);
       if (mounted && time >= T.roof) {
         // It stops dead, and they do not.
@@ -378,12 +388,11 @@ export const desktop: MakeAct = async (kit) => {
         if (on === SPACE && jump && time - jump.time < 0.1) host.sound('bounce', 1);
       }
       if (key === SPACE) {
-        // The dive goes straight back up. After that it gives less every time, until it is asked: a jump they are holding goes first.
-        const dives = time < T.lands + 0.1 && once(owner, 'dived', time);
-        const up = dives ? DIVE : landed && time - landed.time > 0.02 && time - landed.time < 0.08 ? 0.7 * landed.strength : 0;
+        // It gives less every time, until it is asked: a jump they are holding goes first.
+        const up = landed && time - landed.time > 0.02 && time - landed.time < 0.08 ? 0.7 * landed.strength : 0;
         if (up > 2) {
           const { x, z } = owner.velocity;
-          body.launch(dives ? 0 : x * 0.7, up, dives ? 0 : z * 0.7);
+          body.launch(x * 0.7, up, z * 0.7);
           host.sound('bounce', Math.min(1, up / 8));
         }
       }

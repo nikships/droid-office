@@ -12,7 +12,7 @@ import { T } from './times';
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const { clamp, lerp } = THREE.MathUtils;
-/** The key it waits on for whoever is dropped on the space bar. */
+/** The key it waits on for whoever is set down at the end of them. */
 export const WAITS = capNamed('G');
 /** On the last letters, with the mouse's tail in its hands. */
 const HAUL = v(4.5, KEY_TOP, 2.4);
@@ -52,7 +52,7 @@ export function pulled(owner: Owner, t: number): number {
   return seen + Math.atan2(Math.sin(to - seen), Math.cos(to - seen)) * ramp(t, T.drags, T.drags + 0.4);
 }
 const [p, q] = [v(0, 0, 0), v(0, 0, 0)];
-/** What it hops out for somebody who has not moved off the space bar, a key a beat. */
+/** What it hops out for somebody who stays where they were set down, a key a beat. */
 const GREETS = ['U', 'O', 'K', 'M', '8', '8', '8'].map(capNamed);
 /** The first beat it hops on. */
 const HOPS = 18;
@@ -83,7 +83,7 @@ export function tread({ t, undone }: Tale, cue: Cue, owner: Owner) {
   return { key: keyOn(n, owner), down: pressed(cue.beat - n), age: cue.beat - n };
 }
 
-/** The spaces in that are left to whoever is bouncing on the space bar. */
+/** The beats the spaces in that fall on, which nobody has to be seen to hop on. */
 const GAPS = [18.5, 20.5];
 /** The letters it has hopped on by a moment, as `typed` counts them: a key it stays on is one letter. */
 export function hopped(until: number, owner: Owner): { time: number; key: number }[] {
