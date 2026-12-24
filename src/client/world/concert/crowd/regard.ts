@@ -104,7 +104,7 @@ export function regard(out: Regard, cue: Cue, owner: Owner | undefined, flat: (a
     const ago = time - deed.time;
     if (ago > FELT) break;
     // An ordinary jump comes down at about six metres a second, and moves nobody.
-    const hard = deed.kind === 'land' ? ramp(deed.strength / size, 8, 22) * (soft ? 0.35 : 1) : 0;
+    const hard = deed.kind === 'land' ? ramp(deed.strength, 8, 22) * (soft ? 0.35 : 1) : 0;
     if (!hard) continue;
     flat(spot.copy(deed.at));
     landings[l++].set(spot.x, spot.z, ago, hard);

@@ -391,7 +391,7 @@ function showJukebox() {
   );
 }
 const concert = createConcert({
-  stage: () => ({ renderer, remaster, office: { scene, sky, colliders: office.colliders }, camera, workers: Array.from(store.workers.values(), ({ name, color }) => ({ name, color })), sound: () => undefined }),
+  stage: () => ({ renderer, remaster, office: { scene, sky, colliders: office.colliders }, camera, workers: Array.from(store.workers.values(), ({ name, color }) => ({ name, color })) }),
   player,
   camera,
   free: () => !modalOpen() && !floorTravel.trip && !navigation.upTop && !climber.active && !hanger.active,
@@ -401,6 +401,8 @@ const concert = createConcert({
     if (player.seat) world.standUp();
   },
   setAudio: (audio) => sound.setConcert(audio),
+  sound: (kind, strength, footing) => sound.concertCue(kind, strength, footing),
+  wind: (rush, from) => sound.concertWind(rush, from),
   keepsake: (id) => (id === 'whitepill' ? leavePill : leaveGrass)(office.jukebox.group),
   renderWake,
   changed: syncJukebox,

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
 import { Body, STILL, type Input } from '../src/client/world/concert/body.js';
+import { air, heard } from '../src/client/world/concert/heard.js';
 import { bearing, footprint, newOwner, Trail, watch } from '../src/client/world/concert/owner.js';
 import { link } from '../src/client/world/concert/seam.js';
 import type { Venue } from '../src/client/world/concert/venue.js';
@@ -147,4 +148,38 @@ test('the way they came can be walked back, also from the far side of a seam', (
   assert.ok(seen.at.distanceTo(new THREE.Vector3(1, 5, 0)) < 1e-6 && seen.yaw === 1 && seen.size === 0.5);
   trail.rewind(10.5);
   assert.ok(trail.steps.at(-1)!.time <= 10.501);
+});
+
+test('a jump, a fall and a run sound the same at every size, on whatever the ground is made of', () => {
+  for (const size of [0.02, 1, 50]) {
+    const place: Venue = { ground: () => 0, size, footing: 'sand', solids: [{ x: 0, z: 0, radius: 2 * size, top: size, footing: 'metal' }] };
+    const body = new Body();
+    const listen = (seconds: number, input: Input) => {
+      const all: ReturnType<typeof heard> = [];
+      live(body, place, seconds, input, () => void all.push(...heard(body)));
+      return all;
+    };
+    body.place(new THREE.Vector3(0, size, 0), 0, size);
+    listen(0.1, go());
+    assert.equal(body.footing, 'metal');
+    const steps = listen(3, go({ ahead: 1, run: true })).filter(({ kind }) => kind === 'step');
+    assert.ok(steps.length >= 10 && steps.length <= 16, `${steps.length} steps at size ${size}`);
+    assert.equal(body.footing, 'sand');
+    assert.equal(air(body).rush, 0);
+    body.place(new THREE.Vector3(0, 40 * size, 30 * size), 0, size);
+    body.grounded = false;
+    let rush = 0;
+    const loud: number[] = [];
+    live(body, place, 4, go(), () => {
+      rush = Math.max(rush, air(body).rush);
+      for (const { kind, strength } of heard(body)) if (kind === 'land') loud.push(strength);
+    });
+    assert.ok(rush > 0.8, `no wind at size ${size}: ${rush}`);
+    assert.ok(loud.length === 1 && loud[0] > 1, `landed ${loud} at size ${size}`);
+  }
+});
+
+test('the wind is louder in the ear that goes first', () => {
+  const across = (yaw: number) => air({ velocity: new THREE.Vector3(20, 0, 0), size: 1, yaw }).from;
+  assert.ok(across(0) > 0.99 && across(Math.PI) < -0.99 && Math.abs(across(-Math.PI / 2)) < 1e-6);
 });

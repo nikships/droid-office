@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { EYE_HEIGHT, GRAVITY, HEIGHT, JUMP_V, RUN, STEP, WALK } from '../../player';
 import { Spring } from '../spring';
-import { clear, LENS, overhead, under, type Solid, type Venue } from './venue';
+import { clear, LENS, overhead, under, type Footing, type Solid, type Venue } from './venue';
 
 /** What the owner's hands are asking for this frame. */
 export type Input = {
@@ -17,7 +17,10 @@ export type Input = {
 };
 export const STILL: Input = { ahead: 0, right: 0, run: false, jump: false, down: false, yaw: 0, pitch: 0 };
 
-/** Something the body just did, for its sound, its hands and the crowd. */
+/**
+ * Something the body just did, for its sound, its hands and the crowd. A landing and a launch are as strong as they are
+ * fast, in the owner's own sizes a second: 6 comes down from an ordinary jump, 20 from high up.
+ */
 export type BodyCue = { kind: 'step' | 'jump' | 'land' | 'launch' | 'bump'; strength: number };
 
 const FLY = 9;
@@ -60,6 +63,8 @@ export class Body {
   readonly carried = new THREE.Vector3();
   /** What it stands on, when that is a solid. */
   on: Solid | null = null;
+  /** What it stands on is made of, or did last. */
+  footing: Footing = 'floor';
   mode: NonNullable<Venue['mode']> = 'walk';
 
   private rise = 0;
@@ -128,7 +133,7 @@ export class Body {
     this.grounded = false;
     this.held = false;
     this.under = Number.NaN;
-    this.cues.push({ kind: 'launch', strength: Math.hypot(x, y, z) });
+    this.cues.push({ kind: 'launch', strength: Math.hypot(x, y, z) / this.size });
   }
 
   /** Shoves without lifting the feet: a shockwave, a shoulder. */
@@ -183,6 +188,7 @@ export class Body {
     venue.keep?.(this.pos);
     if (this.pos.y < this.safe.y - LOST * size && venue.ground(this.pos.x, this.pos.z, this.pos.y) === -Infinity && this.mode === 'walk') this.rescue();
     if (!this.grounded) this.on = null;
+    else this.footing = this.on?.footing ?? venue.footing ?? 'floor';
     this.velocity.copy(this.pos).sub(this.before).divideScalar(dt);
     this.grip = 0;
     this.air = this.grounded ? 0 : this.air + dt;
@@ -229,7 +235,7 @@ export class Body {
       if (this.lift > 3 * size && speed < this.lift - gravity * dt * 1.5) {
         this.rise = Math.min(this.lift, 26 * size) * (this.soft ? 0.5 : 1);
         this.grounded = false;
-        this.cues.push({ kind: 'launch', strength: this.rise });
+        this.cues.push({ kind: 'launch', strength: this.rise / size });
         this.lift = 0;
       } else if (here > this.pos.y - 1e-4) {
         this.lift = speed;
@@ -280,7 +286,7 @@ export class Body {
 
   private land(ground: number) {
     if (this.pos.y > ground) return;
-    const hit = -this.rise;
+    const hit = -this.rise / this.size;
     if (!this.grounded) {
       this.cues.push({ kind: 'land', strength: hit });
       if (hit > 3 && !this.soft) this.dip.velocity -= Math.min(2.2, hit * DIP);
