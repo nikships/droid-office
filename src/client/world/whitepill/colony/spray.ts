@@ -16,8 +16,12 @@ vec3 thrown(float side, float along, float age, float hard) {
   return vec3(${FLOOR.minX.toFixed(1)} + along + age * speed * 0.55, water + up * age - 4.4 * age * age, side * (${FLOOR.maxZ.toFixed(1)} - 0.25 + push * age));
 }`;
 
+const WATER = { sun: [1, 0.72, 0.36], body: [0.2, 0.52, 0.58] } as const;
+/** Turned earth, with the straw it has taken along lit from behind. */
+export const SOIL = { sun: [0.66, 0.34, 0.13], body: [0.24, 0.1, 0.05] } as const;
+
 /** The wave the raft throws as it skims: a sheet of water off each rail that tears into drops. */
-export function buildSpray(noise: THREE.Texture) {
+export function buildSpray(noise: THREE.Texture, { sun, body }: typeof WATER | typeof SOIL = WATER) {
   const group = new THREE.Group();
   const uniforms = {
     time: { value: 0 },
@@ -26,8 +30,8 @@ export function buildSpray(noise: THREE.Texture) {
     /** The surface it is thrown from, in the deck's metres. */
     water: { value: -1.1 },
     noiseMap: { value: noise },
-    sun: { value: new THREE.Color(1, 0.74, 0.36) },
-    body: { value: new THREE.Color(0.5, 0.68, 0.7) },
+    sun: { value: new THREE.Color(...sun) },
+    body: { value: new THREE.Color(...body) },
   };
   const random = seeded(1504);
 
@@ -79,8 +83,8 @@ export function buildSpray(noise: THREE.Texture) {
           // Whole at the rail, in rags by the time it falls.
           float a = smoothstep(0.24 + vAge * 0.5, 0.42 + vAge * 0.55, torn) * (1.0 - smoothstep(0.7, 1.0, vAge)) * smoothstep(0.08, 0.3, vHard) * smoothstep(0.0, 0.15, power);
           if (a < 0.01) discard;
-          float bright = pow(torn, 2.5) * 5.0 + vAge * 0.9;
-          gl_FragColor = vec4(mix(body, sun, 0.45 + 0.4 * vAge) * (0.55 + bright), a * 0.72);
+          float bright = min(pow(torn, 2.5) * 2.6 + vAge * 0.3, 0.75);
+          gl_FragColor = vec4(mix(body, sun, 0.12 + 0.62 * smoothstep(0.35, 0.8, torn) + 0.2 * vAge) * (0.55 + bright), a * 0.72);
         }`,
     }),
   );

@@ -281,7 +281,7 @@ export const happy: MakeAct = async (kit) => {
       seatAt(arc, owner.deeds, time, soft, spot);
       const { at, top: end } = hang(own, spot, 0, 0, 1, time, 0);
       const up = there.subVectors(end, at).normalize();
-      return { grip: 'hold', upright: true, at: at.clone().addScaledVector(up, HANDS), yaw: 0, apart: SEAT.half * 2 };
+      return { grip: 'hold', upright: up.clone(), at: at.clone().addScaledVector(up, HANDS), yaw: 0, apart: SEAT.half * 2 };
     },
     update(cue: Cue, owner: Owner) {
       const { time } = cue;

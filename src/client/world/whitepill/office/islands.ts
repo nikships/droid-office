@@ -273,8 +273,11 @@ export class Islands {
     );
     this.sheen = own(
       new THREE.ShaderMaterial({
-        uniforms: { map: { value: beyond }, noiseMap: { value: noise }, power: { value: 0 } },
+        uniforms: { map: { value: beyond }, noiseMap: { value: noise }, power: { value: 0 }, gone: { value: 0 }, clouded: { value: 0 }, over: { value: new THREE.Matrix4() } },
         transparent: true,
+        blending: THREE.CustomBlending,
+        blendSrc: THREE.OneFactor,
+        blendDst: THREE.OneMinusSrcAlphaFactor,
         depthWrite: false,
         polygonOffset: true,
         polygonOffsetFactor: -2,
@@ -292,7 +295,8 @@ export class Islands {
         fragmentShader: /* glsl */ `
           uniform samplerCube map;
           uniform sampler2D noiseMap;
-          uniform float power;
+          uniform float power, gone, clouded;
+          uniform mat4 over;
           varying vec3 vWorld, vN;
           varying vec2 vTile;
           void main() {
@@ -307,7 +311,15 @@ export class Islands {
             f *= smoothstep(0.004, 0.012, min(joint.x, joint.y)) * power;
             // The office's west is the way the raft sails, and that is -z out there.
             vec3 c = min(textureLod(map, vec3(-r.z, r.y, r.x), 2.5 + 2.0 * worn.a).rgb, 2.2);
-            gl_FragColor = vec4(c, f);
+            // Shadows of clouds they pass under run aft across the floor, and the whale's with them.
+            vec2 field = vec2(vWorld.x - gone, vWorld.z);
+            float shade = smoothstep(0.5, 0.6, texture2D(noiseMap, field * vec2(0.0085, 0.011)).r) * clouded;
+            vec3 w = (over * vec4(vWorld + vec3(-0.45, 0.8, 0.3) * 12.0, 1.0)).xyz;
+            vec2 b = vec2(w.x / (5.6 * (1.0 - 0.75 * smoothstep(0.0, 18.0, w.z))), w.z / 19.0);
+            float fins = (1.0 - smoothstep(0.7, 1.0, length(vec2((abs(w.x) - 9.0) / 6.0, (w.z + 3.0 - abs(w.x) * 0.4) / 2.2)))) + (1.0 - smoothstep(0.7, 1.0, length(vec2(w.x / 7.5, (w.z - 21.0 - abs(w.x) * 0.4) / 2.4))));
+            shade = max(shade, clamp(1.0 - smoothstep(0.82, 1.08, length(b)) + fins, 0.0, 1.0) * step(0.001, abs(over[3].w)) * smoothstep(60.0, 20.0, abs(w.y)));
+            float dark = 0.5 * shade * power;
+            gl_FragColor = vec4(c * f * (1.0 - 0.6 * shade) + vec3(0.05, 0.02, 0.07) * dark, f + (1.0 - f) * dark);
           }`,
       }),
     );
@@ -458,11 +470,14 @@ export class Islands {
   }
 
   /** Shows the pieces instead of the floor. Call after `sail`, inside the set's guard. */
-  show(time: number, cracked: Rest) {
+  show(time: number, cracked: Rest, sky: { gone: number; clouded: number; over: THREE.Matrix4 }) {
     const { set, light, sheen } = this;
     const apart = broken(time);
     const since = time - BREAK.cracks;
     light.uniforms.time.value = time;
+    sheen.uniforms.gone.value = sky.gone;
+    sheen.uniforms.clouded.value = sky.clouded;
+    sheen.uniforms.over.value.copy(sky.over);
     light.uniforms.from.value.set(cracked.x, cracked.z);
     light.uniforms.reach.value = Math.max(0, since) * 34;
     const { smoothstep } = THREE.MathUtils;

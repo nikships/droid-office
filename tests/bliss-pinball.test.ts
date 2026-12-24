@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
 import { BALL, DRAIN, FORK, HITS, JACKPOT, LAUNCH, ringing, rolled, room, TOWERS, type Branch } from '../src/client/world/bliss/pinball/path.js';
-import { timeOfBeat } from '../src/client/world/bliss/score.js';
+import { ride } from '../src/client/world/bliss/pinball/ride.js';
+import { barAt, timeOfBeat } from '../src/client/world/bliss/score.js';
+import { Body } from '../src/client/world/concert/body.js';
+import { newOwner, watch } from '../src/client/world/concert/owner.js';
+import { bot } from '../tools/concert/bots.js';
 
 const at = (beat: number, branch?: Branch) => rolled(beat, new THREE.Vector3(), branch);
 const STEP = 1 / 128;
@@ -35,6 +39,13 @@ for (const branch of ['loop', 'leap'] as const)
     }
   });
 
+test('the BLISS pinball eases whoever leans all the way out back in, and never snatches them', () => {
+  for (let beat = LAUNCH; beat < DRAIN; beat += STEP) {
+    const speed = (room(beat) - room(beat + STEP)) / SECONDS;
+    assert.ok(speed < 25, `beat ${beat}: the edge comes in at ${speed.toFixed(0)} m/s`);
+  }
+});
+
 test('the two ways of the BLISS pinball part and meet in the same places', () => {
   for (const beat of [FORK.from - 1e-3, FORK.until]) assert.ok(at(beat, 'loop').distanceTo(at(beat, 'leap')) < 0.05);
   assert.ok(at(11, 'loop').distanceTo(at(11, 'leap')) > 6);
@@ -49,4 +60,37 @@ test('a BLISS pinball tower rings when it is hit, and the jackpot rings them all
     assert.ok(ringing(beat + 1, rings)[tower] < 0.2);
   }
   assert.ok(ringing(JACKPOT, rings).every((ring) => ring > 0.7));
+});
+
+test('nobody who rides the BLISS pinball is thrown, whichever keys they hold and however fast their screen is', () => {
+  const startOf = (beat: number) => timeOfBeat(36 * 4 + beat);
+  const beatOf = (time: number) => (barAt(time) - 37) * 4;
+  const held = [
+    [0, -1],
+    [0, 1],
+    [1, 1],
+    [1, -1],
+    [-1, 1],
+  ].map(([ahead, right]) => ({ ahead, right, run: true, jump: ahead < 0, down: false, yaw: Math.PI, pitch: 0 }));
+  for (const dt of [1 / 60, 1 / 120])
+    for (let who = 0; who < held.length + 80; who++) {
+      const roams = who < held.length ? null : bot('roam', who);
+      const way = ride(startOf);
+      const body = new Body(false);
+      const owner = newOwner(body);
+      owner.here = true;
+      let time = startOf(0) + 0.02 + (who % 10) * 0.13;
+      body.place(way.spawn(beatOf(time), new THREE.Vector3()), Math.PI, 1);
+      watch(owner, body);
+      let looking = { yaw: Math.PI, pitch: 0 };
+      for (; beatOf(time) < DRAIN; time += dt) {
+        const input = roams ? roams({} as never, dt, looking).input : held[who];
+        looking = { yaw: input.yaw, pitch: input.pitch };
+        body.step(dt, input, way.venue(beatOf(time), owner));
+        watch(owner, body);
+        owner.trail.note({ time, at: owner.at, yaw: body.yaw, size: 1, grounded: body.grounded, carried: body.carried });
+        const speed = body.velocity.length();
+        assert.ok(speed < 90, `rider ${who} at 1/${Math.round(1 / dt)} s, beat ${beatOf(time).toFixed(2)}: ${speed.toFixed(0)} m/s`);
+      }
+    }
 });

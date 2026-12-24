@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { look, release, type Act, type Host, type MakeAct } from '../../src/client/world/concert/act';
 import type { Crowd } from '../../src/client/world/concert/crowd/crowd';
 import { direct, type Production, type ShowOptions, type Slot } from '../../src/client/world/concert/director';
+import { clinging, holding, Line, pad, ride, riding, sprung, swing, swinging, trough, type Pad, type Rail, type Rope } from '../../src/client/world/concert/rides';
 import type { Solid, Venue } from '../../src/client/world/concert/venue';
 import { buildThrown } from '../../src/client/world/bliss/throw';
 import { beatAt, cueAt, timeOfBar, timeOfBeat } from '../../src/client/world/bliss/score';
@@ -11,7 +12,7 @@ export { DURATION, timeOfBar } from '../../src/client/world/bliss/score';
 
 /**
  * A place no show has: one of everything the engine gives a place builder, on plain ground, to try it and to see that
- * it still works. `--show yard`, with the acts `yard`, `tiny`, `giant` and `crush`.
+ * it still works. `--show yard`, with the acts `yard`, `rides`, `tiny`, `giant` and `crush`.
  */
 type Kit = { host: Host; soft: boolean; crowd: Crowd<Gathering> };
 
@@ -101,6 +102,114 @@ const yard =
     return act;
   };
 
+/** Where each bar of the rides puts somebody down. */
+const STOPS = [
+  [0, 0, 4.5],
+  [8, 0, 6],
+  [-8, 6, 5],
+  [-16, 0, 0.5],
+  [18, 12, 1],
+] as const;
+
+const stop = ({ bar }: { bar: number }) => STOPS[Math.max(0, Math.floor(bar - 13)) % STOPS.length];
+
+/** One of each ride, side by side: a pad, a rail, a zip, a rope and a slide. Jump to get on and to get off. */
+const rides: MakeAct<Kit> = ({ host }) => {
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color('#9fb6d4');
+  const ground = checked();
+  const paint = (color: string, side: THREE.Side = THREE.FrontSide) => new THREE.MeshLambertMaterial({ color, side });
+  const [steel, orange, blue] = [paint('#c9ced8'), paint('#ee6018'), paint('#3f7fd9', THREE.DoubleSide)];
+  const part = (shape: THREE.BufferGeometry, material: THREE.Material, x = 0, y = 0, z = 0) => {
+    const mesh = new THREE.Mesh(shape, material);
+    mesh.position.set(x, y, z);
+    scene.add(mesh);
+    return mesh;
+  };
+  part(new THREE.CircleGeometry(400, 64).rotateX(-Math.PI / 2), ground);
+  const sun = new THREE.DirectionalLight('#fff3dd', 2.4);
+  sun.position.set(3, 6, 4);
+  scene.add(sun, new THREE.HemisphereLight('#dfeaff', '#6b7280', 1.6));
+  const line = (...points: [number, number, number][]) => new Line(points.map((at) => new THREE.Vector3(...at)));
+
+  const spring: Pad = { kind: 'pad', at: new THREE.Vector3(0, 0.12, 0), radius: 1.2, to: new THREE.Vector3(0, 6, -14), high: 3.5 };
+  const plate = part(new THREE.CylinderGeometry(1.2, 1.25, 0.12, 40), orange, 0, 0.06, 0);
+  part(new THREE.BoxGeometry(5, 6, 5), steel, 0, 3, -14);
+
+  const rail: Rail = { kind: 'rail', how: 'grind', speed: 13, line: line([8, 0.9, 2], [8, 1, -10], [13, 2.4, -24], [6, 4.6, -40], [6, 3, -56]) };
+  const zip: Rail = { kind: 'zip', how: 'zip', way: 1, speed: 15, line: line([-8, 8.7, 4], [-8, 7, -22], [-8, 4.4, -52]) };
+  part(new THREE.TubeGeometry(rail.line.curve, 200, 0.05, 12), orange, 0, -0.05, 0);
+  part(new THREE.TubeGeometry(zip.line.curve, 80, 0.018, 8), steel);
+  part(new THREE.BoxGeometry(3, 6, 3), steel, -8, 3, 5);
+  const trolley = part(new THREE.CylinderGeometry(0.02, 0.02, 0.62, 12).rotateZ(Math.PI / 2), orange);
+
+  const rope: Rope = { kind: 'rope', top: new THREE.Vector3(-16, 9, -3), length: 8 };
+  const strand = part(new THREE.CylinderGeometry(0.018, 0.018, 1, 10).translate(0, -0.5, 0), orange);
+  part(new THREE.BoxGeometry(6, 0.2, 0.2), steel, -16, 9.1, -3);
+
+  const slide = line([18, 12, 0], [18, 9.6, -12], [22, 6.4, -25], [18, 3.4, -38], [17, 1.2, -52], [17, 1.8, -58]);
+  const [wide, deep] = [4.4, 2.2];
+  const sheet = new THREE.PlaneGeometry(1, 1, 24, 240);
+  const spots = sheet.getAttribute('position');
+  const [at, way, side] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  for (let i = 0; i < spots.count; i++) {
+    const [across, along] = [spots.getX(i) * 2, (0.5 - spots.getY(i)) * slide.length];
+    side
+      .crossVectors(slide.way(along, way), new THREE.Vector3(0, 1, 0))
+      .setY(0)
+      .normalize();
+    slide.at(along, at).addScaledVector(side, (across * wide) / 2);
+    spots.setXYZ(i, at.x, at.y + deep * Math.abs(across) ** 3 - 0.02, at.z);
+  }
+  sheet.computeVertexNormals();
+  part(sheet, blue);
+
+  const chute = trough(slide, wide, deep, () => 0);
+  const on = { slide: false };
+  const venue: Venue = {
+    ground: (x, z, y) => chute(x, z, y),
+    solids: [
+      { x: 0, z: -14, half: [2.5, 2.5], top: 6 },
+      { x: -8, z: 5, half: [1.5, 1.5], top: 6 },
+      { x: 0, z: 0, radius: 1.2, top: 0.12 },
+    ],
+    edge: 'fall',
+  };
+  return {
+    id: 'rides',
+    scene,
+    look: look({ bloom: 0.2, vignette: 0.1 }),
+    spawn: (cue) => ({ at: new THREE.Vector3(...stop(cue)), yaw: 0 }),
+    venue(_, owner) {
+      on.slide = owner.at.y > 0.3 && Math.abs(owner.at.x - slide.at(slide.nearest(owner.at, true), at).x) < wide / 2 && owner.at.z < 0.5;
+      venue.slick = on.slide ? 1 : 0;
+      return venue;
+    },
+    focus: (cue, out) => out.set(stop(cue)[0], 4, -60),
+    play(cue, owner) {
+      if (pad(spring, cue, owner)) host.sound('bounce', 1);
+      for (const track of [rail, zip]) if (ride(track, cue, owner) === 'on') host.sound(track === rail ? 'spark' : 'click', 1);
+      if (swing(rope, cue, owner) === 'pull') host.sound('rustle', 0.6);
+    },
+    prompt(cue, owner) {
+      if (riding(rail, owner, cue.time) || riding(zip, owner, cue.time)) return 'Space to hop off';
+      return swinging(rope, owner, cue.time) ? 'W to pull, Space to let go' : null;
+    },
+    grip: (cue, owner) => holding(rail, owner, cue) ?? holding(zip, owner, cue) ?? clinging(rope, owner, cue),
+    update(cue, owner) {
+      plate.position.y = 0.06 + 0.1 * sprung(spring, cue, owner);
+      const bar = holding(zip, owner, cue);
+      if (bar && bar !== 'fly') trolley.position.copy(bar.at);
+      else zip.line.at(1, trolley.position);
+      const held = swinging(rope, owner, cue.time);
+      strand.position.copy(rope.top);
+      strand.scale.y = rope.length;
+      strand.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), held?.up ?? new THREE.Vector3(0, 1, 0));
+    },
+    dispose: () => release(scene),
+  };
+};
+
 /** In the middle of a crowd that knows the owner, with a stage to look at. A click throws them up, to come down hard. */
 const crush: MakeAct<Kit> = ({ crowd }) => {
   const scene = new THREE.Scene();
@@ -137,6 +246,7 @@ const crush: MakeAct<Kit> = ({ crowd }) => {
 
 export const RUNNING_ORDER: readonly Slot<Kit>[] = [
   { id: 'yard', title: 'The yard', from: 1, make: yard(1), seam: 'cut', lead: 0, tail: 0 },
+  { id: 'rides', title: 'Things to get on', from: 13, make: rides, seam: 'cut', lead: 0, tail: 0 },
   { id: 'tiny', title: 'The yard, two centimetres tall', from: 25, make: yard(0.02), seam: 'mix', lead: 1, tail: 1 },
   { id: 'giant', title: 'The yard, as big as a hill', from: 49, make: yard(50), seam: 'mix', lead: 1, tail: 1 },
   { id: 'crush', title: 'In the crowd', from: 73, make: crush, seam: 'mix', lead: 1, tail: 1 },
