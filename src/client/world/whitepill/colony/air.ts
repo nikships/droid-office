@@ -1,14 +1,15 @@
 import * as THREE from 'three';
+import { HEAVE, HEAVE_GLSL } from './heave';
 import { RADIUS, smooth, SURVEY_GLSL } from './survey';
 
 // One light and haze model for everything the colony draws, so blades, land and rooftops meet without a seam.
 
 type Mood = { haze: string; blaze: string; pane: string; key: string; shade: string; axis: string; levels: readonly [key: number, shade: number, axis: number, line: number, blaze: number] };
 const MOODS = {
-  night: { haze: '#241d4a', blaze: '#4b3a80', pane: '#0a0f30', key: '#8ea6ff', shade: '#3a3a86', axis: '#7f86d8', levels: [0.34, 0.26, 0.1, 0.35, 0.5] },
+  night: { haze: '#1c1a48', blaze: '#54409a', pane: '#0a0f30', key: '#a3bcff', shade: '#322f86', axis: '#7f86d8', levels: [0.62, 0.19, 0.07, 0.42, 0.55] },
   dawn: { haze: '#c9a3b8', blaze: '#ffc2a0', pane: '#8fc0dc', key: '#ffc7a2', shade: '#6d5b96', axis: '#d9a8b4', levels: [0.72, 0.42, 0.2, 1.3, 1.05] },
   dusk: { haze: '#a06f9e', blaze: '#ff9c62', pane: '#6f74bd', key: '#ffb482', shade: '#5a4a94', axis: '#b97a9c', levels: [0.72, 0.4, 0.16, 1.5, 1.25] },
-  noon: { haze: '#a9d6e4', blaze: '#eef3e2', pane: '#4fb0dd', key: '#fff0d2', shade: '#7f86b4', axis: '#ffeccb', levels: [0.92, 0.42, 0.42, 2.2, 1.0] },
+  noon: { haze: '#8fcfec', blaze: '#f3f3da', pane: '#3fa8de', key: '#fff0d2', shade: '#747db8', axis: '#ffeccb', levels: [1.0, 0.42, 0.38, 2.2, 1.0] },
   golden: { haze: '#c9cdb8', blaze: '#ffd08c', pane: '#58b4dc', key: '#ffd596', shade: '#6a68b0', axis: '#f3d3ac', levels: [1.08, 0.46, 0.28, 2.0, 1.15] },
 } satisfies Record<string, Mood>;
 
@@ -23,6 +24,7 @@ export const MAX_CLEARINGS = 14;
 export type AirUniforms = ReturnType<typeof airUniforms>;
 export function airUniforms(noise: THREE.Texture, land: THREE.Texture, data: THREE.Texture) {
   return {
+    ...HEAVE,
     noiseMap: { value: noise },
     landMap: { value: land },
     dataMap: { value: data },
@@ -87,6 +89,7 @@ uniform float lineLevel, night, clock, wind, haze, cloudiness, pathHalf, mownRev
 uniform vec3 clearings[MAX_CLEARINGS];
 uniform vec4 ripple, mownRect;
 ${SURVEY_GLSL}
+${HEAVE_GLSL}
 // Air is thin enough to see the land overhead and thick enough to say how far away it is.
 float hazeAt(float d) { return 1.0 - exp((-d / 1250.0 - d * d / 9.0e6) * haze); }
 vec3 airColor(vec3 dir) {
@@ -98,7 +101,10 @@ vec3 airColor(vec3 dir) {
 vec3 throughAir(vec3 c, vec3 p) {
   vec3 away = p - cameraPosition;
   float d = length(away);
-  return mix(c, airColor(away / max(d, 0.001)), hazeAt(d));
+  float k = hazeAt(d);
+  // Air greys what is behind it. Give the far fields their colour back, or the land overhead is a dusty map.
+  c = max(mix(vec3(dot(c, vec3(0.3, 0.59, 0.11))), c, 1.0 + 0.75 * k), 0.0);
+  return mix(c, airColor(away / max(d, 0.001)), k);
 }
 // up points from the land at the axis, where the sun-line hangs.
 vec3 lit(vec3 n, vec3 p, float sun) {

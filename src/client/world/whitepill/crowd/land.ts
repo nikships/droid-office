@@ -1,4 +1,5 @@
 import type { Ground } from '../../concert/crowd/ground';
+import { HEAVE, HEAVE_GLSL, lifted, liftedMost } from '../colony/heave';
 import { bend, ground, RADIUS, smooth, SURVEY_GLSL, toRiver, toWindow } from '../colony/survey';
 
 /** Inside this the valley floor is level, so a point is already where it should be. */
@@ -22,12 +23,15 @@ export function uneven(x: number, z: number): number {
   return ground(s, z) - plane * (1 - smooth(48, 112, a)) - (5 + roll) * smooth(60, 150, a);
 }
 
-/** `landAt` for shaders, and how far the ground leans there. `uLand` 0 is a flat stage with no colony. */
+/** `landAt` for shaders, on land that heaves, and how far the ground leans there. `uLand` 0 is a flat stage with no colony. */
 export const LAND_GLSL = /* glsl */ `
 ${SURVEY_GLSL}
+${HEAVE_GLSL}
 uniform float uLand;
 vec3 onLand(vec3 p) {
-  if (uLand < 0.5 || abs(p.x) < ${LEVEL.toFixed(1)}) return p;
+  if (uLand < 0.5) return p;
+  p.y += heaveAt(p.xz);
+  if (abs(p.x) < ${LEVEL.toFixed(1)}) return p;
   float s = HULL * atan(p.x / HULL);
   return bendTo(s, p.z, ground(s, p.z) + p.y);
 }
@@ -40,9 +44,11 @@ float leanAt(float x) {
 /** The colony's valley, for the crowd. */
 export const VALLEY: Ground = {
   glsl: LAND_GLSL,
-  uniforms: {},
+  uniforms: HEAVE,
   stand: landAt,
   uneven,
+  lifted,
+  liftedMost,
   barred(x, z) {
     const s = RADIUS * Math.atan(x / RADIUS);
     return Math.abs(x) > LEVEL && (toRiver(s, z) < 2 || toWindow(s) < 4);

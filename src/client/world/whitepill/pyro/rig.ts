@@ -1,10 +1,12 @@
 import * as THREE from 'three';
+import { HEAVE } from '../colony/heave';
 import { LAND_GLSL } from '../crowd/land';
 import { seeded } from '../../concert/crowd/seating';
 
 export const TONES = 4;
 /** Shared by every effect; the pyro writes them once a frame. */
 export const rigUniforms = () => ({
+  ...HEAVE,
   uTime: { value: 0 },
   uBeat: { value: 0 },
   uSpb: { value: 0.48 },
