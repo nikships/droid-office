@@ -33,6 +33,8 @@ export type Weather = {
   stood?: { at: THREE.Vector3; radius: number };
   /** Grass that spreads over whatever `grown` leaves bare, out to `radius` metres from each spot. The last sixteen count. */
   sprouts?: readonly { at: THREE.Vector3; radius: number }[];
+  /** Hides the land from the eye outwards, so a place can keep its horizon to itself. `thick` is per metre. The sky has to be covered separately. */
+  mist?: { color: THREE.Color; thick: number };
   /** Cast sun shadows this many metres either side of a point. Call `useShadows` while building the act; meshes still need `castShadow`. */
   shadow?: { at: THREE.Vector3; reach: number };
 };
@@ -102,7 +104,8 @@ export function buildHill(soft: boolean): Hill {
       u.grown.value = weather.grown ?? 1;
       thin(grass, weather.lush ?? 1);
       tread(weather.trodden);
-      const { shadow, stood } = weather;
+      const { mist, shadow, stood } = weather;
+      u.mist.value.set(mist?.color.r ?? 0, mist?.color.g ?? 0, mist?.color.b ?? 0, mist?.thick ?? 0);
       u.stood.value.set(stood?.at.x ?? 0, stood?.at.z ?? 0, stood?.radius ?? 1, stood ? 0.8 : 0);
       const sprouts = (weather.sprouts ?? []).slice(-MAX_SPROUTS);
       u.sprouting.value = sprouts.length;

@@ -44,6 +44,8 @@ export function lightUniforms(noise: THREE.Texture, height: THREE.Texture) {
     /** x, z and how far it has spread. */
     sprouts: { value: Array.from({ length: MAX_SPROUTS }, () => new THREE.Vector3()) },
     sprouting: { value: 0 },
+    /** Its colour, and how much of it there is in a metre of air. */
+    mist: { value: new THREE.Vector4() },
     /** x, z, radius and how far the grass is pressed. */
     touchAt: { value: Array.from({ length: MAX_TOUCHES }, () => new THREE.Vector4()) },
     /** The wave: its radius, width, brightness, and the freshness it leaves behind. */
@@ -88,7 +90,7 @@ uniform int sprouting;
 uniform vec4 touchAt[${MAX_TOUCHES}];
 uniform vec4 touchWave[${MAX_TOUCHES}];
 uniform int touches;
-uniform vec4 stood;
+uniform vec4 stood, mist;
 const vec2 WIND = vec2(0.93, 0.37);
 #ifdef IN_VERTEX
 vec4 blurred(vec2 p, float lod) { return textureLod(noiseMap, p, lod); }
@@ -112,7 +114,7 @@ vec3 throughAir(vec3 c, vec3 world) {
   vec3 dir = away / d;
   vec3 keep = exp(-max(d - 90.0, 0.0) * vec3(0.00036, 0.00044, 0.00064) * mix(1.0, 0.45, smoothstep(0.05, 0.6, -dir.y)));
   vec3 air = skyAt(vec3(dir.x, 0.035, dir.z)) * vec3(0.74, 0.88, 1.0);
-  return c * keep + air * (1.0 - keep);
+  return mix(mist.rgb, c * keep + air * (1.0 - keep), exp(-mist.a * d));
 }
 float gustAt(vec2 p) {
   vec2 q = vec2(dot(p, WIND), dot(p, vec2(-WIND.y, WIND.x)));
