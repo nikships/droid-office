@@ -44,6 +44,7 @@ Polish means: contact shadows under everything that touches the ground, secondar
 - `play(cue, owner, dt)`: once a frame before the body moves, only while the owner is here. This is where a place carries them (`body.hold` every frame of a ride, with `body.wish` for what the owner asks of it: `ahead`, `right`, `run`, `jump`, and `way`, where their legs would go in the place's own axes), throws them (`body.launch`), shoves or shakes them, notes what they set off (`owner.deeds.note('lit', …)`) and makes sounds (`host.sound`).
 - `press(cue, owner)`: a click. Return false and they throw something instead. `prompt(cue, owner)`: three to five words, only when it is true right now.
 - `grip(cue, owner)`: what their hands do, when it is not what the body says. See [Hands](#hands).
+- `self(cue, owner)`: what they see of themselves when they look down, when it is not what the body does. See [The owner's own body](#the-owners-own-body).
 - `squad(cue, owner)`: only when the owner's friends can't find their own way. See below.
 - `update(cue, owner)`: pose everything. **A pure function of the cue and the owner**: `cue.time`, `owner.at`, `owner.deeds`, `owner.trail`. No velocity kept between frames, no `Math.random()`, no `dt`. The owner can seek anywhere, two places are drawn at once in a seam, and rehearsal calls it before they ever arrive. Derive an effect from a deed and the clock: `since(deed, cue)`.
 - `gate(cue, owner, progress, gate)`: reshapes the seam out of this place.
@@ -118,6 +119,17 @@ Arms have elbows, and no pose covers more than about 12% of the picture, at 16:1
 Return the name alone and the hands go to a good place in front of the eyes, which is enough when the thing is out of sight. **When the thing can be seen, return a `Handle`**, `{ grip, at, yaw, apart, roll, upright, works, hand }`, and they are on it: `at` is midway between the hands (the hub of a wheel) in the place's own metres, `yaw` the way somebody faces who has hold of it, `apart` the gap between the hands in the owner's sizes, `roll` how far a wheel is turned, `upright` that there is a rope or a post for each hand instead of one rail (the way up it, as a vector, when it leans, and with `apart` 0 both hands are on the same one), `works` that a click moves the thing itself (a stamp, a lever), so the hands go down with it and do not reach out, and `hand` that only the `left` or the `right` one is on it, right at `at`. They stay there while the owner looks around, and let go past 0.7 of the owner's sizes from the eyes, so put the thing within reach: a bar 0.32 above the eyes and 0.56 ahead, where they can see their hands on it, a rail 0.35 below them and 0.45 ahead. Return null, or stop returning it, and they come away by themselves. Every change is blended.
 
 `look.hands` is the light on them, from the side of `focus`. Set it to what the place is lit with, or they look pasted on.
+
+### The owner's own body
+
+Whoever looks down sees their own legs, boots and the hem of their jumper, in every place and through every seam. They walk in time with the footsteps, each foot on its own stair, tuck up on a jump, spread out in a fall, trail behind in flight, slide on their heels and stand on whatever carries them. Their shadow falls away from `focus`, moves its legs, slides off as they jump and stops where the ground does. A landing throws up dust and a ring, more of it the harder it is, in the colour of the `footing`. All of it is lit by `look.hands`.
+
+`self(cue, owner)` says otherwise, `null` for as usual:
+
+- `pose: 'sit'` puts their feet out in front, for a seat. `'hang'` lets them swing, and is what they do by themselves when `grip` is `'hang'`. `'away'` hides all of it, for a cockpit that has a body of its own or a camera that is nobody's.
+- `dust: false` where the ground answers a landing by itself.
+
+Their shadow lies on `venue.ground` and on the tops of solids, so the height you give has to be the height you draw, to a centimetre.
 
 ### Sounds
 
