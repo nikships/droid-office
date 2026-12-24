@@ -4,16 +4,16 @@ import { wrap, type Owner } from '../../concert/owner';
 import type { Venue } from '../../concert/venue';
 import { PaintBox } from '../abundance/paint';
 import { look, PALETTE, release, type MakeAct } from '../act';
-import { BED, bounceAt, caught, CONTACT, ground, keep, mattress, PUMP, sinks, slid, slide, SLIDE, SPEEDS, WINDOW, type Bounce, thrownOut } from '../gifts/bed/shape';
+import { BED, BOUNCY, bounceAt, caught, CONTACT, GRAVITY, ground, keep, mattress, PUMP, sinks, slid, slide, SLIDE, SPEEDS, WINDOW, type Bounce, thrownOut } from '../gifts/bed/shape';
 import { buildBed } from '../gifts/bed/build';
 import { buildCastle } from '../gifts/castle/build';
 import { buildRide } from '../gifts/ride/build';
 import { buildSchool } from '../gifts/school/build';
 import { buildPeople } from '../gifts/people';
-import { built, CASTLE, floorAt, masonry, paving, risen, TOP } from '../gifts/castle/shape';
+import { built, CASTLE, floorAt, knocks, masonry, paving, risen, ROOF, TOP } from '../gifts/castle/shape';
 import { beside, boarded, carAt, frame, kerb, roadAt, ROAD, travel } from '../gifts/ride/shape';
 import { CAR } from '../gifts/ride/car';
-import { ON } from '../gifts/times';
+import { CLOCK, ON } from '../gifts/times';
 import { ease } from '../monuments/motion';
 import type { Cue } from '../score';
 import { clamp01, mix } from '../stage/kit';
@@ -22,7 +22,8 @@ const { sin, max, min, exp, sqrt } = Math;
 const UP = new THREE.Vector3(0, 1, 0);
 const clampTo = (x: number, most: number) => max(-most, min(most, x));
 
-const CLOCK = ON.being - 0.9;
+/** Metres from the owner to the table with the clock. */
+const FROM_CLOCK = 4.1;
 
 export const verse2: MakeAct = async (kit) => {
   const { colony, host, soft } = kit;
@@ -34,11 +35,11 @@ export const verse2: MakeAct = async (kit) => {
   const box = new PaintBox(host.renderer);
   const props = await box.model('abundance-castle');
   const coats = [...host.workers.map((w) => w.color), PALETTE.poppy, PALETTE.sky, PALETTE.wheat, PALETTE.mint, PALETTE.white].map((color) => new THREE.Color(color).toArray());
-  const people = buildPeople(box, props, 260);
+  const people = buildPeople(box, props, 340);
   const castle = buildCastle(box, props, coats, soft);
   const ride = await buildRide(box, coats, soft);
   const school = await buildSchool(box, props, coats);
-  const bedroom = await buildBed(box, coats);
+  const bedroom = await buildBed(box, props, coats);
   scene.add(people.group, castle.group, ride.group, school.group, bedroom.group);
 
   const inside = (time: number) => time < ON.aboard;
@@ -56,8 +57,11 @@ export const verse2: MakeAct = async (kit) => {
     const [last, before] = [turns.at(-1), turns.at(-2)];
     const yaw = last?.strength ?? 0;
     const old = before?.strength ?? yaw;
-    clock.yaw = old + wrap(yaw - old) * ease(time, last?.time ?? 0, 0.8);
-    clock.at.set(at.x - sin(clock.yaw) * 5.4, at.y - 1.25, at.z - Math.cos(clock.yaw) * 5.4);
+    const round = ease(time, last?.time ?? 0, 0.8);
+    clock.yaw = old + wrap(yaw - old) * round;
+    // Near their eye line, and most of the way to where they look if that is up or down.
+    const tilt = mix((before ?? last)?.toward.y ?? 0, last?.toward.y ?? 0, round);
+    clock.at.set(at.x - sin(clock.yaw) * FROM_CLOCK, at.y - 0.5 + FROM_CLOCK * THREE.MathUtils.clamp(0.7 * tilt, -0.4, 0.3), at.z - Math.cos(clock.yaw) * FROM_CLOCK);
     return clock;
   };
 
@@ -106,7 +110,7 @@ export const verse2: MakeAct = async (kit) => {
       const held = caught(owner, time);
       base.jump = held || !over ? 0 : 1;
       if (time > ON.throws[3] && over && !held && owner.velocity.y < 1.2) base.gravity = 0.06;
-      else if (owner.deeds.last('sink')?.what === 'pump') base.gravity = PUMP;
+      else if (over && sinks(owner).length) base.gravity = owner.deeds.last('sink')?.what === 'pump' ? BOUNCY * PUMP : BOUNCY;
       return base;
     },
     focus({ time }, out, owner) {
@@ -116,7 +120,11 @@ export const verse2: MakeAct = async (kit) => {
         roadAt(min(ROAD.length + 4, travel(time) + 26), boarded(owner) ?? { x: 0, z: 0 }, road);
         return out.copy(road.at).setY(road.at.y + 2);
       }
-      return out.set(BED.x, BED.top + 7, BED.z - BED.half);
+      const table = clockFor(time, owner);
+      // The face of whoever clocks in for them.
+      if (table) return out.copy(table.at).setY(table.at.y + 1.6);
+      if (time < ON.throws[0]) return out.set(BED.x, BED.top + 7, BED.z - BED.half);
+      return out.set(BED.x, BED.top + 4, BED.z - 24);
     },
     play(cue, owner, dt) {
       const { time } = cue;
@@ -128,6 +136,10 @@ export const verse2: MakeAct = async (kit) => {
             host.sound('thud', 0.8);
             body.shake(0.25);
           }
+        const near = (one: { x: number; z: number }) => clamp01(9 / (6 + Math.hypot(one.x - at.x, one.z - at.z)));
+        for (const tower of built(owner, time).towers) if (now(tower.since + ROOF.lands)) host.sound('thud', 0.7 * near(tower));
+        for (const one of knocks(owner, time)) if (now(one.time + ROOF.off)) host.sound('thud', near(one));
+        if (now(ON.crown)) host.sound('chime', 0.9);
         return;
       }
       if (!deeds.last('aboard')) {
@@ -148,7 +160,9 @@ export const verse2: MakeAct = async (kit) => {
         const fore = mix(on ? along : CAR.seat, CAR.seat + wish.ahead * 0.35, soon);
         const hop = time - (deeds.last('hop')?.time ?? -9);
         const float = 0.45 * sin(Math.PI * clamp01((time - ON.leap) / (ON.lands - ON.leap)));
-        const high = CAR.floor + (soft ? 0.4 : 1) * (float + max(0, 5.6 * hop - 9 * hop * hop));
+        // In over the door, and not through it.
+        const over = 0.85 * sin(Math.PI * clamp01((time - ON.aboard) / 0.55));
+        const high = CAR.floor + over + float + max(0, 5.6 * hop - 9 * hop * hop);
         body.hold(spot.copy(car.at).addScaledVector(car.right, side).addScaledVector(car.ahead, fore).addScaledVector(car.up, high));
         if (now(ON.lands)) {
           body.shake(0.8);
@@ -193,7 +207,8 @@ export const verse2: MakeAct = async (kit) => {
       }
       if (time < ON.off) return;
       const facing = deeds.last('clock');
-      if (time > CLOCK && time < ON.cord && (!facing || (time - facing.time > 0.8 && Math.abs(wrap(owner.yaw - facing.strength)) > 0.6))) deeds.note('clock', time, at, owner.ahead, owner.yaw);
+      if (time > CLOCK && time < ON.cord && (!facing || (time - facing.time > 0.8 && (Math.abs(wrap(owner.yaw - facing.strength)) > 0.55 || Math.abs(owner.ahead.y - facing.toward.y) > 0.5))))
+        deeds.note('clock', time, at, owner.ahead, owner.yaw);
       const sink = caught(owner, time);
       const landed = body.cues.find(({ kind }) => kind === 'land');
       if (landed && !sink) {
@@ -209,8 +224,8 @@ export const verse2: MakeAct = async (kit) => {
         body.launch(velocity.x, kick.speed, velocity.z);
       } else if (now(ON.throws[3]) && velocity.y < SPEEDS[3]) {
         // The last one is for everybody, wherever they are.
-        const left = max(2, 17 - (at.y - BED.top));
-        body.launch(velocity.x, sqrt(2 * 18 * left), velocity.z);
+        const left = max(3, 23 - (at.y - BED.top));
+        body.launch(velocity.x, sqrt(2 * GRAVITY * left), velocity.z);
       }
     },
     press({ time }, owner) {
@@ -284,7 +299,7 @@ export const verse2: MakeAct = async (kit) => {
         ],
         shadow: { x: owner.at.x, z: owner.at.z, y: owner.at.y, reach: 40 },
       });
-      people.begin(cue.beat, owner);
+      people.begin(cue, owner);
       castle.show(cue, owner, people);
       ride.show(cue, owner, risen(time, soft), people);
       school.show(cue, owner, people);

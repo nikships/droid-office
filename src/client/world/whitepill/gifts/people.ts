@@ -2,9 +2,11 @@ import * as THREE from 'three';
 import { WORKER_PIVOTS as P } from '../../character/worker-model';
 import { droidLods } from '../../concert/crowd/droid';
 import type { Owner } from '../../concert/owner';
+import { inFlight, whereabouts } from '../../concert/thrown';
 import type { Model, PaintBox } from '../abundance/paint';
+import type { Cue } from '../score';
 
-const { abs, hypot, PI } = Math;
+const { abs, hypot, max, PI } = Math;
 
 /** One droid for one frame. Everything but its place may be left out. */
 export type Person = {
@@ -30,6 +32,8 @@ export type Person = {
   crown?: number | null;
 };
 
+/** Metres round something bursting within which everybody jumps, and how high right beside it. */
+const SCARED = { reach: 8, high: 1.7 };
 /** Metres from the eye at which each plainer droid will do. */
 const FAR = [5, 14, 38, 90];
 const f = (x: number) => x.toFixed(5);
@@ -159,20 +163,26 @@ export function buildPeople(box: PaintBox, castle: Model, most: number) {
   const all = [...tiers, crowns];
   const eye = new THREE.Vector3();
   const ahead = new THREE.Vector3();
-  const write = (into: Tier, who: Person, lift: number, size: number) => {
+  const bursts: { at: THREE.Vector3; since: number }[] = [];
+  const write = (into: Tier, who: Person, lift: number, size: number, jump: number) => {
     const slot = into.count++;
     if (slot >= most) return;
     const [spots, does, coats, acts, limbs] = into.lists;
     spots.setXYZW(slot, who.x, who.y + lift, who.z, who.yaw);
     does.setXYZW(slot, who.run ?? 0, who.arms ?? 0, who.late ?? 0, size);
     coats.setXYZW(slot, who.coat[0], who.coat[1], who.coat[2], who.tumble ?? 0);
-    acts.setXYZW(slot, who.bow ?? 0, who.sit ?? 0, who.star ?? 0, who.hand ?? 0);
+    acts.setXYZW(slot, who.bow ?? 0, who.sit ?? 0, max(who.star ?? 0, jump), who.hand ?? 0);
     limbs.setXYZW(slot, who.roll ?? 0, 0, 0, 0);
   };
   return {
     group,
-    begin(beat: number, owner: Owner) {
-      uniforms.uBeat.value = beat;
+    begin(cue: Cue, owner: Owner) {
+      uniforms.uBeat.value = cue.beat;
+      bursts.length = 0;
+      for (const thrown of inFlight(owner.deeds, cue)) {
+        const since = cue.time - thrown.burst;
+        if (since > 0 && since < 1.2) bursts.push({ at: whereabouts(thrown, thrown.burst - thrown.at, new THREE.Vector3()).multiplyScalar(thrown.size), since });
+      }
       for (const one of all) one.count = 0;
       eye.copy(owner.eye);
       ahead.copy(owner.ahead);
@@ -184,8 +194,15 @@ export function buildPeople(box: PaintBox, castle: Model, most: number) {
       if (dx * ahead.x + dz * ahead.z < (reach < 10 ? -6 : 0.2 * hypot(dx, dz) - 2)) return;
       const size = who.size ?? 1.15;
       const level = FAR.findIndex((far) => reach < far);
-      write(tiers[level < 0 ? 4 : level], who, 0, size);
-      if (who.crown !== undefined && who.crown !== null) write(crowns, who, who.crown, size);
+      let jump = 0;
+      for (const { at, since } of bursts) {
+        const away = hypot(who.x - at.x, who.y + 0.7 - at.y, who.z - at.z);
+        const k = (since - 0.03 * away) / 0.62;
+        if (away < SCARED.reach && k > 0 && k < 1) jump = max(jump, (1 - away / SCARED.reach) * 4 * k * (1 - k));
+      }
+      const lift = SCARED.high * jump;
+      write(tiers[level < 0 ? 4 : level], who, lift, size, jump);
+      if (who.crown !== undefined && who.crown !== null) write(crowns, who, who.crown + 1.3 * lift, size, jump);
     },
     end() {
       for (const { geometry, lists, count: n } of all) {
