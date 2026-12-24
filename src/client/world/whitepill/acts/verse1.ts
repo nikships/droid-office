@@ -17,8 +17,8 @@ import { buildDressing } from '../street/dressing';
 import { buildFolk } from '../street/folk';
 import { lightAt } from '../street/light';
 import { buildParadise } from '../street/paradise';
-import { clearings, FENCE, goalFor, LEVEL, local, paved, ROAD, road, Rubble, stop as stopFor, STOPS, survey, turned, world, type Frame } from '../street/plan';
-import { BALL, boot, CLOCK_Z, DIGIT, flight, goalFolds, KEEP, LANDINGS, lift, nearest, read, ride, rubble, STAIR, touch, treads, wave, type Street } from '../street/shape';
+import { clearings, FENCE, FINAL_WHISTLE, goalFor, LEVEL, local, paved, ROAD, road, Rubble, stop as stopFor, STOPS, survey, turned, world, type Frame } from '../street/plan';
+import { BALL, boot, CLOCK_Z, DIGIT, flight, KEEP, LANDINGS, lift, nearest, read, ride, rubble, STAIR, touch, treads, wave, type Street } from '../street/shape';
 import { buildStart } from '../street/race';
 import { buildStair } from '../street/stair';
 import { buildTallies } from '../street/tallies';
@@ -33,9 +33,9 @@ export const verse1: MakeAct = async (kit) => {
   const heap = new Rubble();
   const assets = await deliver(kit.host.renderer, ['race', 'zero', 'years', 'paradise', 'conjecture', 'clock', 'bubble', 'office']);
   const [start, digit, stair, tallies] = [buildStart(assets), buildDigit(assets), buildStair(assets), buildTallies(assets)];
-  const [paradise, cup] = [buildParadise(assets), buildCup(assets)];
-  scene.add(start.group, digit.group, stair.group, tallies.group, paradise.group, cup.near, cup.far, cup.loose, cup.flags);
   const folk = buildFolk(assets.quarry, [...kit.host.workers.map((w) => w.color), PALETTE.poppy, PALETTE.sky, PALETTE.wheat, PALETTE.mint, PALETTE.orange, PALETTE.gold]);
+  const [paradise, cup] = [buildParadise(assets), buildCup(assets, folk.audience)];
+  scene.add(start.group, digit.group, stair.group, tallies.group, paradise.group, cup.near, cup.far, cup.loose, cup.flags);
   const turn = buildTurn(assets, kit.host.workers.length ? kit.host.workers.map((w) => w.color) : [PALETTE.poppy, PALETTE.sky, PALETTE.wheat, PALETTE.mint]);
   const dressing = buildDressing(assets.quarry);
   scene.add(folk.group, turn.group, dressing.group);
@@ -231,8 +231,7 @@ export const verse1: MakeAct = async (kit) => {
         paradise.show(cue, owner, site, site.since);
       }
       seat('cup', cup.near, street, owner, time);
-      const goal = street.cup && goalFolds(street.cup);
-      cup.loose.visible = seat('cup', cup.far, street, owner, time, goal, goalFor);
+      cup.loose.visible = seat('cup', cup.far, street, owner, time, FINAL_WHISTLE, goalFor);
       cup.loose.position.y = cup.far.position.y;
       cup.flags.visible = false;
       if (street.cup && time < AT.absolutely + 1) cup.show(cue, owner, street);
