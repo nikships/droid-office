@@ -162,7 +162,7 @@ export const breakdown: MakeAct = async (kit) => {
       }
     }
   }
-  const feet = { time: 0, at: new THREE.Vector3(), yaw: 0, size: 1, grounded: true, flying: false, way: 0, path: 0, floor: 0, stride: 0, carried: new THREE.Vector3() };
+  const feet = { time: 0, at: new THREE.Vector3(), yaw: 0, pitch: 0, size: 1, grounded: true, flying: false, way: 0, path: 0, floor: 0, stride: 0, carried: new THREE.Vector3() };
   /** Whatever day they end on, that is the one that is folded up round them. */
   function basketAt(time: number, owner: Owner) {
     const anchor = from('field', owner);

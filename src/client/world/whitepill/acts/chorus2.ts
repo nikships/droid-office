@@ -26,8 +26,8 @@ const ABOVE = 2.5;
 const SINKS = 3.6;
 /** How fast the bang runs out over the field. */
 const SPREAD = 330;
-/** The heart: metres in front of the hands while all of it is to be seen, over them, and from its middle to either side. Then as it goes by. */
-const HEART = { away: 165, up: 7, size: 76, close: 36 };
+/** The heart: metres in front of the hands while the headliner looks at it with them, over them, and from its middle to either side. Then as it closes round them. */
+const HEART = { away: 165, up: 30, size: 84, near: 62, close: 46 };
 const UP = new THREE.Vector3(0, 1, 0);
 
 /** Shells burst twice a beat round them while they fall, and once a beat round its hands. */
@@ -77,6 +77,11 @@ export const chorus2: MakeAct = (kit) => {
   }
   const caught = ({ deeds }: Owner) => deeds.all('land').find(({ time }) => time > T.drop + 0.3);
 
+  /** From in front of its chest to over its head: high enough to look over it at the heart, but for the once that it wants to see them close. */
+  const lifted = (time: number) => {
+    const level = 0.45 * ramp(time, T.love - 0.3, T.still) - 0.27 * envelope(time, T.still + 0.7, T.still + 1.4, T.still + 1.7, T.lift + 0.4);
+    return mix(level, 1, ramp(time, T.lift, T.held));
+  };
   const giant = { x: 0, y: 0, z: 0, yaw: 0, scale: 1, raised: 0, middle: { x: 0, z: 0 } };
   /** The headliner once it has stood up: always with its hands under them, and still from the moment they land. */
   function stands(time: number, owner: Owner) {
@@ -85,8 +90,9 @@ export const chorus2: MakeAct = (kit) => {
     const at = landed && time > landed.time ? landed.time : time;
     stroll(at, owner, 0.3);
     const lift = ramp(time, T.lift, T.held);
+    const raised = lifted(time);
     const scale = mix(1, GIANT, pop(clamp01((time - T.pill + 0.1) / 1.9))) + (TALLEST - GIANT) * lift;
-    const wrists = palms.wrists(lift);
+    const wrists = palms.wrists(raised);
     const out = (wrists.z + palms.middle) * scale;
     const give = landed && time > landed.time ? 1.1 * Math.sin(Math.min(1, (time - landed.time) / 0.9) * Math.PI) * (soft ? 0.3 : 1) : 0;
     giant.middle.x = middle.x;
@@ -101,7 +107,7 @@ export const chorus2: MakeAct = (kit) => {
       giant.z = mix(left.at.z, giant.z, there);
     }
     giant.y = kit.colony.height(giant.x, giant.z) - give;
-    return Object.assign(giant, { yaw, scale, raised: lift });
+    return Object.assign(giant, { yaw, scale, raised });
   }
   /** The floor its hands make at a point in the world. */
   function handsAt(x: number, z: number) {
@@ -134,12 +140,13 @@ export const chorus2: MakeAct = (kit) => {
   const walk = buildWalk(kit, lights, lamp, land);
   scene.add(walk.group);
   const heartAt = new THREE.Vector3();
-  /** Far enough off to see all of it over the headliner's head, until the hands go up. Then it comes, and they go through the middle. */
-  function heart(time: number, owner: Owner, near = ramp(time, T.lift + 0.5, T.held + 0.1) ** 1.4) {
+  /** Far enough off to see all of it over the headliner's head, until the hands go up. Then it comes, until it is all there is to see. */
+  const comes = (time: number) => ramp(time, T.lift + 0.3, T.held + 0.2);
+  function heart(time: number, owner: Owner, near = comes(time)) {
     const { yaw, middle: under } = stands(time, owner);
     const top = kit.colony.height(giant.x, giant.z) + palms.wrists(1).y * TALLEST;
-    const off = mix(HEART.away, -14, near);
-    return heartAt.set(under.x - Math.sin(yaw) * off, mix(palms.wrists(0).y * GIANT + HEART.up, top - 3, near), under.z - Math.cos(yaw) * off);
+    const off = mix(HEART.away, HEART.near, near);
+    return heartAt.set(under.x - Math.sin(yaw) * off, mix(palms.wrists(0).y * GIANT + HEART.up, top + 6, near), under.z - Math.cos(yaw) * off);
   }
 
   function sky(cue: Cue, owner: Owner) {
@@ -156,7 +163,7 @@ export const chorus2: MakeAct = (kit) => {
         reached,
         lit,
         risen: ramp(time, T.love - 0.35, T.still + 1),
-        heart: { at: heart(time, owner), size: mix(HEART.size, HEART.close, ramp(time, T.lift + 0.5, T.held)) * (1 + (soft ? 0.01 : 0.05) * cue.kick) },
+        heart: { at: heart(time, owner), size: mix(HEART.size, HEART.close, comes(time)) * (1 + (soft ? 0.01 : 0.05) * cue.kick) },
         glow: 1,
       },
       pixels(),
@@ -274,7 +281,7 @@ export const chorus2: MakeAct = (kit) => {
       }
       const { x, y, z, scale } = stands(time, owner);
       out.set(x, y + 1.55 * scale, z);
-      return out.lerp(heart(time, owner, 0), 0.3 * ramp(time, T.still, T.lift) + 0.7 * ramp(time, T.lift, T.held));
+      return out.lerp(heart(time, owner, 0), 0.45 * ramp(time, T.love, T.lift) + 0.55 * ramp(time, T.lift, T.held));
     },
     venue(cue, owner) {
       const { time } = cue;
