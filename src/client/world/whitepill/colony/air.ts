@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { HEAVE, HEAVE_GLSL } from './heave';
 import { RADIUS, smooth, SURVEY_GLSL } from './survey';
 
 // One light and haze model for everything the colony draws, so blades, land and rooftops meet without a seam.
@@ -23,6 +24,7 @@ export const MAX_CLEARINGS = 14;
 export type AirUniforms = ReturnType<typeof airUniforms>;
 export function airUniforms(noise: THREE.Texture, land: THREE.Texture, data: THREE.Texture) {
   return {
+    ...HEAVE,
     noiseMap: { value: noise },
     landMap: { value: land },
     dataMap: { value: data },
@@ -87,6 +89,7 @@ uniform float lineLevel, night, clock, wind, haze, cloudiness, pathHalf, mownRev
 uniform vec3 clearings[MAX_CLEARINGS];
 uniform vec4 ripple, mownRect;
 ${SURVEY_GLSL}
+${HEAVE_GLSL}
 // Air is thin enough to see the land overhead and thick enough to say how far away it is.
 float hazeAt(float d) { return 1.0 - exp((-d / 1250.0 - d * d / 9.0e6) * haze); }
 vec3 airColor(vec3 dir) {

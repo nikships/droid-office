@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { AIR_GLSL, SHADOW_GLSL, type AirUniforms } from './air';
+import { HEAVE_GLSL } from './heave';
 import { bend, ground, HALF_LENGTH, RADIUS, smooth, toWindow, WINDOW } from './survey';
 
 /** Even steps near the origin, growing further out. */
@@ -56,10 +57,24 @@ uniform mat4 shadowMatrix;
 varying vec3 vWorld, vNormal2;
 varying vec2 vSurvey;
 varying vec4 vShade;
+#ifdef HEAVES
+${HEAVE_GLSL}
+#endif
 void main() {
   vWorld = position; vNormal2 = normal; vSurvey = survey;
-  vShade = shadowMatrix * vec4(position + normal * 0.06, 1.0);
-  gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0);
+#ifdef HEAVES
+  // Blocks standing out of the field are models of their own, so only the rings move this.
+  if (heaveFrom.w > 0.5 && abs(survey.x) < 300.0) {
+    float t = survey.x / ${RADIUS.toFixed(1)};
+    vec2 at = vec2(${RADIUS.toFixed(1)} * tan(t), survey.y);
+    float h = ringsAt(at);
+    vec2 slope = vec2(ringsAt(at + vec2(1.0, 0.0)), ringsAt(at + vec2(0.0, 1.0))) - h;
+    vWorld += vec3(-sin(t), cos(t), 0.0) * h;
+    vNormal2 = normalize(normal - vec3(cos(t), sin(t), 0.0) * slope.x - vec3(0.0, 0.0, slope.y));
+  }
+#endif
+  vShade = shadowMatrix * vec4(vWorld + vNormal2 * 0.06, 1.0);
+  gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
 }`;
 const landFragment = /* glsl */ `
 varying vec3 vWorld, vNormal2;
@@ -241,7 +256,7 @@ export function buildLand(u: AirUniforms, sun: THREE.DirectionalLight) {
     u.shadowMap.value = sun.shadow.map.depthTexture;
     u.shadowMatrix.value.copy(sun.shadow.matrix);
   };
-  const skin = material(landFragment, { SUN_SHADOW: '' });
+  const skin = material(landFragment, { SUN_SHADOW: '', HEAVES: '' });
   const land = landGeometry().map((half) => {
     const mesh = new THREE.Mesh(half, skin);
     mesh.onBeforeRender = readShadow;

@@ -228,7 +228,7 @@ void main() {
   p.xz += push;
   p.y -= dot(push, push) * 0.55;
   vec3 up = vec3(0.0, 1.0, 0.0);
-  vec3 base = bendTo(s, root.y, ground(s, root.y));
+  vec3 base = bendTo(s, root.y, ground(s, root.y) + heaveAt(vec2(HULL * tan(s / HULL), root.y)));
   p *= grow > 0.002 ? 1.0 : 0.0;
   vWorld = vec3(root.x + p.x, base.y + p.y, root.y + p.z);
   vShade = shadowMatrix * vec4(vWorld, 1.0);
