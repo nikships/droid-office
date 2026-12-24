@@ -177,6 +177,7 @@ export const chorus1: MakeAct = (kit) => {
   const pillars: Solid[] = [-CAPSULES, CAPSULES].map((x) => ({ x, z: -12, radius: CAPSULE, top: 6 * CAPSULE }));
   const standing = [...pillars, feet];
   const venue: Venue = {
+    footing: 'grass',
     // Hands only hold somebody who came down on them. Whoever is walking has the crowd step aside.
     ground(x, z, y) {
       const base = heaveAt(land, x, z);
