@@ -214,6 +214,7 @@ void main() {
   grow *= 1.0 - smoothstep(ceiling.x, ceiling.y, altitude);
   vec2 uv = mapUv(root.x, root.y);
   vec3 data = textureLod(dataMap, uv, 0.0).rgb;
+  if (abs(root.x) < 300.0) data = mix(data, vec3(0.0, 1.0, 0.0), smoothstep(0.05, 0.3, lakeAt(vec2(HULL * tan(root.x / HULL), root.y))));
   float standing = smoothstep(0.35, 0.7, data.r);
   if (crop < 0.5) grow *= standing;
   if (grow <= 0.0) {
@@ -240,6 +241,7 @@ void main() {
       grow *= max(wild * step(0.12, spot.z), low * step(0.35, data.r) * step(0.4 + 0.5 * spot.z, borderAt(here) + 0.12));
     }
   }
+  grow *= 1.0 - furrowAt(here) * low;
   if (grow <= 0.002) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     return;

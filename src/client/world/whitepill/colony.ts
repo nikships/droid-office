@@ -43,6 +43,10 @@ export type ColonyLight = {
   /** Discs without wheat, for stages and monuments. */
   clear?: readonly { x: number; z: number; radius: number }[];
   mown?: Mown;
+  /** A lake on the valley floor, `half` its size from the middle. It keeps to the flat, so stay within 48 metres of x = 0. */
+  lake?: { x: number; z: number; half: readonly [x: number, z: number] };
+  /** A strip of turned earth where nothing stands, `half` its width, between two places along z. */
+  furrow?: { x: number; half: number; from: number; to: number };
   /** A ring that bows the wheat outward from x, z. Drive `radius` from the beat. */
   ripple?: { x: number; z: number; radius: number; strength: number };
   /** Moves the land itself, with the wheat, the crowd and the pyro on it. Give the same one to `heaveAt` for the ground underfoot. */
@@ -59,6 +63,8 @@ export type Colony = {
   sun: THREE.DirectionalLight;
   /** Set as `scene.fog` so an act's own models sink into the same air. */
   fog: THREE.FogExp2;
+  /** Four soft fields of noise that tile, for anything that should move with the land's own weather. */
+  noise: THREE.Texture;
   update(cue: Cue, light: ColonyLight): void;
   /** Height of the land under a point in the world. Hand it to `venue` as the ground, and walk anywhere. */
   height(x: number, z: number): number;
@@ -88,6 +94,7 @@ export async function buildColony(soft: boolean): Promise<Colony> {
     group,
     sun: lights.sun,
     fog,
+    noise,
     update(cue, light) {
       (light.afloat ?? STILL).decompose(group.position, group.quaternion, group.scale);
       setAir(u, light.day, light.gold);
@@ -101,7 +108,9 @@ export async function buildColony(soft: boolean): Promise<Colony> {
         const disc = light.clear?.[i];
         u.clearings.value[i].set(disc?.x ?? 0, disc?.z ?? 0, disc?.radius ?? -1);
       }
-      const { mown, ripple, shadow } = light;
+      const { mown, ripple, shadow, lake, furrow } = light;
+      u.lake.value.set(lake?.x ?? 0, lake?.z ?? 0, lake?.half[0] ?? 0, lake?.half[1] ?? 0);
+      u.furrow.value.set(furrow?.x ?? 0, furrow?.half ?? 0, furrow?.from ?? 0, furrow?.to ?? 0);
       setHeave(light.heave ?? null);
       u.mownReveal.value = mown?.reveal ?? 0;
       u.mownMap.value = mown?.mask ?? null;
