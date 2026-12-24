@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import type { FilmedAct } from '../../concert/act';
+import { Body } from '../../concert/body';
+import { newOwner } from '../../concert/owner';
 import { lens, look, type MakeAct, release } from '../act';
 import { buildKeyboard } from '../desk/keyboard';
 import { loadParts, reflections } from '../desk/kit';
@@ -34,7 +37,7 @@ const { lerp } = THREE.MathUtils;
 export const closing: MakeAct = async (kit) => {
   const { host, ex: arrow, soft } = kit;
   const scene = new THREE.Scene();
-  const before = await render(kit);
+  const before = (await render(kit)) as FilmedAct;
   const [parts, sheet] = await Promise.all([loadParts(), new THREE.TextureLoader().loadAsync(stillsUrl)]);
   sheet.colorSpace = THREE.SRGBColorSpace;
   sheet.anisotropy = 8;
@@ -141,6 +144,7 @@ void main() {
   const seen = (aspect: number) => Math.min(opening.height, opening.width / aspect) * 0.985;
   const slope = (fov: number) => Math.tan(THREE.MathUtils.degToRad(fov / 2));
 
+  const nobody = newOwner(new Body(soft));
   /** It never moves again, so one photograph does until the shape of the screen changes. */
   function photograph(cue: Cue) {
     const { aspect } = host.camera;
@@ -149,7 +153,7 @@ void main() {
     view.clearViewOffset();
     view.aspect = aspect;
     const last = { ...cue, time: T.cut, beat: FIRST, bar: 77, kick: 0 };
-    before.update(last);
+    before.update(last, nobody);
     before.camera(last, view);
     // The window is bigger than the frame, so the photograph runs on past its edges. The lens stays as it was: the crowd picks its detail by it.
     const high = opening.height / seen(aspect);

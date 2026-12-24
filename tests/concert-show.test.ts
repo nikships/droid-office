@@ -13,9 +13,9 @@ const shows = {
 };
 
 for (const [name, { RUNNING_ORDER, cueAt, DURATION, timeOfBar }] of Object.entries(shows)) {
-  test(`${name}: one act, or two and a wipe between them, is billed at every moment of the song`, () => {
+  test(`${name}: one place, or two and the seam between them, is billed at every moment of the song`, () => {
     let on = 0;
-    let wipe = -1;
+    let seam = -1;
     const billed = new Set<number>();
     for (let time = 0; time <= DURATION; time += 1 / 60) {
       const now = billing(RUNNING_ORDER, cueAt(time));
@@ -24,9 +24,9 @@ for (const [name, { RUNNING_ORDER, cueAt, DURATION, timeOfBar }] of Object.entri
       if (now.next !== null) {
         assert.equal(now.next, now.on + 1);
         assert.ok(now.progress >= 0 && now.progress <= 1, `progress ${now.progress} at ${time}`);
-        if (wipe === now.next) assert.ok(now.progress >= billing(RUNNING_ORDER, cueAt(time - 1 / 60)).progress);
+        if (seam === now.next) assert.ok(now.progress >= billing(RUNNING_ORDER, cueAt(time - 1 / 60)).progress);
       }
-      wipe = now.next ?? -1;
+      seam = now.next ?? -1;
       on = now.on;
       billed.add(on);
     }

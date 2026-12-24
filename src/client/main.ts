@@ -42,7 +42,6 @@ import { watchWelcome } from './ui/welcome';
 import { elevatorPanelOpen } from './ui/elevator';
 import { modelBadge } from './ui/models';
 import { openJukebox } from './ui/jukebox';
-import type { Backstage, ConcertId, Live } from './ui/concert';
 import { leaveGrass } from './world/bliss/keepsake';
 import { leavePill } from './world/whitepill/pill/keepsake';
 import { trackTitle } from '../shared/jukebox';
@@ -50,6 +49,7 @@ import { preparePicking } from './world/picking';
 import { warmOfficeShaders } from './shader-warmup';
 import { mountWallBoards } from './runtime/wall-boards';
 import { DYNAMIC_WARMUP_PROPS, loadOfficeModels } from './runtime/prop-models';
+import { createConcert } from './runtime/concert';
 import { createSidearm } from './runtime/sidearm';
 import { createWorkerScene } from './runtime/worker-scene';
 import { createFloorTravel } from './runtime/floor-travel';
@@ -141,11 +141,10 @@ sound.setVolume(settings.volume, settings.muted);
 sound.setAlertsMuted(settings.alertsMuted);
 sound.setMusicVolume(settings.music, settings.musicMuted);
 sound.onMusicError = (text) => toast(text, 'warn');
-let concert: { title: string; draw(): void; moving(): boolean } | undefined;
 function syncJukebox() {
   const j = store.jukebox;
   sound.setJukebox(j.on ? { track: j.track, url: j.url, startedAt: j.startedAt, since: j.since } : null);
-  office.jukebox.show(j.on || !!concert, concert?.title ?? trackTitle(j));
+  office.jukebox.show(j.on || concert.live, concert.title ?? trackTitle(j));
 }
 store.on('jukebox', syncJukebox);
 const notifier = new DesktopNotifier(
@@ -385,51 +384,34 @@ function openWorkerTerminal(id: string) {
   workers.openWorkerTerminal(id);
 }
 function showJukebox() {
-  openJukebox(net, () => showSettings('sound'), startConcert);
+  openJukebox(
+    net,
+    () => showSettings('sound'),
+    (programme, soft) => void concert.open(programme, soft),
+  );
 }
-async function buildConcert(id: ConcertId, { audio, soft, signal, progress }: Backstage) {
-  const workers = Array.from(store.workers.values(), ({ name, color }) => ({ name, color }));
-  const [{ prepareShow, RUNNING_ORDER }, { TITLE, timeOfBar }] = await (id === 'bliss'
-    ? Promise.all([import('./world/bliss/show'), import('./world/bliss/score')])
-    : Promise.all([import('./world/whitepill/show'), import('./world/whitepill/score')]));
-  signal.throwIfAborted();
-  const show = await prepareShow({ renderer, remaster, office: { scene, sky }, camera, workers }, audio, { soft, signal, onProgress: progress });
-  const ended = () => (id === 'whitepill' ? leavePill : leaveGrass)(office.jukebox.group);
-  return { title: TITLE, show, ended, stage: { viewer: show.viewer, acts: RUNNING_ORDER.map((slot) => ({ title: slot.title, at: Math.max(0, timeOfBar(slot.from)) })) } };
-}
-async function startConcert(id: ConcertId, backstage: Backstage): Promise<Live> {
-  const { audio, signal, frame, moving } = backstage;
-  const { title, show, ended, stage } = await buildConcert(id, backstage);
-  // An exit during shader warmup leaves only the unmounted stage to release.
-  if (signal.aborted) show.dispose();
-  signal.throwIfAborted();
-  const draw = () => void (show.draw(), frame());
-  const playing = { title, draw, moving };
-  concert = playing;
-  sound.setConcert(audio);
-  syncJukebox();
-  renderWake();
-  return {
-    ...stage,
-    ended,
-    wake: renderWake,
-    stop() {
-      show.dispose();
-      if (concert !== playing) return;
-      concert = undefined;
-      sound.setConcert(null);
-      syncJukebox();
-      renderWake();
-    },
-  };
-}
+const concert = createConcert({
+  stage: () => ({ renderer, remaster, office: { scene, sky, colliders: office.colliders }, camera, workers: Array.from(store.workers.values(), ({ name, color }) => ({ name, color })), sound: () => undefined }),
+  player,
+  camera,
+  free: () => !modalOpen() && !floorTravel.trip && !navigation.upTop && !climber.active && !hanger.active,
+  standUp() {
+    holsterGun(true);
+    navigation.stopWalking();
+    if (player.seat) world.standUp();
+  },
+  setAudio: (audio) => sound.setConcert(audio),
+  keepsake: (id) => (id === 'whitepill' ? leavePill : leaveGrass)(office.jukebox.group),
+  renderWake,
+  changed: syncJukebox,
+});
 const DESK_KEYS = { KeyE: 'E', KeyP: 'P', KeyR: 'R', KeyX: 'X', KeyB: 'B', KeyC: 'C', KeyO: 'O' } as const;
 // These two shortcuts stop immediate propagation before the optional capture listener.
-window.addEventListener('keydown', (e) => floorShortcut(e, store.floors, (floor) => void (net.capture?.key(e), switchFloor(floor, true))), true);
+window.addEventListener('keydown', (e) => concert.live || floorShortcut(e, store.floors, (floor) => void (net.capture?.key(e), switchFloor(floor, true))), true);
 window.addEventListener(
   'keydown',
   (e) => {
-    if (!store.floor || navigation.upTop || floorTravel.trip || climber.active || hanger.active) return;
+    if (!store.floor || navigation.upTop || floorTravel.trip || climber.active || hanger.active || concert.live) return;
     if (modalOpen() ? !terminalOnTop() : isTyping(e)) return;
     terminalShortcut(e, (direction) => {
       net.capture?.key(e);
@@ -444,6 +426,7 @@ window.addEventListener(
 window.addEventListener('keydown', (e) => {
   if (modalOpen() || isTyping(e) || e.metaKey || e.ctrlKey || e.altKey) return;
   if (world.relookOnKey && e.key !== 'Escape' && player.canLock) player.lock();
+  if (concert.live) return void (concert.key(e) || emoteKey(e));
   if (hanger.active && hangingKey(e.code)) {
     e.preventDefault();
     return;
@@ -597,7 +580,7 @@ function getSceneMotion(now: number, lookedUntil: number): SceneMotion {
     (readingNow() && !reduceMotion.matches && !lightboxOpen()) ||
     now < lookedUntil;
   return {
-    player: playerBusy || !!concert?.moving(),
+    player: playerBusy || concert.moving(),
     worker: workerMoving(),
     confetti: confetti.count > 0,
     gong: gongRinging(now, world.gongStruckAt),
@@ -612,7 +595,8 @@ function drawFrame(dt: number, t: number, frame: { at: number; paced: boolean })
   const frameStart = performance.now();
   frames.beginFrame(frame);
   const now = performance.now();
-  void ((thud = Math.max(0, thud - dt * 2.5)), (player.jitter = reduceMotion.matches ? 0 : thud), (player.steady = reduceMotion.matches), player.update(dt), navigation.recoverBelowFloor());
+  void ((thud = Math.max(0, thud - dt * 2.5)), (player.jitter = reduceMotion.matches ? 0 : thud), (player.steady = reduceMotion.matches), player.update(dt), concert.live || navigation.recoverBelowFloor(), concert.step(dt));
+  const legs = concert.show?.body;
   if (sidearm.gunOut && (floorTravel.trip || hanger.active || climber.active || navigation.upTop)) holsterGun(true);
   const grip = climber.grip;
   if (sidearm.gunOut && sidearm.drawnArm !== settings.sidearm) void (holsterGun(true), toggleGun());
@@ -628,12 +612,12 @@ function drawFrame(dt: number, t: number, frame: { at: number; paced: boolean })
   const handCues = hands.update(dt, t, {
     yaw: player.camYaw,
     pitch: player.lookPitch,
-    walkPhase: player.walkPhase,
-    walking: player.moving && player.grounded,
-    airborne: !player.grounded,
+    walkPhase: legs?.stride ?? player.walkPhase,
+    walking: legs ? legs.moving && legs.grounded : player.moving && player.grounded,
+    airborne: !(legs ?? player).grounded,
     jitter: player.jitter,
     grip,
-    running: player.running,
+    running: (legs ?? player).running,
     still: reduceMotion.matches,
     fidgets: !modalOpen(),
     resting: frames.resting(),
@@ -649,7 +633,7 @@ function drawFrame(dt: number, t: number, frame: { at: number; paced: boolean })
   void ((wandLight.intensity = tipNow && wandGlow > 0.02 ? wandGlow : 0), (wandLight.visible = wandLight.intensity > 0));
   if (tipNow) void (hands.wandDir(tipDir), wandLight.position.copy(tipNow).add(tipDir.transformDirection(camera.matrixWorld).multiplyScalar(0.12)));
   void (camera.getWorldDirection(lookDir), sound.update({ x: camera.position.x, y: camera.position.y, z: camera.position.z, fx: lookDir.x, fz: lookDir.z }));
-  if (now - spotSavedAt > 1000) void ((spotSavedAt = now), saveSpot());
+  if (now - spotSavedAt > 1000 && !concert.live) void ((spotSavedAt = now), saveSpot());
   void (camera.updateMatrixWorld(), projScreenMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), viewFrustum.setFromProjectionMatrix(projScreenMatrix));
   const camPos = camera.position;
   bossLaptop.update(dt, store.screens.get(OFFICE_SHELL_ID), Math.hypot(bossSeat.x - camPos.x, bossSeat.z - 1 - camPos.z), !navigation.upTop && bossLaptop.screenInView(viewFrustum, camPos));
@@ -672,26 +656,25 @@ function drawFrame(dt: number, t: number, frame: { at: number; paced: boolean })
   if (!navigation.upTop) teamLines.update(reduceMotion.matches ? 0 : dt);
   void (hanger.update(), sky.update(dt, t, camera));
   if (navigation.upTop) navigation.roof?.update(t, dt, { dark: sky.lampsOn });
-  world.updateTarget();
+  if (!concert.live) world.updateTarget();
   const timing = settings.graphics.stats;
   if (timing) gpuScene.begin();
   renderer.info.reset();
   const drawStart = performance.now();
-  if (concert) concert.draw();
+  if (concert.live) concert.draw();
   else remasterPipeline.drawScene();
   const sceneEnd = performance.now();
   if (timing) void (gpuScene.end(), gpuHands.begin());
   void (frames.updateWarmup(drawStart, sceneEnd), hud.pointToWaiting(now));
-  if (!concert) {
-    remaster.drawLabels(scene, camera);
-    void (hands.setLight(sky.lightAt(camera.position)), sky.shading(false));
-    const autoClear = renderer.autoClear;
-    renderer.autoClear = false;
-    try {
-      renderer.render(hands.scene, hands.camera);
-    } finally {
-      void ((renderer.autoClear = autoClear), sky.shading(true));
-    }
+  if (!concert.live) remaster.drawLabels(scene, camera);
+  const stage = concert.show;
+  void (hands.setLight(stage ? 1 : sky.lightAt(camera.position)), hands.setTint(stage?.hands ?? null), sky.shading(false));
+  const autoClear = renderer.autoClear;
+  renderer.autoClear = false;
+  try {
+    renderer.render(hands.scene, hands.camera);
+  } finally {
+    void ((renderer.autoClear = autoClear), sky.shading(true));
   }
   const handsEnd = performance.now();
   remaster.finishFrame();
@@ -784,6 +767,7 @@ const automation = mountOfficeAutomation({ store, office, player, camera, hanger
   gunTrick,
   wandSpell,
   lumos: () => sidearm.lumos,
+  concert,
 };
 (window as any).__sound = sound;
 (window as any).__notify = notifier;

@@ -65,7 +65,8 @@ export class Hands {
   private air = 0;
   private walk = 0;
   private ladderK = 0;
-  private lights: [THREE.Light, number][] = [];
+  private lights: [THREE.Light, number, THREE.Color][] = [];
+  private tinted = false;
   private lightLevel = 1;
   private emoting: { emote: Emote; t: number } | null = null;
   private shirt: string;
@@ -87,7 +88,7 @@ export class Hands {
     void (this.pinwheel.emissive.set('#5a2408'), (this.pinwheel.userData.outlineParameters = { visible: false }));
     const sun = new THREE.DirectionalLight('#fff1d6', 2);
     sun.position.set(-0.6, 1.4, 0.9);
-    for (const l of [new THREE.HemisphereLight('#fff5e6', '#c9a27a', 1.5), new THREE.AmbientLight('#ffffff', 0.5), sun]) void (this.scene.add(l), this.lights.push([l, l.intensity]));
+    for (const l of [new THREE.HemisphereLight('#fff5e6', '#c9a27a', 1.5), new THREE.AmbientLight('#ffffff', 0.5), sun]) void (this.scene.add(l), this.lights.push([l, l.intensity, l.color.clone()]));
     void ((this.right = this.arm(1)), (this.left = this.arm(-1)), (this.holder.rotation.x = -0.35), this.scene.add(this.holder), (this.card = new HeldCard(this.holder, 0.24)), (this.bookHolder.rotation.x = -0.8));
     void (this.bookHolder.scale.setScalar(0.7), this.scene.add(this.bookHolder));
   }
@@ -120,6 +121,15 @@ export class Hands {
     if (Math.abs(k - this.lightLevel) < 0.01) return;
     this.lightLevel = k;
     for (const [l, full] of this.lights) l.intensity = full * k;
+  }
+  /** Colours the light, for a room that is not lit like an office. Null puts the office's own back. */
+  setTint(tint: THREE.Color | null) {
+    if (!tint && !this.tinted) return;
+    this.tinted = !!tint;
+    for (const [l, , own] of this.lights) {
+      l.color.copy(own);
+      if (tint) l.color.multiply(tint);
+    }
   }
   setAspect(aspect: number) {
     void ((this.camera.aspect = aspect), this.camera.updateProjectionMatrix());

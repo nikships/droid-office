@@ -1,11 +1,15 @@
 import * as THREE from 'three';
-import type { Act, Host, MakeAct, Wipe } from './act';
+import { look, type Act, type FilmedAct, type Host, type MakeAct } from './act';
+import { Body, STILL, type Input } from './body';
+import { adapt } from './filmed';
+import { bearing, newOwner, watch, type Owner } from './owner';
 import { Post } from './post';
 import type { Cue, Score } from './score';
-import { buildViewer, type Throwable } from './viewer';
+import { link, newGate, shape, type Arrival, type Link, type Seam } from './seam';
+import { inFlight, toss, type Throwable } from './thrown';
 
-/** `from` is a bar. The wipe into an act runs from `lead` beats before that bar to `tail` beats after it. */
-export type Slot<K> = { id: string; title: string; from: number; make: MakeAct<K>; wipe: Wipe; lead: number; tail: number };
+/** `from` is the bar the owner's body arrives on. The seam into a place runs from `lead` beats before that bar to `tail` beats after it. */
+export type Slot<K> = { id: string; title: string; from: number; make: MakeAct<K>; seam: Seam; lead: number; tail: number };
 
 export function billing(order: readonly Slot<never>[], cue: Cue): { on: number; next: number | null; progress: number } {
   let on = 0;
@@ -42,9 +46,11 @@ export type ShowOptions = {
 
 export type Production<K> = {
   order: readonly Slot<K>[];
-  score: Pick<Score, 'cueAt' | 'timeOfBar' | 'timeOfBeat'>;
+  score: Pick<Score, 'cueAt' | 'timeOfBar' | 'timeOfBeat' | 'beatAt'>;
   /** The bar the recording ends on. */
   end: number;
+  /** Some act casts real shadows. Set for all of them, or the first one that does recompiles what the others share. */
+  shadows?: boolean;
   /** Whatever the acts share. The director owns it and disposes of it. */
   kit(host: Host, soft: boolean): Promise<K & { dispose(): void }>;
   throwable(soft: boolean): Throwable;
@@ -52,99 +58,155 @@ export type Production<K> = {
   reset?(kit: K): void;
 };
 export type Show = Awaited<ReturnType<typeof direct>>;
+type Place<K> = { slot: Slot<K>; act: Act; owner: Owner };
 
-/** Builds every act, rehearses the whole show off screen, and then draws it at the clock's time. */
+/** How long the office may wait for a frame while the show is being built around it, in milliseconds. */
+const SLICE = 7;
+/** A step back in the song this long is somebody choosing to go back, and not the clock settling. */
+const BACK = 0.25;
+
+/** Builds every place, rehearses the whole show off screen, and then runs it: `step` moves the owner, `draw` shows them where they are. */
 export async function direct<K>(production: Production<K>, host: Host, clock: { currentTime: number }, options: ShowOptions) {
   const { order, end } = production;
-  const { cueAt, timeOfBar, timeOfBeat } = production.score;
+  const { cueAt, timeOfBar, timeOfBeat, beatAt } = production.score;
   const { soft, signal } = options;
   const { renderer, remaster } = host;
   const slots = order.filter((slot) => !options.only || options.only.includes(slot.id));
   const steps = slots.length * 2 + 1;
   let done = 0;
-  const step = async () => {
-    options.onProgress?.(++done, steps);
-    // Let the loading screen paint; building a dozen worlds in one task would freeze it.
+  let sliced = performance.now();
+  const breathe = async () => {
+    if (performance.now() - sliced < SLICE) return;
     await new Promise((resolve) => setTimeout(resolve, 0));
     signal?.throwIfAborted();
+    sliced = performance.now();
   };
-  const samples = remaster.settings.msaa;
-  const post = new Post(samples);
-  const camera = new THREE.PerspectiveCamera(40, host.camera.aspect, 0.05, 4000);
-  const viewer = buildViewer(soft, production.throwable(soft), timeOfBeat);
-  const acts = new Map<string, Act>();
+  const told = async () => {
+    options.onProgress?.(++done, steps);
+    sliced = 0;
+    await breathe();
+  };
+  const post = new Post(remaster.settings.msaa);
+  const throwable = production.throwable(soft);
+  const body = new Body(soft);
+  const camera = new THREE.PerspectiveCamera(60, 1, 0.05, 4000);
+  const beyond = camera.clone();
+  const gate = newGate();
+  const hands = new THREE.Color();
+  const places: Place<K>[] = [];
   const kit = await production.kit(host, soft);
 
   const dispose = () => {
-    for (const act of acts.values()) act.dispose();
+    for (const { act } of places) act.dispose();
     kit.dispose();
-    viewer.dispose();
+    throwable.dispose();
     post.dispose();
   };
 
-  function shoot(act: Act, cue: Cue, plate: 0 | 1, dt: number) {
-    camera.aspect = host.camera.aspect;
-    camera.up.set(0, 1, 0);
-    camera.near = 0.05;
-    camera.far = 4000;
-    production.reset?.(kit);
-    act.update(cue);
-    act.camera(cue, camera);
-    const standing = act.standing?.(cue) ?? null;
-    viewer.canJoin = !!standing;
-    viewer.apply(camera, cue, standing, dt, act.id);
-    camera.updateProjectionMatrix();
-    camera.updateMatrixWorld();
+  function shoot({ act, owner }: Place<K>, cue: Cue, plate: 0 | 1, through: THREE.PerspectiveCamera, deep = false) {
+    const { shadowMap } = renderer;
+    const shadowed = shadowMap.enabled;
     const live = act.scene === host.office?.scene;
-    if (viewer.extras) act.scene.add(viewer.extras);
+    const paused = remaster.gi.paused;
+    production.reset?.(kit);
+    act.update(cue, owner);
+    throwable.group.scale.setScalar(owner.size);
+    throwable.show(inFlight(owner.deeds, cue, act.venue(cue, owner), owner.size, beatAt, timeOfBeat), cue.time);
+    act.scene.add(throwable.group);
+    post.plates[plate].deep(deep);
+    remaster.gi.paused = true;
+    shadowMap.enabled = production.shadows ?? shadowed;
     try {
       // The office shades its walls with sky uniforms that every toon material shares.
       if (host.office && !live) host.office.sky.shading(false);
-      remaster.renderInto(post.plates[plate].color, act.scene, camera);
+      remaster.renderInto(post.plates[plate].color, act.scene, through);
     } finally {
-      viewer.extras?.removeFromParent();
+      shadowMap.enabled = shadowed;
+      remaster.gi.paused = paused;
+      throwable.group.removeFromParent();
       act.drawn?.();
       host.office?.sky.shading(true);
     }
     post.glow(renderer, plate, act.look);
   }
 
+  function clip({ act, owner }: Place<K>, cue: Cue, through: THREE.PerspectiveCamera) {
+    const venue = act.venue(cue, owner);
+    through.near = venue.near ?? 0.05 * owner.size;
+    through.far = venue.far ?? 4000;
+    through.updateProjectionMatrix();
+    through.updateMatrixWorld();
+  }
+
+  const spot = new THREE.Vector3();
+  const sizeIn = ({ act, owner }: Place<K>, cue: Cue) => act.venue(cue, owner).size ?? 1;
+  /** Puts the body down somewhere it did not walk to. */
+  function appear(place: Place<K>, cue: Cue, arrival = place.act.spawn(cue)) {
+    const { act, owner } = place;
+    const { at, yaw } = arrival;
+    owner.deeds.clear();
+    owner.trail.clear();
+    body.place(at, yaw ?? bearing(at, act.focus(cue, spot)), sizeIn(place, cue));
+    watch(owner, body);
+  }
+
   try {
-    await step();
+    await told();
     for (const slot of slots) {
-      acts.set(slot.id, await slot.make(kit));
-      await step();
+      places.push({ slot, act: adapt((await slot.make(kit)) as Act | FilmedAct), owner: newOwner(body) });
+      await told();
     }
-    // Compile and upload every act before the clock starts. Each is posed
-    // twice a bar so nothing first appears, and stalls, in the middle of one.
-    for (const [i, slot] of slots.entries()) {
-      const act = acts.get(slot.id)!;
+    // Compile and upload every place before the clock starts. Each is posed twice a bar and drawn from where the owner
+    // comes in, looking at what there is to see, so nothing first appears, and stalls, in the middle of one.
+    camera.aspect = 1.6;
+    for (const [i, place] of places.entries()) {
+      const { act, slot } = place;
       const until = order[order.indexOf(slot) + 1]?.from ?? end;
+      const opening = cueAt(timeOfBar(slot.from + 0.1), soft);
       post.plates[0].size(64, 40);
+      appear(place, opening);
+      body.see(camera);
+      clip(place, opening, camera);
       production.reset?.(kit);
-      act.update(cueAt(timeOfBar(slot.from + 0.1), soft));
+      act.update(opening, place.owner);
       renderer.setRenderTarget(post.plates[0].color);
       const ready = renderer.compileAsync(act.scene, camera);
       renderer.setRenderTarget(null);
       act.drawn?.();
       await ready;
-      // Something just out of shot on the half bar would otherwise upload on the frame it enters.
+      // The owner can look anywhere, so everything there is has to be on the card before they do.
       const culled: THREE.Object3D[] = [];
-      if (act.scene !== host.office?.scene)
-        act.scene.traverse((item) => {
-          if (item.frustumCulled) culled.push(item);
-          item.frustumCulled = false;
-        });
-      for (let bar = slot.from + 0.02; bar < until + 0.5; bar += 0.5) shoot(act, cueAt(timeOfBar(bar), soft), 0, 0);
-      for (const item of culled) item.frustumCulled = true;
-      if (i < slots.length) await step();
+      for (let bar = slot.from + 0.02; bar < until + 0.5; bar += 0.5) {
+        const cue = cueAt(timeOfBar(bar), soft);
+        appear(place, cue);
+        body.see(camera);
+        clip(place, cue, camera);
+        if (act.scene !== host.office?.scene)
+          act.scene.traverse((item) => {
+            if (item.frustumCulled) culled.push(item);
+            item.frustumCulled = false;
+          });
+        shoot(place, cue, 0, camera);
+        for (const item of culled) item.frustumCulled = true;
+        culled.length = 0;
+        await breathe();
+      }
+      if (i < places.length) await told();
     }
     // The rehearsal was postage-stamp sized. Allocate the real plates now, not on the first beat.
     const { width, height } = remaster.sizes().render;
+    const first = cueAt(timeOfBar(slots[0].from), soft);
+    camera.aspect = host.camera.aspect;
+    appear(places[0], first);
+    body.see(camera);
+    clip(places[0], first, camera);
     for (const plate of [0, 1] as const) {
       post.plates[plate].size(width, height);
-      shoot(acts.get(slots[0].id)!, cueAt(timeOfBar(slots[0].from), soft), plate, 0);
+      shoot(places[0], first, plate, camera, true);
     }
+    post.compose(look(), null, null, 0, 1);
+    renderer.setRenderTarget(null);
+    await renderer.compileAsync(post.scene, post.camera);
     // Drawing only queues work, and the song must not start with a second of it still ahead of the first frame.
     await drained(renderer.getContext() as WebGL2RenderingContext, signal);
   } catch (error) {
@@ -152,27 +214,143 @@ export async function direct<K>(production: Production<K>, host: Host, clock: { 
     throw error;
   }
 
-  let last = performance.now();
+  let where: Place<K> | null = null;
+  let joined: Link | null = null;
+  let stood: Arrival | null = null;
+  let now = cueAt(clock.currentTime, soft);
+  let scene = cast(now);
+
+  /** The place on stage, or the two either side of a seam, and which of them has the owner's body. */
+  function cast(cue: Cue) {
+    const { on, next, progress } = billing(order, cue);
+    const pick = (index: number | null) => places.find((place) => place.slot === order[index ?? -1]);
+    const from = pick(on);
+    const to = pick(next);
+    const home = next !== null && cue.bar >= order[next].from ? to : from;
+    if (from && to && home) return { from, to, home, progress };
+    const only = from ?? to ?? places[0];
+    return { from: only, to: null, home: only, progress: 0 };
+  }
+  function join(from: Place<K>, to: Place<K>, cue: Cue): Link {
+    to.owner.deeds.clear();
+    // Until the two are joined it has never seen the owner, so it gets them as if they had just appeared.
+    const arrival = to.act.arrive?.(cue, from.owner) ?? to.act.spawn(cue);
+    const walking = (from.act.venue(cue, from.owner).mode ?? 'walk') === 'walk';
+    return link(from.owner, arrival, to.act.focus(cue, spot), sizeIn(to, cue), walking ? body.safe.y : body.pos.y, Math.max(0, timeOfBar(to.slot.from) - cue.time));
+  }
+  /** Shows a place the body is not in the owner as they would stand in it. */
+  function mirror(place: Place<K>) {
+    if (!joined || place === where) return watch(place.owner, body);
+    const inward = place === scene.to;
+    watch(place.owner, body, inward ? joined.to : joined.back, inward ? joined.turn : -joined.turn, inward ? joined.scale : 1 / joined.scale);
+  }
+
   return {
-    viewer,
-    acts,
+    places: places as readonly { slot: { id: string; title: string; from: number }; act: Act; owner: Owner }[],
+    body,
+    /** The owner's eyes, in the metres of the place they are in. */
+    camera,
+    /** Light on their hands. */
+    hands,
     dispose,
-    draw(dt = Math.min(0.1, (performance.now() - last) / 1000)) {
-      last = performance.now();
-      const cue = cueAt(clock.currentTime, soft);
-      const { on, next, progress } = billing(order, cue);
-      const pick = (index: number) => acts.get(order[index].id);
-      const from = pick(on) ?? (next === null ? undefined : pick(next)) ?? [...acts.values()][0];
-      const to = next === null ? undefined : pick(next);
+    /** The place their body is in. */
+    get here() {
+      return (where ?? scene.home) as { slot: { id: string; title: string }; act: Act; owner: Owner };
+    },
+    get cue() {
+      return now;
+    },
+    get prompt() {
+      return where?.act.prompt?.(now, where.owner) ?? null;
+    },
+    /**
+     * Puts the owner where the place on stage starts them, whatever they were doing. A show that opens in the live
+     * office starts them wherever they already stand in it.
+     */
+    appear(standing?: Arrival) {
+      where = null;
+      stood = standing ? { at: standing.at.clone(), yaw: standing.yaw } : null;
+    },
+    /**
+     * One frame of being there. A seam turns the ground under the owner, so take `body.yaw` back afterwards as the yaw
+     * to steer from.
+     */
+    step(dt: number, input: Input = STILL, presses = 0) {
+      const before = now.time;
+      now = cueAt(clock.currentTime, soft);
+      scene = cast(now);
+      const { from, to, home } = scene;
+      let yaw = input.yaw;
+      const back = now.time < before - BACK;
+      if (!where || back || (home !== where && home !== from && home !== to)) {
+        joined = null;
+        appear(home, now, stood && home.act.scene === host.office?.scene ? stood : undefined);
+        stood = null;
+        yaw = body.yaw;
+      } else if (home !== where) {
+        const fits = order.indexOf(home.slot) === order.indexOf(where.slot) + 1 && now.time - before < 2;
+        if (fits) {
+          joined ??= join(where, home, now);
+          body.shift(joined.to, joined.turn, joined.scale);
+          home.owner.trail.bring(where.owner.trail, joined.to, joined.turn, joined.scale);
+          yaw += joined.turn;
+        } else {
+          joined = null;
+          appear(home, now);
+          yaw = body.yaw;
+        }
+      }
+      where = home;
+      if (!to) joined = null;
+      else {
+        watch(from === home ? from.owner : to.owner, body);
+        // Dropped into the middle of a seam, the place already left has to be joined on backwards.
+        if (!joined && home === to) scene = { from: to, to: null, home: to, progress: 0 };
+        else joined ??= join(from, to, now);
+      }
+      for (const place of places) place.owner.here = place === home;
+      const { act, owner } = home;
+      owner.deeds.rewind(now.time);
+      owner.trail.rewind(now.time);
+      watch(owner, body);
+      if (dt > 0) act.play?.(now, owner, dt);
+      body.step(dt, { ...input, yaw }, act.venue(now, owner));
+      watch(owner, body);
+      owner.trail.note({ time: now.time, at: owner.at, yaw: owner.yaw, size: owner.size, grounded: owner.grounded });
+      for (const { kind, strength } of body.cues) owner.deeds.note(kind, now.time, owner.at, owner.ahead, strength);
+      for (let i = 0; i < presses; i++) {
+        owner.deeds.note('press', now.time, owner.at, owner.ahead);
+        if (!act.press?.(now, owner)) toss(owner, now);
+      }
+      if (scene.to) mirror(scene.from === home ? scene.to : scene.from);
+    },
+    draw() {
+      const { from, to, home, progress } = scene;
       const { width, height } = remaster.sizes().render;
       for (const plate of post.plates) plate.size(width, height);
+      camera.aspect = beyond.aspect = host.camera.aspect;
+      body.see(camera);
+      clip(home, now, camera);
+      const seam = to && (soft && to.slot.seam !== 'cut' ? 'mix' : to.slot.seam);
+      const deep = seam === 'ring' || seam === 'level' || seam === 'door';
+      if (to && joined) {
+        const inward = home === from;
+        body.see(beyond);
+        beyond.position.applyMatrix4(inward ? joined.to : joined.back);
+        beyond.rotation.y += inward ? joined.turn : -joined.turn;
+        clip(inward ? to : from, now, beyond);
+        shape(seam!, progress, from.owner, joined, gate);
+        from.act.gate?.(now, from.owner, progress, gate);
+      }
+      const [eyes, ahead] = home === from ? [camera, beyond] : [beyond, camera];
+      shoot(from, now, 0, eyes, deep);
+      if (to) shoot(to, now, 1, ahead, deep);
+      hands.copy(from.act.look.hands);
+      if (to) hands.lerp(to.act.look.hands, progress);
+      post.compose(from.act.look, to?.act.look ?? null, to && joined && { seam: seam!, progress, gate, camera: eyes, next: ahead, scale: joined.scale }, now.time, remaster.settings.exposure);
       const paused = remaster.gi.paused;
       remaster.gi.paused = true;
       try {
-        shoot(from, cue, 0, dt);
-        if (to && to !== from) shoot(to, cue, 1, dt);
-        const wipe = next === null ? 'cut' : soft && order[next].wipe !== 'cut' ? 'mix' : order[next].wipe;
-        post.compose(from.look, to && to !== from ? to.look : null, wipe, progress, cue.time, host.camera.aspect, remaster.settings.exposure, 0);
         remaster.draw(post.scene, post.camera);
       } finally {
         remaster.gi.paused = paused;

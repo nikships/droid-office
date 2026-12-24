@@ -1,16 +1,30 @@
 import * as THREE from 'three';
+import type { Collider } from '../office';
 import type { Remaster } from '../remaster';
 import type { Sky } from '../sky';
+import type { FilmedAct } from './filmed';
+import type { Owner } from './owner';
 import type { Cue } from './score';
+import type { Arrival, Gate } from './seam';
+import type { Venue } from './venue';
+
+export type { FilmedAct, Standing } from './filmed';
+
+/** Things the owner's own body and hands can be heard doing over the song. Quiet, dry and short: the song is the music. */
+export type Sound = 'step' | 'jump' | 'land' | 'bounce' | 'launch' | 'bump' | 'click' | 'press' | 'pop' | 'shatter' | 'chime' | 'whoosh' | 'splash' | 'rustle' | 'thud' | 'coin' | 'spark' | 'squeak';
+/** What the owner's hands are doing. 'free' is walking about, as in the office. */
+export type Grip = 'free' | 'fly' | 'fall' | 'hang' | 'hold' | 'steer' | 'push';
 
 export type Host = {
   renderer: THREE.WebGLRenderer;
   remaster: Remaster;
   /** The live office. Null on the preview stage. */
-  office: { scene: THREE.Scene; sky: Sky } | null;
-  /** The owner's camera, for its aspect ratio and the pose the show leaves from. */
+  office: { scene: THREE.Scene; sky: Sky; colliders: readonly Collider[] } | null;
+  /** The owner's camera, for its aspect ratio. */
   camera: THREE.PerspectiveCamera;
   workers: readonly { name: string; color: string }[];
+  /** Plays a sound for something the owner just did. Call it from `play` and `press` only: `update` also runs in rehearsal. */
+  sound(kind: Sound, strength?: number): void;
 };
 
 /** How the finished frame is graded. Acts may change it per frame. */
@@ -27,6 +41,8 @@ export type Look = {
   grain: number;
   /** Pixels of red/blue split at the frame edge, on impacts only. */
   split: number;
+  /** The light that falls on the owner's own hands, white for the office at noon. */
+  hands: THREE.Color;
 };
 export const look = (over: Partial<Look> = {}): Look => ({
   exposure: 1,
@@ -38,44 +54,43 @@ export const look = (over: Partial<Look> = {}): Look => ({
   vignette: 0.28,
   grain: 0.035,
   split: 0,
+  hands: new THREE.Color(1, 1, 1),
   ...over,
 });
 
-/** Where the owner may stand in "In the crowd" view. */
-export type Standing = { position: THREE.Vector3; facing: THREE.Vector3; radius: number; gravity: number };
-
+/**
+ * A place the owner walks into while the song plays. They look, move and act for themselves from the first beat to the
+ * last: a place may carry their body or throw it, and never turns their head.
+ */
 export type Act = {
   id: string;
   scene: THREE.Scene;
   look: Look;
-  /** Pose everything for this instant. No state may survive between calls. */
-  update(cue: Cue): void;
-  /** Aim the camera. Aspect is already set; set position, orientation and fov. */
-  camera(cue: Cue, camera: THREE.PerspectiveCamera): void;
-  standing?(cue: Cue): Standing | null;
+  /** Where somebody stands who comes from nowhere: the first frame of the show, or a jump in the set list. */
+  spawn(cue: Cue): Arrival;
+  /** Where somebody stands who comes out of the place before. Left out, `spawn`. */
+  arrive?(cue: Cue, owner: Owner): Arrival;
+  /** What the owner can stand on, swim through and bump into right now. Must not need `update` to have run. */
+  venue(cue: Cue, owner: Owner): Venue;
+  /** The thing worth looking at right now. Seams bring it to wherever the owner is looking. */
+  focus(cue: Cue, out: THREE.Vector3): THREE.Vector3;
+  /** Runs once a frame while the owner is here, before their body moves: carry them, throw them, note what they set off. */
+  play?(cue: Cue, owner: Owner, dt: number): void;
+  /** A click. Return false to let them throw something instead. */
+  press?(cue: Cue, owner: Owner): boolean;
+  /** A few words on what a key or a click would do right now, or null. */
+  prompt?(cue: Cue, owner: Owner): string | null;
+  /** What their hands hold or do. Left out, they follow the body: 'free' on foot, 'fly' and 'fall' in the air. */
+  grip?(cue: Cue, owner: Owner): Grip;
+  /** Reshapes the seam out of this place. `gate` arrives with the usual shape for `progress`, 0 to 1. */
+  gate?(cue: Cue, owner: Owner, progress: number, gate: Gate): void;
+  /** Pose everything for this instant, from the cue and the owner alone. No state may survive between calls. */
+  update(cue: Cue, owner: Owner): void;
   /** Runs after the act's scene was drawn, to take guests back out of the live office. */
   drawn?(): void;
   dispose(): void;
 };
-export type MakeAct<K> = (kit: K) => Act | Promise<Act>;
-
-export type Wipe =
-  | 'cut'
-  | 'mix'
-  /** Overexpose to white and back. */
-  | 'white'
-  /** A capsule opens in the middle of the frame, with the next act inside. */
-  | 'pill'
-  /** The same, out of a level white pill already in the middle of the frame. */
-  | 'swell'
-  /** The frame folds away like paper. */
-  | 'fold'
-  /** The next act opens in a window that fills the screen. */
-  | 'maximise'
-  /** This act shrinks into a window and drops away. */
-  | 'minimise'
-  /** This act breaks into blocks and the next resolves out of them. */
-  | 'pixels';
+export type MakeAct<K> = (kit: K) => Act | FilmedAct | Promise<Act | FilmedAct>;
 
 /** Frame an horizontal subject at any window shape: the fov is vertical at 16:9 and widens below it. */
 export function lens(camera: THREE.PerspectiveCamera, fov: number) {

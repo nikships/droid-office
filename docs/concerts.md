@@ -1,0 +1,90 @@
+# Live concerts
+
+A concert is an event **inside the game**. The owner starts it at the lounge jukebox and it happens to them: they stay in first person, with their own hands in view, walking, running, jumping, flying, throwing and pressing things while the world turns into the song around them. It is never a film. Two shows run on the engine described here: [BLISS](bliss.md) and [WHITEPILL](whitepill.md), whose specs hold their story, look, cast and running order.
+
+## What it has to feel like
+
+1. **The owner holds the camera from the first beat to the last.** A place may carry their body, throw it, shrink it or drop it. It never turns their head, never cuts to a better angle and never takes the controls away.
+2. **Every place has a verb, and a hero moment.** Within two seconds of arriving the owner knows what to do with their body here (run on keys, skydive, bounce, ride, throw, press, grind, swim), and once in every place something so big or so beautiful happens that they stop doing it.
+3. **The world answers.** Whatever they touch, walk on, jump on, throw at or look at does something, on the beat where it can. An effect starts within one frame of the input and finishes in time with the music. A place where standing still and going wild look the same is not finished.
+4. **There is no back.** The owner looks anywhere. Every direction, and the sky and the ground, is finished work. So is every distance they can walk to: go and put your nose against it.
+5. **Attention is asked for, never taken.** Lead the eye with light, sound of the song, the crowd turning, a gust, the headliner walking to where the owner already looks. Keep anything that matters up for two seconds or more, big enough to be found from the wrong side.
+6. **The beat has mass.** The kick moves ground, air, crowd, light and the owner's own feet. When it drops out, so does something else: gravity, colour, the floor.
+7. **Nobody can lose.** No one falls out, gets stuck, dies, misses the way on or has to wait. Someone who stands still gets a wonderful show. Someone who plays gets a better one.
+8. **They are not alone.** The crowd are fellow players: they make room, look round, jump when the owner jumps, copy an emote. The owner's own workers come along as a squad. The headliner notices the owner at least once in every place, by name of nothing but a look.
+9. **One continuous journey.** Places are joined by seams that happen in the world, at the same spot, with the same momentum.
+
+Polish means: contact shadows under everything that touches the ground, secondary motion that settles, dust and light where things land, materials that hold up at half a metre, sounds for what the owner does, no popping, no clipping through the near plane, no flat colour where there should be a surface.
+
+## The engine
+
+`src/client/world/concert/`:
+
+| Module | Role |
+| --- | --- |
+| `act.ts` | The contract of a place (`Act`), its grade (`Look`), and what it is built with (`Host`). |
+| `director.ts` | Builds and rehearses every place, bills them by bar (`Slot`), carries the owner through seams, draws. |
+| `body.ts`, `venue.ts` | The owner's body and the ground, walls, air and gravity it meets. |
+| `owner.ts` | What a place may know about the owner: where they are, look and go, what they did (`Deeds`) and the way they came (`Trail`). |
+| `seam.ts`, `post.ts` | How one place becomes the next, in the world, by depth. |
+| `crowd/`, `performer/`, `thrown.ts` | The audience, the headliner's body and what a click throws. |
+| `office/` | Borrows the live office for a frame and puts it back. |
+
+`src/client/runtime/concert.ts` runs a show in the office: it builds while the owner works, takes their body in, keeps the song and the frame clock together, and brings them back. `src/client/ui/concert.ts` is everything on the glass: the ticket while it loads, captions, prompts, the pause menu and the set list.
+
+### A place
+
+`acts/help.ts` in BLISS is the worked example. A place is a `MakeAct` returning an `Act`:
+
+- `spawn(cue)` and `arrive(cue, owner)`: where somebody comes in. `spawn` must work for any moment of the place, because the set list and a seek use it. Leave `yaw` out and the place turns so that its `focus` is where the owner already looks.
+- `venue(cue, owner)`: ground height, solids to stand on and bump into, `mode` (`walk`, `fly`, `fall`), gravity, drift, bounds, size, lens, near and far. It must not depend on `update` having run. Build the object once and change its fields; it is asked for several times a frame.
+- `focus(cue)`: the thing worth looking at now.
+- `play(cue, owner, dt)`: once a frame before the body moves, only while the owner is here. This is where a place carries them (`body.hold` every frame of a ride), throws them (`body.launch`), shoves or shakes them, notes what they set off (`owner.deeds.note('lit', …)`) and makes sounds (`host.sound`).
+- `press(cue, owner)`: a click. Return false and they throw something instead. `prompt(cue, owner)`: three to five words, only when it is true right now.
+- `grip(cue, owner)`: what their hands do.
+- `update(cue, owner)`: pose everything. **A pure function of the cue and the owner**: `cue.time`, `owner.at`, `owner.deeds`, `owner.trail`. No velocity kept between frames, no `Math.random()`, no `dt`. The owner can seek anywhere, two places are drawn at once in a seam, and rehearsal calls it before they ever arrive. Derive an effect from a deed and the clock: `since(deed, cue)`.
+- `gate(cue, owner, progress, gate)`: reshapes the seam out of this place.
+- `drawn()`: gives back what was borrowed from the live office. `dispose()`: frees everything.
+
+### Moving
+
+One metre is one metre, the owner is 1.7 m to the eyes, walks at 4 m/s and runs at 7. `size` changes all of that together, so a place built for someone ten centimetres tall is still walked at the right speed for them.
+
+- Ground that rises lifts the owner, and throws them when it stops: a bouncing floor needs only an honest `ground()`. Give the crowd and the props the same function so everyone goes up together.
+- A solid with `moves` carries whoever stands on it. `hold` with `grip` below 1 leaves slack, so a ride can be fought a little. Let go of a ride and its speed is kept.
+- `fly` steers where they look, `fall` drops and steers across. Give both `bounds` or `keep`, and `between`.
+- Never drop somebody onto nothing. Whoever walks out of the set meets a soft fence, scenery with a reason, or a way back that is fun.
+
+### Seams
+
+The seam into a slot runs from `lead` beats before its bar to `tail` beats after it, and the body crosses on the bar line. `ring` swells out of a point, `level` is a plane sweeping up or across, `door` is a rectangle in the world. All three draw both places from the same eyes and let depth decide, so the next place really is behind, under or inside this one. Give the way out a cause in the place being left: a button pressed, a window that closes, a page that turns, water that rises. `cut` is only for two places that already look identical at the moment of the cut. `mix` and `white` are for reduced motion and last resorts.
+
+With `soft` (reduced motion) seams become `mix`, launches are weaker and nothing shakes; the owner still walks around in first person. Drop spins, flashes and rushing walls, keep the story and the verb. No second of either version flashes a quarter of the picture more than three times.
+
+### Time
+
+Everything lands on the song: `sung('line start', 'word', occurrence)`, `timeOfBar`, `timeOfBeat`, `cue.kick`, `cue.clap`, `cue.voice`. Never type in seconds.
+
+### The live office
+
+Places set in it go through `concert/office/`: `set.ts` borrows the room and its real colliders, `lease.ts` undoes every change in `drawn()`. Change the office only through the lease. No worker, session or setting is ever touched, and the owner can walk everywhere they normally can.
+
+## Rules
+
+1. Build everything up front. Nothing is created, compiled or uploaded during playback.
+2. Budget per place at 2880×1800 on Apple silicon, from the worst spot and direction the owner can find: median under 6 ms, 250 draw calls, 1.5 million triangles. A `ring`, `level` or `door` seam draws two places, so keep both light where they meet.
+3. Shared parts (headliner, crowd, hill, colony) are posed inside `update`, never once in `make`; `reset` clears them between places. Look at a place with its neighbours loaded before calling it done.
+4. Words appear in the world only when they are an object there. Lyrics are the HUD's.
+5. Everything is original. No logos, products, artwork or real people.
+
+## Previewing
+
+`node tools/concert/stage.mjs` walks a made-up owner through a show without an office. The header of that file lists the commands. The ones that matter:
+
+- `sheet` to see a walk through the place, `round` to see every way the owner can look, `clip` for an MP4 with the song.
+- `check` sets thirteen kinds of owner loose, from one who stands still to six who run about at random, and fails when anyone falls out, is teleported, moves absurdly or makes the place throw an error. Run it over every second of a place and the seams either side.
+- `bench` for frame time, draw calls and triangles.
+- `play` prints a URL to walk through it yourself.
+- `--act help,windows` loads two neighbours and shows the seam. `--soft` is reduced motion. `--bot "W@0-2,Space@1,Click@2"` plays exact keys.
+
+Outside an office the places set in it play in a stand-in built from the same room. Check on a clone that the real one is left as it was found.

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { preloadProps } from '../../props';
+import type { Owner } from '../owner';
 import { ramp, type Cue } from '../score';
 import { cardMaterial } from './card';
 import { chairFor, droidLods } from './droid';
@@ -49,6 +50,8 @@ export type Assembly = {
   /** Needs a `lawn` ground: a ring of light `radius` metres out from the centre. It lights whoever it reaches and leaves their visors bright; those it has yet to reach are as coarse as its own `coarse`. */
   front?: { radius: number; width: number; glow: number; coarse: number };
   kerb?: number;
+  /** The owner, as this place sees them. The crowd leaves them room, turns to look, and answers what they do. */
+  owner?: Owner;
   /** How far out each level of detail reaches, against its usual distance. Below 1 is cheaper. 1 unless given. */
   detail?: number;
 };

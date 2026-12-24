@@ -1,92 +1,33 @@
 :root { --font-title: Futura, "Century Gothic", var(--font-sans); }
 .concert-notice { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2); color: #b6b6b6; font: 400 var(--text-small)/var(--leading-small) var(--font-sans); }
 .concert-notice > .toggle { align-items: center; font-size: var(--text-small); gap: var(--space-2); }
-/* Backdrop lifetime is also the lifetime of the HUD override. */
-#app:has(.concert-backdrop) > :is(#hud, #fps, #fade, .jb-soundcloud),
-#modal-root > .backdrop:has(~ .concert-backdrop) { display: none; }
-.concert-backdrop { background: transparent; padding: 0; animation: none; }
-.concert { position: absolute; inset: 0; overflow: hidden; outline: none; color: #fff8ea; user-select: none; }
-.concert.idle { cursor: none; }
+/* The office goes on around the ticket, and its HUD steps aside only once the show has the owner. */
+#app.in-concert > :is(#hud, #fps, .jb-soundcloud) { display: none; }
+.concert { position: absolute; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; color: #fff8ea; user-select: none; }
+.concert-dot { position: absolute; left: 50%; top: 50%; width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px; border-radius: 50%; background: #fff8ea; box-shadow: 0 0 3px #120d14cc; opacity: .7; }
+.concert-prompt { position: absolute; top: calc(50% + 34px); left: 50%; max-width: min(420px, calc(100% - 32px)); padding: 5px 14px; transform: translate(-50%, 6px); border-radius: 999px; background: #120d14b8; font: 500 var(--text-body)/1.4 var(--font-sans); text-align: center; opacity: 0; transition: opacity 180ms ease, transform 180ms ease; }
+.concert-prompt.on { opacity: 1; transform: translate(-50%, 0); }
+.concert-place { position: absolute; top: max(var(--space-7), env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); white-space: nowrap; font: 700 clamp(20px, 2.3vw, 38px)/1.1 var(--font-title); text-shadow: 0 0 .3em #120d14cc, 0 .05em 1.2em #120d14; }
+.concert-place > span { display: block; opacity: 0; animation: concert-named 3.6s var(--ease) both; }
+@keyframes concert-named { 0% { opacity: 0; transform: translateY(-.4em); } 14%, 72% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+.concert-keys { position: absolute; left: 50%; top: calc(max(var(--space-7), env(safe-area-inset-top)) + 64px); display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2) var(--space-4); width: max-content; max-width: calc(100% - 48px); padding: var(--space-2) var(--space-4); transform: translateX(-50%); border-radius: var(--radius-lg); background: #120d14b8; font: 500 var(--text-small)/1.4 var(--font-sans); animation: concert-keys 9s ease both; }
+.concert-keys > span { display: inline-flex; align-items: center; gap: var(--space-2); }
+@keyframes concert-keys { 0% { opacity: 0; } 8%, 90% { opacity: 1; } 100% { opacity: 0; } }
 
-.concert-curtain { z-index: 2;
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-6);
-  background: radial-gradient(ellipse 70% 80% at 50% 50%, #120d14e0, #120d1499 60%, #120d1466);
-}
-.concert-bliss > .concert-curtain { background: #02071c; }
-.concert-curtain.up { animation: concert-up 500ms var(--ease) forwards; pointer-events: none; }
+.concert-ticket { position: absolute; right: max(var(--space-5), env(safe-area-inset-right)); bottom: max(var(--space-5), env(safe-area-inset-bottom)); z-index: 4; display: flex; align-items: center; gap: var(--space-4); width: min(440px, calc(100% - 40px)); padding: var(--space-3); border: 1px solid #fff8ea26; border-radius: var(--radius-lg); background: #120d14eb; color: #fff8ea; box-shadow: var(--shadow-window); }
+.concert-ticket-art { flex: none; width: 104px; }
+.concert-ticket-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.concert-ticket-main > strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 700 var(--text-body)/1.3 var(--font-title); }
+.concert-say { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 400 var(--text-small)/var(--leading-small) var(--font-sans); opacity: .8; }
+.concert-bar { height: 3px; margin-top: var(--space-1); border-radius: 2px; background: #fff8ea2e; overflow: hidden; }
+.concert-bar > i { display: block; height: 100%; background: #fff8ea; transform-origin: 0 50%; transform: scaleX(var(--done, 0)); transition: transform 260ms ease-out; }
+
+.concert-set > .list-row { width: 100%; text-align: left; }
+.concert-number { font: 500 var(--text-small)/1 var(--font-mono); font-variant-numeric: tabular-nums; }
+.concert-afterglow { position: absolute; inset: 0; z-index: 5; background: #000; pointer-events: none; animation: concert-up 900ms cubic-bezier(.4, 0, .7, 1) forwards; }
 @keyframes concert-up { to { opacity: 0; } }
-.concert-log { display: flex; flex-direction: column; justify-content: flex-end; height: 128px; margin: 0; padding: 0; list-style: none; text-align: center; font: 500 20px/32px var(--font-sans); overflow: hidden; }
-.concert-log > li { opacity: .4; transition: opacity 200ms linear; }
-.concert-log > li:nth-last-child(3) { opacity: .55; }
-.concert-log > li:nth-last-child(2) { opacity: .75; }
-.concert-log > li:last-child { opacity: 1; }
-.concert-problem { margin: 0; }
-.concert-problem:empty { display: none; }
-.concert-curtain-actions { display: flex; gap: var(--space-3); }
-
-.concert-controls {
-  position: absolute;
-  inset: auto 0 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  padding: 72px max(var(--space-6), env(safe-area-inset-right)) max(var(--space-4), env(safe-area-inset-bottom)) max(var(--space-6), env(safe-area-inset-left));
-  background: linear-gradient(transparent, #120d1499 55%, #120d14d9);
-  pointer-events: none;
-  transition: opacity 220ms ease;
-}
-.concert-controls > * { pointer-events: auto; }
-.concert-controls[inert], .concert.idle .concert-controls { opacity: 0; }
-.concert.idle .concert-controls > * { pointer-events: none; }
-.concert-buttons { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
-.concert-buttons > .grow { flex: 1; }
-.concert-controls .btn { color: inherit; }
-.concert-controls .btn.ghost:hover { background: #fff8ea24; }
-.concert-toggle::before { content: ''; border-block: 7px solid transparent; border-left: 11px solid currentColor; }
-.concert-toggle.playing::before { height: 14px; width: 4px; border: solid currentColor; border-width: 0 4px; box-sizing: content-box; }
-.concert-time { flex: none; font: 500 var(--text-small)/1 var(--font-mono); font-variant-numeric: tabular-nums; }
-.concert-act { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 500 var(--text-body)/1.4 var(--font-sans); opacity: .82; }
-.concert-view { display: flex; align-items: center; gap: var(--space-2); }
-.concert-view > .seg { flex-wrap: nowrap; }
-.concert-view > .seg > .btn { background: #120d1466; border-color: #fff8ea40; }
-.concert .concert-controls .concert-view > .seg > .btn.on { background: #fff8ea; border-color: #fff8ea; color: #120d14; }
-.concert-words[aria-pressed=false] { opacity: .5; }
-
-/* Over the office and its HUD, never in the way of either. */
-.concert-afterglow { position: absolute; inset: 0; z-index: 5; background: #000; pointer-events: none; animation: concert-up 1800ms cubic-bezier(.4, 0, .7, 1) forwards; }
-.concert-afterglow.morning { background: radial-gradient(circle at 57% 56%, #fff1d2, #e6c092 22%, #a5866a 55%, #4b3b2e); }
-
-/* The range input stays native for the keyboard and screen readers; the acts are drawn behind it. */
-.concert-seek { --at: 0; position: relative; display: flex; align-items: center; height: 28px; }
-.concert-track { position: absolute; inset: 0; display: flex; align-items: center; gap: 3px; pointer-events: none; }
-.concert-track > i {
-  flex: 1 1 0;
-  height: 4px;
-  border-radius: 2px;
-  background: linear-gradient(90deg, #fff8ea calc(clamp(0, (var(--at) - var(--from)) / (var(--to) - var(--from)), 1) * 100%), #fff8ea4d 0);
-  transition: height 120ms ease;
-}
-.concert-seek:hover .concert-track > i { height: 6px; }
-.concert-range { appearance: none; position: relative; width: 100%; height: 100%; margin: 0; background: transparent; cursor: pointer; }
-.concert-range::-webkit-slider-thumb { appearance: none; width: 24px; height: 12px; border-radius: 6px; background: #fff8ea; box-shadow: 0 1px 6px #120d1499, inset -11px 0 0 -0.5px #e9dcc4; }
-.concert-range::-moz-range-thumb { width: 24px; height: 12px; border: 0; border-radius: 6px; background: #fff8ea; }
-.concert-tip { position: absolute; bottom: 100%; display: flex; gap: var(--space-2); padding: 4px 10px; white-space: nowrap; transform: translateX(-50%); border-radius: 999px; background: #fff8ea; color: #120d14; font: 500 var(--text-small)/1.4 var(--font-sans); opacity: 0; pointer-events: none; transition: opacity 120ms ease; }
-.concert-tip > span { opacity: .6; font-variant-numeric: tabular-nums; }
-.concert-seek:hover .concert-tip:not(:empty) { opacity: 1; }
-.concert-hint { position: absolute; top: max(var(--space-6), env(safe-area-inset-top)); left: 50%; max-width: calc(100% - 32px); padding: var(--space-2) var(--space-4); transform: translate(-50%, -8px); border-radius: 999px; background: #fff8ea; color: #120d14; text-align: center; font: 500 var(--text-body)/1.4 var(--font-sans); opacity: 0; transition: opacity 250ms ease, transform 250ms ease; pointer-events: none; }
-.concert-hint.on { opacity: 1; transform: translate(-50%, 0); }
-@media (max-width: 720px) {
-  .concert-controls { padding-inline: var(--space-3); }
-  .concert-buttons { gap: var(--space-2); }
-  .concert-buttons .key, .concert-act { display: none; }
-  .concert-buttons .btn:not(.icon) { padding-inline: var(--space-2); }
-}
 @media (prefers-reduced-motion: reduce) {
-  .concert-hint { transition: opacity 250ms ease; transform: translate(-50%, 0); }
+  .concert-prompt { transform: translate(-50%, 0); transition: opacity 180ms ease; }
+  .concert-place > span { animation-name: concert-keys; }
+  .concert-bar > i { transition: none; }
 }

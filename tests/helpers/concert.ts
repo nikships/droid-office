@@ -1,0 +1,70 @@
+import * as THREE from 'three';
+import type { Act, Host, MakeAct } from '../../src/client/world/concert/act.js';
+import { Body, STILL, type Input } from '../../src/client/world/concert/body.js';
+import { adapt } from '../../src/client/world/concert/filmed.js';
+import { bearing, newOwner, watch, type Owner } from '../../src/client/world/concert/owner.js';
+import type { Cue } from '../../src/client/world/concert/score.js';
+
+const nothing = () => {};
+
+/** Acts paint their skies and ask the window's size while building. Nothing here looks at a pixel. */
+export function idleRenderer() {
+  let target: THREE.WebGLRenderTarget | null = null;
+  return {
+    autoClear: true,
+    coordinateSystem: THREE.WebGLCoordinateSystem,
+    xr: { enabled: false },
+    outputColorSpace: THREE.LinearSRGBColorSpace,
+    toneMapping: THREE.NoToneMapping,
+    shadowMap: { enabled: true },
+    capabilities: { getMaxAnisotropy: () => 8 },
+    getRenderTarget: () => target,
+    setRenderTarget: (next: THREE.WebGLRenderTarget | null) => {
+      target = next;
+    },
+    getClearColor: (color: THREE.Color) => color.set(0),
+    getClearAlpha: () => 1,
+    setClearColor: nothing,
+    getActiveCubeFace: () => 0,
+    getActiveMipmapLevel: () => 0,
+    clear: nothing,
+    compile: nothing,
+    render: nothing,
+    initTexture: nothing,
+  };
+}
+export const workers = ['#e35bd8', '#f2c230', '#4aa8e8', '#7fd05a'].map((color, i) => ({ name: `Worker ${i + 1}`, color }));
+export const host = {
+  renderer: idleRenderer(),
+  remaster: { sizes: () => ({ render: { width: 1600, height: 1000 } }), settings: { msaa: 4 } },
+  office: null,
+  camera: new THREE.PerspectiveCamera(40, 1.6),
+  workers,
+  sound: nothing,
+} as unknown as Host;
+
+/** Somebody standing in a place with nothing drawn: their body, the place's idea of them, and a frame of living there. */
+export async function visit<K>(make: MakeAct<K>, kit: K, soft: boolean) {
+  const act: Act = adapt(await make(kit));
+  const body = new Body(soft);
+  const owner: Owner = newOwner(body);
+  owner.here = true;
+  const spot = new THREE.Vector3();
+  return {
+    act,
+    body,
+    owner,
+    enter(cue: Cue) {
+      const { at, yaw } = act.spawn(cue);
+      owner.deeds.clear();
+      body.place(at, yaw ?? bearing(at, act.focus(cue, spot)), act.venue(cue, owner).size ?? 1);
+      watch(owner, body);
+    },
+    live(cue: Cue, dt: number, input: Input = { ...STILL, yaw: body.yaw, pitch: body.pitch }) {
+      act.play?.(cue, owner, dt);
+      body.step(dt, input, act.venue(cue, owner));
+      watch(owner, body);
+      for (const { kind, strength } of body.cues) owner.deeds.note(kind, cue.time, owner.at, owner.ahead, strength);
+    },
+  };
+}

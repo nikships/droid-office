@@ -1,5 +1,49 @@
 import * as THREE from 'three';
-import { HANDFUL, type Throwable, type Thrown } from './viewer';
+import type { Deeds, Owner } from './owner';
+import type { Cue } from './score';
+import type { Venue } from './venue';
+
+/** How many thrown things can be in the air or still bursting at once. */
+const HANDFUL = 24;
+export type Thrown = { from: THREE.Vector3; velocity: THREE.Vector3; gravity: number; floor: number; at: number; burst: number };
+/** What a click throws when it has nothing better to do. `burst` is always on a beat. */
+export type Throwable = { group: THREE.Group; show(thrown: readonly Thrown[], time: number): void; dispose(): void };
+
+const THROW = 16;
+/** Bursts are over, and the slot free, this many seconds after the beat they land on. */
+const SPENT = 4;
+
+/** The beat a thrown thing bursts on: the next one, unless it would go off in the owner's face. */
+export const burstBeat = (beat: number, least = 0.6): number => Math.ceil(beat + least - 1e-6);
+
+/** Leaves the owner's hand, a little to the right of where they are looking from. */
+export function toss({ deeds, eye, ahead, size }: Owner, cue: Cue) {
+  const right = new THREE.Vector3(-ahead.z, 0, ahead.x).normalize();
+  deeds.note(
+    'throw',
+    cue.time,
+    right
+      .multiplyScalar(0.24 * size)
+      .add(eye)
+      .addScaledVector(ahead, 0.6 * size)
+      .setY(eye.y - 0.2 * size + ahead.y * 0.6 * size),
+    ahead,
+  );
+}
+
+/** Everything in the air in a place, from what the owner threw there. Lengths come back in owner sizes, for `Throwable`'s group to scale. */
+export function inFlight(deeds: Deeds, cue: Cue, venue: Venue, size: number, beatAt: (time: number) => number, timeOfBeat: (beat: number) => number): Thrown[] {
+  const thrown: Thrown[] = [];
+  for (const { id, kind, time, at, toward } of deeds.log) {
+    if (kind !== 'throw' || cue.time > time + SPENT + 1.5) continue;
+    // No two throws are quite alike, so a quick handful fans out.
+    const velocity = new THREE.Vector3(Math.sin(id * 2.4), Math.cos(id * 3.7) * 0.5, Math.cos(id * 1.9)).multiplyScalar(1.1).addScaledVector(toward, THROW);
+    velocity.y += 2.4;
+    const floor = venue.ground(at.x + toward.x * 6 * size, at.z + toward.z * 6 * size, at.y);
+    thrown.push({ from: at.clone().divideScalar(size), velocity, gravity: 9.8 * (venue.gravity ?? 1), floor: Number.isFinite(floor) ? floor / size : -1e6, at: time, burst: timeOfBeat(burstBeat(beatAt(time))) });
+  }
+  return thrown.slice(-HANDFUL);
+}
 
 const FLIGHT = /* glsl */ `
 #ifndef PI

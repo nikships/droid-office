@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { seeded } from '../../concert/crowd/seating';
-import { buildThrowable } from '../../concert/thrown';
-import type { Throwable } from '../../concert/viewer';
+import { buildThrowable, type Throwable } from '../../concert/thrown';
 
 const BITS = 220;
 

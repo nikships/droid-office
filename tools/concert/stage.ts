@@ -1,11 +1,15 @@
 import * as THREE from 'three';
 import { REMASTER_DEFAULTS, resolveRemaster } from '../../src/client/remaster-settings';
+import { Hands } from '../../src/client/world/hands';
 import { setWorkerModel } from '../../src/client/world/character/worker-model';
+import type { Input } from '../../src/client/world/concert/body';
+import type { Show } from '../../src/client/world/concert/director';
 import { loadPropManifest, preloadProps, propScene } from '../../src/client/world/props';
 import { Remaster } from '../../src/client/world/remaster';
-import type { Show } from '../../src/client/world/concert/director';
+import { bot, type Bot } from './bots';
 
-// Runs the show without an office around it. Acts that need the live office are checked on a clone.
+// Runs the show without an office around it, with a made-up owner walking through it. A copy of the office stands in
+// for the live one.
 const q = new URLSearchParams(location.search);
 const load = async () =>
   q.get('show') === 'bliss'
@@ -15,9 +19,11 @@ const canvas = document.querySelector('canvas')!;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: true });
 renderer.setPixelRatio(Number(q.get('dpr') ?? 1));
 const camera = new THREE.PerspectiveCamera(50, 1, 0.05, 1000);
+const hands = new Hands('#35c6e6', '#e8b48c');
 const resize = () => {
   renderer.setSize(innerWidth, innerHeight);
   camera.aspect = innerWidth / innerHeight;
+  hands.setAspect(camera.aspect);
 };
 resize();
 const lights = { sun: new THREE.DirectionalLight(), hemi: new THREE.HemisphereLight(), ambient: new THREE.AmbientLight() };
@@ -31,35 +37,108 @@ const clock = { currentTime: Number(q.get('t') ?? 0) };
 const only = q.get('act')?.split(',');
 const names = ['Nibble', 'Bolt', 'Cosmo', 'Pixel', 'Widget', 'Echo', 'Dot', 'Gizmo'];
 const colors = ['#ee6018', '#35c6e6', '#a673ff', '#ff6399', '#9fd65a', '#ffc861', '#e8e4da', '#4d7cff'];
+/** Seconds between two steps of the made-up owner, so a take is the same every time. */
+const STEP = 1 / 60;
 
+type Stats = { calls: number; triangles: number; textures: number; geometries: number; programs: number | undefined };
 declare global {
   interface Window {
-    stage: { ready: boolean; error?: string; duration: number; seek(time: number, dt?: number): void; stats(): object; bench(from: number, to: number, frames?: number): Promise<object>; show?: Show };
+    stage: {
+      ready: boolean;
+      error?: string;
+      duration: number;
+      /** Hands the owner to a bot: `stand`, `roam`, `follow`, `spin`, `jump`, or keys such as `W@0-2.5,Space@1`. */
+      bot(name: string): void;
+      /** Drops the owner into the song at a time, `lead` seconds early, and lets them live up to it. */
+      seek(time: number, lead?: number): void;
+      /** Goes on from where they are. */
+      play(to: number): void;
+      /** Draws where they are now, looking `yaw` and `pitch` degrees away from where they look. */
+      draw(yaw?: number, pitch?: number): void;
+      where(): object;
+      stats(): Stats | object;
+      bench(from: number, to: number, frames?: number): Promise<object>;
+      /** Lets every kind of owner loose between two times and lists what went wrong. */
+      check(from: number, to: number): Promise<{ bot: string; time: number; what: string }[]>;
+      show?: Show;
+    };
   }
 }
-window.stage = { ready: false, duration: 0, seek: () => undefined, stats: () => ({}), bench: async () => ({}) };
+window.stage = { ready: false, duration: 0, bot: () => undefined, seek: () => undefined, play: () => undefined, draw: () => undefined, where: () => ({}), stats: () => ({}), bench: async () => ({}), check: async () => [] };
+
 (async () => {
-  const { prepareShow, DURATION } = await load();
+  const { prepareShow, DURATION, RUNNING_ORDER, timeOfBar } = await load();
   await loadPropManifest();
   await preloadProps(['droid-worker']);
   const worker = propScene('droid-worker');
   if (worker) setWorkerModel(worker);
-  const show = await prepareShow({ renderer, remaster, office: null, camera, workers: names.map((name, i) => ({ name, color: colors[i] })) }, clock, { soft: q.has('soft'), only });
+  const soft = q.has('soft');
+  const show = await prepareShow({ renderer, remaster, office: null, camera, workers: names.map((name, i) => ({ name, color: colors[i] })), sound: () => undefined }, clock, { soft, only });
+  const { body } = show;
+  let mind: Bot = bot(q.get('bot') ?? 'follow');
+  let yaw = 0;
+  let pitch = 0;
   let lyrics: { el: HTMLElement; update(time: number): void } | undefined;
   if (q.has('lyrics')) {
     await import('../../src/client/style.css');
-    const soft = q.has('soft');
     lyrics = q.get('show') === 'bliss' ? (await import('../../src/client/ui/bliss-lyrics')).blissLyrics(soft) : (await import('../../src/client/ui/whitepill-lyrics')).whitepillLyrics(soft);
     const over = document.createElement('div');
     over.className = `concert concert-${q.get('show') ?? 'whitepill'}`;
     over.append(lyrics.el);
     document.body.append(over);
   }
-  const seek = (time: number, dt = 1 / 60) => {
-    lyrics?.update(time);
-    clock.currentTime = time;
+  function live(dt: number, input?: Input, presses?: number) {
+    const own = input ? { input, presses: presses ?? 0 } : mind(show, dt, { yaw, pitch });
+    show.step(dt, own.input, own.presses);
+    yaw = body.yaw;
+    pitch = own.input.pitch;
+    hands.update(dt, clock.currentTime, {
+      yaw,
+      pitch,
+      walkPhase: body.stride,
+      walking: body.moving && body.grounded,
+      airborne: !body.grounded,
+      jitter: 0,
+      grip: null,
+      running: body.running,
+      still: soft,
+      fidgets: false,
+      resting: false,
+      armBusy: false,
+    });
+  }
+  function draw(turn = 0, tilt = 0) {
+    lyrics?.update(clock.currentTime);
+    const { yaw: y, pitch: p } = body;
+    body.yaw += THREE.MathUtils.degToRad(turn);
+    body.pitch = THREE.MathUtils.clamp(p + THREE.MathUtils.degToRad(tilt), -1.45, 1.45);
     renderer.info.reset();
-    show.draw(dt);
+    show.step(0, { ahead: 0, right: 0, run: false, jump: false, down: false, yaw: body.yaw, pitch: body.pitch });
+    show.draw();
+    body.yaw = y;
+    body.pitch = p;
+    if (turn || tilt) return;
+    hands.setTint(show.hands);
+    const { autoClear } = renderer;
+    renderer.autoClear = false;
+    renderer.render(hands.scene, hands.camera);
+    renderer.autoClear = autoClear;
+  }
+  const play = (to: number) => {
+    while (clock.currentTime < to - 1e-6) {
+      const dt = Math.min(STEP, to - clock.currentTime);
+      clock.currentTime += dt;
+      live(dt);
+    }
+  };
+  const seek = (time: number, lead = 4) => {
+    // Never earlier than the place they are asking for, so a seek to its first second shows how it is come into.
+    const slot = RUNNING_ORDER.findLast(({ from }) => timeOfBar(from) <= time + 1e-3) ?? RUNNING_ORDER[0];
+    clock.currentTime = Math.max(0, lead ? Math.max(time - lead, Math.min(time, timeOfBar(slot.from) - 1.5)) : time);
+    show.appear();
+    yaw = pitch = 0;
+    live(0);
+    play(time);
   };
   renderer.info.autoReset = false;
   const gl = renderer.getContext() as WebGL2RenderingContext;
@@ -67,30 +146,127 @@ window.stage = { ready: false, duration: 0, seek: () => undefined, stats: () => 
   Object.assign(window.stage, {
     show,
     duration: DURATION,
+    bot: (name: string) => void (mind = bot(name)),
     seek,
+    play,
+    draw,
+    where: () => ({
+      place: show.here.slot.id,
+      at: body.pos.toArray().map((n) => +n.toFixed(2)),
+      yaw: +THREE.MathUtils.radToDeg(body.yaw).toFixed(),
+      size: body.size,
+      grounded: body.grounded,
+      speed: +body.velocity.length().toFixed(1),
+      prompt: show.prompt,
+    }),
     stats: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, programs: renderer.info.programs?.length }),
     // Reading a pixel back waits for the GPU, so this is whole-frame cost and not just submission.
     async bench(from: number, to: number, frames = 90) {
       const times: number[] = [];
       const slow: [number, number][] = [];
+      let calls = 0;
+      let triangles = 0;
+      seek(from);
       for (let i = 0; i < frames; i++) {
+        play(from + ((to - from) * i) / frames);
         const start = performance.now();
-        seek(from + ((to - from) * i) / frames);
+        draw();
         gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
         const took = performance.now() - start;
+        calls = Math.max(calls, renderer.info.render.calls);
+        triangles = Math.max(triangles, renderer.info.render.triangles);
         times.push(took);
         slow.push([+(from + ((to - from) * i) / frames).toFixed(2), +took.toFixed(1)]);
         if (i % 10 === 0) await new Promise(requestAnimationFrame);
       }
       times.sort((a, b) => a - b);
-      return { median: times[frames >> 1], p95: times[Math.floor(frames * 0.95)], max: times[frames - 1], slow: slow.sort((a, b) => b[1] - a[1]).slice(0, 12) };
+      return { median: times[frames >> 1], p95: times[Math.floor(frames * 0.95)], max: times[frames - 1], calls, triangles, slow: slow.sort((a, b) => b[1] - a[1]).slice(0, 12) };
+    },
+    async check(from: number, to: number) {
+      const found: { bot: string; time: number; what: string }[] = [];
+      const eye = new THREE.Vector3();
+      const was = new THREE.Vector3();
+      const everyone: [string, number][] = [
+        ['stand', 1],
+        ['follow', 1],
+        ['jump', 1],
+        ['W@0-999,Shift@0-999', 1],
+        ['S@0-999', 1],
+        ['A@0-999,Space@0-999', 1],
+        ['D@0-999,Shift@0-999', 1],
+        ...[1, 2, 3, 4, 5, 6].map((seed): [string, number] => ['roam', seed]),
+      ];
+      for (const [name, seed] of everyone) {
+        mind = bot(name, seed);
+        const told = new Set<string>();
+        const say = (what: string) => {
+          const kind = what.replace(/[-\d.,]+/g, '');
+          if (told.has(kind)) return;
+          told.add(kind);
+          found.push({ bot: `${name} ${seed}`, time: +clock.currentTime.toFixed(2), what });
+        };
+        try {
+          seek(from, 0);
+          let place = show.here;
+          body.eye(was);
+          let { rescues } = body;
+          for (let n = 0; clock.currentTime < to - 1e-3; n++) {
+            play(Math.min(to, clock.currentTime + STEP));
+            const { act, owner } = show.here;
+            body.eye(eye);
+            if (![...eye.toArray(), ...body.velocity.toArray(), body.yaw].every(Number.isFinite)) say(`${act.id}: the owner is nowhere`);
+            if (body.rescues > rescues) say(`${act.id}: fell out of the world near ${owner.at.toArray().map((v) => v.toFixed(1))}`);
+            rescues = body.rescues;
+            if (show.here === place && eye.distanceTo(was) > (body.velocity.length() * STEP * 1.6 + 0.12) * body.size) say(`${act.id}: the view jumped ${eye.distanceTo(was).toFixed(2)} m in a frame`);
+            if (body.velocity.length() > 90 * body.size) say(`${act.id}: moving at ${body.velocity.length().toFixed()} m/s`);
+            place = show.here;
+            was.copy(eye);
+            // Everything that is drawn has to survive being asked for from wherever they got to.
+            if (n % 30 === 0) {
+              draw();
+              await new Promise((resolve) => setTimeout(resolve, 0));
+            }
+          }
+        } catch (error) {
+          say(String((error as Error).stack ?? error).slice(0, 400));
+        }
+      }
+      return found;
     },
     ready: true,
   });
   seek(clock.currentTime);
-  if (q.has('play')) {
-    const began = performance.now() - clock.currentTime * 1000;
-    const loop = () => void (seek(((performance.now() - began) / 1000) % DURATION), requestAnimationFrame(loop));
-    loop();
-  }
+  draw();
+  if (!q.has('play')) return;
+
+  // Somebody real at the keyboard, with the song.
+  const song = new Audio(new URL(`../../src/client/audio/${q.get('show') ?? 'whitepill'}.mp3`, import.meta.url).href);
+  const keys = new Set<string>();
+  let presses = 0;
+  addEventListener('keydown', (e) => void (keys.add(e.code), e.code === 'Space' && e.preventDefault()));
+  addEventListener('keyup', (e) => void keys.delete(e.code));
+  addEventListener('pointermove', (e) => {
+    if (document.pointerLockElement !== canvas) return;
+    yaw -= e.movementX * 0.0022;
+    pitch = THREE.MathUtils.clamp(pitch - e.movementY * 0.0022, -1.45, 1.45);
+  });
+  canvas.addEventListener('pointerdown', () => {
+    if (document.pointerLockElement === canvas) return void presses++;
+    canvas.requestPointerLock();
+    song.currentTime = clock.currentTime;
+    void song.play();
+  });
+  document.addEventListener('pointerlockchange', () => document.pointerLockElement || song.pause());
+  let last = performance.now();
+  const on = (...codes: string[]) => Number(codes.some((code) => keys.has(code)));
+  const loop = (now: number) => {
+    const dt = song.paused ? 0 : Math.min(0.1, (now - last) / 1000);
+    last = now;
+    clock.currentTime = Math.abs(song.currentTime - clock.currentTime - dt) > 0.12 && !song.paused ? song.currentTime : clock.currentTime + dt;
+    live(dt, { ahead: on('KeyW') - on('KeyS'), right: on('KeyD') - on('KeyA'), run: !!on('ShiftLeft'), jump: !!on('Space'), down: !!on('KeyC'), yaw, pitch }, presses);
+    presses = 0;
+    draw();
+    requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
 })().catch((error: Error) => void (console.error(error), (window.stage.error = String(error.stack ?? error))));

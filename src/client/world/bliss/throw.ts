@@ -1,6 +1,5 @@
 import * as THREE from 'three';
-import { buildThrowable } from '../concert/thrown';
-import type { Throwable } from '../concert/viewer';
+import { buildThrowable, type Throwable } from '../concert/thrown';
 import { seeded } from '../concert/crowd/seating';
 
 /** The copies a window leaves hanging behind it as it flies. */

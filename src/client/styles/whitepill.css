@@ -31,17 +31,13 @@
 .wp-poster :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 .wp-line { margin: 0; font: 500 var(--text-body)/var(--leading-body) var(--font-sans); }
 
-.wp-dose { position: relative; display: grid; place-items: center; width: min(420px, 70vw); aspect-ratio: 3.4; border-radius: 999px; overflow: hidden; box-shadow: inset 0 0 0 2px #fff8ea80, inset 0 10px 24px #fff8ea2e, 0 24px 60px #120d1480; }
+.wp-dose { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 2.6; border-radius: 999px; overflow: hidden; box-shadow: inset 0 0 0 1px #fff8ea80; }
 .wp-dose > i { position: absolute; inset: 0; background: linear-gradient(#fff, #fff8ea 45%, #e8d3b4); transform: translateX(-100%); transition: transform 260ms ease-out; }
-.wp-dose > span { position: relative; font: 700 min(46px, 8vw)/1 var(--font-title); mix-blend-mode: difference; color: #fff8ea; }
-.concert-curtain.up .wp-dose { animation: wp-swallow 420ms cubic-bezier(.6, 0, .9, .4) forwards; }
-@keyframes wp-swallow { to { transform: scale(.02); } }
 @media (prefers-reduced-motion: reduce) {
   .wp-pill, .wp-white, .wp-dose > i { transition: none; }
-  .concert-curtain.up .wp-dose { animation: none; }
 }
 
-/* In front of the shade under the controls, which would grey the words. */
+/* The words, as they are sung. */
 .wp-lyrics { position: absolute; inset: 0; z-index: 1; pointer-events: none; color: #fff8ea; font-family: var(--font-title); transition: opacity 180ms ease; }
 .wp-lyrics.off { opacity: 0; }
 .wp-words {

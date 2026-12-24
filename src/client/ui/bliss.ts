@@ -30,7 +30,6 @@ const PASSES = [5, 10, 20, 40, 80, 160, 320, 1200];
 /** The hill arrives the way pictures did in 2001: a blur of squares, then a finer pass from the top, and again. */
 function download() {
   const canvas = h('canvas', { width: 1200, height: 750 });
-  const bar = h('div.bl-progress', {}, h('i'));
   const small = h('canvas');
   const picture = new Image();
   let fraction = 0;
@@ -54,12 +53,11 @@ function download() {
   };
   picture.addEventListener('load', paint);
   picture.src = HILL;
-  const el = h('div.bl-boot', {}, h('div.bl-boot-title', {}, h('strong', {}, 'Bliss'), h('span', {}, 'hill.bmp')), h('div.bl-boot-picture', {}, canvas), bar);
+  const el = h('div.bl-boot', {}, h('div.bl-boot-title'), h('div.bl-boot-picture', {}, canvas));
   return {
     el,
     fill(now: number) {
       fraction = now;
-      el.style.setProperty('--done', String(now));
       paint();
     },
   };
@@ -73,7 +71,6 @@ export function bliss(): Programme {
     art: download(),
     say: sayStep(BUILDING, REHEARSING),
     throws: 'a window',
-    afterglow: 'morning',
     captions: async (soft) => (await import('./bliss-lyrics')).blissLyrics(soft),
   };
 }

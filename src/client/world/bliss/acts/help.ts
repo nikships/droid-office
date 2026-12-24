@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { lens, look, type MakeAct } from '../act';
+import { look, type MakeAct } from '../act';
 import { type Cue, ramp, sung, timeOfBar } from '../score';
 import { buildButtons } from '../wire/buttons';
 import { type Knock, shiver, train } from '../wire/mind';
@@ -25,17 +25,6 @@ const T = {
 /** The clicks on beats 2 and 4, and then the one hit that matters. */
 const KNOCKS: readonly Knock[] = [...[17, 18, 19].flatMap((bar) => [0.25, 0.75].map((beat) => ({ at: timeOfBar(bar + beat), force: 0.5 }))), { at: T.press, force: 1.5 }];
 
-type Shot = { eye: readonly [number, number, number]; at: readonly [number, number, number]; fov: number };
-/** Each shot is reached at `by`, having left the one before it at `from`. */
-const SHOTS: readonly (Shot & { from: number; by: number })[] = [
-  { from: 0, by: 0, eye: [-0.5, 1.35, 5.3], at: [-0.35, 0.86, 0], fov: 34 },
-  { from: T.room - 0.2, by: T.room + 0.7, eye: [-0.5, 1.75, 8.1], at: [0, 1.22, 0], fov: 36 },
-  { from: T.leaves, by: T.knot, eye: [2.4, 2.1, 7.6], at: [-0.05, 1.42, -0.4], fov: 37 },
-  { from: T.knot, by: T.silence - 0.3, eye: [0.35, 3.2, 8.6], at: [0.35, 1.06, 0.3], fov: 35 },
-  { from: T.silence - 0.26, by: T.silence, eye: [1.9, 2.35, 9.7], at: [0, 1.62, 0], fov: 34 },
-  { from: T.press, by: T.end + 0.12, eye: [-1.35, 1.55, 1.1], at: [-1.525, 1.5, -2], fov: 62 },
-];
-const { lerp } = THREE.MathUtils;
 /** Up like something let go under water: quick, a little too far, and still. */
 const surface = (time: number, at: number, soft: boolean) => {
   const x = Math.max(0, time - at) / 0.34;
@@ -82,20 +71,9 @@ export const help: MakeAct = (kit) => {
       );
       studio.light(kit.host.renderer);
     },
-    camera({ time, soft }, camera) {
-      let i = 0;
-      while (i < SHOTS.length - 1 && time >= SHOTS[i + 1].from) i++;
-      const b = SHOTS[i];
-      const a = SHOTS[Math.max(0, i - 1)];
-      const k = i === 0 ? 1 : ramp(time, b.from, b.by);
-      const held = soft && b.from >= T.press;
-      const to = held ? a : b;
-      const mix = (key: 'eye' | 'at', axis: 0 | 1 | 2) => lerp(a[key][axis], to[key][axis], k);
-      const creep = soft ? 0 : 0.07 * (time - T.sits);
-      camera.position.set(mix('eye', 0), mix('eye', 1), mix('eye', 2) - creep);
-      camera.lookAt(mix('at', 0), mix('at', 1), mix('at', 2));
-      lens(camera, lerp(a.fov, to.fov, k));
-    },
+    spawn: () => ({ at: new THREE.Vector3(-0.4, 0, 6.2) }),
+    focus: ({ time }, out) => out.set(0, time < T.room ? 0.9 : 1.5, 0),
+    venue: () => ({ ground: () => 0, bounds: { x: 0, z: 2, radius: 11 }, solids: [{ x: 0, z: -0.4, half: [1.6, 0.35], top: 0.5 }] }),
     dispose() {
       buttons.dispose();
       studio.dispose();

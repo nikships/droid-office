@@ -4,6 +4,7 @@ import { loadFonts } from '../../../fonts';
 import type { Host } from '../act';
 import { indoorLampColorSlots, indoorLampSlots, MAX_INDOOR_LAMPS, MAX_SCREENS, screenColorSlots, screenDirSlots, screenSlots, skyUniforms } from '../../sky/shaders';
 import { roomUniforms } from '../../sky/room-light';
+import { officeVenue, type Venue } from '../venue';
 import { Lease } from './lease';
 
 type Borrower = { host: Host };
@@ -40,6 +41,8 @@ export type OfficeSet = {
   desks: DeskSpot[];
   /** Where the owner's own laptop stands, up in the loft. */
   boss: THREE.Object3D;
+  /** The office's own floors, walls and furniture, for the owner to walk among. */
+  venue: Venue;
   /** Start a frame. Anything an earlier frame failed to return is returned first. */
   begin(): void;
   /** Up to sixteen directed glows and four round lamps. */
@@ -123,7 +126,7 @@ async function standIn(renderer: THREE.WebGLRenderer) {
   eye.position.set(0, 2, 0);
   sky.update(0, 0, eye);
   sky.shading(false);
-  return { scene, room: office.group, sun, hemi, ambient };
+  return { scene, room: office.group, sun, hemi, ambient, colliders: office.colliders };
 }
 
 async function openSet(kit: Borrower): Promise<OfficeSet> {
@@ -131,13 +134,14 @@ async function openSet(kit: Borrower): Promise<OfficeSet> {
   await loadFonts();
   const live = office?.scene;
   const child = <T extends THREE.Object3D>(is: (o: THREE.Object3D) => o is T): T => live!.children.find(is)!;
-  const parts = live
+  const { colliders, ...parts } = office
     ? {
-        scene: live,
-        room: live.children.find((o) => o.type === 'Group' && findDesks(o).length > 0)!,
+        scene: office.scene,
+        room: office.scene.children.find((o) => o.type === 'Group' && findDesks(o).length > 0)!,
         sun: child((o): o is THREE.DirectionalLight => o instanceof THREE.DirectionalLight),
         hemi: child((o): o is THREE.HemisphereLight => o instanceof THREE.HemisphereLight),
         ambient: child((o): o is THREE.AmbientLight => o instanceof THREE.AmbientLight),
+        colliders: office.colliders,
       }
     : await standIn(renderer);
   const lease = new Lease();
@@ -146,6 +150,7 @@ async function openSet(kit: Borrower): Promise<OfficeSet> {
   const set: OfficeSet = {
     ...parts,
     lease,
+    venue: officeVenue(colliders),
     desks: findDesks(parts.room),
     boss: findBoss(parts.room),
     begin() {

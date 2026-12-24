@@ -26,7 +26,7 @@ const REHEARSING = ['Testing the lights', 'Tuning the crowd', 'Rehearsing the ro
 
 export function whitepill(): Programme {
   const filling = h('i');
-  const el = h('div.wp-dose', {}, filling, h('span', {}, 'WHITEPILL'));
+  const el = h('div.wp-dose', {}, filling);
   return {
     id: 'whitepill',
     title: 'WHITEPILL',
@@ -34,7 +34,6 @@ export function whitepill(): Programme {
     art: { el, fill: (fraction) => void (filling.style.transform = `translateX(${(fraction - 1) * 100}%)`) },
     say: sayStep(BUILDING, REHEARSING),
     throws: 'a pill',
-    afterglow: 'dark',
     // The word timings are only wanted once a show starts.
     captions: async (soft) => (await import('./whitepill-lyrics')).whitepillLyrics(soft),
   };
