@@ -40,7 +40,9 @@ const THROWN = 9;
 const HARD = 11;
 /** How quickly a ride takes hold of somebody who was not on it yet, each second, and from how many sizes away. Further off it is a cut. */
 const CATCH = 11;
-const REACH = 24;
+const REACH = 16;
+/** The eyes come after the feet up a step, down one or into a place, but never faster than this many sizes a second. */
+const AFTER = 6.5;
 const ROLL = 0.62;
 
 const FLY = 9;
@@ -132,6 +134,8 @@ export class Body {
   /** How far from the ride they were when it took hold of them, and how long ago that was. */
   private readonly short = new THREE.Vector3();
   private caught = Infinity;
+  /** In a new place since the last step. */
+  private fresh = false;
   private grip = 0;
   private held = false;
   private under = Number.NaN;
@@ -195,6 +199,7 @@ export class Body {
     this.wall.ago = Infinity;
     // The next place has its own ride, and they are never quite where it starts.
     this.caught = Infinity;
+    this.fresh = true;
     for (const speed of [this.legs, this.floor, this.left, this.push, this.glide, this.velocity, this.carried]) speed.applyAxisAngle(UP, turn).multiplyScalar(scale);
     this.rise *= scale;
     this.climb *= scale;
@@ -255,6 +260,7 @@ export class Body {
     this.wall.ago += dt;
     const size = venue.size ?? 1;
     this.size = size;
+    if (this.fresh) this.arrive(venue);
     this.before.copy(this.pos);
     const wanted = Math.hypot(input.ahead, input.right);
     this.wish.ahead = input.ahead;
@@ -295,6 +301,17 @@ export class Body {
     this.sway(dt, input, venue);
   }
 
+  /** Two places were joined where the owner stood a moment ago, and they may have come up or down since. On foot they arrive on the ground. */
+  private arrive(venue: Venue) {
+    this.fresh = false;
+    this.on = null;
+    if (!this.grounded || this.mode !== 'walk' || this.grip > 0) return;
+    const { y } = under(venue, this.pos.x, this.pos.z, this.pos.y, this.size, this.foot, HEAVE);
+    if (Math.abs(y - this.pos.y) > HEAVE * this.size) return;
+    this.smooth += this.pos.y - y;
+    this.pos.y = y;
+  }
+
   /** Nobody falls out of the world: back to the last thing they stood on, dropping in from just above it. */
   private rescue() {
     this.rescues++;
@@ -313,7 +330,12 @@ export class Body {
     } else {
       if (!this.held || this.caught === Infinity) {
         this.short.subVectors(this.pos, this.holding);
-        if (this.short.length() > REACH * this.size) this.short.set(0, 0, 0);
+        if (this.short.length() > REACH * this.size) {
+          // How far a cut takes them is not a speed.
+          this.carried.add(this.pos).sub(this.holding);
+          this.before.copy(this.holding);
+          this.short.set(0, 0, 0);
+        }
         this.caught = 0;
       }
       this.caught += dt;
@@ -684,7 +706,8 @@ export class Body {
     const pace = this.legs.length() / this.size;
     const walking = this.grounded && this.mode === 'walk' && this.sliding < 0.5;
     this.bob += ((walking ? calm * Math.abs(Math.sin(this.stride)) * 0.035 * Math.min(1, pace / WALK) : 0) - this.bob) * settle(dt, 18);
-    this.smooth *= Math.exp(-dt * 16);
+    const most = AFTER * this.size * dt;
+    this.smooth -= clamp(this.smooth * settle(dt, 16), -most, most);
     this.dip.step(0, dt);
     this.knock *= Math.exp(-dt * 5);
     this.heavy *= Math.exp(-dt * 3.5);

@@ -350,6 +350,28 @@ test('a ride takes hold of somebody a little way off without a jump, also in the
   cut.hold(new THREE.Vector3(0, 0, -300));
   cut.step(DT, go(), FLOOR);
   assert.ok(cut.pos.z < -299, 'far away is a cut, and nobody flies there');
+  assert.ok(cut.velocity.length() < 1e-6, 'and the way there is not a speed');
+  live(cut, FLOOR, 1, go());
+  assert.ok(cut.pos.z > -301, `let go at once they stay there, not at ${cut.pos.z}`);
+});
+
+test('somebody who runs into the next place from higher up or lower down stands on its ground, and their eyes follow', () => {
+  for (const size of SIZES)
+    for (const off of [-1, 0.8]) {
+      const body = new Body();
+      body.place(new THREE.Vector3(), 0, size);
+      const place = { ...FLOOR, size };
+      live(body, place, 1, go({ ahead: 1, run: true }));
+      const [was, eye] = [body.eye(new THREE.Vector3()), new THREE.Vector3()];
+      was.y += off * size;
+      body.shift(new THREE.Matrix4().makeTranslation(0, off * size, 0), 0, 1);
+      live(body, place, 0.6, go({ ahead: 1, run: true }), () => {
+        body.eye(eye);
+        assert.ok(eye.distanceTo(was) < 0.24 * size, `from ${off} at size ${size}: ${eye.distanceTo(was) / size}`);
+        assert.ok(body.grounded && Math.abs(body.velocity.y) < 0.1 * size, 'and nothing throws them there');
+        was.copy(eye);
+      });
+    }
 });
 
 test('a ride hears what the owner asks for while it carries them, and goes where it wants all the same', () => {

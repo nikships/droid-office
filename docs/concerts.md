@@ -68,7 +68,7 @@ What a place can do with it:
 - Ground that rises lifts the owner, and throws them when it stops: a bouncing floor needs only an honest `ground()`. Give the crowd and the props the same function so everyone goes up together.
 - A solid with `moves` carries whoever stands on it, one with `turns` takes them round (their eyes stay theirs), and one with `bounce` (0 to 1, the share of the speed it gives back) throws them back up, or back off its side: an awning, a drum, a bumper. Holding jump goes higher. `bounce` on the venue is the ground's own.
 - `slick` (0 to 1), on the venue or on a solid, is how slippery it is. On slick ground a slope takes them down it, they go onto their heels, and a lip at the end throws them off. Only `ground()` slopes: a solid's top is level.
-- `hold` takes them in over about half a second when the ride starts somewhere else than where they are (also from the last place's ride into yours), and then has them exactly. More than 24 of their sizes away it is a cut. `hold` with `grip` below 1 leaves slack, so a ride can be fought a little. Let go of a ride and its speed is kept.
+- `hold` takes them in over about half a second when the ride starts somewhere else than where they are (also from the last place's ride into yours), and then has them exactly. More than 16 of their sizes away it is a cut. `hold` with `grip` below 1 leaves slack, so a ride can be fought a little. Let go of a ride and its speed is kept.
 - Give `fly` and `fall` both `bounds` or `keep`, and `between`.
 - Never drop somebody onto nothing. Whoever walks out of the set meets a soft fence, scenery with a reason, or a way back that is fun.
 
@@ -76,7 +76,7 @@ What a place can do with it:
 
 ### Hands
 
-The owner's own hands are the nearest thing in every picture. They follow the body without being asked: low and loose on foot, out like wings when flying, spread and swimming in a long fall, up to meet the ground before a hard landing and thrown down by it. Speed flutters the fingers. A click reaches out when `press` takes it and throws when it doesn't, and what is thrown leaves the hand a tenth of a second later, from the left hand when two throws come close together.
+The owner's own hands are the nearest thing in every picture. They follow the body without being asked: low and loose on foot, loose and treading the air when flying slowly, out flat like wings with the wind on them, spread and swimming in a long fall, up to meet the ground before a hard landing and thrown down by it. Speed flutters the fingers. A click reaches out when `press` takes it and throws when it doesn't, and what is thrown leaves the hand a tenth of a second later, from the left hand when two throws come close together.
 
 **On foot they rest at the bottom of the picture and come up for a reason**: the drums, a jump, a fast run, the air going by, or something to press. That last one is `prompt`: while it returns words, the right hand is up and ready, so return them only when a click would do something from here.
 

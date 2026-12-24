@@ -253,7 +253,8 @@ window.stage = { ready: false, duration: 0, bot: () => undefined, seek: () => un
             if (![...eye.toArray(), ...body.velocity.toArray(), body.yaw].every(Number.isFinite)) say(`${act.id}: the owner is nowhere`);
             if (body.rescues > rescues) say(`${act.id}: fell out of the world near ${owner.at.toArray().map((v) => v.toFixed(1))}`);
             rescues = body.rescues;
-            if (show.here === place && eye.distanceTo(was) > body.velocity.length() * STEP * 1.6 + 0.12 * body.size) say(`${act.id}: the view jumped ${eye.distanceTo(was).toFixed(2)} m in a frame`);
+            // A seek puts them down by a ride, and the first frame puts them on it.
+            if (n > 0 && show.here === place && eye.distanceTo(was) > body.velocity.length() * STEP * 1.6 + 0.12 * body.size) say(`${act.id}: the view jumped ${eye.distanceTo(was).toFixed(2)} m in a frame`);
             if (body.velocity.length() > 90 * body.size) say(`${act.id}: moving at ${body.velocity.length().toFixed()} m/s, ${body.velocity.toArray().map((v) => v.toFixed())}, to ${owner.at.toArray().map((v) => v.toFixed(2))}`);
             const close = owner.friends.map((friend) => ({ friend, ...inView(owner, friend) })).filter(({ friend, far, off }) => friend.present > 0.1 && far < LENS.near && off < LENS.wide);
             blocked = close.length ? blocked + STEP : 0;
