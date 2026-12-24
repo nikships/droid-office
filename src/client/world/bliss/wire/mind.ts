@@ -27,18 +27,22 @@ function sprung(x: number, spring: number, still: number) {
 
 /** Something struck the wire: a shiver runs both ways from there and dies away. `from` is how far along the wire, 0 to 1, the middle unless given. */
 export type Knock = { at: number; force: number; from?: number };
-export const shiver = (knocks: readonly Knock[], time: number, soft: boolean): { pluck: Pluck; glint: readonly [place: number, strength: number, from: number] } => {
+export const shiver = (knocks: readonly Knock[], time: number, soft: boolean): { pluck: Pluck | undefined; glint: readonly [place: number, strength: number, from: number] } => {
   const live = knocks.filter(({ at }) => time >= at && time < at + 1.4).map(({ at, force, from = 0.5 }) => ({ age: time - at, force: force * (soft ? 0.25 : 1), from }));
   const last = live[live.length - 1];
   return {
-    pluck: (s) => {
-      let sum = 0;
-      for (const { age, force, from } of live) {
-        const front = Math.abs(s - from) - age * 0.16;
-        sum += force * Math.exp(-5.5 * age) * Math.exp(-((front / 0.035) ** 2)) * Math.sin(front * 210 + age * 34) * Math.min(1, age * 30);
-      }
-      return sum;
-    },
+    pluck:
+      live.length === 0
+        ? undefined
+        : (s) => {
+            let sum = 0;
+            for (const { age, force, from } of live) {
+              const front = Math.abs(s - from) - age * 0.16;
+              if (front > 0.12 || front < -0.12) continue;
+              sum += force * Math.exp(-5.5 * age) * Math.exp(-((front / 0.035) ** 2)) * Math.sin(front * 210 + age * 34) * Math.min(1, age * 30);
+            }
+            return sum;
+          },
     glint: last ? [last.age * 0.22, Math.exp(-3 * last.age), last.from] : [0, 0, 0.5],
   };
 };

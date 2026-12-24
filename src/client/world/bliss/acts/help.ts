@@ -42,7 +42,7 @@ const PLACED = [
 const ASKED: readonly [number, number] = [0, 5.2];
 const ANSWERS = ['yes', 'also'] as const;
 const INDOORS = { paper: new THREE.Color('#aebcd8'), dusk: new THREE.Color('#7f93c0') };
-const OUTDOORS = { paper: new THREE.Color('#fdf9f0'), dusk: new THREE.Color('#bcd9ff') };
+const OUTDOORS = { paper: new THREE.Color('#dcecff'), dusk: new THREE.Color('#2f86ee') };
 const PLAIN = { paper: new THREE.Color('#f4f8fd'), dusk: new THREE.Color('#cfdff4') };
 
 /** Up like something let go under water: quick, a little too far, and still. */
@@ -202,7 +202,7 @@ export const help: MakeAct = (kit) => {
       const struck = struckAt(owner, T.press, spot);
       const away = Math.atan2(owner.at.x - struck.x, owner.at.z - struck.z);
       const k = Math.min(progress, 0.9999);
-      const high = k < 0.26 ? -7 : k < 0.5 ? THREE.MathUtils.lerp(-7, 2, ((k - 0.26) / 0.24) ** 1.6) : -2 + (4 * k) / (1 - k);
+      const high = k < 0.25 ? -5000 : k < 0.26 ? -7 : k < 0.5 ? THREE.MathUtils.lerp(-7, 2, ((k - 0.26) / 0.24) ** 1.6) : -2 + (4 * k) / (1 - k);
       const tilt = 0.04 * ramp(k, 0.34, 0.42) * (1 - ramp(k, 0.5, 0.7));
       gate.normal.set(Math.sin(away) * tilt, 1, Math.cos(away) * tilt).normalize();
       gate.at.set(owner.at.x, high, owner.at.z);
@@ -253,7 +253,8 @@ export const help: MakeAct = (kit) => {
           else if (lean && which === 0 && z > 0.2 && y > 1) places[i * 3 + 2] -= 0.62 * lean;
         }
       }
-      settle(places, stand, owner, cue, ramp(time, T.sees, T.sees + 0.4) * (1 - ramp(time, T.silence - 0.2, T.silence)));
+      const nervous = soft ? 0 : 0.32 * ramp(time, T.sees, T.sees + 0.5) * (1 - ramp(time, T.leaves - 0.1, T.leaves + 0.1));
+      settle(places, stand, owner, cue, nervous, ramp(time, T.sees, T.sees + 0.4) * (1 - ramp(time, T.silence - 0.2, T.silence)));
       if (gone > 0)
         for (let i = 0; i < POINTS; i++) {
           const t = Math.max(0, gone - Math.hypot(places[i * 3] - struck.x, places[i * 3 + 2] - struck.z) / 38);
@@ -264,7 +265,7 @@ export const help: MakeAct = (kit) => {
       const outdoors = ramp(time, T.out - 0.12, T.out + 0.1) * (1 - ramp(time, T.knot, T.knot + 0.6));
       uniforms.uPaper.value.copy(PLAIN.paper).lerp(INDOORS.paper, inside).lerp(OUTDOORS.paper, outdoors);
       uniforms.uDusk.value.copy(PLAIN.dusk).lerp(INDOORS.dusk, inside).lerp(OUTDOORS.dusk, outdoors);
-      uniforms.uSunset.value.set('#ffc46b').multiplyScalar(0.7 * outdoors + 0.12 * inside);
+      uniforms.uSunset.value.set('#ffd27a').multiplyScalar(0.3 * outdoors + 0.12 * inside);
       const c = Math.cos(stand.yaw);
       const s = Math.sin(stand.yaw);
       uniforms.uFall.value.set(FALL.x * c + FALL.z * s, FALL.z * c - FALL.x * s);
@@ -281,14 +282,12 @@ export const help: MakeAct = (kit) => {
       const struckLast = time > T.press ? T.press : (knock?.time ?? -Infinity);
       const heart = time > T.press || !knock ? struck : knock.at;
       const since = Math.min(99, time - struckLast);
-      uniforms.uPulse.value.set(heart.x, heart.z, since * 19, since < 3 ? 0.9 * Math.exp(-since * 1.8) * (soft ? 0.25 : 1) : 0);
+      uniforms.uPulse.value.set(heart.x, heart.z, since * 19, since < 3 ? 0.5 * Math.exp(-since * 1.8) * (soft ? 0.25 : 1) : 0);
       uniforms.uPulseColor.value.set('#4dffd0');
       const opened = first && first.time < T.press ? first.time : T.press;
       const creep = Math.max(0, time - opened);
       const burst = Math.max(0, time - T.press);
-      plates.update(
-        time > T.would - 0.05 && !soft ? { x: struck.x, z: struck.z, from: [struck.x, struck.z], run: 5.5 * (1 - Math.exp(-creep * 1.7)) + burst * 90, bright: Math.min(1.6, creep * 5) + burst * 14, knocked: since, gone } : null,
-      );
+      plates.update(time > T.would - 0.05 && !soft ? { x: struck.x, z: struck.z, from: [struck.x, struck.z], run: 6.5 * (1 - Math.exp(-creep * 1.9)) + burst * 90, bright: Math.min(1.4, creep * 5) + burst * 3, knocked: since, gone } : null);
       studio.mirrored.visible = gone < 0;
       studio.light(kit.host.renderer);
     },

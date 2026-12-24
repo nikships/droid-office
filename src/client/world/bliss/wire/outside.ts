@@ -1,4 +1,4 @@
-import { type Drawing, LENGTH } from './bend';
+import type { Drawing } from './bend';
 import { FLOOR as F, Pen, type Spot } from './pen';
 
 /** Everything the wire draws while it asks whether you are trying to go outside. */
@@ -181,6 +181,20 @@ function fitted(make: (size: number) => Spot[], length: number): Spot[] {
   return make(low);
 }
 
+/** A question mark standing on the floor at `x`, there and back in one stroke. */
+function wonders(pen: Pen, x: number, high: number) {
+  const at = (u: number, v: number): Spot => [x + u * high, v * high, 0];
+  return pen.curve(at(-0.3, 0.03), at(-0.04, 0.06), at(0, 0.4), at(0.2, 0.62), at(0.2, 0.88), at(-0.02, 1), at(-0.24, 0.84), at(-0.02, 0.985), at(0.19, 0.87), at(0.17, 0.62), at(-0.03, 0.4), at(0.03, 0.05), at(0.3, 0.03));
+}
+/** The same answer, written along the strip. */
+function agrees(pen: Pen, x: number, size: number) {
+  const at = (u: number, v: number): Spot => [x + u * size, 0.62 * size + v * size, 0];
+  pen.curve(at(-1.1, -0.45), at(-0.98, 0.1), at(-0.93, 0.62), at(-0.78, 0.7), at(-0.7, 0.42), at(-0.56, 0.2), at(-0.36, 0.34), at(-0.2, 0.72));
+  pen.curve(at(-0.28, 0.3), at(-0.42, -0.22), at(-0.62, -0.5), at(-0.72, -0.34), at(-0.46, -0.08), at(-0.1, 0.08));
+  pen.curve(at(0.12, 0.2), at(0.16, 0.36), at(0.02, 0.4), at(-0.06, 0.2), at(0.04, 0.02), at(0.26, 0.06), at(0.5, 0.3));
+  return pen.curve(at(0.58, 0.42), at(0.6, 0.28), at(0.72, 0.12), at(0.62, 0), at(0.46, 0.05), at(0.72, 0), at(0.98, 0.1));
+}
+
 export type Outside = Record<'line' | 'peek' | 'working' | 'room' | 'outside' | 'knot' | 'answers' | 'leaning', Drawing & { marks?: number[] }>;
 
 /**
@@ -194,7 +208,9 @@ function written(spring: number | null) {
     (x: number, y: number, size: number, face = z) =>
     (...spots: (readonly [number, number])[]): Spot[] =>
       spots.map(([u, v]) => [x + u * size, y + v * size, face]);
-  const pen = new Pen([a - 1.9, F, 0.3]);
+  const pen = new Pen([-25, F, 0]);
+  for (const x of [-22.6, -18, -13.4, -8.8]) agrees(pen, x, 1.3);
+  pen.curve([a - 3.6, F, 0.1], [a - 1.9, F, 0.3]);
   pen.curve([a - 1.42, F, 0.12], [a - 1.16, 0.4, z]);
   const yes = at(a - 0.02, 1.52, 1.06, z);
   pen.curve(...yes([-0.98, 0.1], [-0.93, 0.62], [-0.78, 0.7], [-0.7, 0.42], [-0.56, 0.2], [-0.36, 0.34], [-0.2, 0.72]));
@@ -223,7 +239,9 @@ function written(spring: number | null) {
   pen.curve(...last([-0.74, 0.1], [-0.84, -0.4], [-1.02, -0.48], [-1.02, -0.26], [-0.72, 0.0], [-0.4, 0.14]));
   pen.curve(...last([-0.2, 0.26], [-0.18, 0.4], [-0.32, 0.42], [-0.38, 0.2], [-0.26, 0.02], [-0.06, 0.06], [0.16, 0.3]));
   pen.curve(...last([0.26, 0.44], [0.3, 0.28], [0.42, 0.12], [0.32, 0.0], [0.16, 0.05], [0.42, 0.0], [0.7, 0.04], [1.02, 0.06]));
-  pen.curve([b + 1.12, 0.5, z], [b + 1.42, F, 0.12], [b + 1.9, F, 0.3]);
+  pen.curve([b + 1.12, 0.5, z], [b + 1.42, F, 0.12], [b + 1.9, F, 0.3], [b + 3.6, F, 0.1]);
+  for (const x of [8.8, 13.4, 18, 22.6]) agrees(pen, x, 1.3);
+  pen.curve([25, F, 0]);
   return pen;
 }
 /** Wound up, and leaning on the button. Both take the same length of wire, so not a letter moves between them. */
@@ -242,9 +260,12 @@ function answers() {
 export function outside(): Outside {
   const start = () => new Pen([-2.4, F, 0]);
   const knot = thinking();
-  const spots = fitted(knot.spots, LENGTH - 0.1);
-  const wound = new Pen(spots[0]);
-  wound.line(...spots.slice(1));
+  const spots = fitted(knot.spots, 66);
+  const wound = new Pen([-27, F, 0]);
+  for (const x of [-23.8, -18.4, -12.9, -7.6]) wonders(wound, x, 1.5 + 0.5 * Math.sin(x * 3));
+  wound.curve([-4.4, F, 0], [-1.6, 1.2, -1.6], spots[0]).line(...spots.slice(1));
+  wound.curve([2, 1.2, -1.6], [4.6, F, 0]);
+  for (const x of [7.8, 13.2, 18.5, 24]) wonders(wound, x, 1.5 + 0.5 * Math.sin(x * 3));
   const entering = () => new Pen([ROOM.left - 0.5, F, ROOM.front]);
   return {
     line: new Pen([-1, F, 0]).line([1, F, 0]).done(),

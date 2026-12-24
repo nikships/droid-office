@@ -20,8 +20,9 @@ export function buildButtons(studio: Studio, colors: { top: string; bottom: stri
   const { width, height, apart, face, depth } = BUTTONS;
   const solid = new RoundedBoxGeometry(width, height, depth, 6, 0.17);
   const shell = new THREE.InstancedBufferGeometry();
-  shell.setAttribute('position', solid.getAttribute('position'));
-  shell.setIndex(solid.getIndex());
+  const plain = new RoundedBoxGeometry(width, height, depth, 2, 0.17);
+  shell.setAttribute('position', plain.getAttribute('position'));
+  shell.setIndex(plain.getIndex());
   shell.instanceCount = studio.casting.copies;
   const plastic = (mirror: 1 | -1) =>
     new THREE.ShaderMaterial({

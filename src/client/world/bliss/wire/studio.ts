@@ -5,6 +5,8 @@ import { buildSilver, wireChunk } from './silver';
 /** The lamp is this broad, so a shadow is crisp where the wire touches the floor and soft where it is high. */
 const LAMPS = 40;
 const GLOOM = 24;
+/** Points of the wire left out between two corners of its shadow. */
+const SKIP = 6;
 const SHADE = 2048;
 
 /** What a polished wire sees: a white floor with its own shadow on it, a dark room above, one big window and one tall one. */
@@ -81,7 +83,7 @@ vec4 floorAt(vec3 place) {
 /** The wire pressed flat on the floor, once for every part of the lamp. */
 function flat(copies: number) {
   const geometry = new THREE.InstancedBufferGeometry();
-  const every = 3;
+  const every = SKIP;
   const count = Math.floor((POINTS - 1) / every) + 1;
   const strip = new Float32Array(count * 2 * 3);
   const index = new Uint32Array((count - 1) * 6);
@@ -189,7 +191,7 @@ ${flattenChunk}
 void main() {
   int i = int(position.x + 0.5);
   vec2 at = fallen(wireAt(i));
-  vec2 d = fallen(wireAt(i + 3)) - fallen(wireAt(i - 3));
+  vec2 d = fallen(wireAt(i + ${SKIP / 2})) - fallen(wireAt(i - ${SKIP / 2}));
   float reach = length(d);
   d = reach > 1e-4 ? d / reach : vec2(1.0, 0.0);
   gl_Position = onFloor(at + vec2(-d.y, d.x) * position.y * ${GAUGE.toFixed(4)});

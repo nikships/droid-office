@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { footprint, type Owner } from '../../concert/owner';
 import type { Cue } from '../score';
 import { ramp } from '../score';
-import { POINTS } from './bend';
+import { long, POINTS } from './bend';
 
 /** Where a drawing stands: its middle, and the way it faces, with 0 facing somebody who looks along -z. */
 export type Stand = { x: number; z: number; yaw: number };
@@ -56,16 +56,17 @@ export const matrixOf = ({ x, z, yaw }: Stand, out: THREE.Matrix4) => out.makeRo
 const STRAIGHT = 3.5;
 const ROUND = 7.2;
 /** How far round each end goes before it turns back on itself, in radians, and how much further out it comes back. */
-const HALF = 2.9;
+const HALF = 3.5;
 const FOLD = 0.9;
 /** How close the wire comes to somebody before it bends out of their way. */
 const ROOM = 0.42;
 
 /**
  * Takes a drawing out of its own flat space and puts it in the room with somebody: its loose ends run round behind
- * them, it leans to where they are, hops when they jump, and gives way where they walk through it.
+ * them, it leans to where they are, hops when they jump, and gives way where they walk through it. `nervous` is how high,
+ * in metres, the loose ends hump up as they creep.
  */
-export function settle(places: Float32Array, stand: Stand, owner: Owner, cue: Cue, attention: number) {
+export function settle(places: Float32Array, stand: Stand, owner: Owner, cue: Cue, nervous: number, attention: number) {
   const c = Math.cos(stand.yaw);
   const s = Math.sin(stand.yaw);
   const { at, size } = owner;
@@ -88,11 +89,12 @@ export function settle(places: Float32Array, stand: Stand, owner: Owner, cue: Cu
       const r = ROUND + FOLD * (lap + ramp(laps - lap, 0.95, 1));
       x = side * (STRAIGHT + Math.sin(a) * r);
       z += ROUND - Math.cos(a) * r;
+      if (nervous) y += nervous * Math.max(0, Math.sin(over * 1.15 - cue.time * 7)) ** 2 * Math.min(1, over / 3);
     }
     x += ox * lean * y * y * 0.5;
     z += oz * lean * y * y * 0.5;
     for (const { kind, time, at: from, strength } of hops) {
-      const away = Math.hypot(x - ((from.x - stand.x) * c - (from.z - stand.z) * s), z - ((from.x - stand.x) * s + (from.z - stand.z) * c));
+      const away = long(x - ((from.x - stand.x) * c - (from.z - stand.z) * s), z - ((from.x - stand.x) * s + (from.z - stand.z) * c));
       const late = cue.time - time - away / 16;
       if (late <= 0) continue;
       const high = kind === 'jump' ? 0.42 : Math.min(0.3, strength * 0.03);
@@ -100,11 +102,11 @@ export function settle(places: Float32Array, stand: Stand, owner: Owner, cue: Cu
     }
     const dx = x - ox;
     const dz = z - oz;
-    const near = Math.hypot(dx, dz);
+    const near = long(dx, dz);
     const above = y - at.y;
     if (near < 1.4 && above > -0.2 && above < 1.9 * size) {
       const give = ROOM * size * Math.exp(-((near / 0.75) ** 2)) * ramp(above, -0.2, 0.25);
-      const k = near > 1e-3 ? (Math.hypot(near, give) - near) / near : 0;
+      const k = near > 1e-3 ? (long(near, give) - near) / near : 0;
       x += dx * k;
       z += dz * k;
     }
@@ -121,7 +123,7 @@ export function touching(places: Float32Array, { at, size }: Owner): number | nu
   for (let i = 0; i < POINTS; i += 5) {
     const y = places[i * 3 + 1] - at.y;
     if (y < 0.16 * size || y > 1.7 * size) continue;
-    const near = Math.hypot(places[i * 3] - at.x, places[i * 3 + 2] - at.z);
+    const near = long(places[i * 3] - at.x, places[i * 3 + 2] - at.z);
     if (near < best) {
       best = near;
       where = i / (POINTS - 1);

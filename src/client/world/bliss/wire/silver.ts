@@ -38,17 +38,18 @@ function tube(every: number, sides: number) {
  * and `vec3 finish(vec3 color, vec3 place, float facing, float mirrored)`.
  * `every` skips points along the wire, for one that is only seen from a distance.
  */
-export function buildSilver(around: string, uniforms: Record<string, THREE.IUniform>, { every = 1, sides = 12 } = {}) {
+export function buildSilver(around: string, uniforms: Record<string, THREE.IUniform>, { every = 1, sides = 10 } = {}) {
   const places = new Float32Array(POINTS * 3);
   const data = new Float32Array(POINTS * 2 * 4);
   const across = data.subarray(POINTS * 4);
   const texture = new THREE.DataTexture(data, POINTS, 2, THREE.RGBAFormat, THREE.FloatType);
   texture.minFilter = texture.magFilter = THREE.NearestFilter;
   const geometry = tube(every, sides);
-  const all = { ...uniforms, tWire: { value: texture }, uGlint: { value: new THREE.Vector3(0, 0, 0.5) }, uHot: { value: new THREE.Vector3() }, uHeat: { value: new THREE.Color('#ffc983') } };
+  const rough = tube(every * 3, 6);
+  const all = { ...uniforms, tWire: { value: texture }, uGlint: { value: new THREE.Vector3(0, 0, 0.5) }, uHot: { value: new THREE.Vector3() }, uHeat: { value: new THREE.Color('#ffb43c') } };
   const cast = (mirrored: boolean) => {
     const mesh = new THREE.Mesh(
-      geometry,
+      mirrored ? rough : geometry,
       new THREE.ShaderMaterial({
         uniforms: { ...all, uMirror: { value: mirrored ? -1 : 1 } },
         side: mirrored ? THREE.BackSide : THREE.FrontSide,
@@ -89,7 +90,7 @@ void main() {
   vec3 c = finish(around(place, reflect(eye, n)), place, facing, uMirror);
   float run = (abs(vAlong - uGlint.z) - uGlint.x) / 0.0035;
   c += vec3(2.0, 2.2, 2.5) * uGlint.y * exp(-run * run) * smoothstep(0.55, 0.95, facing);
-  c = mix(c, uHeat * (2.2 + 2.6 * facing), uHot.z * smoothstep(uHot.x - 0.002, uHot.x + 0.002, vAlong) * smoothstep(uHot.y + 0.002, uHot.y - 0.002, vAlong));
+  c = mix(c, uHeat * (1.5 + 1.1 * facing), uHot.z * smoothstep(uHot.x - 0.002, uHot.x + 0.002, vAlong) * smoothstep(uHot.y + 0.002, uHot.y - 0.002, vAlong));
   gl_FragColor = vec4(c, 1.0);
 }`,
       }),
@@ -136,6 +137,7 @@ void main() {
     dispose() {
       texture.dispose();
       geometry.dispose();
+      rough.dispose();
       depth.dispose();
       line.material.dispose();
     },
