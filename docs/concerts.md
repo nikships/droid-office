@@ -27,6 +27,7 @@ Polish means: contact shadows under everything that touches the ground, secondar
 | `body.ts`, `venue.ts` | The owner's body and the ground, walls, air and gravity it meets. |
 | `owner.ts` | What a place may know about the owner: where they are, look and go, what they did (`Deeds`) and the way they came (`Trail`). |
 | `seam.ts`, `post.ts` | How one place becomes the next, in the world, by depth. |
+| `squad.ts`, `squad/` | The owner's own workers, who come along: where they are, how they hold themselves, how they are drawn. |
 | `crowd/`, `performer/`, `thrown.ts` | The audience, the headliner's body and what a click throws. |
 | `office/` | Borrows the live office for a frame and puts it back. |
 
@@ -42,6 +43,7 @@ Polish means: contact shadows under everything that touches the ground, secondar
 - `play(cue, owner, dt)`: once a frame before the body moves, only while the owner is here. This is where a place carries them (`body.hold` every frame of a ride), throws them (`body.launch`), shoves or shakes them, notes what they set off (`owner.deeds.note('lit', …)`) and makes sounds (`host.sound`).
 - `press(cue, owner)`: a click. Return false and they throw something instead. `prompt(cue, owner)`: three to five words, only when it is true right now.
 - `grip(cue, owner)`: what their hands do.
+- `squad(cue, owner)`: only when the owner's friends can't find their own way. See below.
 - `update(cue, owner)`: pose everything. **A pure function of the cue and the owner**: `cue.time`, `owner.at`, `owner.deeds`, `owner.trail`. No velocity kept between frames, no `Math.random()`, no `dt`. The owner can seek anywhere, two places are drawn at once in a seam, and rehearsal calls it before they ever arrive. Derive an effect from a deed and the clock: `since(deed, cue)`.
 - `gate(cue, owner, progress, gate)`: reshapes the seam out of this place.
 - `drawn()`: gives back what was borrowed from the live office. `dispose()`: frees everything.
@@ -54,6 +56,20 @@ One metre is one metre, the owner is 1.7 m to the eyes, walks at 4 m/s and runs 
 - A solid with `moves` carries whoever stands on it. `hold` with `grip` below 1 leaves slack, so a ride can be fought a little. Let go of a ride and its speed is kept.
 - `fly` steers where they look, `fall` drops and steers across. Give both `bounds` or `keep`, and `between`.
 - Never drop somebody onto nothing. Whoever walks out of the set meets a soft fence, scenery with a reason, or a way back that is fun.
+
+### The squad
+
+Up to four of the owner's real workers come along, by colour and name (strangers when the office is empty). The director places and draws them in every place, through every seam, so **a place gets them for nothing** as long as its `venue` is honest: they stand on `ground`, walk round `solids`, stay inside `bounds` and `keep`, and grow and shrink with `size`.
+
+They run at the owner's shoulders, a different moment late each, and gather round when the owner stops, never within 20° of the line to `focus`. They jump when the owner jumps, cheer when they are launched, feel a landing in their knees, copy an emote, wave when they are looked at, point at `focus` now and then and dance while the drums are in. Where there is no room beside the owner (a wall, a ledge, a bridge) they follow in single file in the owner's own steps, and whoever has nowhere to stand waits out of sight. While the owner flies, falls or rides they fly in formation.
+
+- `owner.friends` says where they are right now, for a place that wants to answer them too: a tile that lights under them, a crowd that makes room.
+- Return spots from `squad(cue, owner)` to seat them on a ride or stand them on a stage: `{ at, yaw, size, pose, settled }` each, in order, `null` for whoever still runs along. Ramp `settled` from 0 to 1 and they climb in by themselves. `pose` is `stand`, `sit`, `hang`, `hold` or `fly`. Return `'away'` while nobody can come.
+- A fence (`bounds`) tighter than 3.8 m holds only the owner. If friends must stay in as well, say so with solids, ground or `keep`.
+- They are lit by `look.hands`, from the direction of `focus`. If they look wrong in a place, the owner's hands do too: fix it there.
+- A show dresses them with `squad` in its `Production`: `tint` changes a worker's colour, `trim` replaces the office orange.
+
+They are a pure function of the cue, the trail, the deeds and the venue, like everything else. `Trail` gives every step a `way` (which way they were going, which a glance to the side doesn't change), `path` (how far on their own feet), `floor`, `stride`, `flying` and `carried` (how far a ride or moving ground took them). Use `trail.when(time, out)` for a moment and `trail.along(path, out)` for a distance. `lately(time, seconds, sample)` averages anything over the last moments of the song: it is how to smooth a value without keeping one between frames.
 
 ### Seams
 
