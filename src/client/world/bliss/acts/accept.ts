@@ -97,6 +97,7 @@ export const accept: MakeAct = (kit) => {
       if (!knot || beatOf(cue.time) > 0.5) return spawn(cue);
       return { at: STEP_IN.at.clone(), yaw: Math.PI, from: { at: knot.at.clone(), yaw: 0 } };
     },
+    leaves: (cue, owner) => way.leaves(beatOf(cue.time), owner),
     venue: (cue, owner) => way.venue(beatOf(cue.time), owner),
     focus(cue, out) {
       const beat = beatOf(cue.time);

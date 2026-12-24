@@ -124,6 +124,11 @@ export function ride(startOf: (beat: number) => number) {
         .addScaledVector(start, 1 - smoothstep(beat, LAUNCH, LAUNCH + 0.42));
       return clear(out, out.y, BALL);
     },
+    /** Where their soles will be when the drain has them. */
+    leaves(beat: number, owner: Owner): THREE.Vector3 {
+      settle(beat, owner);
+      return seat(DRAIN, on);
+    },
     branch: (beat: number, owner: Owner): Branch => (settle(beat, owner), branch),
     /** How far off the table somebody has jumped the ball. */
     hopped(beat: number, owner: Owner): number {
