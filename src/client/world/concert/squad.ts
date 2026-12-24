@@ -68,7 +68,7 @@ const TRIES = [
   [2, 0.45],
 ] as const;
 /** What they are fastened to stays where it is, whoever looks at them. */
-const FASTENED: ReadonlySet<Spot['pose']> = new Set(['sit', 'hang', 'hold', 'cling']);
+const FASTENED: ReadonlySet<Spot['pose']> = new Set(['sit', 'floor', 'hang', 'hold', 'cling']);
 const { lerp, clamp } = THREE.MathUtils;
 
 const hash = (text: string) => {
@@ -333,7 +333,8 @@ export class Squad {
       if (FASTENED.has(spot.pose)) fast = settled;
       if (settled > 0) this.stepBack(friend, side, 1 - fast, venue);
     }
-    friend.solid = lerp(solidity(owner, friend), 1, fast);
+    // A seat on a ride may be right beside the owner. Whoever sits on the floor has been walked up to, and is seen through like anybody else.
+    friend.solid = lerp(solidity(owner, friend), 1, spot?.pose === 'floor' ? 0 : fast);
 
     const looked = this.lookedAt(cue.time, owner, at);
     const attention = Math.max(looked, chatty * (1 - 0.7 * moving));
