@@ -11,7 +11,7 @@ export function heart(t: number, target = new THREE.Vector2()) {
   return target.set((16 * Math.sin(a) ** 3) / 16, (13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a) + 2.5) / 16);
 }
 
-export type Plume = {
+type Plume = {
   /** Seconds since the engine lit; negative before. */
   age: number;
   /** 0 a plain column, 1 a heart. */

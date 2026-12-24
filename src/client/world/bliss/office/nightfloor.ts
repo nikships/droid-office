@@ -1,9 +1,15 @@
 import * as THREE from 'three';
+import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { DESK } from '../performer';
 import { patch } from '../../whitepill/stage/kit';
 
-/** Where the forty desks stand: files either side of the aisle, and rows back from the nearest. */
-export const GRID = { files: [2.2, 5.2], near: 26.2, pitch: 2.1, rows: 10 } as const;
+/**
+ * Where the desks stand: files either side of the aisle, and rows at one pitch, counted away from the owner. Row 0 is at
+ * `near`. There is open floor behind them where the machine stood, and then the rows from `behind` back to -`rows`.
+ */
+export const GRID = { files: [2.2, 5.2], near: -5, pitch: 2.7, rows: 12, behind: -8 } as const;
+/** The place of a desk's lamp in the table the floor reads. */
+export const cellOf = (row: number, file: number) => (row + GRID.rows) * GRID.files.length * 2 + file;
 /** The lamp on every desk, from the middle of the seat. */
 export const DESK_LAMP = new THREE.Vector3(-0.56, DESK.keys.y - 0.03, DESK.keys.z + 0.3);
 
@@ -14,53 +20,90 @@ vec3 dusk(float y) {
   return mix(c, vec3(0.006, 0.012, 0.06), smoothstep(16.0, 90.0, y));
 }`;
 
-/** A waxed floor. It mirrors the machine, the city and every lamp by working out what each ray would meet. */
-export function waxed(envMap: THREE.Texture) {
-  const uniforms = { office: { value: 0 }, beat: { value: 0 } };
-  const material = patch(new THREE.MeshStandardMaterial({ color: '#1f2840', roughness: 0.42, envMap, envMapIntensity: 0.12 }), 'bliss-waxed', uniforms, {
-    head: 'varying vec3 vFloor;',
-    vertex: { begin_vertex: 'vFloor = position;' },
-    fragmentHead: /* glsl */ `varying vec3 vFloor;\nuniform float office, beat;\n${CITY}`,
+const { files, near, pitch, rows } = GRID;
+const WIDE = files.length * 2;
+const LONG = rows * 2 + 1;
+
+/** A waxed office floor that turns, on the bar, into a black mirror. It reflects whatever is really there. */
+export function polished(envMap: THREE.Texture) {
+  const mirror = new Reflector(new THREE.PlaneGeometry(900, 900), { textureWidth: 1280, textureHeight: 800, clipBias: 0.002, multisample: 0 });
+  mirror.rotateX(-Math.PI / 2);
+  const plain = mirror.material as THREE.ShaderMaterial;
+  const seen = mirror.getRenderTarget().texture;
+  // The wax is not quite flat, so what it mirrors is soft: read from a smaller copy.
+  seen.generateMipmaps = true;
+  seen.minFilter = THREE.LinearMipmapLinearFilter;
+  const lamps = new THREE.DataTexture(new Float32Array(WIDE * LONG), WIDE, LONG, THREE.RedFormat, THREE.FloatType);
+  lamps.needsUpdate = true;
+  const uniforms = {
+    tSeen: { value: seen },
+    // The reflector goes on writing to the matrix it made its own material with.
+    uSeen: { value: plain.uniforms.textureMatrix.value as THREE.Matrix4 },
+    tLamps: { value: lamps },
+    /** 0 wax, 1 black glass. */
+    uBlack: { value: 0 },
+    /** Light from under the machine as it goes up. */
+    uUnder: { value: 0 },
+    /** A ring on every kick, from wherever the dance is. */
+    uRing: { value: new THREE.Vector4() },
+  };
+  plain.dispose();
+  const material = patch(new THREE.MeshStandardMaterial({ color: '#1f2840', roughness: 0.42, envMap, envMapIntensity: 0.12 }), 'bliss-polished', uniforms, {
+    head: 'varying vec3 vFloor;\nvarying vec4 vSeen;\nuniform mat4 uSeen;',
+    vertex: { begin_vertex: 'vFloor = (modelMatrix * vec4(position, 1.0)).xyz;\nvSeen = uSeen * vec4(position, 1.0);' },
+    fragmentHead: /* glsl */ `varying vec3 vFloor;\nvarying vec4 vSeen;\nuniform sampler2D tSeen, tLamps;\nuniform float uBlack, uUnder;\nuniform vec4 uRing;\nfloat chance(float n) { return fract(sin(n * 127.1) * 43758.5); }`,
     fragment: {
       emissivemap_fragment: /* glsl */ `
         vec3 way = normalize(vFloor - cameraPosition);
-        vec3 r = vec3(way.x, -way.y, way.z);
+        float level = 1.0 - min(abs(way.y), 1.0);
         // Big square tiles, each laid a hair out of true.
         vec2 tile = vFloor.xz / 1.2;
         vec2 id = floor(tile);
-        r = normalize(r + vec3(h(id.x + id.y * 57.0) - 0.5, 0.0, h(id.x * 31.0 + id.y) - 0.5) * 0.012);
         vec2 seam = abs(fract(tile) - 0.5);
-        float joint = smoothstep(0.5 - 0.012 - fwidth(tile.x + tile.y), 0.5, max(seam.x, seam.y));
-        float fresnel = 0.05 + 0.75 * pow(1.0 - r.y, 4.0);
-        float skyline = r.y / max(length(r.xz), 0.001) * 62.0;
-        vec3 seen = dusk(skyline) * 0.75;
-        float street = atan(r.z, r.x) * 40.0;
-        seen = mix(seen, vec3(0.05, 0.07, 0.2) + vec3(1.0, 0.8, 0.5) * 0.3 * smoothstep(0.55, 1.0, h(floor(street))) * smoothstep(0.5, 0.2, abs(fract(street) - 0.5)), smoothstep(9.0, 5.0, skyline));
-        if (r.z < 0.0 && vFloor.z > 0.0) {
-          float reach = vFloor.z / -r.z;
-          vec2 hit = (vFloor + r * reach).xy;
-          float blur = 0.06 + reach * 0.012;
-          float wide = hit.y < 15.0 ? 3.95 : hit.y < 25.5 ? 2.95 : 1.95;
-          vec2 bay = hit / vec2(1.3, 0.75) + vec2(0.5, -0.33);
-          vec2 at = abs(fract(bay) - 0.5);
-          float n = h(dot(floor(bay), vec2(1.0, 43.0)));
-          vec3 face = mix(vec3(0.05, 0.075, 0.13), vec3(0.1, 0.32, 0.6), smoothstep(1.0, 13.0, hit.y)) * (0.7 + 0.5 * n) * smoothstep(0.5, 0.42, max(at.x, at.y));
-          float on = step(0.45, n) * step(0.4, h(n * 91.0 + floor(beat + n * 8.0)));
-          face += mix(vec3(0.35, 1.0, 0.6), vec3(0.5, 0.8, 1.0), step(0.7, n)) * on * exp(-dot(at * vec2(1.0, 0.6), at * vec2(1.0, 0.6)) * 70.0) * 1.1;
-          seen = mix(seen, face, smoothstep(wide + blur, wide - blur, abs(hit.x)));
-        }
-        vec3 glow = seen * fresnel * (1.0 - 0.6 * joint);
-        float row = (${GRID.near.toFixed(2)} - vFloor.z) / ${GRID.pitch.toFixed(2)};
-        float nearest = clamp(floor(row + 0.5), 0.0, ${(GRID.rows - 1).toFixed(1)});
-        float file = abs(vFloor.x) < 3.7 ? ${GRID.files[0].toFixed(2)} : ${GRID.files[1].toFixed(2)};
-        vec2 seat = vec2(vFloor.x - sign(vFloor.x) * file, (nearest - row) * -${GRID.pitch.toFixed(2)});
-        // Lamplight falls past the edge of each desk, and the desk keeps it off what is underneath.
-        vec2 fall = seat - vec2(${DESK_LAMP.x.toFixed(2)}, 1.15);
-        glow += office * vec3(1.0, 0.7, 0.36) * 0.2 * exp(-dot(fall * vec2(1.0, 1.25), fall * vec2(1.0, 1.25)) * 2.4);
-        vec2 toward = seat - vec2(0.0, -0.2);
-        glow += office * vec3(0.22, 0.42, 1.0) * 0.14 * exp(-dot(toward, toward) * 1.5);
+        float joint = smoothstep(0.5 - 0.012 - fwidth(tile.x + tile.y), 0.5, max(seam.x, seam.y)) * (1.0 - uBlack);
+        vec2 uv = vSeen.xy / vSeen.w;
+        uv += (vec2(chance(id.x + id.y * 57.0), chance(id.x * 31.0 + id.y)) - 0.5) * 0.012 * (1.0 - uBlack);
+        vec2 from = vFloor.xz - uRing.xy;
+        float r = max(length(from), 0.1);
+        float ring = (r - 0.6 - uRing.z * 5.0) * 3.2;
+        uv += from / r * sin(ring * 2.4) * exp(-ring * ring * 0.35) * (1.0 - uRing.z) * uRing.w * 0.012;
+        float soft = mix(2.4, 0.0, uBlack);
+        vec3 mirrored = textureLod(tSeen, uv, soft).rgb;
+        float shine = mix(0.06 + 0.6 * pow(level, 4.0), 0.34 + 0.52 * pow(level, 3.0), uBlack);
+        vec3 glow = mirrored * shine * (1.0 - 0.6 * joint);
+
+        // Lamplight falls past the edge of each desk.
+        float row = clamp(floor((${near.toFixed(2)} - vFloor.z) / ${pitch.toFixed(2)} + 0.7), ${(-rows).toFixed(1)}, ${rows.toFixed(1)});
+        float side = step(0.0, vFloor.x);
+        float outer = step(${((files[0] + files[1]) / 2).toFixed(2)}, abs(vFloor.x));
+        int file = side > 0.5 ? 2 + int(outer) : 1 - int(outer);
+        float on = texelFetch(tLamps, ivec2(file, int(row) + ${rows}), 0).r;
+        vec2 seat = vec2(vFloor.x - (side * 2.0 - 1.0) * mix(${files[0].toFixed(2)}, ${files[1].toFixed(2)}, outer), vFloor.z - (${near.toFixed(2)} - row * ${pitch.toFixed(2)}));
+        vec2 fall = seat - vec2(${DESK_LAMP.x.toFixed(2)}, 1.25);
+        glow += on * vec3(1.0, 0.7, 0.36) * 0.24 * exp(-dot(fall * vec2(1.0, 1.25), fall * vec2(1.0, 1.25)) * 1.7) * (1.0 - 0.5 * joint);
+        vec2 below = vFloor.xz + vec2(0.0, 2.8);
+        glow += uUnder * vec3(0.24, 0.55, 1.0) * exp(-dot(below, below) * 0.022) * (1.0 - 0.5 * joint);
         totalEmissiveRadiance += glow;`,
+      // What it mirrors is really there, so no light may shine in it a second time, and black glass has none of its own on it.
+      lights_fragment_end: 'reflectedLight.directDiffuse *= 1.0 - uBlack;\nreflectedLight.indirectDiffuse *= 1.0 - uBlack;\nreflectedLight.directSpecular = vec3(0.0);\nreflectedLight.indirectSpecular *= 1.0 - uBlack;',
     },
   });
-  return { material, uniforms };
+  mirror.material = material;
+  mirror.receiveShadow = true;
+  return {
+    mesh: mirror,
+    uniforms,
+    /** How bright each lamp is, by its cell. */
+    light(levels: readonly number[], cells: readonly number[]) {
+      const data = lamps.image.data as unknown as Float32Array;
+      for (const [i, cell] of cells.entries()) data[cell] = levels[i];
+      lamps.needsUpdate = true;
+    },
+    dispose() {
+      lamps.dispose();
+      mirror.geometry.dispose();
+      material.dispose();
+      mirror.dispose();
+    },
+  };
 }

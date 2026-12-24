@@ -32,7 +32,7 @@ const frame = (along: THREE.Vector3, face: THREE.Vector3) => {
 /** The way it is made: which way its tip points and its face looks. */
 const MADE = frame(v(-Math.sin(TILT), Math.cos(TILT), 0), v(0, 0, 1)).invert();
 
-export type Grabbed = {
+type Grabbed = {
   at: THREE.Vector3;
   size: number;
   /** The way it pulls, as somebody's yaw. */
@@ -125,4 +125,3 @@ export function buildGrab({ ex }: Kit) {
     },
   };
 }
-export type Grab = ReturnType<typeof buildGrab>;

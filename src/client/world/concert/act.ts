@@ -59,6 +59,8 @@ export type Host = {
   sound(kind: Sound, strength?: number): void;
   /** Set while the show is rehearsed and a draw may leave things out. A picture painted once and kept has to be painted again after it. */
   readonly rehearsing?: boolean;
+  /** Draws a picture while a place is built, without holding up the office for its shaders. `run` is called until all of it is there, so it has to draw the same thing every time and put back what it moved. */
+  picture?(run: () => void): Promise<void>;
 };
 
 /** How the finished frame is graded. Acts may change it per frame. */

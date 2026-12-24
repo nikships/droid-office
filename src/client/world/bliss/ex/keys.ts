@@ -102,9 +102,6 @@ export function buildKey(text: string, width: number) {
   skirt.position.set(0, 3.9, KEY.depth / 2 - 0.93);
   skirt.rotation.x = -slope;
   group.add(body, skirt);
-  // The same cap upside down under the glass.
-  const mirror = group.clone();
-  mirror.scale.y = -1;
-  return { group, mirror, plastic, skins: [plastic, skirt.material] };
+  return { group, plastic, skins: [plastic, skirt.material] };
 }
 export type Key = ReturnType<typeof buildKey>;
