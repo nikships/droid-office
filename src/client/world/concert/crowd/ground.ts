@@ -12,6 +12,10 @@ export type Ground = {
   stand(x: number, y: number, z: number): [number, number, number];
   /** How far the real ground at x, z lies above the shader's. */
   uneven(x: number, z: number): number;
+  /** For ground that moves: how far `onLand` lifts x, z right now, which `stand` leaves out. */
+  lifted?(x: number, z: number): number;
+  /** The most it is lifted anywhere right now. */
+  liftedMost?(): number;
   /** Places nobody far away stands in, such as a river. */
   barred?(x: number, z: number): boolean;
   /** Changes whenever the ground does. */
