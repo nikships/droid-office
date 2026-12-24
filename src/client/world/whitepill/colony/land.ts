@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { AIR_GLSL, SHADOW_GLSL, type AirUniforms } from './air';
+import { HEAVE_GLSL } from './heave';
 import { bend, ground, HALF_LENGTH, RADIUS, smooth, toWindow, WINDOW } from './survey';
 
 /** Even steps near the origin, growing further out. */
@@ -56,10 +57,24 @@ uniform mat4 shadowMatrix;
 varying vec3 vWorld, vNormal2;
 varying vec2 vSurvey;
 varying vec4 vShade;
+#ifdef HEAVES
+${HEAVE_GLSL}
+#endif
 void main() {
   vWorld = position; vNormal2 = normal; vSurvey = survey;
-  vShade = shadowMatrix * vec4(position + normal * 0.06, 1.0);
-  gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0);
+#ifdef HEAVES
+  // Blocks standing out of the field are models of their own, so only the rings move this.
+  if (heaveFrom.w > 0.5 && abs(survey.x) < 300.0) {
+    float t = survey.x / ${RADIUS.toFixed(1)};
+    vec2 at = vec2(${RADIUS.toFixed(1)} * tan(t), survey.y);
+    float h = ringsAt(at);
+    vec2 slope = vec2(ringsAt(at + vec2(1.0, 0.0)), ringsAt(at + vec2(0.0, 1.0))) - h;
+    vWorld += vec3(-sin(t), cos(t), 0.0) * h;
+    vNormal2 = normalize(normal - vec3(cos(t), sin(t), 0.0) * slope.x - vec3(0.0, 0.0, slope.y));
+  }
+#endif
+  vShade = shadowMatrix * vec4(vWorld + vNormal2 * 0.06, 1.0);
+  gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
 }`;
 const landFragment = /* glsl */ `
 varying vec3 vWorld, vNormal2;
@@ -67,15 +82,35 @@ varying vec2 vSurvey;
 varying vec4 vShade;
 ${AIR_GLSL}
 ${SHADOW_GLSL}
+// One dropped stalk in each square, lying any way it fell.
+float strawAt(vec2 q) {
+  vec2 cell = floor(q);
+  vec3 h = fract(sin(vec3(dot(cell, vec2(127.1, 311.7)), dot(cell, vec2(269.5, 183.3)), dot(cell, vec2(419.2, 371.9)))) * 43758.5453);
+  vec2 at = fract(q) - 0.5 - (h.xy - 0.5) * 0.3;
+  float turn = h.z * 6.283;
+  vec2 along = vec2(cos(turn), sin(turn));
+  float off = length(at - along * clamp(dot(at, along), -0.36, 0.36) - vec2(-along.y, along.x) * (h.x - 0.5) * 0.5 * dot(at, along) * dot(at, along));
+  float blur = fwidth(q.x) + fwidth(q.y);
+  return (1.0 - smoothstep(0.006, 0.013 + blur, off)) * step(0.25, h.x) * (1.0 - smoothstep(0.15, 0.5, blur));
+}
 void main() {
-  vec2 uv = mapUv(vSurvey.x, vSurvey.y);
-  vec3 color = texture2D(landMap, uv).rgb;
-  vec3 data = texture2D(dataMap, uv).rgb;
   vec3 away = vWorld - cameraPosition;
   float d = length(away);
   vec3 dir = away / d;
   vec3 n = normalize(vNormal2);
   vec2 p = vSurvey;
+  // The painted map is a pixel every half metre. Close to, its edges fray along clods and roots instead of blurring.
+  float hand = 1.0 - smoothstep(10.0, 60.0, d);
+  vec4 clod = vec4(0.5);
+  vec4 crumb = vec4(0.5);
+  vec2 uv = mapUv(p.x, p.y);
+  if (hand > 0.0) {
+    clod = texture2D(noiseMap, p * 0.31);
+    crumb = texture2D(noiseMap, p * 1.7);
+    uv = mapUv(p.x + (clod.b + crumb.b - 1.0) * 0.9 * hand, p.y + (clod.a + crumb.a - 1.0) * 0.9 * hand);
+  }
+  vec3 color = texture2D(landMap, uv).rgb;
+  vec3 data = texture2D(dataMap, uv).rgb;
   vec4 broad = texture2D(noiseMap, p * 0.013);
   float near = 1.0 - smoothstep(5.0, 30.0, d);
   float wheat = data.r;
@@ -86,17 +121,48 @@ void main() {
   float crop = wheat * standing * (1.0 - cut);
 
   color *= 0.84 + 0.32 * broad.g;
+  float dry = 1.0 - smoothstep(0.05, 0.4, data.g);
+  if (hand > 0.0) {
+    // Everything that isn't wheat: turf, vine rows, turned earth, and grass under the poppies.
+    float bare = (1.0 - wheat) * dry * hand;
+    float red = smoothstep(2.6, 3.5, color.r / max(color.g, 0.01));
+    float turf = max(red, smoothstep(0.84, 1.0, color.g / max(color.r, 0.01)));
+    vec3 under = mix(color, vec3(0.20, 0.27, 0.06), red * (1.0 - smoothstep(6.0, 34.0, d)));
+    float blades = crumb.b * 0.55 + crumb.a * 0.45;
+    vec3 grass = under * mix(vec3(0.36, 0.42, 0.30), vec3(1.5, 1.42, 1.1), smoothstep(0.3, 0.72, blades)) * (0.8 + 0.4 * clod.g);
+    vec3 soil = color * mix(vec3(0.62, 0.55, 0.52), vec3(1.24, 1.2, 1.14), smoothstep(0.32, 0.68, crumb.b * 0.6 + clod.a * 0.4));
+    soil *= 1.0 - 0.5 * smoothstep(0.7, 0.8, crumb.a) * smoothstep(0.55, 0.65, clod.b);
+    vec3 ground1 = mix(soil, grass, turf);
+    float paved = smoothstep(0.12, 0.3, data.b) * (1.0 - turf);
+    if (paved > 0.0) {
+      // Setts in rows, worn pale on top, with moss and shadow between them.
+      vec2 sett = vec2(p.x / 0.34 + 0.5 * step(0.5, fract(p.y / 0.5)), p.y / 0.25);
+      vec2 rim = 0.5 - abs(fract(sett) - 0.5);
+      float own = fract(sin(dot(floor(sett), vec2(12.9, 78.2))) * 43758.5);
+      float blur = fwidth(sett.y) * 1.2;
+      float top = smoothstep(0.05, 0.17 + blur, min(rim.x * 1.3, rim.y) + (crumb.b - 0.5) * 0.09);
+      vec3 stone = mix(vec3(0.60, 0.47, 0.34), vec3(0.86, 0.73, 0.55), own) * (0.84 + 0.3 * crumb.a);
+      vec3 gap = mix(vec3(0.24, 0.17, 0.12), vec3(0.22, 0.26, 0.09), smoothstep(0.45, 0.65, clod.g));
+      ground1 = mix(ground1, mix(mix(gap, stone, top), stone * 0.86, smoothstep(0.25, 0.8, blur)), paved);
+    }
+    color = mix(color, ground1, bare);
+    n = normalize(n + (vec3(crumb.b, 0.5, crumb.a) - 0.5) * 0.9 * bare * (1.0 - smoothstep(4.0, 26.0, d)));
+  }
   // Ears lie over in a gust and show their pale side.
   float gust = gustAt(p) * wind;
   vec3 sheen = vec3(1.0, 0.83, 0.5);
   color = mix(color, sheen * 0.9, crop * gust * 0.42);
   color *= mix(1.0, 0.86 + 0.28 * texture2D(noiseMap, p * vec2(0.11, 0.05)).b, crop);
-  if (valley > 0.0) {
-    vec4 grit = texture2D(noiseMap, p * 0.31);
-    vec4 fine = texture2D(noiseMap, p * 1.7);
+  if (near > 0.0 && crop > 0.0) {
     // Looking down between the stalks there is straw and shadow, not ears.
-    vec3 floorOf = mix(vec3(0.30, 0.125, 0.045), vec3(0.62, 0.33, 0.11), fine.b * 0.6 + grit.g * 0.4);
-    color = mix(color, floorOf, crop * near * 0.9);
+    float straw = max(strawAt(p * 2.3), max(strawAt(p.yx * 3.3 + 7.7), strawAt(p * 4.7 + 3.1)));
+    vec3 floorOf = mix(vec3(0.15, 0.062, 0.028), vec3(0.44, 0.205, 0.075), crumb.b * 0.6 + clod.g * 0.4);
+    floorOf = mix(floorOf, vec3(0.66, 0.43, 0.18) * (0.55 + 0.7 * crumb.a), straw * 0.7);
+    color = mix(color, floorOf, crop * near * 0.92);
+  }
+  if (cut > 0.0 || wheat * (1.0 - standing) > 0.0) {
+    vec4 grit = hand > 0.0 ? clod : texture2D(noiseMap, p * 0.31);
+    vec4 fine = hand > 0.0 ? crumb : texture2D(noiseMap, p * 1.7);
     vec3 lane = mix(vec3(0.66, 0.43, 0.22), vec3(0.88, 0.68, 0.42), grit.b * 0.55 + fine.a * 0.45);
     // Cart ruts with a grassy crown, pressed deeper where the soil is damp.
     float rut = exp(-pow((abs(vWorld.x) - 0.78) * 4.2, 2.0)) * step(0.9, pathHalf) * smoothstep(0.3, 0.6, grit.g + 0.15);
@@ -108,8 +174,8 @@ void main() {
     vec3 stubble = mix(vec3(0.93, 0.80, 0.55), vec3(0.80, 0.60, 0.32), smoothstep(0.35, 0.65, texture2D(noiseMap, vec2(p.x * 0.42, p.y * 0.03)).b));
     color = mix(color, stubble, cut);
     if (mownReveal > 0.0) color *= 1.0 - 0.55 * cut * (1.0 - mownAt(vWorld.xz + keyDir.xz * 1.7));
-    color += sheen * rippleAt(vWorld.xz) * 0.25 * crop;
   }
+  if (valley > 0.0 && crop > 0.0) color += sheen * rippleAt(vWorld.xz) * 0.25 * crop;
   n = normalize(n + (vec3(broad.b, 0.5, texture2D(noiseMap, p * 0.013 + 0.37).b) - 0.5) * 0.3);
   float sun = valley > 0.0 ? sunAt(vShade) : 1.0;
   sun *= cloudShade(p);
@@ -123,6 +189,8 @@ void main() {
     float t = clock * 0.35;
     vec2 q = vec2(p.x, p.y);
     vec2 wave = texture2D(noiseMap, q * vec2(0.055, 0.02) + vec2(t * 0.05, t * 0.06)).ba + texture2D(noiseMap, q * vec2(0.021, 0.034) - vec2(t * 0.03, t * -0.04)).gb - 1.0;
+    float lap = 1.0 - smoothstep(12.0, 90.0, d);
+    if (lap > 0.0) wave += lap * (texture2D(noiseMap, q * vec2(0.24, 0.11) + vec2(t * 0.11, t * 0.16)).ab + texture2D(noiseMap, q * vec2(0.13, 0.31) - vec2(t * 0.13, t * 0.09)).ba - 1.0) * 1.5;
     vec3 up = normalize(vec3(-vWorld.x, HULL - vWorld.y, 0.0));
     vec3 side = vec3(up.y, -up.x, 0.0);
     vec3 wn = normalize(up + side * wave.x * 0.16 + vec3(0.0, 0.0, 1.0) * wave.y * 0.16);
@@ -137,6 +205,10 @@ void main() {
     float fresnel = 0.12 + 0.88 * pow(1.0 - max(dot(-dir, up), 0.0), 4.0);
     vec3 deep = vec3(0.02, 0.21, 0.27) * (shadeColor + axisColor + keyColor * 0.8);
     vec3 water = mix(deep, mix(paneColor, airColor(r), 0.45) * 0.9, fresnel) + (axisColor * 2.2 + blazeColor * 0.4) * lineLevel * streak + keyColor * glint * 5.0 * sun;
+    // Close in, the bed shows through the shallows and the water breaks white along the bank.
+    float shore = lap * (1.0 - smoothstep(0.55, 0.98, data.g));
+    water = mix(water, color * vec3(0.5, 0.78, 0.74) * (shadeColor + axisColor + keyColor * sun * 0.7), shore * 0.55 * (1.0 - fresnel));
+    water += (keyColor * sun + shadeColor) * shore * smoothstep(0.56, 0.7, texture2D(noiseMap, q * 0.5 + vec2(t * 0.06, sin(clock * 0.7) * 0.05)).b) * 0.55;
     c = mix(c, water, smoothstep(0.3, 0.7, data.g));
   }
   // Night: lanes and squares glow, and farm lamps prick the fields.
@@ -145,7 +217,13 @@ void main() {
     float h = fract(sin(dot(cell, vec2(41.3, 289.1))) * 43758.5);
     vec2 at = fract(p / 19.0) - vec2(0.3 + 0.4 * h, 0.3 + 0.4 * fract(h * 57.0));
     float lamp = step(0.86, h) * exp(-dot(at, at) * 160.0) * smoothstep(60.0, 120.0, abs(p.x)) * (1.0 - data.g);
-    float street = data.b * (0.35 + 1.2 * smoothstep(0.5, 0.8, texture2D(noiseMap, p * 0.19).a));
+    float street = data.b * dry * (0.35 + 1.2 * smoothstep(0.5, 0.8, texture2D(noiseMap, p * 0.19).a));
+    if (hand > 0.0) {
+      // Among the houses the light lies in pools under the lamps, on the setts and not over them.
+      vec2 post = floor(p / 9.0);
+      vec2 off = (fract(p / 9.0) - 0.5 - (vec2(fract(sin(dot(post, vec2(41.3, 289.1))) * 43758.5), fract(sin(dot(post, vec2(97.1, 13.7))) * 43758.5)) - 0.5) * 0.5) * 9.0;
+      street = mix(street, data.b * dry * (0.06 + 1.5 * exp(-dot(off, off) * 0.2)) * dot(color, vec3(0.8, 1.1, 0.8)), hand);
+    }
     c += vec3(1.0, 0.50, 0.17) * night * (street * 1.5 + lamp * 2.4);
   }
   gl_FragColor = vec4(throughAir(c, vWorld), 1.0);
@@ -241,10 +319,11 @@ export function buildLand(u: AirUniforms, sun: THREE.DirectionalLight) {
     u.shadowMap.value = sun.shadow.map.depthTexture;
     u.shadowMatrix.value.copy(sun.shadow.matrix);
   };
-  const skin = material(landFragment, { SUN_SHADOW: '' });
+  const skin = material(landFragment, { SUN_SHADOW: '', HEAVES: '' });
   const land = landGeometry().map((half) => {
     const mesh = new THREE.Mesh(half, skin);
-    mesh.onBeforeRender = readShadow;
+    // The dearest pixels in the colony, and crops and houses cover many of them, so it goes down last.
+    mesh.renderOrder = 10;
     return mesh;
   });
 
@@ -283,6 +362,9 @@ export function buildLand(u: AirUniforms, sun: THREE.DirectionalLight) {
       uniforms: u,
     }),
   );
+  line.renderOrder = -20;
+  line.frustumCulled = false;
+  line.onBeforeRender = readShadow;
   group.add(...land, ...panes, ...caps, line);
   return group;
 }

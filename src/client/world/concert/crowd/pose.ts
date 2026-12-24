@@ -14,6 +14,7 @@ export const poseGlsl = (ground: Ground) => /* glsl */ `${ground.lawn ? '#define
 uniform sampler2D uPeople, uSeats;
 uniform float uBeat, uTime, uGroove, uHype, uWave, uLights, uPresent, uFloat, uSway;
 uniform vec3 uCenter, uEye;
+uniform vec2 uSurge;
 uniform vec4 uLane;
 uniform float uLaneWide, uTube, uHeads, uEscort;
 #ifdef LAWN
@@ -86,8 +87,8 @@ vec3 pose(vec3 p, inout vec3 n, float joint, int who) {
   vec4 kin = role == 1 ? person(who - 1, 1) : dice;
   float standing = 1.0 - uFloat;
 
-  // Sound takes a moment to reach the back rows, and nobody has perfect time.
-  float b = uBeat - away * 0.007 - (dice.x - 0.4) * 0.2;
+  // The beat reaches the back rows later, and nobody has perfect time.
+  float b = uBeat + uSurge.y - away * uSurge.x - (dice.x - 0.4) * 0.2;
   float energy = clamp(uHype * (0.5 + 0.85 * dice.y), 0.0, 1.15);
   float jumping = uGroove * smoothstep(0.42, 0.95, energy) * standing;
 #ifdef LAWN

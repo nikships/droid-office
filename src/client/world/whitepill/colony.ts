@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { release } from './act';
 import { airUniforms, buildLights, MAX_CLEARINGS, setAir } from './colony/air';
+import { type Heave, setHeave } from './colony/heave';
 import { buildLand } from './colony/land';
 import { cloudTexture, noiseTexture, paintSurvey } from './colony/paint';
 import { buildScatter } from './colony/scatter';
-import { bend, ground, RADIUS as HULL, upright } from './colony/survey';
+import { bend, ground, heightAt, RADIUS as HULL, upright } from './colony/survey';
 import { buildWheat } from './colony/wheat';
 import type { Cue } from './score';
 
@@ -42,6 +43,8 @@ export type ColonyLight = {
   mown?: Mown;
   /** A ring that bows the wheat outward from x, z. Drive `radius` from the beat. */
   ripple?: { x: number; z: number; radius: number; strength: number };
+  /** Moves the land itself, with the wheat, the crowd and the pyro on it. Give the same one to `heaveAt` for the ground underfoot. */
+  heave?: Heave;
   /** Cast sun shadows this many metres either side of `x`, `z`, and `y` for something in the air. Call `useShadows` while building the act. */
   shadow?: { x: number; z: number; reach: number; y?: number };
 };
@@ -53,6 +56,8 @@ export type Colony = {
   /** Set as `scene.fog` so an act's own models sink into the same air. */
   fog: THREE.FogExp2;
   update(cue: Cue, light: ColonyLight): void;
+  /** Height of the land under a point in the world. Hand it to `venue` as the ground, and walk anywhere. */
+  height(x: number, z: number): number;
   /** Stand something on the land: `around` metres round the hull from the origin, `along` its axis. Its +y points at the axis. */
   stand(object: THREE.Object3D, around: number, along: number, height?: number): void;
   /** Turn on shadow maps in the renderer. Meshes still need `castShadow`; the land and wheat receive by themselves. */
@@ -70,7 +75,8 @@ export function buildColony(soft: boolean): Colony {
   const u = airUniforms(noise, survey.color, survey.data);
   const lights = buildLights(group);
   const land = buildLand(u, lights.sun);
-  group.add(land, buildWheat(u, soft), buildScatter(u, survey, clouds));
+  const scatter = buildScatter(u, survey, clouds);
+  group.add(land, buildWheat(u, soft), scatter.group);
   const fog = new THREE.FogExp2('#fff', FOG);
   let shadowing: { renderer: THREE.WebGLRenderer; before: boolean } | null = null;
   const colony: Colony = {
@@ -80,6 +86,7 @@ export function buildColony(soft: boolean): Colony {
     update(cue, light) {
       setAir(u, light.day, light.gold);
       u.clock.value = cue.time;
+      scatter.update(cue.time);
       u.wind.value = light.wind * (soft ? 0.5 : 1);
       u.cloudiness.value = light.clouds ?? 1;
       u.haze.value = light.haze ?? 1;
@@ -89,6 +96,7 @@ export function buildColony(soft: boolean): Colony {
         u.clearings.value[i].set(disc?.x ?? 0, disc?.z ?? 0, disc?.radius ?? -1);
       }
       const { mown, ripple, shadow } = light;
+      setHeave(light.heave ?? null);
       u.mownReveal.value = mown?.reveal ?? 0;
       u.mownMap.value = mown?.mask ?? null;
       if (mown) u.mownRect.value.set(mown.x, mown.z, mown.width, mown.depth);
@@ -97,6 +105,7 @@ export function buildColony(soft: boolean): Colony {
       fog.color.copy(u.hazeColor.value);
       fog.density = FOG * u.haze.value;
     },
+    height: heightAt,
     stand(object, around, along, height = 0) {
       object.position.set(...bend(around, along, ground(around, along) + height));
       object.rotation.set(0, 0, upright(around));
