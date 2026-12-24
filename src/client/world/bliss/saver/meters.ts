@@ -156,22 +156,30 @@ vec3 lamp(vec3 colour, float lit, vec3 n, vec3 v, float kick) {
       air,
       uniforms,
       /* glsl */ `attribute vec4 aFoot, aTower; attribute float aRung;
-varying vec3 vN, vP, vColour; varying float vLit;
+varying vec3 vN, vP, vColour, vAt; varying float vLit;
 ${METER}
 void main() {
   float count = aFoot.w / ${BLOCK.pitch.toFixed(2)};
   float reach = meter(aTower, 0, aFoot.xz) * count;
   vLit = clamp(reach - aRung + 0.5, 0.0, 1.0);
   vColour = rung((aRung + 0.5) / count, aTower.w);
-  vN = normal;
+  vN = normal; vAt = position;
   vP = position * vec3(0.8 + 0.2 * vLit, vLit, 0.8 + 0.2 * vLit) + aFoot.xyz + vec3(0.0, (aRung + 0.5) * ${BLOCK.pitch.toFixed(2)}, 0.0);
   gl_Position = vLit <= 0.0 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(vP, 1.0);
 }`,
-      /* glsl */ `varying vec3 vN, vP, vColour; varying float vLit; uniform float uKick;
+      /* glsl */ `varying vec3 vN, vP, vColour, vAt; varying float vLit; uniform float uKick;
 ${glass}
 void main() {
   vec3 toEye = cameraPosition - vP;
-  gl_FragColor = vec4(distant(lamp(vColour, vLit, normalize(vN), normalize(toEye), uKick), toEye), 1.0);
+  vec3 c = lamp(vColour, vLit, normalize(vN), normalize(toEye), uKick);
+  // From close by, the little lamps behind the glass.
+  float near = smoothstep(16.0, 4.0, length(toEye)) * step(abs(vN.y), 0.5) * vLit;
+  if (near > 0.0) {
+    vec2 bulb = fract(vec2(abs(vN.x) > abs(vN.z) ? vAt.z : vAt.x, vAt.y) * 3.0) - 0.5;
+    float r = length(bulb);
+    c = mix(c, c * 0.62 + (vColour * 0.9 + 0.12) * smoothstep(0.36, 0.2, r) * (0.55 + 0.75 * uKick) + 0.3 * smoothstep(0.16, 0.0, r), near);
+  }
+  gl_FragColor = vec4(distant(c, toEye), 1.0);
 }`,
     ),
   );
