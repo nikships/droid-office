@@ -95,7 +95,6 @@ export function buildOffice(assets: Assets, colors: readonly string[]) {
   const color = new THREE.Color();
   const ties = [DESKS.length, PANIC].map((count) => {
     const mesh = new THREE.InstancedMesh(knot, silk, count);
-    mesh.castShadow = true;
     mesh.frustumCulled = false;
     for (let i = 0; i < count; i++) mesh.setColorAt(i, color.set([PALETTE.red, PALETTE.blue, PALETTE.gold, '#2b7f73'][i % 4]));
     return mesh;

@@ -210,6 +210,17 @@ test('a mattress takes their feet down at the speed they land with and up again,
     }
 });
 
+test('somebody falling fast comes down on a thin roof, wherever over it they are, and not out of its side', () => {
+  const roof: Venue = { ground: () => 0, mode: 'fall', gravity: 4, solids: [{ x: 0, z: 0, half: [3, 3], bottom: 4, top: 4.3 }] };
+  for (let from = 90; from < 92; from += 0.1) {
+    const body = new Body();
+    body.place(new THREE.Vector3(2, from, 0));
+    body.grounded = false;
+    while (!body.grounded) body.step(DT, go(), roof);
+    assert.deepEqual([body.pos.x, body.pos.y], [2, 4.3], `dropped from ${from}`);
+  }
+});
+
 test('a moving floor and a turning one take them along, and a jump off keeps the speed', () => {
   const lorry: Venue = { ground: () => 0, solids: [{ x: 0, z: 0, half: [40, 40], top: 1, moves: new THREE.Vector3(6, 0, 0) }] };
   const body = new Body();

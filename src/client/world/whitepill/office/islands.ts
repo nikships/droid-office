@@ -225,6 +225,7 @@ export class Islands {
   /** What the pieces are cut from, and the slab under it. */
   private readonly whole: THREE.Object3D[] = [];
   private readonly blocks: { island: number; block: Block & { top: number; bottom: number }; footing?: Solid['footing']; out: Solid }[] = [];
+  private readonly back = new THREE.Vector3();
   private readonly havens = new Map<number, Rest>();
   /** The last answer from `solids`, which is wanted several times a frame. */
   private readonly asked = { near: new THREE.Vector3(), reach: -1, out: [] as Solid[] };
@@ -478,23 +479,31 @@ export class Islands {
     return out;
   }
 
-  /** Which way the nearest landing is for somebody over a gap, in metres a second. Nothing for anybody already above one. */
-  draught(near: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+  /** The way to the nearest landing no further off than `reach`, and `inside` its edge. Nothing for anybody already above one. */
+  private landing(near: THREE.Vector3, reach: number, inside: number, out: THREE.Vector3): THREE.Vector3 {
     out.set(0, 0, 0);
-    let best = 3.2;
+    let best = reach;
     for (const { block, out: solid } of this.blocks) {
       if (block.top || solid.top > near.y + 0.3 || !solid.yaw) continue;
       const [s, c] = [Math.sin(solid.yaw), Math.cos(solid.yaw)];
       const [dx, dz] = [near.x - solid.x, near.z - solid.z];
       const [x, z] = [dx * c - dz * s, dx * s + dz * c];
-      const [ox, oz] = [Math.max(0, Math.abs(x) - block.half[0] + 0.3) * -Math.sign(x), Math.max(0, Math.abs(z) - block.half[1] + 0.3) * -Math.sign(z)];
+      const [ox, oz] = [Math.max(0, Math.abs(x) - block.half[0] + inside) * -Math.sign(x), Math.max(0, Math.abs(z) - block.half[1] + inside) * -Math.sign(z)];
       const away = Math.hypot(ox, oz);
       if (away >= best) continue;
       best = away;
       out.set(ox * c + oz * s, 0, -ox * s + oz * c);
       if (!away) return out;
     }
-    const length = out.length();
+    return out;
+  }
+
+  /** Whoever the deck throws up comes down on it again, though it slides away under them. */
+  readonly over = (at: THREE.Vector3) => void at.add(this.landing(at, 0.6, 0.02, this.back));
+
+  /** Which way the nearest landing is for somebody over a gap, in metres a second. */
+  draught(near: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+    const length = this.landing(near, 3.2, 0.3, out).length();
     return length > 0 ? out.multiplyScalar(Math.min(2.6, length * 3) / length) : out;
   }
 
