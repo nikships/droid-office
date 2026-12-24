@@ -441,6 +441,19 @@ export class Remaster {
     const p = this.present.uniforms;
     void ((p.tColor.value = this.graded!.texture), p.texel.value.set(1 / render.width, 1 / render.height), (p.sharpness.value = s.sharpen), (p.dither.value = dither), this.blit(this.present, null));
   }
+  /** Draw a scene, ungraded and with the office's own light levels, into someone else's target. */
+  renderInto(target: THREE.WebGLRenderTarget, scene: THREE.Scene, camera: THREE.Camera) {
+    const { sun, hemi, ambient } = this.lights;
+    const { moon, skyFill, ambientFill } = this.settings;
+    const before = [sun.intensity, hemi.intensity, ambient.intensity];
+    void ((sun.intensity *= moon), (hemi.intensity *= skyFill), (ambient.intensity *= ambientFill));
+    try {
+      this.renderer.setRenderTarget(target);
+      this.renderer.render(scene, camera);
+    } finally {
+      void (([sun.intensity, hemi.intensity, ambient.intensity] = before), this.renderer.setRenderTarget(null));
+    }
+  }
   private blit(material: THREE.ShaderMaterial, target: THREE.WebGLRenderTarget | null) {
     void ((this.quad.material = material), this.renderer.setRenderTarget(target), this.quad.render(this.renderer));
   }
