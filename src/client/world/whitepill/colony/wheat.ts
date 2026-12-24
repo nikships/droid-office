@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { AIR_GLSL, SHADOW_GLSL, type AirUniforms } from './air';
+import { liftedMost } from './heave';
 import { RADIUS, seeded, type Random } from './survey';
 
 type Ring = { tile: number; clumps: number; geometry: THREE.BufferGeometry; from: number; fade: number; crop: 0 | 1 | 2; ceiling: readonly [from: number, to: number] };
@@ -203,6 +204,9 @@ void main() {
   vec2 center = middle + ahead * tile * 0.42;
   vec2 root = center + mod(spot.xy * tile - center + tile * 0.5, tile) - tile * 0.5;
   vec2 rim = abs(root - center) / tile;
+  // Whoever is carried up with the land is no further above the crop.
+  float lift = abs(root.x) < 300.0 ? heaveAt(vec2(HULL * tan(root.x / HULL), root.y)) : 0.0;
+  altitude -= lift;
   float d = length(vec3(root - middle, altitude));
   float grow = 1.0 - smoothstep(0.38, 0.5, max(rim.x, rim.y));
   grow *= smoothstep(fadeFrom, fadeFrom + fadeOver, d + 0.001);
@@ -216,7 +220,7 @@ void main() {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     return;
   }
-  vec3 base = bendTo(root.x, root.y, landHeight(root.x, root.y));
+  vec3 base = bendTo(root.x, root.y, landHeight(root.x, root.y) + lift);
   vec2 here = base.xz;
   float low = step(base.y, 60.0);
   float lane = mix(1.0, standingAt(here), low);
@@ -372,7 +376,7 @@ export function buildWheat(u: AirUniforms, soft: boolean): THREE.Group {
     mesh.frustumCulled = false;
     mesh.onBeforeRender = (_renderer, _scene, camera) => {
       const { elements } = camera.matrixWorld;
-      geometry.instanceCount = RADIUS - Math.hypot(elements[12], RADIUS - elements[13]) < ring.ceiling[1] ? side * side : 0;
+      geometry.instanceCount = RADIUS - Math.hypot(elements[12], RADIUS - elements[13]) - liftedMost() < ring.ceiling[1] ? side * side : 0;
     };
     group.add(mesh);
   }

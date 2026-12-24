@@ -3,7 +3,7 @@ import type { Host } from '../concert/act';
 import { direct, type Production, type ShowOptions, type Slot } from '../concert/director';
 import { atOnce } from '../concert/turns';
 import { readyGrain } from '../whitepill/monuments/materials';
-import type { Kit } from './act';
+import { PALETTE, type Kit } from './act';
 import { accept } from './acts/accept';
 import { bin } from './acts/bin';
 import { bliss } from './acts/bliss';
@@ -22,7 +22,7 @@ import { shutdown } from './acts/shutdown';
 import { windows } from './acts/windows';
 import { yellowstone } from './acts/yellowstone';
 import { buildHeavens } from './city/heavens';
-import { buildCrowd } from './crowd';
+import { buildCrowd, unorange } from './crowd';
 import { buildSpring } from './desk/spring';
 import { buildEx } from './ex';
 import { buildHill } from './hill';
@@ -58,6 +58,7 @@ const PRODUCTION: Production<Kit> = {
   end: 99,
   shadows: true,
   throwable: buildThrown,
+  squad: { tint: unorange, trim: PALETTE.silver },
   async kit(host, soft) {
     const hill = await buildHill(soft);
     const [performer, double, ex] = await Promise.all([buildPerformer(soft), buildPerformer(soft), buildEx(soft)]);

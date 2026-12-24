@@ -7,6 +7,8 @@ import { Post } from './post';
 import { drained, rehearsal } from './rehearsal';
 import type { Cue, Score } from './score';
 import { link, newGate, shape, type Arrival, type Link, type Seam } from './seam';
+import { company, Squad, type Casting } from './squad';
+import { buildFigures } from './squad/figures';
 import { inFlight, toss, type Throwable } from './thrown';
 import { breathe } from './turns';
 
@@ -42,6 +44,8 @@ export type Production<K> = {
   /** Whatever the acts share. The director owns it and disposes of it. */
   kit(host: Host, soft: boolean): Promise<K & { dispose(): void }>;
   throwable(soft: boolean): Throwable;
+  /** How the owner's friends are dressed for it. `trim` is whatever is orange on an office droid. */
+  squad?: Casting & { trim?: THREE.ColorRepresentation };
   /** Puts what the acts share back as it was built. Runs before every act poses, so none inherits another's state. */
   reset?(kit: K): void;
   /** Hands `paint` whatever the acts will paint off screen while they are built, so its shaders link without stopping the office. */
@@ -77,15 +81,34 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
   const places: Place<K>[] = [];
   const kit = await production.kit(host, soft);
   const practice = rehearsal(renderer, signal);
+  const squad = new Squad(company(host.workers, production.squad), production.score, soft);
+  const figures = buildFigures(squad.friends, squad.bones, production.squad?.trim ?? '#ee6018');
 
   const dispose = () => {
     for (const { act } of places) act.dispose();
+    figures.dispose();
     kit.dispose();
     throwable.dispose();
     post.dispose();
   };
 
-  function shoot({ act, owner }: Place<K>, cue: Cue, plate: 0 | 1, through: THREE.PerspectiveCamera, deep = false) {
+  /** The friends keep up with the owner, wherever that is. */
+  function gather({ act, owner }: Place<K>, cue: Cue) {
+    squad.follow(cue, owner, act.venue(cue, owner), act.focus(cue, spot), act.squad?.(cue, owner));
+    for (const place of places) place.owner.friends = place.owner === owner ? squad.friends : [];
+  }
+  /** They were worked out where the body is. `into` takes them to a place that is only seen through a seam. */
+  function enlist({ act, owner }: Place<K>, cue: Cue, into: THREE.Matrix4 | null) {
+    const { group } = figures;
+    if (into) group.matrix.copy(into);
+    else group.matrix.identity();
+    group.updateMatrixWorld(true);
+    figures.show(squad.figures, body.eye(eye), act.look.hands, bright.subVectors(act.focus(cue, spot), owner.at).setY(0).normalize().setY(1.1), cue.kick);
+    act.scene.add(group);
+  }
+
+  function shoot(place: Place<K>, cue: Cue, plate: 0 | 1, through: THREE.PerspectiveCamera, deep = false, into: THREE.Matrix4 | null = null) {
+    const { act, owner } = place;
     const { shadowMap } = renderer;
     const shadowed = shadowMap.enabled;
     const live = act.scene === host.office?.scene;
@@ -95,6 +118,7 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
     throwable.group.scale.setScalar(owner.size);
     throwable.show(inFlight(owner.deeds, cue, act.venue(cue, owner), owner.size, beatAt, timeOfBeat), cue.time);
     act.scene.add(throwable.group);
+    enlist(place, cue, into);
     post.plates[plate].deep(deep);
     remaster.gi.paused = true;
     shadowMap.enabled = production.shadows ?? shadowed;
@@ -106,6 +130,7 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
       shadowMap.enabled = shadowed;
       remaster.gi.paused = paused;
       throwable.group.removeFromParent();
+      figures.group.removeFromParent();
       act.drawn?.();
       host.office?.sky.shading(true);
     }
@@ -121,6 +146,8 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
   }
 
   const spot = new THREE.Vector3();
+  const eye = new THREE.Vector3();
+  const bright = new THREE.Vector3();
   const sizeIn = ({ act, owner }: Place<K>, cue: Cue) => act.venue(cue, owner).size ?? 1;
   /** Puts the body down somewhere it did not walk to. */
   function appear(place: Place<K>, cue: Cue, arrival = place.act.spawn(cue)) {
@@ -130,6 +157,8 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
     owner.trail.clear();
     body.place(at, yaw ?? bearing(at, act.focus(cue, spot)), sizeIn(place, cue));
     watch(owner, body);
+    owner.trail.note({ time: cue.time, at, yaw: owner.yaw, size: owner.size, grounded: true, flying: (act.venue(cue, owner).mode ?? 'walk') !== 'walk' });
+    gather(place, cue);
   }
 
   try {
@@ -301,7 +330,8 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
       if (dt > 0) act.play?.(now, owner, dt);
       body.step(dt, { ...input, yaw }, act.venue(now, owner));
       watch(owner, body);
-      owner.trail.note({ time: now.time, at: owner.at, yaw: owner.yaw, size: owner.size, grounded: owner.grounded });
+      owner.trail.note({ time: now.time, at: owner.at, yaw: owner.yaw, size: owner.size, grounded: owner.grounded, flying: body.flying, stride: body.stride, carried: body.carried });
+      gather(home, now);
       for (const { kind, strength } of body.cues) owner.deeds.note(kind, now.time, owner.at, owner.ahead, strength);
       for (let i = 0; i < presses; i++) {
         owner.deeds.note('press', now.time, owner.at, owner.ahead);
@@ -328,8 +358,9 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
         from.act.gate?.(now, from.owner, progress, gate);
       }
       const [eyes, ahead] = home === from ? [camera, beyond] : [beyond, camera];
-      shoot(from, now, 0, eyes, deep);
-      if (to) shoot(to, now, 1, ahead, deep);
+      const over = (place: Place<K>) => (joined && place !== home ? (home === from ? joined.to : joined.back) : null);
+      shoot(from, now, 0, eyes, deep, over(from));
+      if (to) shoot(to, now, 1, ahead, deep, over(to));
       hands.copy(from.act.look.hands);
       if (to) hands.lerp(to.act.look.hands, progress);
       post.compose(from.act.look, to?.act.look ?? null, to && joined && { seam: seam!, progress, gate, camera: eyes, next: ahead, scale: joined.scale }, now.time, remaster.settings.exposure);

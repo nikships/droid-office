@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { breathe } from '../concert/turns';
 import { release } from './act';
 import { airUniforms, buildLights, MAX_CLEARINGS, setAir } from './colony/air';
+import { type Heave, setHeave } from './colony/heave';
 import { buildLand } from './colony/land';
 import { cloudTexture, noiseTexture, paintSurvey } from './colony/paint';
 import { buildScatter } from './colony/scatter';
@@ -43,6 +44,8 @@ export type ColonyLight = {
   mown?: Mown;
   /** A ring that bows the wheat outward from x, z. Drive `radius` from the beat. */
   ripple?: { x: number; z: number; radius: number; strength: number };
+  /** Moves the land itself, with the wheat, the crowd and the pyro on it. Give the same one to `heaveAt` for the ground underfoot. */
+  heave?: Heave;
   /** Cast sun shadows this many metres either side of `x`, `z`, and `y` for something in the air. Call `useShadows` while building the act. */
   shadow?: { x: number; z: number; reach: number; y?: number };
 };
@@ -95,6 +98,7 @@ export async function buildColony(soft: boolean): Promise<Colony> {
         u.clearings.value[i].set(disc?.x ?? 0, disc?.z ?? 0, disc?.radius ?? -1);
       }
       const { mown, ripple, shadow } = light;
+      setHeave(light.heave ?? null);
       u.mownReveal.value = mown?.reveal ?? 0;
       u.mownMap.value = mown?.mask ?? null;
       if (mown) u.mownRect.value.set(mown.x, mown.z, mown.width, mown.depth);

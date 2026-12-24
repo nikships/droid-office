@@ -238,6 +238,7 @@ void main() {
   #endif
   vec3 at = mat3(instanceMatrix) * p + root;
   if (look < 0.5) at += vec3(0.4, 0.0, -0.9) * (sin(clock * 1.7 + root.x + p.y) * 0.035 + gustAt(root.xz) * 0.12 * wind) * max(p.y - 1.0, 0.0) * 0.5;
+  if (heaveFrom.w > 0.5 && root.y < 120.0) at += normalize(vec3(-root.x, HULL - root.y, 0.0)) * ringsAt(vec2(HULL * root.x / (HULL - root.y), root.z));
   vWorld = at; vLocal = position; vLocalN = normal; vLook = look;
   vFacing = normalize(mat3(instanceMatrix) * facing);
   vShade = shadowMatrix * vec4(vWorld + vFacing * 0.08, 1.0);

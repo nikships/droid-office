@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { AIR_GLSL, SHADOW_GLSL, type AirUniforms } from './air';
+import { HEAVE_GLSL } from './heave';
 import { bend, ground, HALF_LENGTH, RADIUS, smooth, toWindow, WINDOW } from './survey';
 
 /** Even steps near the origin, growing further out. */
@@ -56,10 +57,24 @@ uniform mat4 shadowMatrix;
 varying vec3 vWorld, vNormal2;
 varying vec2 vSurvey;
 varying vec4 vShade;
+#ifdef HEAVES
+${HEAVE_GLSL}
+#endif
 void main() {
   vWorld = position; vNormal2 = normal; vSurvey = survey;
-  vShade = shadowMatrix * vec4(position + normal * 0.06, 1.0);
-  gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0);
+#ifdef HEAVES
+  // Blocks standing out of the field are models of their own, so only the rings move this.
+  if (heaveFrom.w > 0.5 && abs(survey.x) < 300.0) {
+    float t = survey.x / ${RADIUS.toFixed(1)};
+    vec2 at = vec2(${RADIUS.toFixed(1)} * tan(t), survey.y);
+    float h = ringsAt(at);
+    vec2 slope = vec2(ringsAt(at + vec2(1.0, 0.0)), ringsAt(at + vec2(0.0, 1.0))) - h;
+    vWorld += vec3(-sin(t), cos(t), 0.0) * h;
+    vNormal2 = normalize(normal - vec3(cos(t), sin(t), 0.0) * slope.x - vec3(0.0, 0.0, slope.y));
+  }
+#endif
+  vShade = shadowMatrix * vec4(vWorld + vNormal2 * 0.06, 1.0);
+  gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
 }`;
 const landFragment = /* glsl */ `
 varying vec3 vWorld, vNormal2;
@@ -145,7 +160,7 @@ void main() {
     floorOf = mix(floorOf, vec3(0.66, 0.43, 0.18) * (0.55 + 0.7 * crumb.a), straw * 0.7);
     color = mix(color, floorOf, crop * near * 0.92);
   }
-  if (valley > 0.0) {
+  if (cut > 0.0 || wheat * (1.0 - standing) > 0.0) {
     vec4 grit = hand > 0.0 ? clod : texture2D(noiseMap, p * 0.31);
     vec4 fine = hand > 0.0 ? crumb : texture2D(noiseMap, p * 1.7);
     vec3 lane = mix(vec3(0.66, 0.43, 0.22), vec3(0.88, 0.68, 0.42), grit.b * 0.55 + fine.a * 0.45);
@@ -159,8 +174,8 @@ void main() {
     vec3 stubble = mix(vec3(0.93, 0.80, 0.55), vec3(0.80, 0.60, 0.32), smoothstep(0.35, 0.65, texture2D(noiseMap, vec2(p.x * 0.42, p.y * 0.03)).b));
     color = mix(color, stubble, cut);
     if (mownReveal > 0.0) color *= 1.0 - 0.55 * cut * (1.0 - mownAt(vWorld.xz + keyDir.xz * 1.7));
-    color += sheen * rippleAt(vWorld.xz) * 0.25 * crop;
   }
+  if (valley > 0.0 && crop > 0.0) color += sheen * rippleAt(vWorld.xz) * 0.25 * crop;
   n = normalize(n + (vec3(broad.b, 0.5, texture2D(noiseMap, p * 0.013 + 0.37).b) - 0.5) * 0.3);
   float sun = valley > 0.0 ? sunAt(vShade) : 1.0;
   sun *= cloudShade(p);
@@ -304,10 +319,11 @@ export function buildLand(u: AirUniforms, sun: THREE.DirectionalLight) {
     u.shadowMap.value = sun.shadow.map.depthTexture;
     u.shadowMatrix.value.copy(sun.shadow.matrix);
   };
-  const skin = material(landFragment, { SUN_SHADOW: '' });
+  const skin = material(landFragment, { SUN_SHADOW: '', HEAVES: '' });
   const land = landGeometry().map((half) => {
     const mesh = new THREE.Mesh(half, skin);
-    mesh.onBeforeRender = readShadow;
+    // The dearest pixels in the colony, and crops and houses cover many of them, so it goes down last.
+    mesh.renderOrder = 10;
     return mesh;
   });
 
@@ -346,6 +362,9 @@ export function buildLand(u: AirUniforms, sun: THREE.DirectionalLight) {
       uniforms: u,
     }),
   );
+  line.renderOrder = -20;
+  line.frustumCulled = false;
+  line.onBeforeRender = readShadow;
   group.add(...land, ...panes, ...caps, line);
   return group;
 }
