@@ -16,16 +16,29 @@ const { clamp, lerp } = THREE.MathUtils;
 export const WAITS = capNamed('G');
 /** On the last letters, with the mouse's tail in its hands. */
 const HAUL = v(4.5, KEY_TOP, 2.4);
-/** Side by side at the front of the monitor, turned a little to whoever is thrown down beside them, who can see them both that way. */
-export const PERCH = { at: v(ROOF.x - 2.5, ROOF.y, ROOF.z + 1.25), yaw: 0.8, him: v(0.5, 0, -0.06), ex: v(-0.44, 1.66, 0) } as const;
+/** Side by side in the middle of the monitor, turned a little to whoever is thrown down at the end of it, who can see them both that way. */
+export const PERCH = { at: v(ROOF.x - 0.5, ROOF.y, ROOF.z + 1.25), yaw: 0.8, him: v(0.5, 0, -0.06), ex: v(-0.44, 1.66, 0) } as const;
 for (const seat of [PERCH.him, PERCH.ex]) seat.applyAxisAngle(v(0, 1, 0), PERCH.yaw);
 /** The two keys somebody threw away, on the paper. */
 export const THROWN = [
-  { at: v(BIN.x - 1.25, 0, BIN.z - 1.95), half: [1.62, 1.1] },
-  { at: v(BIN.x + 1.6, 0, BIN.z - 1.85), half: [1.1, 1.1] },
+  { at: v(BIN.x - 2.9, 0, BIN.z + 1.6), half: [1.1, 1.62] },
+  { at: v(BIN.x - 2.8, 0, BIN.z - 1.35), half: [1.1, 1.1] },
 ] as const;
-// They stick up out of it, or whoever lies at the bottom would never see them.
-for (const { at } of THROWN) at.y = BOTTOM.y + 1.05;
+/** How far back they lean. */
+export const LEAN = 0.46;
+const [RISE, OUT] = [0.05, 0.63];
+/** The top of one of them under a point, or the paper beside it. */
+export function faceAt(i: number, x: number, z: number, paper: number): number {
+  const { at, half } = THROWN[i];
+  const [dx, dz] = [x - at.x - OUT, z - at.z];
+  const inside = Math.min(half[0] - 0.05 - Math.abs(dx), half[1] - 0.05 - Math.abs(dz));
+  if (inside <= 0) return paper;
+  return lerp(paper, Math.max(paper, at.y - RISE - Math.tan(LEAN) * dx), ramp(inside, 0, 0.3));
+}
+/** Where feet go on each. */
+const STANDS = THROWN.map(({ at }) => v(at.x + OUT, at.y - RISE, at.z));
+// They lie on the slope with their faces to whoever is dropped at the bottom of it, who can walk up onto them.
+for (const { at } of THROWN) at.y = BOTTOM.y + 0.95;
 /** Beside them, in their box, on their right. */
 export const ELBOW = 1.25;
 
@@ -43,17 +56,19 @@ const [p, q] = [v(0, 0, 0), v(0, 0, 0)];
 const GREETS = ['U', 'O', 'K', 'M', '8', '8', '8'].map(capNamed);
 /** The first beat it hops on. */
 const HOPS = 18;
-/** The key it is on from beat `n`: the one next to theirs, where they can see it. */
+/** How far in front of them it keeps: near enough to dance with, and far enough to be seen from hat to boots. */
+const AHEAD = 4.6;
+/** The key it is on from beat `n`: on ahead of them, whichever way they look, where they can see it. */
 export function keyOn(n: number, owner: Owner): number {
   if (n < HOPS) return WAITS;
   const then = owner.trail.when(timeOfBeat(n) - 0.34, print);
   if (!then || Math.hypot(then.at.x - MARK.x, then.at.z - MARK.z) < 1.6) return GREETS[Math.min(n - HOPS, GREETS.length - 1)];
-  const toward = (Math.round(then.yaw / (Math.PI / 4)) * Math.PI) / 4 - 0.5;
-  const [x, z] = [then.at.x - Math.sin(toward) * 2.5, then.at.z - Math.cos(toward) * 2.5];
+  const toward = (Math.round(then.yaw / (Math.PI / 4)) * Math.PI) / 4 - 0.25;
+  const [x, z] = [then.at.x - Math.sin(toward) * AHEAD, then.at.z - Math.cos(toward) * AHEAD];
   let best = WAITS;
   let least = Infinity;
   for (const [i, cap] of CAPS.entries()) {
-    if (cap.row === 0 || cap.half[0] > 1.4 || Math.hypot(cap.x - then.at.x, cap.z - then.at.z) < 1.5) continue;
+    if (cap.row === 0 || cap.half[0] > 1.4 || Math.hypot(cap.x - then.at.x, cap.z - then.at.z) < 0.6 * AHEAD) continue;
     const far = Math.hypot(cap.x - x, cap.z - z);
     if (far < least) [best, least] = [i, far];
   }
@@ -107,6 +122,14 @@ const HEAVES = [24.5, 25.5, 26.5].map(timeOfBeat);
 export type Part = { at: THREE.Vector3; turn: THREE.Euler; act: Performance; cue: Cue };
 /** Where the headliner is and what it is doing, at any moment of the story. */
 export function costar(cue: Cue, owner: Owner, tale: Tale, tail: { near: THREE.Vector3; far: THREE.Vector3 }): Part {
+  if (!tale.undoing || cue.time > T.z + 0.4) return played(cue, owner, tale, tail);
+  // It is the one pressing the keys, so it goes on forward until both are down, and is only then run back with the rest.
+  const now = played(cue, owner, { ...tale, t: cue.time, undoing: false }, tail);
+  const back = ramp(cue.time, T.z + 0.12, T.z + 0.4);
+  if (back > 0) now.at.lerp(played(cue, owner, tale, tail).at, back);
+  return now;
+}
+function played(cue: Cue, owner: Owner, tale: Tale, tail: { near: THREE.Vector3; far: THREE.Vector3 }): Part {
   const { t } = tale;
   const at = v(0, 0, 0);
   const turn = new THREE.Euler(0, 0, 0, 'YXZ');
@@ -202,7 +225,7 @@ export function costar(cue: Cue, owner: Owner, tale: Tale, tail: { near: THREE.V
       rainbow: ramp(t, T.alright - 0.12, T.alright + 0.04),
       night: 1 - 0.85 * ramp(t, T.alright, T.alright + 0.25),
       sun: ramp(t, T.alright, T.alright + 0.25),
-      gaze: t < T.looks ? v(at.x + Math.sin(PERCH.yaw), at.y + 0.8, at.z + Math.cos(PERCH.yaw)) : t < T.alright ? v(at.x + 1, at.y + 9 + 20 * ramp(t, T.lifts, T.heart), at.z + 4) : owner.eye,
+      gaze: t < T.looks ? v(at.x + Math.sin(PERCH.yaw), at.y + 0.8, at.z + Math.cos(PERCH.yaw)) : t < T.alright ? v(at.x - 6, at.y + 5 + 12 * ramp(t, T.lifts, T.heart), at.z + 1) : owner.eye,
     });
     return part;
   }
@@ -244,16 +267,28 @@ export function costar(cue: Cue, owner: Owner, tale: Tale, tail: { near: THREE.V
     return part;
   }
   // It gets up out of the paper, finds the two keys and jumps on them: Ctrl on the word, and Z on the letter.
-  const [ctrl, z] = THROWN;
+  const [ctrl, z] = STANDS.map((stand) => {
+    // Whoever is standing on one already is left half of it.
+    const near = was(owner, T.control, q).sub(stand);
+    const at = stand.clone();
+    if (Math.hypot(near.x, near.z) < 1) at.z += near.z > 0 ? -0.8 : 0.8;
+    return at;
+  });
   const landed = v(BIN.x, 0, BIN.z).add(beside);
   landed.y = paperAt(landed.x, landed.z);
   const one = clamp((t - T.control + 0.42) / 0.42, 0, 1);
   const two = clamp((t - T.z + 0.34) / 0.34, 0, 1);
-  if (two > 0) arc(ctrl.at, z.at, two, 1.1, at);
-  else arc(landed, ctrl.at, one, 1.5, at);
+  if (two > 0) arc(ctrl, z, two, 1.1, at);
+  else arc(landed, ctrl, one, 1.5, at);
+  at.y -= two >= 1 ? 0.3 * struck(1, t) : one >= 1 ? 0.3 * struck(0, t) : 0;
   turn.y = face(owner.at);
   Object.assign(act, { move: (one > 0 && one < 1) || (two > 0 && two < 1) ? 'jump' : 'idle', was: 'jump', blend: 1, energy: 1, storm: 0.3, sun: 0.6, night: 0.2 });
   return part;
 }
+/** How far down the two keys in the bin are, against the bottom. */
+export const struck = (i: number, time: number) => {
+  const since = time - (i ? T.z : T.control);
+  return since < 0 ? 0 : (1 - Math.exp(-40 * since)) * (0.45 + 0.55 * Math.exp(-5 * since) * Math.cos(20 * since));
+};
 /** Where they were when the arrow began to pull. */
 export const taken = (owner: Owner) => was(owner, T.drags, v(0, 0, 0));

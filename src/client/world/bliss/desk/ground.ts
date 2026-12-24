@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import type { Solid } from '../../concert/venue';
-import { BIN, BOARD, capAt, CAPS, DESK, KEY_TOP, LAMP, MONITOR, MUG, NOTES, RIM, ROOF, RUBBER, SPACE } from './place';
+import { BIN, BOARD, capAt, CAPS, capNamed, DESK, KEY_TOP, LAMP, MONITOR, MUG, NOTES, RIM, ROOF, RUBBER } from './place';
 
-/** Where somebody stands who has nowhere better to be: on the space bar, in front of the monitor. */
-export const MARK = new THREE.Vector3(CAPS[SPACE].x + 0.6, KEY_TOP, CAPS[SPACE].z);
+/** Where they come in: on Ctrl, at the near corner of the keyboard, with all of it and the desk beyond laid out in front of them. */
+export const MARK = new THREE.Vector3(CAPS[capNamed('ctrl')].x, KEY_TOP, CAPS[capNamed('ctrl')].z);
 
 /** The desk with nobody pressing anything: a car park, a keyboard standing on it, and nothing past the edge. */
 export function flatAt(x: number, z: number): number {
@@ -53,6 +53,9 @@ export function lidAt(x: number, z: number): number {
   const { lerp } = THREE.MathUtils;
   return MONITOR.scale * lerp(lerp(four[0], four[1], k), lerp(four[2], four[3], k), (near[0] - back) / (near[0] - far[0]));
 }
+/** The best seat on the monitor: at one end of it, looking along it. */
+export const STALL = new THREE.Vector3(ROOF.x + 4.4, 0, ROOF.z + 1.9);
+STALL.y = lidAt(STALL.x, STALL.z);
 /** The front of the monitor, where there is room to sit. */
 export const SCREEN: Solid = { x: MONITOR.x, z: MONITOR.z - 0.75, half: [ROOF.half[0] - 0.15, 0.85], top: ROOF.y - 0.1, footing: 'metal' };
 export const SOLIDS: readonly Solid[] = [

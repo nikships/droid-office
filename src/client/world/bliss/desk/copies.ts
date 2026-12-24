@@ -58,19 +58,25 @@ export async function buildHung() {
   const eyes = new THREE.Color(1.5, 1.7, 1.8);
 
   /** Pairs hang wherever the box has been, the way they were as it went through. */
-  function hang(owner: Owner, { t }: Tale) {
+  function hang(owner: Owner, { t, undoing }: Tale) {
     const haul = haulFrom(taken(owner));
     const many = Math.min(ALONG, Math.floor(haul.length / APART));
     let shown = 0;
     for (let i = 0; i < many + DOWN; i++) {
       const when = i < many ? haul.when((i + 0.4) / many) : T.drops + (T.binned - T.drops) * ABOVE * ((i - many + 0.6) / DOWN) ** 0.6;
-      if (when > t - 0.03) break;
+      // Run backwards, the ones that have not been left yet fly back into whoever left them.
+      const early = when - t + 0.03;
+      if (early > 0 && !undoing) break;
+      const home = early > 0 ? Math.min(1, early / 0.9) : 0;
+      if (home >= 1) break;
       haul.at(when, at);
       haul.along(Math.min(when, T.drops), along);
       const yaw = Math.atan2(-along.x, -along.z);
       const kick = 16 + (when - T.drags) * 6.4;
       for (const side of [-1, 1]) {
         middle.copy(at).add(p.set(along.z * 0.62 * side, 0.05 * Math.sin(i * 1.7 + side), -along.x * 0.62 * side));
+        if (home) middle.lerp(p.copy(owner.at).setY(owner.at.y + 0.5), home ** 1.5);
+        size.setScalar(1 - home ** 3);
         turn.setFromEuler(euler.set(0.42 + 0.12 * Math.sin(i * 2.1), yaw + 0.25 * Math.sin(i * 1.3 + side), 0.14 * Math.sin(i * 1.9) * side));
         matrix.compose(middle, turn, size);
         if (side > 0) singers.set(i, { matrix, move: 'jump', beat: kick, turn: 0.55 * Math.sin(i * 2.4) });
@@ -78,6 +84,7 @@ export async function buildHung() {
       }
       shown++;
     }
+    size.setScalar(1);
     singers.commit(shown, t, 0.9);
     // Two poses take turns, so each set has half of them.
     owners[0].count = Math.ceil(shown / 2);

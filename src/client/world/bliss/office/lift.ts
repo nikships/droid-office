@@ -1,14 +1,15 @@
 import * as THREE from 'three';
 import { FLOOR, GLASS_ROOM, LOFT, STAIRS } from '../../../../shared/layout';
-import { CAPS, KEY_TOP, SMALL, SPACE, toOffice } from '../desk/place';
+import { MARK } from '../desk/ground';
+import { SMALL, toOffice } from '../desk/place';
 import { ramp, timeOfBar } from '../score';
 
 /** The arrow takes the owner by the scruff, swings them up under the open roof and sets them down on their own desk. */
 export const LIFT = { up: timeOfBar(3.5), dive: timeOfBar(4.12), land: timeOfBar(5) } as const;
 /** The last moment there is still a way to go that somebody could be said to be facing. */
 export const HEADED = LIFT.land - 0.2;
-/** On the space bar of the keyboard, in the metres of the office. */
-export const LANDING = new THREE.Vector3(CAPS[SPACE].x + 0.6, KEY_TOP, CAPS[SPACE].z).applyMatrix4(toOffice);
+/** On a key of their own keyboard, in the metres of the office. */
+export const LANDING = MARK.clone().applyMatrix4(toOffice);
 
 /** Between two of the mullions of the loft, with its glass out, and high enough to see what is coming. */
 const OVER = new THREE.Vector3(14.25, 4.75, 3.4);

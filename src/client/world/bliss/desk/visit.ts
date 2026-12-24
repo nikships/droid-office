@@ -1,26 +1,25 @@
 import * as THREE from 'three';
-import type { Owner } from '../../concert/owner';
+import { bearing, type Owner } from '../../concert/owner';
 import { ramp } from '../score';
 import type { Solid } from '../../concert/venue';
 import { PERCH } from './costar';
-import { flatAt, SCREEN, SOLIDS } from './ground';
+import { flatAt, lidAt, SCREEN, SOLIDS } from './ground';
 import { was } from './tale';
 import { T } from './times';
 
 const { clamp } = THREE.MathUtils;
-/** Two metres of air between its fins and their toes. */
-const AWAY = 3.6;
+/** Near enough to scorch them, and far enough off that they see all of it. */
+const AWAY = 6.4;
 const WIDE = 1.6;
-/** The line down the middle of the level part of the monitor's top. */
-const DECK = SCREEN.z - 0.5;
+/** The two ends of the level part of the monitor's top, either side of the two who sit in the middle. */
+const DECKS = [-4.1, 4.1].map((side) => {
+  const [x, z] = [SCREEN.x + side, SCREEN.z - 0.3];
+  return new THREE.Vector3(x, lidAt(x, z), z);
+});
 const spot = new THREE.Vector3();
-const print = { yaw: 0 };
 
-/** Somewhere flat enough for three fins: all of it on the desk, the keyboard or the monitor. */
-function fits(x: number, z: number, y: number) {
-  const roof = SCREEN.top - 0.5 < y;
-  // Up there it shares the front of the monitor with the two who are sitting on it. Behind that it falls away.
-  if (roof) return Math.abs(x - SCREEN.x) < SCREEN.half![0] - WIDE && Math.hypot(x - PERCH.at.x, z - PERCH.at.z) > 2.9;
+/** Somewhere flat enough for three fins: all of it on the desk or the keyboard. */
+function fits(x: number, z: number) {
   if (Math.abs(x) > 24 || Math.abs(z) > 10.4) return false;
   return SOLIDS.every((solid) => gap(solid, x, z) > WIDE);
 }
@@ -31,22 +30,21 @@ const gap = ({ x: sx, z: sz, half, radius = 0, yaw }: Solid, x: number, z: numbe
   return Math.max(Math.abs(x - sx) - wide, Math.abs(z - sz) - deep);
 };
 
-/** Where the rocket comes down: two metres from wherever they are standing, on the side they are looking at if there is room. */
+/** Whether they watch it from up there with the two of them. */
+export const upstairs = (at: THREE.Vector3) => at.y > SCREEN.top - 1.5;
+/** Where the rocket comes down: past the two of them for whoever is on the monitor, and for anybody below between them and it. */
 export function padFor(owner: Owner, out: THREE.Vector3): THREE.Vector3 {
   const when = T.touch - 1.05;
   was(owner, when, spot);
-  const step = owner.trail.steps.findLast(({ time }) => time <= when);
-  print.yaw = step?.yaw ?? 0;
-  const high = spot.y > SCREEN.top - 1.5;
-  const y = high ? SCREEN.top : 0;
-  for (const away of [AWAY, AWAY + 1, AWAY + 2.4])
-    for (const turn of [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.3, -2.3, Math.PI]) {
-      const a = print.yaw + turn;
-      const x = spot.x - Math.sin(a) * away;
-      const z = high ? DECK : spot.z - Math.cos(a) * away;
-      if (fits(x, z, y || 0)) return out.set(x, high ? y : Math.max(0, flatAt(x, z)), z);
+  if (upstairs(spot)) return out.copy(DECKS[spot.x > PERCH.at.x ? 0 : 1]);
+  const to = bearing(spot, PERCH.at);
+  for (const away of [AWAY, AWAY - 1.4, AWAY + 1.6])
+    for (const turn of [0.45, -0.45, 0.75, -0.75, 1.1, -1.1, 1.6, -1.6, 2.3, -2.3, Math.PI]) {
+      const x = spot.x - Math.sin(to + turn) * away;
+      const z = spot.z - Math.cos(to + turn) * away;
+      if (fits(x, z)) return out.set(x, Math.max(0, flatAt(x, z)), z);
     }
-  return high ? out.set(SCREEN.x + (spot.x > SCREEN.x + 1.5 ? 0.6 : 4), y, DECK) : out.set(clamp(spot.x + AWAY, -20, 20), 0, 9.6);
+  return out.set(clamp(spot.x + AWAY, -20, 20), 0, 9.6);
 }
 
 /** Metres above the pad, the speed there and how hard the engine burns. */
@@ -65,7 +63,7 @@ export const BLOWS = [
   { at: T.touch, force: 7, lift: 0 },
   { at: T.lifts, force: 10, lift: 7.5 },
 ] as const;
-export const nearness = (away: number) => 1 / (1 + (Math.max(0, away - 2) / 6) ** 2);
+export const nearness = (away: number) => 1 / (1 + (Math.max(0, away - 2) / 9) ** 2);
 /** How far the ring of a blow has run over the desk, and what is left of it there. */
 export function ripple(t: number, away: number): number {
   let most = 0;

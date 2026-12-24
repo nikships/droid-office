@@ -79,15 +79,15 @@ function furniture() {
     }
   // Aerials at the other end, and mushroom vents.
   for (const [x, z, h] of [
-    [-7, -2.4, 4.6],
-    [-6.5, -3.3, 3.1],
+    [-5, -2.4, 4.6],
+    [-4.1, -1.9, 3.1],
   ] as const) {
     add(new THREE.CylinderGeometry(0.025, 0.04, h + 3, 8).translate(x, h / 2 - 1.5, z), steel, 0.8);
     for (let i = 0; i < 7; i++) add(new THREE.CylinderGeometry(0.01, 0.01, 1.35 - i * 0.12, 6).rotateX(Math.PI / 2).translate(x, h - 0.1 - i * 0.17, z), steel, 0.8);
   }
   for (const [x, z, s] of [
-    [2.2, 1.5, 1.1],
-    [0.8, 2.4, 0.8],
+    [-2.5, 0.92, 1.1],
+    [-3.6, -0.4, 0.8],
   ] as const) {
     add(new THREE.CylinderGeometry(0.17 * s, 0.17 * s, 1.5 * s, 24).translate(x, -0.05 * s, z), '#3a4a80');
     add(

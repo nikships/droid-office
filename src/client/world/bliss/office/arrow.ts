@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Handle } from '../../concert/act';
 import type { Kit } from '../act';
+import { TILT } from '../ex';
 import { buildCage } from '../ex/cage';
 import type { Cue } from '../score';
 
@@ -20,6 +21,15 @@ export function hanging(at: THREE.Vector3, size: number, toward: number): Handle
   return bar;
 }
 
+/** Out in front, in the metres of whoever looks along the line to where it is taking them: how far off its tip is, to the left of that line and above it. */
+const TOWS = { far: 4.1, left: 0.95, up: 0.62 } as const;
+const frame = (along: THREE.Vector3, face: THREE.Vector3) => {
+  face.addScaledVector(along, -face.dot(along)).normalize();
+  return new THREE.Matrix4().makeBasis(along, face, new THREE.Vector3().crossVectors(along, face));
+};
+/** The way it is made: which way its tip points and its face looks. */
+const MADE = frame(v(-Math.sin(TILT), Math.cos(TILT), 0), v(0, 0, 1)).invert();
+
 export type Grabbed = {
   at: THREE.Vector3;
   size: number;
@@ -36,6 +46,8 @@ export type Grabbed = {
   room?: Room;
   /** The arrow's own size against theirs. */
   arrow?: number;
+  /** Out in front instead of over them, towing the box by its tail: how much so, 0 to 1, and to what. */
+  tow?: { much: number; to: THREE.Vector3 };
 };
 
 /** The arrow, and the box it draws round people. Both are as big as whoever they are for. */
@@ -43,9 +55,13 @@ export function buildGrab({ ex }: Kit) {
   const cage = buildCage({ thick: 0.013, handle: 0.075 });
   const [low, high, tip] = [v(0, 0, 0), v(0, 0, 0), v(0, 0, 0)];
   const turn = new THREE.Euler();
+  const round = new THREE.Quaternion();
+  const [eye, ahead, right, up, face] = [v(0, 0, 0), v(0, 0, 0), v(0, 0, 0), v(0, 0, 0), v(0, 0, 0)];
+  /** Where its tail lies when it tows: over its shoulder and round the bar. */
+  const tail = [v(0, 0, 0), v(0, 0, 0), v(0, 0, 0)];
   return {
     group: cage.group,
-    show(cue: Cue, { at, size, toward, drawn, held, away, light, gone = 0, room = ALONE, arrow = 1.75 }: Grabbed) {
+    show(cue: Cue, { at, size, toward, drawn, held, away, light, gone = 0, room = ALONE, arrow = 1.75, tow }: Grabbed) {
       // It starts at the near corner on their right and pulls out to the far one on their left, over their head.
       low.set(room.right, 0.03, room.behind);
       high.set(-room.left, lerp(room.tall, BAR.up, held), -lerp(room.ahead, BAR.ahead, held));
@@ -68,8 +84,30 @@ export function buildGrab({ ex }: Kit) {
       group.scale.setScalar(size * arrow);
       // Belly to whoever it is holding, tip down.
       group.rotation.set(0, toward, 2.35, 'YXZ');
+      const much = tow?.much ?? 0;
+      if (tow && much > 0) {
+        eye.copy(at).y += 1.4 * size;
+        ahead.subVectors(tow.to, eye).normalize();
+        right.set(Math.cos(toward), 0, -Math.sin(toward));
+        up.crossVectors(right, ahead).normalize();
+        const out = (far: number, left: number, high: number, to: THREE.Vector3) =>
+          to
+            .copy(eye)
+            .addScaledVector(ahead, far * size)
+            .addScaledVector(right, -left * size)
+            .addScaledVector(up, high * size);
+        group.position.lerp(out(TOWS.far, TOWS.left, TOWS.up + gone, tip), much);
+        // Turned enough across them that they see it is an arrow, and what it is pointing at.
+        tip.copy(ahead).addScaledVector(right, 0.85).addScaledVector(up, -0.5).normalize();
+        group.quaternion.slerp(round.setFromRotationMatrix(frame(tip, face.copy(ahead).multiplyScalar(-1).addScaledVector(up, 0.35)).multiply(MADE)), much);
+        out(2.1, 1.5, 0.95, tail[0]);
+        tail[1].set(at.x, at.y + BAR.up * size, at.z).addScaledVector(right, -0.62 * size);
+        tail[1].x -= Math.sin(toward) * BAR.ahead * size;
+        tail[1].z -= Math.cos(toward) * BAR.ahead * size;
+        tail[2].copy(tail[1]).addScaledVector(right, 0.3 * size).y -= 0.12 * size;
+      }
       group.visible = away < 60;
-      ex.update(cue, { mood: away > 0.2 ? 'hover' : 'grab', was: 'grab', energy: 0.6, press: drawn > 0 && drawn < 1 ? 0.8 : 0 });
+      ex.update(cue, { mood: away > 0.2 ? 'hover' : 'grab', was: 'grab', energy: 0.6, press: drawn > 0 && drawn < 1 ? 0.8 : 0, arm: much > 0 ? { through: tail, hold: much * (gone > 0 ? 0 : 1) } : undefined });
     },
     dispose() {
       cage.group.removeFromParent();

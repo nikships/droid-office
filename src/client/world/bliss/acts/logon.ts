@@ -21,7 +21,7 @@ const PLUGGED = (piece: number) => timeOfBeat(4 + Math.min(piece, 4) + Math.max(
 const HOLD = new THREE.Vector3(0, 2.2, 0);
 const SCREEN = new THREE.Vector3(MONITOR.x, 5, MONITOR.z).applyMatrix4(toOffice);
 const ARROW = { comes: timeOfBar(2.5), here: timeOfBar(3.2), draws: timeOfBar(3.25), drawn: timeOfBar(3.48) } as const;
-/** Two rows in front of the space bar, where somebody dropped on it is looking. */
+/** In the middle of the letters, where somebody who comes down at the end of them sees all of it. */
 const WAITS = CAPS[capNamed('G')];
 const turned = (from: number, to: number, k: number) => from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * k;
 
@@ -55,7 +55,8 @@ export const logon: MakeAct = async (kit) => {
     scene,
     look: grade,
     spawn: ({ time }) => (time > LIFT.up ? { at: carried(DOOR.at, time, new THREE.Vector3()), yaw: 0 } : DOOR),
-    focus: ({ time }, out) => out.copy(time < ARROW.comes ? HOLD : SCREEN),
+    // The desk as it grows, and then the length of it, with somebody waiting there.
+    focus: ({ time }, out) => (time < ARROW.comes ? out.copy(HOLD) : out.lerpVectors(SCREEN, waits, ramp(time, LIFT.dive + 0.3, LIFT.land - 0.35))),
     venue: ({ time }) => ({ ...set.venue, size: sizeAt(time) }),
     play(cue, owner) {
       const { deeds, body } = owner;
