@@ -1,0 +1,283 @@
+import * as THREE from 'three';
+import type { Deed, Owner } from '../../concert/owner';
+import { AT, drift } from '../clockout/times';
+import { ease } from '../monuments/motion';
+import { timeOfBar } from '../score';
+import { clamp01, mix } from '../stage/kit';
+import { goalFor, local, type Rubble, sites, turned, world, type Frame, type Site, type StopName } from './plan';
+import { ON } from './times';
+
+const { sin, cos, abs, min, max, hypot, exp } = Math;
+const BEAT = timeOfBar(20.25) - timeOfBar(20);
+
+export const GATE = { half: 9.3, open: 3.9, tapeZ: 3.6 };
+export const DIGIT = { x: -4.5, radius: 2.9, hop: 14 };
+export const STAIR = { days: 5, hours: 8, kept: 3, rise: 0.1875, run: 0.4, half: 4, front: 4 };
+export const PARADISE = { open: 4.3, half: 20, rose: 1.2 };
+export const BALL = { radius: 5, flight: 1.5, reach: 4.2 };
+export const GOAL = { half: 16, high: 14 };
+export const TALLIES = 87;
+/** How fast the wave of 'absolutely right' runs through the land. */
+const WAVE = 34;
+
+const TREADS = STAIR.days * STAIR.hours;
+
+/** The dominoes, one for every year: knee high beside the owner, and as tall as a house at the far end. */
+export const TALLY = (() => {
+  let along = 2;
+  return Array.from({ length: TALLIES }, (_, i) => {
+    const k = i / (TALLIES - 1);
+    const height = 0.5 * 14 ** k;
+    along -= 0.14 * height + 0.075;
+    const z = along;
+    along -= 0.14 * height + 0.075;
+    return { x: mix(2.6, 0, ease(k, 0, 0.6)), z, height };
+  });
+})();
+
+export type Kick = { time: number; from: THREE.Vector3; way: THREE.Vector3; mine: boolean };
+
+/** Everything in the street the owner has a say in, worked out afresh from the clock and what they have done. */
+export function read(owner: Owner, time: number) {
+  const all = sites(owner, time);
+  const find = (name: StopName): Site | undefined => all.find((s) => s.name === name);
+  const { deeds } = owner;
+
+  const tape = min(deeds.last('tape')?.time ?? Infinity, ON.race);
+
+  const zeroSite = find('zero');
+  const hop = deeds.last('hop');
+  let zero: Frame | null = null;
+  if (hop && zeroSite) zero = { x: hop.at.x, z: hop.at.z, yaw: Math.atan2(-hop.toward.x, -hop.toward.z) };
+  else if (zeroSite) {
+    const at = world(zeroSite, new THREE.Vector3(DIGIT.x, 0, 0));
+    zero = { x: at.x, z: at.z, yaw: zeroSite.yaw };
+  }
+
+  const cup = find('cup');
+  const kicked = deeds.last('kick');
+  let kick: Kick | null = null;
+  if (cup && kicked) kick = { time: kicked.time, from: kicked.at, way: kicked.toward, mine: true };
+  else if (cup) kick = { time: ON.math, from: new THREE.Vector3(cup.x, BALL.radius, cup.z), way: turned(cup.yaw, new THREE.Vector3(0, 0, -1)), mine: false };
+
+  const push = deeds.last('topple');
+  const topple = push ? { from: Number(push.what), time: push.time } : { from: 0, time: ON.last };
+
+  return { all, find, tape, zero, cup, kick, topple, string: deeds.last('string'), dropped: deeds.last('let go') };
+}
+export type Street = ReturnType<typeof read>;
+
+/** How far up each tread of the stair is. The hours that leave take their own height with them. */
+export function treads(time: number): number[] {
+  const tops: number[] = [];
+  let top = 0;
+  for (let i = 0; i < TREADS; i++) {
+    const day = Math.floor(i / STAIR.hours);
+    const hour = i % STAIR.hours;
+    const gone = hour < STAIR.kept ? 0 : ease(time, leaves(day, hour), 0.55);
+    top += STAIR.rise * (1 - gone);
+    tops.push(top * ease(time, ON.stair + day * BEAT - 0.12, 0.42));
+  }
+  return tops;
+}
+/** When an hour grows its wings. */
+export const leaves = (day: number, hour: number) => ON.fifteen + (STAIR.hours - 1 - hour) * 0.07 + day * 0.05;
+
+/** The ball from boot to net: it leaves the way it was kicked, and always comes round to the goal. */
+export function flight(cup: Frame, kick: Kick, time: number, out: THREE.Vector3): THREE.Vector3 {
+  const k = clamp01((time - kick.time) / BALL.flight);
+  const net = goalFor(cup);
+  const goal = world(net, new THREE.Vector3(0, BALL.radius + 1, -3));
+  const mouth = world(net, new THREE.Vector3(0, BALL.radius + 8, 20));
+  const a = (1 - k) ** 3;
+  const b = 3 * k * (1 - k) ** 2;
+  const c = 3 * k * k * (1 - k);
+  const d = k ** 3;
+  out
+    .set(0, 0, 0)
+    .addScaledVector(kick.from, a + b)
+    .addScaledVector(kick.way, b * 24)
+    .addScaledVector(mouth, c)
+    .addScaledVector(goal, d);
+  out.y += b * 9;
+  return out;
+}
+/** The ball before anybody has touched it: down out of the sky on 'World', with one bounce. */
+export function fallsIn(time: number): number {
+  const t = time - ON.world;
+  if (t < 0) return BALL.radius + 60 * (t / 0.9) ** 2;
+  return BALL.radius + max(0, 5.2 * t - 11 * t * t);
+}
+
+/** When a domino starts to go over. */
+export const tips = ({ from, time }: Street['topple'], i: number) => (i < from ? time + (from - i) * 0.035 : time + ((i - from) * max(0.6, ON.fallen - time)) / max(1, TALLIES - 1 - from));
+/** How far over it is, in radians: it lies down on the next one. */
+export const lean = (start: number, time: number) => 1.28 * clamp01((time - start) / 0.42) ** 2;
+export const stands = (i: number, time: number) => ease(time, ON.eighty - 0.1 + (i / TALLIES) * 1.5, 0.16);
+
+/** Where the speech bubble lands, in the clock's own metres. */
+export const BUBBLE = { x: 0, z: -13 };
+/** The ring that runs out through the land from under it. */
+export function wave(clock: Frame, time: number) {
+  const t = time - AT.absolutely;
+  const at = world(clock, new THREE.Vector3(BUBBLE.x, 0, BUBBLE.z));
+  const rings = t <= 0 || t > 4 ? [] : [0, 1, 2].map((i) => ({ radius: max(0, WAVE * (t - i * 0.16)), height: [2.4, 1.2, 0.6][i] * exp(-t * 0.8) * clamp01(t * 8) }));
+  return { x: at.x, z: at.z, width: 7, rings, reach: max(0, WAVE * t) };
+}
+
+/** The ride over the festival: how high the string is, and how far it has gone on by itself. */
+export const RIDE = { far: 78, high: 24, end: 9 };
+export function ride(time: number) {
+  const t = time - AT.tonight;
+  const length = AT.end - AT.tonight;
+  const k = clamp01(t / length);
+  const up = RIDE.high * ease(k, 0, 0.62) - (RIDE.high - RIDE.end) * ease(k, 0.68, 0.32);
+  return { up, along: (RIDE.far * drift(max(0, t), 1, 1.4)) / drift(length, 1, 1.4) };
+}
+
+const spot = new THREE.Vector3();
+/** Everything that can be stood on or walked into. */
+export function rubble(street: Street, time: number, out: Rubble): Rubble {
+  out.clear();
+  for (const site of street.all) {
+    out.stands = time < site.folds ? 1 : 1 - ease(time, site.folds, 0.5);
+    if (out.stands < 0.02) continue;
+    out.frame = site;
+    if (site.name === 'race') for (const side of [-1, 1]) out.box(side * ((GATE.half + GATE.open) / 2), 0, (GATE.half - GATE.open) / 2, 2.2, 17);
+    if (site.name === 'years') {
+      const tops = treads(time);
+      for (const [i, top] of tops.entries()) if (top > 0.02) out.box(0, STAIR.front - (i + 0.5) * STAIR.run, STAIR.half, STAIR.run / 2, top);
+    }
+    if (site.name === 'paradise') {
+      const up = ease(time, site.since + 0.2, 0.5);
+      const swing = 1.42 * ease(time, ON.open - 0.42, 0.9);
+      for (const side of [-1, 1]) {
+        out.box(side * ((PARADISE.half + PARADISE.open) / 2), 0, (PARADISE.half - PARADISE.open) / 2, 0.9, 10 * up);
+        out.box(side * (PARADISE.open - (PARADISE.open / 2) * cos(swing)), -(PARADISE.open / 2) * sin(swing), PARADISE.open / 2, 0.15, 8.5 * up, { yaw: side * swing });
+      }
+      if (up > 0.1) for (const rose of ROSES) out.post(rose.x, rose.z, PARADISE.rose, 0.28 * up);
+    }
+    if (site.name === 'cup') {
+      if (street.kick && time > ON.world - 0.05 && time < street.kick.time) out.post(0, 0, 3.7, 9.6);
+      out.frame = goalFor(site);
+      for (const side of [-1, 1]) out.post(side * GOAL.half, 0, 0.45, GOAL.high);
+    }
+    if (site.name === 'dominoes') for (const [i, { x, z, height }] of TALLY.entries()) if (time < tips(street.topple, i) && stands(i, time) > 0.5) out.box(x, z, height * 0.25, height * 0.07, height);
+    if (site.name === 'clock') out.box(0, -28, 5, 3, 30 * ease(time, site.since, 0.8));
+  }
+  out.stands = 1;
+  if (street.zero && time > ON.zero) {
+    out.frame = street.zero;
+    out.post(0, 0, DIGIT.radius, 12);
+  }
+  return out;
+}
+
+/** The big roses, on both sides of the way in and all the way through it. */
+export const ROSES = [-1, 1].flatMap((side) =>
+  [
+    [2.6, 9.5],
+    [5.4, 7.4],
+    [7.9, 10.6],
+    [3.1, 5.2],
+    [6.2, 3.6],
+    [3, -4.6],
+    [5.8, -7.4],
+    [2.7, -10.2],
+  ].map(([x, z], i) => ({ x: side * x, z: z + (side > 0 ? 0.9 : 0) * (i % 2 ? 1 : -1) })),
+);
+
+const flat = (v: THREE.Vector3) => v.setY(0).normalize();
+const has = (deed: Deed | undefined, after: number) => Boolean(deed && deed.time >= after);
+
+/** What the street does to the owner, and what they do to it, this frame. */
+export function touch(owner: Owner, street: Street, time: number, sound: (kind: 'pop' | 'bounce' | 'thud' | 'whoosh' | 'click' | 'launch', strength?: number) => void) {
+  const { deeds, at, velocity, body } = owner;
+  const speed = hypot(velocity.x, velocity.z);
+  const race = street.find('race');
+  if (race && time < ON.race && !deeds.last('tape')) {
+    local(race, spot.copy(at));
+    if (spot.z < GATE.tapeZ && spot.z > -4 && abs(spot.x) < GATE.open) {
+      deeds.note('tape', time, at, velocity);
+      sound('pop', 1);
+    }
+  }
+
+  // Whenever nobody is looking at it, the 0 is somewhere else. It never makes a sound.
+  if (street.zero && time > ON.face + 0.2 && time < AT.world - 1 && !has(deeds.last('hop'), time - 1.1)) {
+    const seen = (x: number, z: number) => (x - at.x) * owner.ahead.x + (z - at.z) * owner.ahead.z > 0.25 * hypot(x - at.x, z - at.z);
+    if (!seen(street.zero.x, street.zero.z) && hypot(street.zero.x - at.x, street.zero.z - at.z) > DIGIT.hop + 4) {
+      const back = owner.yaw + Math.PI + 0.5 * sin(time * 7);
+      const [x, z] = [at.x - sin(back) * DIGIT.hop, at.z - cos(back) * DIGIT.hop];
+      if (!seen(x, z)) deeds.note('hop', time, new THREE.Vector3(x, 0, z), new THREE.Vector3(x - at.x, 0, z - at.z).normalize());
+    }
+  }
+
+  const paradise = street.find('paradise');
+  if (paradise && time > ON.pope && time < paradise.folds && !has(deeds.last('bounce'), time - 0.25)) {
+    local(paradise, spot.copy(at));
+    if (at.y < 0.6 && velocity.y <= 0.5 && ROSES.some((rose) => hypot(rose.x - spot.x, rose.z - spot.z) < PARADISE.rose)) {
+      const keep = body.soft ? 1 : 1.15;
+      body.launch(velocity.x * keep, 10.5, velocity.z * keep);
+      deeds.note('bounce', time, at, owner.ahead);
+      sound('bounce', 1);
+    }
+  }
+
+  if (street.cup && time > ON.world && time < ON.math && !deeds.last('kick')) {
+    const to = flat(spot.set(street.cup.x - at.x, 0, street.cup.z - at.z)).clone();
+    const away = hypot(street.cup.x - at.x, street.cup.z - at.z);
+    if (away < BALL.reach && velocity.dot(to) > 1.5) boot(owner, street, time, sound);
+  }
+
+  if (street.find('dominoes') && time > ON.years && time < ON.last && !deeds.last('topple') && speed > 1) {
+    const i = nearest(street, at, 0.55);
+    if (i >= 0) {
+      deeds.note('topple', time, at, velocity, 1, String(i));
+      sound('click', 1);
+    }
+  }
+
+  const clock = street.find('clock');
+  if (clock && !deeds.last('blast')) {
+    const ring = wave(clock, time);
+    const away = hypot(at.x - ring.x, at.z - ring.z);
+    if (ring.reach > 0 && ring.reach + 3 >= away) {
+      const out = flat(spot.set(at.x - ring.x, 0, at.z - ring.z));
+      deeds.note('blast', time, at, out);
+      body.launch(out.x * 9, 8.5, out.z * 9);
+      body.shake(1);
+      sound('launch', 1);
+    }
+  }
+}
+
+/** The domino within reach, or -1. */
+export function nearest(street: Street, at: THREE.Vector3, reach: number): number {
+  const site = street.find('dominoes');
+  if (!site) return -1;
+  local(site, spot.copy(at));
+  return TALLY.findIndex(({ x, z, height }) => abs(spot.x - x) < height * 0.25 + reach && abs(spot.z - z) < height * 0.07 + reach);
+}
+
+export function boot(owner: Owner, street: Street, time: number, sound: (kind: 'thud' | 'whoosh', strength?: number) => void) {
+  const { cup } = street;
+  if (!cup) return;
+  const way = new THREE.Vector3(cup.x - owner.at.x, 0, cup.z - owner.at.z).normalize().multiplyScalar(4).add(owner.velocity);
+  owner.deeds.note('kick', time, new THREE.Vector3(cup.x, fallsIn(time), cup.z), flat(way), 1);
+  owner.body.shake(0.4);
+  sound('thud', 1);
+  sound('whoosh', 1);
+}
+
+/** Up on the string, over the festival and down. The owner steers across it. */
+export function lift(owner: Owner, street: Street, time: number, dt: number) {
+  const { deeds, at, body } = owner;
+  if (time < AT.tonight || street.dropped) return;
+  const string = street.string ?? deeds.note('string', time, at, owner.ahead);
+  const [now, before] = [ride(time), ride(time - dt)];
+  const steer = 7 * ease(time, AT.tonight, 0.8);
+  spot.set(at.x + body.asked.x * steer * dt, string.at.y + now.up, at.z - (now.along - before.along) + body.asked.z * steer * dt);
+  spot.x = mix(spot.x, min(30, max(-30, spot.x)), 1 - exp(-3 * dt));
+  body.hold(spot, 1);
+}

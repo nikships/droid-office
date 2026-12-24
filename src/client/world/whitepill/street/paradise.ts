@@ -2,12 +2,12 @@ import * as THREE from 'three';
 import { PALETTE } from '../act';
 import { sung, type Cue } from '../score';
 import { clamp01, mix, pop, seeded } from '../stage/kit';
-import type { Assets } from './assets';
-import { flurry } from './flurry';
-import { newTurn, splice } from './materials';
-import { after, cos, ease, max, PI, ring, sin } from './motion';
-import type { Monument } from './monument';
-import { Troupe } from './troupe';
+import type { Assets } from '../monuments/assets';
+import { flurry } from '../monuments/flurry';
+import { newTurn, splice } from '../monuments/materials';
+import { after, cos, ease, max, PI, ring, sin } from '../monuments/motion';
+import type { Monument } from '../monuments/monument';
+import { Troupe } from '../monuments/troupe';
 
 const BOWERS = 4;
 const HIDING = new THREE.Vector3(5.2, 0, 7.6);
@@ -34,7 +34,7 @@ const FEAR = "The Pope's";
 const FATHER = 'Father, you had';
 
 /** "The Pope's afraid of paradise": the gates were never locked. */
-export function buildParadise({ quarry, droid, model, shape }: Assets): Monument {
+export function buildParadise({ quarry, droid, model, shape }: Assets) {
   const group = new THREE.Group();
   group.name = 'paradise';
   const turn = newTurn(24);
@@ -219,7 +219,7 @@ export function buildParadise({ quarry, droid, model, shape }: Assets): Monument
 
   return {
     group,
-    play(cue) {
+    play(cue: Cue) {
       const { time } = cue;
       // Up to look; down again when he hears where he is; up as far as the eyes.
       const look = pop(after(time, at.pope - 0.25, 0.3)) - 0.85 * ease(time, at.afraid + 0.05, 0.16) + 0.62 * ease(time, at.fear + 0.1, 0.5) + 0.23 * ease(time, at.father, 0.4);
@@ -235,11 +235,11 @@ export function buildParadise({ quarry, droid, model, shape }: Assets): Monument
         petals: time - at.open + 0.35,
       });
     },
-    pose(k, cue) {
+    pose(k: number, cue: Cue) {
       show(cue, { up: mix(0.45, 1, k), shake: 1 - k, calm: k, walk: 0, open: pop(k), flip: clamp01(k * 2), bloom: k, petals: k > 0 ? cue.time % 9 : -1 });
     },
     dispose() {
       troupe.dispose();
     },
-  };
+  } satisfies Monument & Record<string, unknown>;
 }

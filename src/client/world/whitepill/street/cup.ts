@@ -2,13 +2,13 @@ import * as THREE from 'three';
 import { PALETTE } from '../act';
 import { sung, type Cue } from '../score';
 import { clamp01, mix, seeded } from '../stage/kit';
-import type { Assets } from './assets';
+import type { Assets } from '../monuments/assets';
 import { football } from './ball';
-import { flurry } from './flurry';
-import { splice } from './materials';
-import { after, cos, ease, exp, PI, ring, sin } from './motion';
-import type { Monument } from './monument';
-import { cheer, Troupe, type Pose } from './troupe';
+import { flurry } from '../monuments/flurry';
+import { splice } from '../monuments/materials';
+import { after, cos, ease, exp, PI, ring, sin } from '../monuments/motion';
+import type { Monument } from '../monuments/monument';
+import { cheer, Troupe, type Pose } from '../monuments/troupe';
 
 const LINE = 'You watched';
 const FANS = 16;
@@ -17,7 +17,7 @@ const BOARD = { y: 4.75, z: 5, width: 9.8, height: 5.95 };
 const KITS = ['#ee6018', '#4d7cff', '#ffc861', '#c4141c', '#9fd65a', '#35c6e6', '#ff6399', '#e8e4da'];
 
 /** 'You watched the World Cup, my sister did the math': the whole crowd is looking the other way. */
-export function buildMaths(assets: Assets): Monument {
+export function buildMaths(assets: Assets) {
   const { quarry, prints, droid, shape } = assets;
   const group = new THREE.Group();
   group.name = 'maths';
@@ -111,7 +111,7 @@ export function buildMaths(assets: Assets): Monument {
 
   return {
     group,
-    play(cue) {
+    play(cue: Cue) {
       const { time } = cue;
       const come = after(time, at.watched - 0.5, at.world - at.watched + 0.62);
       const arrived = 1 - (1 - come) ** 2.2 + 0.03 * ring(time, at.world + 0.1, 8, 3);
@@ -128,12 +128,12 @@ export function buildMaths(assets: Assets): Monument {
         ease(time, at.world, 0.2) * (1 - ease(time, at.sister, 0.5)),
       );
     },
-    pose(k, cue) {
+    pose(k: number, cue: Cue) {
       paper.set(-1);
       show(cue, 1, 0.12 * cos(cue.beat * PI * 0.5) * k, k, k, ease(k, 0.6, 0.4), 1 - k);
     },
     dispose() {
       troupe.dispose();
     },
-  };
+  } satisfies Monument & Record<string, unknown>;
 }

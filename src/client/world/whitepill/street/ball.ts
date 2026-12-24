@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import type { Assets } from './assets';
-import { splice } from './materials';
-import { ease, PI, sin } from './motion';
+import type { Assets } from '../monuments/assets';
+import { splice } from '../monuments/materials';
+import { ease, PI, sin } from '../monuments/motion';
 
 const HEXES = 20;
 const PENTS = 12;

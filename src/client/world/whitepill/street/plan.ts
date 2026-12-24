@@ -1,0 +1,159 @@
+import * as THREE from 'three';
+import type { Owner } from '../../concert/owner';
+import type { Solid } from '../../concert/venue';
+import { timeOfBar } from '../score';
+import { ON } from './times';
+
+export type StopName = 'race' | 'zero' | 'years' | 'paradise' | 'cup' | 'dominoes' | 'clock';
+type Disc = { x: number; z: number; r: number };
+
+/** Where a monument stands. Its own +z looks back at whoever it was put up for. */
+export type Frame = { x: number; z: number; yaw: number };
+
+type Stop = {
+  name: StopName;
+  /** When it looks for a site, and the word it has to be ready for. */
+  call: number;
+  word: number;
+  /** Metres in front of the owner on that word. */
+  away: number;
+  /** What it covers, in its own metres. */
+  covers: readonly Disc[];
+  /** Where it stands for somebody who walks straight on, or who joins the song after it went up. */
+  usual: Frame;
+  /** Where somebody stands who joins the song at it. */
+  from: number;
+};
+
+const line = (from: number, to: number, r: number, count: number): Disc[] => Array.from({ length: count }, (_, i) => ({ x: 0, z: from + ((to - from) * i) / (count - 1), r }));
+export const GOAL_AWAY = 55;
+
+export const STOPS: readonly Stop[] = [
+  { name: 'race', call: ON.start - 3, word: ON.end, away: 16, covers: [{ x: 0, z: 0, r: 9.5 }], usual: { x: 0, z: -17, yaw: 0 }, from: 16 },
+  { name: 'zero', call: ON.zero - 1.05, word: ON.zero, away: 17, covers: [{ x: -4.5, z: 0, r: 7 }], usual: { x: 0, z: -38, yaw: 0 }, from: 17 },
+  { name: 'years', call: ON.stair - 0.9, word: ON.stair, away: 9, covers: line(2, -7, 5.4, 2), usual: { x: 0, z: -59, yaw: 0 }, from: 10 },
+  { name: 'paradise', call: ON.pope - 1.15, word: ON.pope, away: 13, covers: [-14, -5, 5, 14].map((x) => ({ x, z: 0, r: 5 })), usual: { x: 0, z: -86, yaw: 0 }, from: 13 },
+  { name: 'cup', call: ON.world - 1.5, word: ON.world, away: 11, covers: [{ x: 0, z: 0, r: 7 }], usual: { x: 0, z: -116, yaw: 0 }, from: 11 },
+  { name: 'dominoes', call: ON.eighty - 0.75, word: ON.eighty, away: 0, covers: line(-14, -72, 4, 7), usual: { x: 7, z: -120, yaw: -0.5 }, from: 1 },
+  { name: 'clock', call: timeOfBar(32.4), word: timeOfBar(33), away: 0, covers: [{ x: 0, z: -26, r: 10 }], usual: { x: 14, z: -134, yaw: -0.1 }, from: 0 },
+];
+export const stop = (name: StopName) => STOPS.find((s) => s.name === name)!;
+
+/** The raft lies here for good. */
+export const RAFT: Disc = { x: 0, z: 16, r: 15 };
+/** The valley floor is level this far either side. */
+export const LEVEL = 47;
+/** Nobody walks further out than this, so there is always level ground in front of them. */
+export const FENCE = { x: 32, back: 120 };
+const TURNS = [0, 0.2, -0.2, 0.4, -0.4, 0.65, -0.65, 0.95, -0.95, 1.3, -1.3, 1.7, -1.7, 2.2, -2.2, 2.8, -2.8];
+
+const { sin, cos, abs, max, hypot } = Math;
+/** From a frame's own metres into the world's, and back. */
+export const world = ({ x, z, yaw }: Frame, p: THREE.Vector3): THREE.Vector3 => p.set(x + p.x * cos(yaw) + p.z * sin(yaw), p.y, z - p.x * sin(yaw) + p.z * cos(yaw));
+export const local = ({ x, z, yaw }: Frame, p: THREE.Vector3): THREE.Vector3 => {
+  const [dx, dz] = [p.x - x, p.z - z];
+  return p.set(dx * cos(yaw) - dz * sin(yaw), p.y, dx * sin(yaw) + dz * cos(yaw));
+};
+/** The same for a direction. */
+export const turned = (yaw: number, v: THREE.Vector3): THREE.Vector3 => v.set(v.x * cos(yaw) + v.z * sin(yaw), v.y, -v.x * sin(yaw) + v.z * cos(yaw));
+
+const covered = (name: StopName, { x, z, yaw }: Frame): Disc[] => stop(name).covers.map((c) => ({ x: x + c.x * cos(yaw) + c.z * sin(yaw), z: z - c.x * sin(yaw) + c.z * cos(yaw), r: c.r }));
+/** Metres two sites may overlap before the older one makes way. */
+const FOLD = 2.5;
+const clash = (a: Disc, b: Disc) => max(0, a.r + b.r - hypot(a.x - b.x, a.z - b.z));
+
+/**
+ * A site for a monument: straight ahead of somebody's eyes, as far off as they will have come by its word, or the
+ * nearest thing to that which is level and not already built on.
+ */
+export function choose(name: StopName, at: { x: number; z: number }, yaw: number, speed: { x: number; z: number }, built: ReadonlyMap<StopName, Frame>): Frame {
+  const { away, word, call } = stop(name);
+  const wait = word - call;
+  const old = [...built].filter(([other]) => other !== 'dominoes').map(([other, frame]) => covered(other, frame));
+  const them = { x: at.x + speed.x * wait * 0.9, z: at.z + speed.z * wait * 0.9, r: 2.2 };
+  let best: Frame = { x: at.x, z: at.z, yaw };
+  let least = Infinity;
+  for (const turn of TURNS)
+    for (const stretch of away ? [1, 1.35] : [1]) {
+      const heading = yaw + turn;
+      const pace = max(0, -speed.x * sin(heading) - speed.z * cos(heading));
+      const reach = (away + pace * wait * 0.9) * stretch;
+      const frame = { x: at.x - sin(heading) * reach, z: at.z - cos(heading) * reach, yaw: heading };
+      let cost = abs(turn) * 3 + (stretch - 1) * 6;
+      const discs = covered(name, frame);
+      for (const disc of discs) {
+        cost += max(0, abs(disc.x) + disc.r * 0.8 - LEVEL) * 2;
+        cost += clash(disc, RAFT) + clash(disc, them) * 3;
+      }
+      // Whatever has had its moment folds away, so a clear site is worth only a glance to the side.
+      for (const other of old) if (other.some((mine) => discs.some((disc) => clash(mine, disc) > FOLD))) cost += 0.7;
+      if (cost < least) [least, best] = [cost, frame];
+    }
+  return best;
+}
+
+/** Where the goal stands for a ball put down here: as near straight behind it as there is level ground. */
+export function goalFor(cup: Frame): Frame {
+  const at = (turn: number) => ({ x: cup.x - sin(cup.yaw + turn) * GOAL_AWAY, z: cup.z - cos(cup.yaw + turn) * GOAL_AWAY, yaw: cup.yaw + turn });
+  const room = (frame: Frame) => max(0, abs(frame.x) + 14 - LEVEL) + clash({ ...frame, r: 14 }, RAFT);
+  return at(TURNS.reduce((best, turn) => (room(at(turn)) + abs(turn) * 2 < room(at(best)) + abs(best) * 2 ? turn : best)));
+}
+
+export type Site = Frame & {
+  name: StopName;
+  /** When it was chosen, and when something newer needed the ground, if ever. */
+  since: number;
+  folds: number;
+};
+
+/** Every site that has been chosen by now, in order. What the owner has not been here for stands where it usually does. */
+export function sites(owner: Owner | null, time: number): Site[] {
+  const found: Site[] = [];
+  for (const { name, call, usual } of STOPS) {
+    if (time < call) break;
+    const deed = owner?.deeds.log.findLast((d) => d.kind === 'site' && d.what === name);
+    if (!deed) found.push({ name, ...usual, since: call, folds: Infinity });
+    else found.push({ name, x: deed.at.x, z: deed.at.z, yaw: Math.atan2(-deed.toward.x, -deed.toward.z), since: deed.time, folds: Infinity });
+  }
+  for (const [i, site] of found.entries()) {
+    if (site.name === 'dominoes') continue;
+    const mine = covered(site.name, site);
+    const over = found.slice(i + 1).find((later) => covered(later.name, later).some((disc) => mine.some((m) => clash(disc, m) > FOLD)));
+    if (over) site.folds = over.since;
+  }
+  return found;
+}
+
+/** Chooses the sites that are due. For `play`. */
+export function survey(owner: Owner, time: number) {
+  for (const { name, call } of STOPS) {
+    if (time < call || time > call + 0.4 || name === 'race') continue;
+    if (owner.deeds.log.some((d) => d.kind === 'site' && d.what === name)) continue;
+    const built = new Map(sites(owner, call - 1e-3).map((site) => [site.name, site]));
+    const { x, z, yaw } = choose(name, owner.at, owner.yaw, owner.velocity, built);
+    owner.deeds.note('site', time, new THREE.Vector3(x, 0, z), new THREE.Vector3(-sin(yaw), 0, -cos(yaw)), 1, name);
+  }
+}
+
+/** Collects what can be stood on and walked into, given in a monument's own metres. */
+export class Rubble {
+  readonly solids: Solid[] = [];
+  frame: Frame = { x: 0, z: 0, yaw: 0 };
+  /** Share of its height a monument still has while it folds into the ground. */
+  stands = 1;
+  private readonly spot = new THREE.Vector3();
+
+  clear() {
+    this.solids.length = 0;
+  }
+  box(x: number, z: number, halfX: number, halfZ: number, top: number, more: { bottom?: number; yaw?: number; moves?: THREE.Vector3 } = {}) {
+    if (top * this.stands < 0.02) return;
+    world(this.frame, this.spot.set(x, 0, z));
+    this.solids.push({ x: this.spot.x, z: this.spot.z, half: [halfX, halfZ], ...more, top: top * this.stands, yaw: this.frame.yaw + (more.yaw ?? 0) });
+  }
+  post(x: number, z: number, radius: number, top: number, more: { bottom?: number; moves?: THREE.Vector3 } = {}) {
+    if (top * this.stands < 0.02) return;
+    world(this.frame, this.spot.set(x, 0, z));
+    this.solids.push({ x: this.spot.x, z: this.spot.z, radius, ...more, top: top * this.stands });
+  }
+}
