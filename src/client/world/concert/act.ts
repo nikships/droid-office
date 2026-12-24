@@ -32,6 +32,8 @@ export type Handle = {
   upright?: boolean | THREE.Vector3;
   /** A click works the thing itself, a stamp or a lever, so the hands go with it and do not reach out. */
   works?: boolean;
+  /** Only this hand is on it, right at `at`, and the other does what it did. */
+  hand?: 'left' | 'right';
 };
 
 /** A place kept for one of the owner's friends: a seat on a ride, a spot on a stage. */
