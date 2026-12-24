@@ -268,18 +268,49 @@ void main() {
   else if (vLook < 2.5) {
     color = mix(vec3(0.93, 0.80, 0.58), mix(vec3(0.95, 0.62, 0.42), vec3(0.97, 0.9, 0.76), step(0.5, fract(vTint * 7.0))), 0.55 * step(0.35, fract(vTint * 3.0)));
     vec2 wall = abs(vLocalN.x) > 0.5 ? vLocal.zy : vLocal.xy;
+    float reach = distance(vWorld, cameraPosition);
+    float by = 1.0 - smoothstep(12.0, 45.0, reach);
+    float upright1 = step(abs(vLocalN.y), 0.5);
+    if (by > 0.0) {
+      // Old limewash: trowel marks, rain running down it, and brick where it has come away near the ground.
+      vec4 lime = texture2D(noiseMap, wall * 0.23 + vTint * 5.0);
+      vec4 grain = texture2D(noiseMap, wall * 1.3);
+      float rain = texture2D(noiseMap, vec2(wall.x * 0.42, wall.y * 0.035) + vTint).b;
+      color *= mix(1.0, (0.78 + 0.26 * lime.g + 0.14 * grain.b) * (0.86 + 0.26 * rain), by);
+      vec2 brick = vec2(wall.x / 0.3 + 0.5 * step(0.5, fract(wall.y / 0.2)), wall.y / 0.1);
+      vec2 joint = smoothstep(vec2(0.0), vec2(0.07, 0.16), 0.5 - abs(fract(brick) - 0.5));
+      vec3 clay = mix(vec3(0.70, 0.58, 0.44), mix(vec3(0.60, 0.25, 0.14), vec3(0.72, 0.38, 0.22), fract(sin(dot(floor(brick), vec2(12.9, 78.2))) * 43758.5)), joint.x * joint.y);
+      color = mix(color, clay, by * upright1 * smoothstep(0.7, 0.73, lime.g + 0.2 * exp(-wall.y * 0.9) + (grain.b - 0.5) * 0.12));
+    }
     vec2 cell = vec2(wall.x / 1.55, wall.y / 2.1);
-    vec2 q = abs(fract(cell) - vec2(0.5, 0.52));
-    float glass = step(q.x, 0.19) * step(q.y, 0.24) * step(abs(vLocalN.y), 0.5);
-    float shutter = step(q.x, 0.36) * step(q.y, 0.27) * step(abs(vLocalN.y), 0.5);
-    color = mix(color, mix(vec3(0.16, 0.36, 0.34), vec3(0.42, 0.10, 0.06), step(0.6, vTint)), shutter * 0.85);
-    color = mix(color, vec3(0.05, 0.06, 0.09), glass);
+    vec2 at = fract(cell) - vec2(0.5, 0.52);
+    vec2 q = abs(at);
+    float glass = step(q.x, 0.19) * step(q.y, 0.24) * upright1;
+    float shutter = step(q.x, 0.36) * step(q.y, 0.27) * upright1;
+    float sill = step(q.x, 0.24) * step(-0.31, at.y) * step(at.y, -0.24) * upright1;
+    vec3 leaf = mix(vec3(0.16, 0.36, 0.34), vec3(0.42, 0.10, 0.06), step(0.6, vTint));
+    leaf *= mix(1.0, 0.62 + 0.5 * smoothstep(0.15, 0.6, fract(wall.y * 13.0)), by) * mix(1.0, 0.6, by * step(0.33, q.x));
+    color = mix(color, leaf, shutter * 0.9);
+    color = mix(color, vec3(0.92, 0.84, 0.68), sill * by);
+    color = mix(color, vec3(0.05, 0.06, 0.09) + paneColor * 0.16 * by * smoothstep(-0.24, 0.24, at.y + at.x * 0.5), glass);
+    float bars = glass * by * max(step(q.x, 0.012), max(step(abs(at.y - 0.08), 0.009), max(step(0.172, q.x), step(0.226, q.y))));
+    color = mix(color, vec3(0.90, 0.82, 0.66), bars);
+    // The wall is thick, so the lintel shades the top of the glass.
+    color *= 1.0 - 0.45 * glass * (1.0 - bars) * by * smoothstep(0.12, 0.24, at.y);
     float home = step(0.32, fract(sin(dot(floor(cell), vec2(12.9, 78.2)) + vTint * 91.0) * 43758.5));
-    glow = vec3(1.0, 0.55, 0.2) * glass * home * night * 2.2;
+    float curtain = mix(1.0, 0.45 + 0.75 * smoothstep(0.02, 0.17, q.x) * (0.8 + 0.2 * sin(wall.x * 46.0)), by);
+    glow = vec3(1.0, 0.55, 0.2) * glass * (1.0 - bars) * home * night * 2.2 * curtain;
     ao = mix(0.62, 1.0, smoothstep(0.0, 2.2, vLocal.y));
   } else if (vLook < 3.5) {
     color = mix(vec3(0.62, 0.17, 0.07), vec3(0.80, 0.30, 0.13), vTint);
-    color *= 0.86 + 0.2 * smoothstep(0.2, 0.5, abs(fract(vLocal.x * 1.6) - 0.5) * 2.0);
+    float over = abs(fract(vLocal.x * 1.6) - 0.5) * 2.0;
+    color *= 0.86 + 0.2 * smoothstep(0.2, 0.5, over);
+    float by = 1.0 - smoothstep(12.0, 45.0, distance(vWorld, cameraPosition));
+    if (by > 0.0) {
+      // Barrel tiles in courses, no two fired the same.
+      vec2 tile = vec2(floor(vLocal.x * 1.6), floor(vLocal.y * 3.2));
+      color *= mix(1.0, (0.74 + 0.5 * fract(sin(dot(tile, vec2(12.9, 78.2)) + vTint * 17.0) * 43758.5)) * (0.72 + 0.34 * smoothstep(0.0, 0.3, fract(vLocal.y * 3.2))), by);
+    }
   } else if (vLook > 5.5) color = vec3(0.35, 0.19, 0.1);
   else if (vLook > 4.5) {
     // Canvas in panels, and the sun coming through it.

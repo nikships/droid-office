@@ -117,7 +117,20 @@ void main() {
     vec3 grass = under * mix(vec3(0.36, 0.42, 0.30), vec3(1.5, 1.42, 1.1), smoothstep(0.3, 0.72, blades)) * (0.8 + 0.4 * clod.g);
     vec3 soil = color * mix(vec3(0.62, 0.55, 0.52), vec3(1.24, 1.2, 1.14), smoothstep(0.32, 0.68, crumb.b * 0.6 + clod.a * 0.4));
     soil *= 1.0 - 0.5 * smoothstep(0.7, 0.8, crumb.a) * smoothstep(0.55, 0.65, clod.b);
-    color = mix(color, mix(soil, grass, turf), bare);
+    vec3 ground1 = mix(soil, grass, turf);
+    float paved = smoothstep(0.12, 0.3, data.b) * (1.0 - turf);
+    if (paved > 0.0) {
+      // Setts in rows, worn pale on top, with moss and shadow between them.
+      vec2 sett = vec2(p.x / 0.34 + 0.5 * step(0.5, fract(p.y / 0.5)), p.y / 0.25);
+      vec2 rim = 0.5 - abs(fract(sett) - 0.5);
+      float own = fract(sin(dot(floor(sett), vec2(12.9, 78.2))) * 43758.5);
+      float blur = fwidth(sett.y) * 1.2;
+      float top = smoothstep(0.05, 0.17 + blur, min(rim.x * 1.3, rim.y) + (crumb.b - 0.5) * 0.09);
+      vec3 stone = mix(vec3(0.60, 0.47, 0.34), vec3(0.86, 0.73, 0.55), own) * (0.84 + 0.3 * crumb.a);
+      vec3 gap = mix(vec3(0.24, 0.17, 0.12), vec3(0.22, 0.26, 0.09), smoothstep(0.45, 0.65, clod.g));
+      ground1 = mix(ground1, mix(mix(gap, stone, top), stone * 0.86, smoothstep(0.25, 0.8, blur)), paved);
+    }
+    color = mix(color, ground1, bare);
     n = normalize(n + (vec3(crumb.b, 0.5, crumb.a) - 0.5) * 0.9 * bare * (1.0 - smoothstep(4.0, 26.0, d)));
   }
   // Ears lie over in a gust and show their pale side.
@@ -161,6 +174,8 @@ void main() {
     float t = clock * 0.35;
     vec2 q = vec2(p.x, p.y);
     vec2 wave = texture2D(noiseMap, q * vec2(0.055, 0.02) + vec2(t * 0.05, t * 0.06)).ba + texture2D(noiseMap, q * vec2(0.021, 0.034) - vec2(t * 0.03, t * -0.04)).gb - 1.0;
+    float lap = 1.0 - smoothstep(12.0, 90.0, d);
+    if (lap > 0.0) wave += lap * (texture2D(noiseMap, q * vec2(0.24, 0.11) + vec2(t * 0.11, t * 0.16)).ab + texture2D(noiseMap, q * vec2(0.13, 0.31) - vec2(t * 0.13, t * 0.09)).ba - 1.0) * 1.5;
     vec3 up = normalize(vec3(-vWorld.x, HULL - vWorld.y, 0.0));
     vec3 side = vec3(up.y, -up.x, 0.0);
     vec3 wn = normalize(up + side * wave.x * 0.16 + vec3(0.0, 0.0, 1.0) * wave.y * 0.16);
@@ -175,6 +190,10 @@ void main() {
     float fresnel = 0.12 + 0.88 * pow(1.0 - max(dot(-dir, up), 0.0), 4.0);
     vec3 deep = vec3(0.02, 0.21, 0.27) * (shadeColor + axisColor + keyColor * 0.8);
     vec3 water = mix(deep, mix(paneColor, airColor(r), 0.45) * 0.9, fresnel) + (axisColor * 2.2 + blazeColor * 0.4) * lineLevel * streak + keyColor * glint * 5.0 * sun;
+    // Close in, the bed shows through the shallows and the water breaks white along the bank.
+    float shore = lap * (1.0 - smoothstep(0.55, 0.98, data.g));
+    water = mix(water, color * vec3(0.5, 0.78, 0.74) * (shadeColor + axisColor + keyColor * sun * 0.7), shore * 0.55 * (1.0 - fresnel));
+    water += (keyColor * sun + shadeColor) * shore * smoothstep(0.56, 0.7, texture2D(noiseMap, q * 0.5 + vec2(t * 0.06, sin(clock * 0.7) * 0.05)).b) * 0.55;
     c = mix(c, water, smoothstep(0.3, 0.7, data.g));
   }
   // Night: lanes and squares glow, and farm lamps prick the fields.
@@ -184,6 +203,12 @@ void main() {
     vec2 at = fract(p / 19.0) - vec2(0.3 + 0.4 * h, 0.3 + 0.4 * fract(h * 57.0));
     float lamp = step(0.86, h) * exp(-dot(at, at) * 160.0) * smoothstep(60.0, 120.0, abs(p.x)) * (1.0 - data.g);
     float street = data.b * dry * (0.35 + 1.2 * smoothstep(0.5, 0.8, texture2D(noiseMap, p * 0.19).a));
+    if (hand > 0.0) {
+      // Among the houses the light lies in pools under the lamps, on the setts and not over them.
+      vec2 post = floor(p / 9.0);
+      vec2 off = (fract(p / 9.0) - 0.5 - (vec2(fract(sin(dot(post, vec2(41.3, 289.1))) * 43758.5), fract(sin(dot(post, vec2(97.1, 13.7))) * 43758.5)) - 0.5) * 0.5) * 9.0;
+      street = mix(street, data.b * dry * (0.06 + 1.5 * exp(-dot(off, off) * 0.2)) * dot(color, vec3(0.8, 1.1, 0.8)), hand);
+    }
     c += vec3(1.0, 0.50, 0.17) * night * (street * 1.5 + lamp * 2.4);
   }
   gl_FragColor = vec4(throughAir(c, vWorld), 1.0);
