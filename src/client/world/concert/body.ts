@@ -31,6 +31,8 @@ const LOST = 24;
 const HEAVE = 1.4;
 /** How hard a landing dips the view, and the most it can. */
 const DIP = 0.1;
+/** Radians the view tips when somebody in the air steers sideways. */
+const TIP = 0.075;
 const { clamp } = THREE.MathUtils;
 const settle = (dt: number, rate: number) => 1 - Math.exp(-rate * dt);
 
@@ -45,6 +47,8 @@ export class Body {
   grounded = true;
   moving = false;
   running = false;
+  /** What the owner's hands ask for, also while something carries the body: a ride decides for itself what to make of it. */
+  readonly wish = { ahead: 0, right: 0, jump: false };
   /** Seconds since the feet left the ground. */
   air = 0;
   size = 1;
@@ -163,6 +167,9 @@ export class Body {
     this.size = size;
     this.before.copy(this.pos);
     const wanted = Math.hypot(input.ahead, input.right);
+    this.wish.ahead = input.ahead;
+    this.wish.right = input.right;
+    this.wish.jump = input.jump;
     this.moving = wanted > 0;
     this.running = this.moving && input.run;
     if (this.grip > 0) this.ride(dt);
@@ -186,7 +193,7 @@ export class Body {
     this.velocity.copy(this.pos).sub(this.before).divideScalar(dt);
     this.grip = 0;
     this.air = this.grounded ? 0 : this.air + dt;
-    this.sway(dt, input, venue.lens ?? LENS);
+    this.sway(dt, input, venue);
   }
 
   /** Nobody falls out of the world: back to the last thing they stood on, dropping in from just above it. */
@@ -385,7 +392,7 @@ export class Body {
     this.pos.z = bounds.z + (dz / away) * to;
   }
 
-  private sway(dt: number, input: Input, lens: number) {
+  private sway(dt: number, input: Input, { lens = LENS, tip = this.mode === 'walk' ? 0 : TIP }: Venue) {
     const walking = this.moving && this.grounded && this.mode === 'walk';
     this.bob += ((walking ? Math.abs(Math.sin(this.stride)) * 0.035 : 0) - this.bob) * settle(dt, 18);
     this.smooth *= Math.exp(-dt * 16);
@@ -395,8 +402,7 @@ export class Body {
     const calm = this.soft ? 0 : 1;
     this.widen += (calm * clamp((fast - 9) * 0.34, 0, 12) - this.widen) * settle(dt, 3);
     this.lens += (lens - this.lens) * (this.lens ? settle(dt, 4) : 1);
-    const leaning = this.mode === 'walk' ? 0 : -input.right * 0.075;
-    this.bank += (calm * leaning - this.bank) * settle(dt, 3.5);
+    this.bank += (calm * -input.right * tip - this.bank) * settle(dt, 3.5);
   }
 
   /** Where the eyes are, and what they do besides look. */
