@@ -299,6 +299,8 @@ export class Squad {
       friend.present = Math.max(friend.present, settled);
       if (settled > 0) this.stepBack(friend, side, FASTENED.has(spot.pose) ? 1 - settled : 1);
     }
+    // At the edge of things there may be no way back and none to the side either, so they duck out until there is.
+    if (!(settled > 0 && FASTENED.has(spot?.pose))) friend.present *= 1 - ramp(this.crowds(friend), 0.05, 0.4);
 
     const looked = this.lookedAt(cue.time, owner, at);
     const attention = Math.max(looked, chatty * (1 - 0.7 * moving));
@@ -458,12 +460,17 @@ export class Squad {
     return true;
   }
 
+  /** How much further off somebody close up in the view ought to be, in owner sizes. */
+  private crowds(friend: Friend): number {
+    const { far, off } = inView(this.gaze, friend);
+    return (LENS.near + 0.12) * (1 - ramp(off, LENS.wide + 0.04, LENS.wide + 0.4)) - far;
+  }
+
   /** Whoever is close up in the view backs off until they are not, by this much of the way. Going round would mean jumping from one side to the other. */
   private stepBack(friend: Friend, side: number, much: number): boolean {
     const { gaze } = this;
     const { at } = friend;
-    const { far, off } = inView(gaze, friend);
-    const room = (LENS.near + 0.12) * (1 - ramp(off, LENS.wide + 0.04, LENS.wide + 0.4)) - far;
+    const room = this.crowds(friend);
     if (room <= 0 || much <= 0) return false;
     const [dx, dz] = [at.x - gaze.eye.x, at.z - gaze.eye.z];
     const flat = Math.hypot(dx, dz);
