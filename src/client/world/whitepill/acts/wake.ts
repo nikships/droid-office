@@ -34,6 +34,8 @@ const T = {
   /** The bass comes in and the walls go out. */
   open: timeOfBar(8) + 0.35,
   sinks: timeOfBar(8.5),
+  /** The curve drops away, faster than anybody falls. */
+  drops: timeOfBar(8.5) + 0.35,
   /** Nothing weighs what it did, and every foot leaves the floor. */
   free: timeOfBar(8.5) + 0.28,
   bar9: timeOfBar(9),
@@ -43,7 +45,7 @@ const SKY = 8.4;
 /** The curve goes up to the ceiling, waits for it to leave, goes on through, and puts everyone down on the deck. */
 const curve = (t: number) => {
   const up = ramp(t, T.most - 0.1, T.outcome) * CEILING + ramp(t, T.open + 0.1, T.open + 0.95) * (SKY - CEILING);
-  return up * (1 - ramp(t, T.sinks + 0.35, T.bar9 - 0.12));
+  return up * (1 - ramp(t, T.drops, T.bar9 - 0.12));
 };
 /** Signs and stickers go down with the lights. */
 const DIM = 0.12;
@@ -150,7 +152,10 @@ export const wake: MakeAct = async (kit) => {
     return bell;
   };
   const beneath = (x: number, z: number, y: number) => (x > FLOOR.minX && x < FLOOR.maxX && z > FLOOR.minZ && z < FLOOR.maxZ ? bellAt(bell, x, z) : set.venue.ground(x, z, y));
-  const adrift = (x: number, z: number) => (x > FLOOR.minX && x < FLOOR.maxX && z > FLOOR.minZ && z < FLOOR.maxZ ? bellAt(bell, x, z) : -Infinity);
+  const aboard = (x: number, z: number) => x > FLOOR.minX && x < FLOOR.maxX && z > FLOOR.minZ && z < FLOOR.maxZ;
+  const adrift = (x: number, z: number) => (aboard(x, z) ? bellAt(bell, x, z) : -Infinity);
+  // Feet that kept to the curve as it dropped would be pulled down with it.
+  const bare = (x: number, z: number) => (aboard(x, z) ? 0 : -Infinity);
   const washer: Solid = { x: 0, z: 0, radius: WASHER, top: LID };
   const slab = { x: 0, z: 0, half: [CARD.width / 2, CARD.depth / 2] as const, yaw: 0, top: CARD.height };
   /** What has turned up in the room since the lights went, on top of what was there. */
@@ -387,14 +392,15 @@ export const wake: MakeAct = async (kit) => {
     id: 'wake',
     scene,
     look: grade,
-    spawn: () => ({ at: new THREE.Vector3(JUKEBOX.x - 2.35, 0, JUKEBOX.z + 0.47), yaw: -Math.PI / 2 }),
+    // The curve rises under whoever has just come in, so somebody who skips to the middle of it starts at the top.
+    spawn: ({ time }) => ({ at: new THREE.Vector3(JUKEBOX.x - 2.35, curve(time), JUKEBOX.z + 0.47), yaw: -Math.PI / 2 }),
     focus(cue, out) {
       return cue.time < T.dropped - 0.3 ? out.copy(EYES[0]) : out.set(0, 2, 0);
     },
     venue({ time }, owner) {
       if (time < T.opens) return set.venue;
       bellFor(owner, time);
-      return furnished(time < T.open ? indoors : { ...raft, gravity: mix(1, ADRIFT, ramp(time, T.open + 0.3, T.free)) }, owner, time);
+      return furnished(time < T.open ? indoors : { ...raft, ground: time < T.drops ? adrift : bare, gravity: mix(1, ADRIFT, ramp(time, T.open + 0.3, T.free)) }, owner, time);
     },
     squad({ time }, owner) {
       const settled = ramp(time, T.folding + 0.15, T.back - 0.5) * (1 - ramp(time, T.wake, T.wake + 0.6));
