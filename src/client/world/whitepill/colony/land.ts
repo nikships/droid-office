@@ -239,6 +239,7 @@ void main() {
     float fresnel = 0.12 + 0.88 * pow(1.0 - max(dot(-dir, up), 0.0), 4.0);
     vec3 deep = vec3(0.02, 0.21, 0.27) * (shadeColor + axisColor + keyColor * 0.8);
     vec3 water = mix(deep, mix(paneColor, airColor(r), 0.45) * 0.9, fresnel) + (axisColor * 2.2 + blazeColor * 0.4) * lineLevel * streak + keyColor * glint * 5.0 * sun;
+    if (lake.z > 0.0) water += vec3(1.0, 0.62, 0.2) * rippleAt(vWorld.xz) * lakeAt(vWorld.xz) * (0.7 + 0.9 * abs(wave.x));
     // Close in, the bed shows through the shallows and the water breaks white along the bank.
     float shore = lap * (1.0 - smoothstep(0.55, 0.98, data.g));
     water = mix(water, color * vec3(0.5, 0.78, 0.74) * (shadeColor + axisColor + keyColor * sun * 0.7), shore * 0.55 * (1.0 - fresnel));

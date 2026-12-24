@@ -53,6 +53,24 @@ function leap(body: Body, venue: Venue, seconds: number, act: (time: number) => 
   return high / body.size;
 }
 
+test('a ceiling stops a jump, and one that slides in over somebody in the air does not slam them down', () => {
+  const slab = (x: number): Venue => ({ ground: () => 0, solids: [{ x, z: 0, half: [3, 3], bottom: 2.1, top: 2.4 }] });
+  const under = new Body();
+  under.place(new THREE.Vector3(), 0);
+  assert.ok(leap(under, slab(0), 1, () => ({ jump: true })) < 0.45);
+  const beside = new Body();
+  beside.place(new THREE.Vector3(), 0);
+  let fastest = 0;
+  live(
+    beside,
+    (time) => slab(6 - time * 9),
+    0.5,
+    go({ jump: true }),
+    () => (fastest = Math.max(fastest, -beside.velocity.y)),
+  );
+  assert.ok(fastest < 6, `knocked down at ${fastest} m/s`);
+});
+
 test('they get going and stop with a little weight, and move the same at every size', () => {
   for (const size of SIZES) {
     const venue: Venue = { ground: () => 0, size };
