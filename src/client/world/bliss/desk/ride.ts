@@ -48,6 +48,8 @@ const SKID = { lasts: 0.85, over: ROOF.z - 4.6 } as const;
 /** When it has gone. */
 export const GONE = T.roof + SKID.lasts + 0.75;
 const SPRING = 0.42;
+/** When it is round the end of the keyboard and on its way back, whichever road it took. */
+export const TURNS = lerp(T.rides, T.leaps, 0.6);
 /** How long and wide it is to whoever walks into it, lying still. */
 const HULK = { ahead: 0.15 + 0.9, long: 3.55, wide: 1.95, tall: 2.3 } as const;
 export const ASLEEP: Solid = { x: PEN.heel - HULK.ahead * BOARD.scale, z: PEN.z, half: [HULK.long, HULK.wide], top: HULK.tall };

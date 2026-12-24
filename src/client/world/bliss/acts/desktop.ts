@@ -10,7 +10,7 @@ import { buildLitter } from '../desk/litter';
 import { boxed, haulFrom, told } from '../desk/drag';
 import { BED, BOTTOM, cornered, flatAt, lidAt, MARK, paperAt, PEN_IN, SCREEN, SOLIDS, STALL, STUCK } from '../desk/ground';
 import { BIN, BOARD, capAt, CAPS, KEY_SINK, KEY_TOP, LAMP, MONITOR, SPACE, toOffice, TURNED } from '../desk/place';
-import { amid, ASLEEP, gait, GONE, headFor, onMouse, reins, RIDEABLE, ridden, rider, skier, swept, trodden } from '../desk/ride';
+import { amid, ASLEEP, gait, GONE, headFor, onMouse, reins, RIDEABLE, ridden, rider, skier, swept, trodden, TURNS } from '../desk/ride';
 import { buildPane, type Held, paneAt, SENT } from '../desk/pane';
 import { openRoom } from '../desk/room';
 import { openStage, WELCOME } from '../desk/stage';
@@ -202,8 +202,10 @@ export const desktop: MakeAct = async (kit) => {
       if (time < T.roof) {
         headFor(owner);
         const now = gait(time, cue.soft);
-        // Over the headliner's shoulder for whoever rides it, and the mouse itself for whoever it is coming for.
-        return rider(owner, tale(cue, owner)) ? onMouse(now, 0, 0.35, 5, out) : onMouse(now, 0, 0.3, 0.4, out);
+        if (!rider(owner, tale(cue, owner))) return onMouse(now, 0, 0.3, 0.4, out);
+        // Out one way and back the other, and to be looked at from it, what is skiing behind and then what is over the
+        // headliner's shoulder: both are down the same end of the desk, so nobody has to turn right round after it.
+        return time < TURNS ? out.set(now.at.x + 8, now.at.y + 0.6, now.at.z) : onMouse(now, 0, 0.35, 5, out);
       }
       if (time < T.touch - 1.2) return out.copy(pair);
       padFor(owner, landing);
