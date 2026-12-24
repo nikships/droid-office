@@ -378,8 +378,9 @@ export const chorus1: MakeAct = (kit) => {
       land.z = 0;
       return { at: new THREE.Vector3(0, venue.ground(0, 46, 100), 46), yaw: 0 };
     },
-    // Out of the balloon and down onto the crowd, as the first kick sets off towards them.
-    arrive: () => ({ at: new THREE.Vector3(0, 14, 46), yaw: 0 }),
+    // Out of the balloon and down onto the crowd, as the first kick sets off towards them. Whatever speed they let go with
+    // carries them over everybody's heads first, so they set off that much further back and still land ten rows deep.
+    arrive: (_cue, { velocity }) => ({ at: new THREE.Vector3(0, 14, 46 + Math.min(32, 1.5 * Math.hypot(velocity.x, velocity.z))), yaw: 0 }),
     focus(cue, out, owner) {
       const { x, y, z, yaw, scale, near, down } = knelt(cue, owner);
       out.lerpVectors(BODY, FACE, Math.max(near, down)).multiplyScalar(scale).applyAxisAngle(UP, yaw);
