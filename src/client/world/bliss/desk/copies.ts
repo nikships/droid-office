@@ -7,8 +7,8 @@ import type { Cue } from '../score';
 import { haulFrom } from './drag';
 import { taken } from './costar';
 import { topAt } from './ground';
-import { DESK } from './place';
-import { type Tale, was } from './tale';
+import { capAt, CAPS, DESK, KEY_SINK, KEY_TOP } from './place';
+import { floor as stand, type Tale } from './tale';
 import { T } from './times';
 
 /** What the owner looks like from outside: a droid in the colour of their own cuffs. */
@@ -30,6 +30,8 @@ const arms =
     rig.forearmR.rotation.set(-0.5, 0, -0.2);
   };
 
+/** How far a dancer pushes a key down. */
+export const SINK = 0.5 * KEY_SINK;
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
 /** The window that has hung: everybody it drags leaves themselves behind, over and over. Then those copies dance. */
@@ -47,6 +49,7 @@ export async function buildHung() {
       node.castShadow = true;
     });
 
+  const trodden = new Float32Array(CAPS.length);
   const matrix = new THREE.Matrix4();
   const [at, along, middle] = [v(0, 0, 0), v(0, 0, 0), v(0, 0, 0)];
   const turn = new THREE.Quaternion();
@@ -88,25 +91,26 @@ export async function buildHung() {
     marks.key = key;
     marks.list = [];
     for (let n = 0; marks.list.length < EACH * 2 && n < 900; n++) {
-      const r = 3.1 + 1.02 * Math.sqrt(n) * 1.55;
+      const r = 2.5 + 1.12 * Math.sqrt(n);
       const a = n * 2.399963 + 0.7;
       const [x, z] = [from.x + Math.cos(a) * r, from.z + Math.sin(a) * r];
       if (Math.abs(x) > DESK.half[0] - 1 || Math.abs(z) > DESK.half[1] - 1) continue;
       const y = topAt(x, z);
       // Nobody dances half on a key and half off it, or halfway up the monitor.
       if ([-0.5, 0.5].some((d) => Math.abs(topAt(x + d, z) - y) > 0.4 || Math.abs(topAt(x, z + d) - y) > 0.4)) continue;
-      marks.list.push({ at: v(x, y, z), away: r });
+      marks.list.push({ at: v(x, y, z), away: r, key: y === KEY_TOP ? capAt(x, z) : -1 });
     }
     return marks.list;
   }
 
   /** A hundred of them in canon: each a little later than the one inside it. A jump of the owner's runs out through them. */
   function dance(cue: Cue, owner: Owner, story: Tale) {
-    const list = floor(was(owner, story.kept, middle));
+    const list = floor(stand(owner, story, middle));
     const jumps = owner.deeds.log.filter(({ kind, time }) => (kind === 'jump' || kind === 'launch') && time >= T.home);
     let one = 0;
     const counts = [0, 0];
-    for (const [i, { at: mark, away }] of list.entries()) {
+    trodden.fill(0);
+    for (const [i, { at: mark, away, key }] of list.entries()) {
       const since = cue.time - T.home + 0.12 - away * 0.022;
       const pop = since <= 0 ? 0 : cue.soft ? Math.min(1, since * 5) : 1 - Math.exp(-10 * since) * Math.cos(16 * since);
       if (pop <= 0.001) continue;
@@ -122,6 +126,10 @@ export async function buildHung() {
       p.copy(mark).sub(owner.at).setY(0);
       const near = p.length();
       if (near < 1.7) at.addScaledVector(p.divideScalar(Math.max(near, 0.01)), 1.7 - near);
+      if (key >= 0) {
+        trodden[key] = Math.max(trodden[key], (1 - Math.min(1, high / 0.3)) * Math.min(1, pop));
+        at.y -= SINK * trodden[key];
+      }
       at.y += high;
       const yaw = Math.atan2(owner.at.x - at.x, owner.at.z - at.z) + 0.5 * Math.sin(Math.floor(beat / 2) * Math.PI + Math.PI * Math.min(1, f * 3));
       const tilt = 0.12 * Math.sin(beat * Math.PI);
@@ -140,6 +148,8 @@ export async function buildHung() {
 
   return {
     group,
+    /** How hard each key is danced on, 0 to 1. */
+    trodden,
     show(cue: Cue, owner: Owner, story: Tale) {
       group.visible = story.undone || story.t > T.drags;
       if (!group.visible) return;
@@ -163,4 +173,4 @@ export async function buildHung() {
   };
 }
 const p = v(0, 0, 0);
-const marks: { key: string; list: { at: THREE.Vector3; away: number }[] } = { key: '', list: [] };
+const marks: { key: string; list: { at: THREE.Vector3; away: number; key: number }[] } = { key: '', list: [] };

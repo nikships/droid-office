@@ -2,8 +2,8 @@ import * as THREE from 'three';
 
 const EDGES: readonly (readonly [axis: 0 | 1 | 2, a: 0 | 1, b: 0 | 1])[] = [0, 1, 2].flatMap((axis) => [0, 1].flatMap((a) => [0, 1].map((b) => [axis, a, b] as [0 | 1 | 2, 0 | 1, 0 | 1])));
 
-/** A selection box as a real thing: twelve glowing cords with dashes running round them, eight handles and four faint panes, unless somebody has to see out of it. */
-export function buildCage({ thick = 0.075, handle = 0.34, glazed = true } = {}) {
+/** A selection box as a real thing: twelve glowing cords with dashes running round them, and eight handles. */
+export function buildCage({ thick, handle }: { thick: number; handle: number }) {
   const group = new THREE.Group();
   const uniforms = { uTime: { value: 0 }, uLight: { value: 1 } };
   const cords = new THREE.InstancedMesh(
@@ -29,26 +29,7 @@ export function buildCage({ thick = 0.075, handle = 0.34, glazed = true } = {}) 
     12,
   );
   const handles = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: new THREE.Color('#eaf6ff').multiplyScalar(1.5) }), 8);
-  const pane = new THREE.Mesh(
-    new THREE.BoxGeometry(1, 1, 1).translate(0.5, 0.5, 0.5),
-    new THREE.ShaderMaterial({
-      uniforms,
-      transparent: true,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-      vertexShader: 'varying vec3 vP; void main() { vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: /* glsl */ `
-      varying vec3 vP; uniform float uLight;
-      void main() {
-        vec3 e = 1.0 - 2.0 * abs(vP - 0.5);
-        float edge = 1.0 - min(min(max(e.x, e.y), max(e.y, e.z)), max(e.x, e.z));
-        gl_FragColor = vec4(0.16, 0.48, 1.0, (0.10 + 0.16 * edge * edge) * uLight);
-      }`,
-    }),
-  );
-  pane.renderOrder = 6;
-  pane.visible = glazed;
-  for (const part of [cords, handles, pane]) {
+  for (const part of [cords, handles]) {
     part.frustumCulled = false;
     group.add(part);
   }
@@ -76,8 +57,6 @@ export function buildCage({ thick = 0.075, handle = 0.34, glazed = true } = {}) 
       });
       for (let i = 0; i < 8; i++) handles.setMatrixAt(i, matrix.makeScale(handle, handle, handle).setPosition(low.x + (i & 1) * size.x, low.y + ((i >> 1) & 1) * size.y, low.z + ((i >> 2) & 1) * size.z));
       cords.instanceMatrix.needsUpdate = handles.instanceMatrix.needsUpdate = true;
-      pane.position.copy(low);
-      pane.scale.copy(size).max(new THREE.Vector3(0.01, 0.01, 0.01));
     },
   };
 }

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
-/** A wire waste basket the size of a canyon, sunk into the plain so that its rim stands above it. `seen` is where the lens stands inside it. */
-export const BASKET = { at: new THREE.Vector3(-26, 0, -62), rim: 11, floor: -30, radius: 27, base: 20, seen: new THREE.Vector3(-11, -5.2, 14) } as const;
+/** A wire waste basket, in metres of its own: whoever uses it puts it where it belongs, at its size. */
+const BASKET = { rim: 11, floor: -30, radius: 27, base: 20 } as const;
 
 function scrawl() {
   const canvas = document.createElement('canvas');
@@ -148,9 +148,9 @@ function sheet(seed: number) {
   return finish(geometry, new Float32Array(crease), new Float32Array(uv), 0);
 }
 
-export function buildBasket() {
+/** Half full of paper, but for a floor left `clear` in it, no higher there than `floor`. */
+export function buildBasket(clear: readonly { x: number; z: number; radius: number }[], floor: number) {
   const group = new THREE.Group();
-  group.position.copy(BASKET.at);
   const tall = BASKET.rim - BASKET.floor;
   const wire = new THREE.Mesh(
     new THREE.CylinderGeometry(BASKET.radius, BASKET.base, tall, 128, 1, true).translate(0, (BASKET.rim + BASKET.floor) / 2, 0),
@@ -214,23 +214,18 @@ export function buildBasket() {
     });
   // A hollow in the middle to land in, banked up at the walls.
   const bed = (r: number) => -17 + 11 * (r / BASKET.radius) ** 2;
+  const open = (at: THREE.Vector3, size: number) => clear.some(({ x, z, radius }) => Math.hypot(at.x - x, at.z - z) < radius + size);
   const small: THREE.Matrix4[] = [];
   const big: THREE.Matrix4[] = [];
-  const giants: THREE.Vector3[] = [];
   for (let n = 0; n < 138; n++) {
     const r = Math.sqrt((n + 0.5) / 138) * (BASKET.radius - 5);
     const a = n * 2.399963;
     const at = new THREE.Vector3(Math.cos(a) * r, bed(r) + 3.4 * random(), Math.sin(a) * r);
-    let size = 2 + 2 * random();
+    const size = 2 + 2 * random();
     q.setFromEuler(new THREE.Euler(random() * 6.28, random() * 6.28, random() * 6.28));
-    const near = Math.hypot(at.x - BASKET.seen.x, at.z - BASKET.seen.z) < 12.5;
-    if (near) {
-      // Few and huge in front of the lens, and never as high as it is.
-      if (giants.some((other) => other.distanceTo(at) < 6.4)) continue;
-      size = 3.3 + 1.1 * random();
-      at.y = Math.min(at.y, BASKET.seen.y - 2.6 - size);
-      giants.push(at);
-    }
+    // The nearest are looked at from arm's length.
+    const near = r < 12;
+    if (open(at, size)) at.y = Math.min(at.y, floor - size);
     (near ? big : small).push(new THREE.Matrix4().compose(at, q, new THREE.Vector3(size, size, size)));
   }
   heap([ball(3, 13), ball(17, 13)], big);
@@ -240,7 +235,8 @@ export function buildBasket() {
     const a = n * 2.399963 + 0.4;
     const size = 2.3 + 1.3 * random();
     q.setFromEuler(new THREE.Euler(-Math.PI / 2 + 0.95 * random(), random() * 6.28, 0.7 * (random() - 0.5), 'YXZ'));
-    const at = new THREE.Vector3(Math.cos(a) * r, Math.min(bed(r) + 5.4, BASKET.seen.y - 3.4), Math.sin(a) * r);
+    const at = new THREE.Vector3(Math.cos(a) * r, bed(r) + 3.6, Math.sin(a) * r);
+    if (open(at, size)) at.y = Math.min(at.y, floor - 0.2);
     return new THREE.Matrix4().compose(at, q, new THREE.Vector3(size, size, size));
   });
   heap([sheet(11), sheet(47)], pages);

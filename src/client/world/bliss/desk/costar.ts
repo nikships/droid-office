@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { bearing, footprint, type Owner } from '../../concert/owner';
+import { hanging } from '../office/arrow';
 import type { Performance, Touch } from '../performer';
 import { type Cue, cueAt, ramp, timeOfBeat } from '../score';
 import { haulFrom } from './drag';
 import { BOTTOM, MARK, paperAt, topAt } from './ground';
 import { BIN, CAPS, capNamed, KEY_SINK, KEY_TOP, ROOF, SPACE } from './place';
 import { gait, onMouse } from './ride';
-import { type Tale, was } from './tale';
+import { floor, type Tale, was } from './tale';
 import { T } from './times';
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -15,8 +16,9 @@ const { clamp, lerp } = THREE.MathUtils;
 export const WAITS = capNamed('G');
 /** On the last letters, with the mouse's tail in its hands. */
 const HAUL = v(4.5, KEY_TOP, 2.4);
-/** Side by side on the front edge of the monitor. */
-export const PERCH = { at: v(ROOF.x - 1.4, ROOF.y, ROOF.z + 1.35), him: v(0.5, 0, -0.06), ex: v(-0.44, 1.66, 0) } as const;
+/** Side by side at the front of the monitor, turned a little to whoever is thrown down beside them, who can see them both that way. */
+export const PERCH = { at: v(ROOF.x - 2.5, ROOF.y, ROOF.z + 1.25), yaw: 0.8, him: v(0.5, 0, -0.06), ex: v(-0.44, 1.66, 0) } as const;
+for (const seat of [PERCH.him, PERCH.ex]) seat.applyAxisAngle(v(0, 1, 0), PERCH.yaw);
 /** The two keys somebody threw away, on the paper. */
 export const THROWN = [
   { at: v(BIN.x - 1.25, 0, BIN.z - 1.95), half: [1.62, 1.1] },
@@ -24,10 +26,18 @@ export const THROWN = [
 ] as const;
 // They stick up out of it, or whoever lies at the bottom would never see them.
 for (const { at } of THROWN) at.y = BOTTOM.y + 1.05;
-/** Beside them, in their box. */
-const ELBOW = 1.25;
+/** Beside them, in their box, on their right. */
+export const ELBOW = 1.25;
 
 const print = footprint();
+const way = v(0, 0, 0);
+/** The way the box faces: square to what they were looking at while it is drawn, and then the way it is dragged. */
+export function pulled(owner: Owner, t: number): number {
+  const seen = owner.trail.when(T.draws, print)?.yaw ?? 0;
+  haulFrom(taken(owner)).along(t, way);
+  const to = Math.atan2(-way.x, -way.z);
+  return seen + Math.atan2(Math.sin(to - seen), Math.cos(to - seen)) * ramp(t, T.drags, T.drags + 0.4);
+}
 const [p, q] = [v(0, 0, 0), v(0, 0, 0)];
 /** What it hops out for somebody who has not moved off the space bar, a key a beat. */
 const GREETS = ['U', 'O', 'K', 'M', '8', '8', '8'].map(capNamed);
@@ -108,7 +118,7 @@ export function costar(cue: Cue, owner: Owner, tale: Tale, tail: { near: THREE.V
 
   if (tale.undone) {
     // Back on the beat, right in front of them.
-    was(owner, tale.kept, p);
+    floor(owner, tale, p);
     const then = owner.trail.when(T.home + 0.05, print);
     const yaw = (then?.yaw ?? 0) + 0.42;
     at.set(clamp(p.x - Math.sin(yaw) * 2.6, -24, 24), 0, clamp(p.z - Math.cos(yaw) * 2.6, -10.5, 10.5));
@@ -159,7 +169,7 @@ export function costar(cue: Cue, owner: Owner, tale: Tale, tail: { near: THREE.V
     Object.assign(act, { move: vault > 0 ? 'jump' : 'haul', was: vault > 0 ? 'haul' : 'jump', blend: vault > 0 ? ramp(vault, 0, 0.25) : come, energy: 1, storm: 0.5 * buck, touch, gaze: onMouse(gait(t, cue.soft), 0, 0.3, 0.9, v(0, 0, 0)) });
     return part;
   }
-  if (t < T.roof + 0.2) {
+  if (t < T.roof + 0.02) {
     // Standing up in the saddle, with its tail for reins.
     const now = gait(t, cue.soft);
     onMouse(now, 0.1, 0.65, 0.02, at);
@@ -177,9 +187,9 @@ export function costar(cue: Cue, owner: Owner, tale: Tale, tail: { near: THREE.V
   }
   const seat = v(0, 0, 0).copy(PERCH.at).add(PERCH.him);
   if (t < T.back + 0.1) {
-    const down = clamp((t - T.roof - 0.2) / 0.45, 0, 1);
-    arc(onMouse(gait(T.roof + 0.2, cue.soft), 0.1, 0.65, 0.02, p), seat, down, 0.7, at);
-    turn.y = lerp(-Math.PI / 2, 0, down);
+    const down = clamp((t - T.roof - 0.02) / 0.5, 0, 1);
+    arc(onMouse(gait(T.roof + 0.02, cue.soft), 0.1, 0.65, 0.02, p), seat, down, 0.7, at);
+    turn.y = lerp(-Math.PI / 2, PERCH.yaw, down);
     const alone = ramp(t, T.boards, T.lifts);
     at.y += 0.36 * alone;
     const rain = ramp(t, T.lifts + 0.2, T.heart + 0.1) * (1 - ramp(t, T.alright, T.alright + 0.3));
@@ -192,14 +202,14 @@ export function costar(cue: Cue, owner: Owner, tale: Tale, tail: { near: THREE.V
       rainbow: ramp(t, T.alright - 0.12, T.alright + 0.04),
       night: 1 - 0.85 * ramp(t, T.alright, T.alright + 0.25),
       sun: ramp(t, T.alright, T.alright + 0.25),
-      gaze: t < T.looks ? v(at.x, at.y + 0.8, at.z + 1) : t < T.alright ? v(at.x + 1, at.y + 9 + 20 * ramp(t, T.lifts, T.heart), at.z + 4) : owner.eye,
+      gaze: t < T.looks ? v(at.x + Math.sin(PERCH.yaw), at.y + 0.8, at.z + Math.cos(PERCH.yaw)) : t < T.alright ? v(at.x + 1, at.y + 9 + 20 * ramp(t, T.lifts, T.heart), at.z + 4) : owner.eye,
     });
     return part;
   }
   // Down beside them as the arrow comes back, and from then on whatever happens to them happens to it.
-  const before = owner.trail.when(T.draws, print);
-  const side = (before?.yaw ?? 0) - Math.PI / 2 + 0.6;
-  const beside = v(-Math.sin(side) * ELBOW, 0, -Math.cos(side) * ELBOW);
+  const toward = pulled(owner, t);
+  const [s, c] = [Math.sin(toward), Math.cos(toward)];
+  const beside = v(c * ELBOW - s * 0.1, 0, -s * ELBOW - c * 0.1);
   if (t < T.drags) {
     was(owner, Math.min(t, T.drags), q).add(beside);
     q.y = Math.max(q.y, topAt(q.x, q.z), 0);
@@ -220,11 +230,16 @@ export function costar(cue: Cue, owner: Owner, tale: Tale, tail: { near: THREE.V
   const haul = haulFrom(taken(owner));
   if (t < T.binned) {
     haul.at(t, at).add(beside);
-    haul.along(t, p);
-    const hold = ramp(t, T.drags, T.drags + 0.18);
+    const hold = ramp(t, T.drags, T.drags + 0.18) * (1 - ramp(t, T.drops, T.drops + 0.1));
     const drop = ramp(t, T.drops, T.binned);
-    turn.set(0.5 * hold * (1 - drop) + Math.PI * 2 * drop, lerp(face(owner.at), Math.atan2(-p.x, -p.z), hold), 0.16 * Math.sin(t * 22) * hold);
-    Object.assign(act, { move: 'jump', energy: 1, storm: 1, sun: 0, night: 0.2, gaze: undefined });
+    turn.set(Math.PI * 2 * drop, lerp(face(owner.at), toward + Math.PI, hold), 0.1 * Math.sin(t * 22) * hold);
+    // Hanging from the same edge as they are.
+    const { at: edge } = hanging(at, 1, toward);
+    const touch: Touch[] = [
+      { hand: 'left', at: v(edge.x - c * 0.2, edge.y, edge.z + s * 0.2), amount: hold, grip: 1 },
+      { hand: 'right', at: v(edge.x + c * 0.2, edge.y, edge.z - s * 0.2), amount: hold, grip: 1 },
+    ];
+    Object.assign(act, { move: 'jump', energy: 1, storm: 1, sun: 0, night: 0.2, touch, gaze: drop > 0 ? undefined : owner.eye });
     part.cue = { ...cueAt(timeOfBeat(16 + (t - T.drags) * 6.4), cue.soft), voice: cue.voice };
     return part;
   }

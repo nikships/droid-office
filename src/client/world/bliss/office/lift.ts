@@ -5,6 +5,8 @@ import { ramp, timeOfBar } from '../score';
 
 /** The arrow takes the owner by the scruff, swings them up under the open roof and sets them down on their own desk. */
 export const LIFT = { up: timeOfBar(3.5), dive: timeOfBar(4.12), land: timeOfBar(5) } as const;
+/** The last moment there is still a way to go that somebody could be said to be facing. */
+export const HEADED = LIFT.land - 0.2;
 /** On the space bar of the keyboard, in the metres of the office. */
 export const LANDING = new THREE.Vector3(CAPS[SPACE].x + 0.6, KEY_TOP, CAPS[SPACE].z).applyMatrix4(toOffice);
 

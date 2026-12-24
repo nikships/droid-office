@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { noiseTexture } from '../performer/globe';
 import { buildCord, type Parts } from './kit';
 import { buildMonitor } from './monitor';
+import { moulded } from './shell';
 
 /** The desk ends here on the right. Everything on the act's timeline runs towards it. */
 export const EDGE = 10.4;
@@ -78,7 +79,7 @@ export function fittings(parts: Parts) {
   gel.customProgramCacheKey = () => 'bliss-gel';
   const material = {
     gel,
-    pearl: new THREE.MeshPhysicalMaterial({ ...paint, roughness: 0.24, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 0.85 }),
+    pearl: moulded(new THREE.MeshPhysicalMaterial({ ...paint, color: '#d9dde4', roughness: 0.2, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 0.85 }), grain),
     dark: new THREE.MeshStandardMaterial({ ...paint, roughness: 0.55 }),
     rubber: new THREE.MeshStandardMaterial({ ...paint, roughness: 0.8, envMapIntensity: 0.5 }),
     glaze: new THREE.MeshPhysicalMaterial({ ...paint, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.03 }),

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { type Deed, footprint, type Owner } from '../../concert/owner';
 import { type Cue, ramp } from '../score';
 import { told } from './drag';
+import { KEY_TOP } from './place';
 import { T } from './times';
 
 /** How far back Ctrl+Z reaches: to just before the rocket was seen. */
@@ -75,6 +76,15 @@ export function tale({ time }: Pick<Cue, 'time'>, owner: Owner): Tale {
     return { time, t, undoing: true, undone: false, kept: Infinity, age: (deed) => t - deed.time };
   }
   return { time, t: time, undoing: false, undone: true, kept: until, age: (deed) => (deed.time >= T.home ? time - deed.time : deed.time <= until ? until - deed.time + time - T.home : -1) };
+}
+
+/** Whether they were put back somewhere high, and are thrown from there into the middle of the dancing. */
+export const dropped = (owner: Owner, { kept }: Tale) => was(owner, kept, here).y > 3;
+/** The middle of the dancing: the spot they were put back to, or the keys in front of wherever they are thrown from. */
+export function floor(owner: Owner, story: Tale, out: THREE.Vector3): THREE.Vector3 {
+  const high = dropped(owner, story);
+  out.copy(here);
+  return high ? out.set(THREE.MathUtils.clamp(out.x, -10.5, 4.5), KEY_TOP, 3.4) : out;
 }
 
 /** 0 by day and 1 at three in the morning. The sun comes back up as they come back in. */
