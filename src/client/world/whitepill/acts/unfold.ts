@@ -110,7 +110,7 @@ export const unfold: MakeAct = async (kit) => {
       const gravity = weight(time);
       if (!broken(time)) return { ...raft, solids: [...solids, ...cargo.solids(time)], ground: time < STOPPED ? deck : landed, gravity };
       sail(time);
-      const under = islands.solids(at, 16);
+      const under = islands.solids(at, 11);
       return { ...adrift, solids: under, gravity, drift: body.grounded ? undefined : islands.draught(at, wind) };
     },
     play({ time }, { at, eye, body, deeds, size }) {

@@ -130,10 +130,15 @@ export const wake: MakeAct = async (kit) => {
     return Math.hypot(from.x - EYES[0].x, from.z - EYES[0].z) < NEAR ? 1 : 0;
   };
   const linesFor = (owner: Owner) => lines(stood(owner, T.folding - 0.05, from), EYES[eyeFor(owner)]);
+  /** The last search for a landing, which is asked for many times a frame and nearly always from the same spot. */
+  const sought = { x: Number.NaN, z: 0, yaw: 0, eye: 0, spot: { x: 0, z: 0, yaw: 0 } as Stand };
   /** Where the card comes down: chosen as it is sung, a moment before it lands. */
   const cardFor = (owner: Owner): Stand => {
-    stood(owner, T.dropped - 0.3, from);
-    return landing(solids, { x: from.x, z: from.z, yaw: facing(owner, T.dropped - 0.3) }, CARD.width, CARD.height, EYES[eyeFor(owner)]);
+    const eye = eyeFor(owner);
+    const { x, z } = stood(owner, T.dropped - 0.3, from);
+    const yaw = facing(owner, T.dropped - 0.3);
+    if (x !== sought.x || z !== sought.z || yaw !== sought.yaw || eye !== sought.eye) Object.assign(sought, { x, z, yaw, eye, spot: landing(solids, { x, z, yaw }, CARD.width, CARD.height, EYES[eye]) });
+    return sought.spot;
   };
   /** Who pushed it over, and when. */
   const tipFor = ({ deeds }: Owner): Tip | null => {
