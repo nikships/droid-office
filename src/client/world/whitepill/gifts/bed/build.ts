@@ -32,8 +32,10 @@ const CLOTHS = ['#f6e2b8', '#ef6a57', '#4e9fd6', '#f7efe0', '#f4b53c', '#7fcfae'
 /** The prints on the patches: stripes, dots, gingham, pills. Four by four of them. */
 function prints(): THREE.Texture {
   const cell = 256;
+  const sharp = 2;
   const random = seeded(12);
-  const texture = canvas(cell * 4, cell * 4, (c) => {
+  const texture = canvas(cell * 4 * sharp, cell * 4 * sharp, (c) => {
+    c.scale(sharp, sharp);
     for (let n = 0; n < 16; n++) {
       c.save();
       c.translate((n % 4) * cell, Math.floor(n / 4) * cell);
@@ -71,10 +73,11 @@ function prints(): THREE.Texture {
           c.restore();
         }
       c.globalAlpha = 1;
-      // Weave.
-      for (let i = 0; i < 900; i++) {
-        c.fillStyle = `rgba(${random() < 0.5 ? '255,255,255' : '80,40,40'},0.06)`;
-        c.fillRect(random() * cell, random() * cell, random() < 0.5 ? 14 : 1.5, random() < 0.5 ? 1.5 : 14);
+      // The thicker threads.
+      for (let i = 0; i < 1100; i++) {
+        c.fillStyle = `rgba(${random() < 0.5 ? '255,255,255' : '80,40,40'},0.07)`;
+        const [long, across] = [12 + 40 * random(), random() < 0.5];
+        c.fillRect(random() * cell, random() * cell, across ? long : 0.8, across ? 0.8 : long);
       }
       // Stitches, just inside the seam.
       c.strokeStyle = 'rgba(255,250,235,0.95)';
@@ -202,6 +205,12 @@ export async function buildBed(box: PaintBox, castle: Model, colors: readonly (r
       vec2 tile = vec2(mod(pick, 4.0), floor(pick / 4.0));
       vec4 cloth = textureGrad(map, (tile + clamp(inside, 0.01, 0.99)) / 4.0, dFdx(patchAt) / 4.0, dFdy(patchAt) / 4.0);
       diffuseColor.rgb *= cloth.rgb;
+      // Over one thread and under the next, for as long as they are wide enough to see.
+      vec2 threads = vCloth * 84.0, thread = fract(threads) - 0.5;
+      float seen = 1.0 - smoothstep(0.16, 0.5, max(length(dFdx(threads)), length(dFdy(threads))));
+      float over = mod(floor(threads.x) + floor(threads.y), 2.0);
+      float round = 1.0 - 3.2 * mix(thread.x * thread.x + 0.3 * thread.y * thread.y, thread.y * thread.y + 0.3 * thread.x * thread.x, over);
+      diffuseColor.rgb *= 1.0 + seen * 0.42 * (round - 0.65);
       // The seams are deep, and so is wherever somebody lies.
       vec2 rim = min(inside, 1.0 - inside);
       diffuseColor.rgb *= mix(vec3(0.5, 0.33, 0.42), vec3(1.0), smoothstep(0.0, 0.075, min(rim.x, rim.y)));
