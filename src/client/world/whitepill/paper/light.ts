@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 
 const SIZE = 2048;
+/** Pills that can have burst on the paper at once. */
+export const STAINS = 8;
 /** Metres each way from the middle that the sun throws shadows over, and how deep it looks. */
 const REACH = 78;
 const DEPTH = 320;
@@ -24,6 +26,8 @@ export function paperLight() {
     uSun: { value: sun },
     /** 0 the middle of the day, 1 the sun on the horizon, 2 the first stars. */
     uDusk: { value: 0 },
+    /** Where the ink went, and how far it has soaked: blue above nothing, red below it. */
+    uStains: { value: Array.from({ length: STAINS }, () => new THREE.Vector4()) },
   };
   return {
     casters,
@@ -128,7 +132,33 @@ Fibres fibresAt(vec2 at, float far) {
   float near = exp(-far * 0.05);
   return Fibres(a.r * 0.8 + b.r * near, mix(0.5, b.g, near));
 }
+uniform vec4 uStains[${STAINS}];
+float scatter(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
+// A pill is full of ink. It soaks into all the paper that is round it when it bursts, and runs down whatever stands up.
+vec3 inked(vec3 base, vec3 world, vec3 n) {
+  float steep = 1.0 - smoothstep(0.3, 0.7, abs(n.y));
+  for (int i = 0; i < ${STAINS}; i++) {
+    vec4 stain = uStains[i];
+    if (stain.w == 0.0) break;
+    vec3 d = world - stain.xyz;
+    float r = abs(stain.w);
+    if (dot(d, d) > r * r * 9.0) continue;
+    vec2 q = mix(d.xz, vec2(d.x + d.z, d.y), step(0.5, steep));
+    float run = scatter(vec2(floor(q.x * 2.4), stain.x));
+    float drip = smoothstep(0.5, 0.2, abs(fract(q.x * 2.4) - 0.5));
+    if (d.y < 0.0) d.y /= 1.0 + 2.0 * steep * run * run * drip;
+    float a = atan(q.y, q.x);
+    float edge = r * (0.86 + 0.13 * sin(a * 5.0 + stain.x) + 0.08 * sin(a * 11.0 + stain.z) + 0.3 * (texture2D(tFibre, q / 9.0).r - 0.3));
+    float far = length(d), wet = smoothstep(edge, edge - 0.22, far);
+    vec2 cell = floor(q * 1.3), off = fract(q * 1.3) - 0.5;
+    float drop = 0.42 * scatter(cell + stain.x) * smoothstep(r * 2.1, r, far);
+    wet = max(wet, smoothstep(drop, drop - 0.08, length(off)) * step(0.62, scatter(cell.yx - stain.z)));
+    base = mix(base, stain.w > 0.0 ? vec3(0.018, 0.09, 0.34) : vec3(0.64, 0.03, 0.025), wet * (0.84 + 0.14 * smoothstep(edge - 0.7, edge - 0.1, far)));
+  }
+  return base;
+}
 vec3 paper(vec3 world, vec3 n, vec3 view, vec2 at, vec3 base, float shut, float thick) {
+  base = inked(base, world, n);
   float far = length(cameraPosition - world);
   Fibres f = fibresAt(at, far);
   vec2 lean = crumpled(at) * 0.13 * exp(-far * 0.012);
@@ -136,7 +166,7 @@ vec3 paper(vec3 world, vec3 n, vec3 view, vec2 at, vec3 base, float shut, float 
   n = normalize(n + (f.tooth - 0.5) * 0.16 * vec3(0.7, 0.0, 0.6) + f.long1 * 0.05 + side * lean.x + cross(n, side) * lean.y);
   vec2 sun = sunlight(world, n);
   float dusk = min(1.0, uDusk), night = clamp(uDusk - 1.0, 0.0, 1.0);
-  vec3 warm = mix(vec3(1.86, 1.46, 1.02), vec3(1.7, 0.62, 0.24), dusk) * (1.0 - night);
+  vec3 warm = mix(vec3(1.58, 1.25, 0.9), vec3(1.7, 0.62, 0.24), dusk) * (1.0 - night);
   float face = dot(n, uSun);
   base *= 0.94 + 0.12 * f.tooth - 0.1 * f.long1;
   vec3 c = base * warm * max(face, 0.0) * sun.x;

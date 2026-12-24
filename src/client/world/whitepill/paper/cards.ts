@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CLOUD, glyphChunk, GLYPHS } from './glyphs';
+import { glyphChunk, GLYPHS, STAR } from './glyphs';
 import { DARK, paperChunk } from './light';
 
 const MOST = 260;
@@ -26,7 +26,7 @@ ${glyphChunk}
 float letter() {
   if (abs(vSide) < 0.5) return -1.0;
   int which = int((vSide > 0.0 ? vFace.x : vFace.y) + 0.5);
-  if (which > ${CLOUD}) return -1.0;
+  if (which > ${STAR}) return -1.0;
   vec2 p = vAt.xy * vec2(sign(vSide), 1.0) / vFace.z;
   if (vFace.w > 2.5 && vFace.w < 3.5) p.y += 0.07;
   return glyph(which, p + 0.5) * vFace.z;

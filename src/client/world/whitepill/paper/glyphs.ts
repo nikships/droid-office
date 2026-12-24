@@ -92,10 +92,12 @@ const CUTOUTS: readonly string[] = [
   'M.33 .09C.4 .17 .6 .17 .67 .09L.86 .17L.985 .4L.83 .5L.755 .4L.755 .93L.245 .93L.245 .4L.17 .5L.015 .4L.14 .17Z',
   'M.3 .05L.62 .05L.62 .5C.62 .56 .66 .6 .72 .63L.86 .7C.97 .76 .95 .93 .8 .95L.58 .95C.5 .95 .43 .92 .37 .87C.31 .82 .3 .76 .3 .68Z',
   'M.16 .72A.13 .13 0 0 1 .14 .47A.17 .17 0 0 1 .36 .33A.2 .2 0 0 1 .7 .34A.15 .15 0 0 1 .86 .49A.12 .12 0 0 1 .85 .72Z',
+  'M.5 .03L.625 .345L.965 .37L.705 .59L.79 .925L.5 .74L.21 .925L.295 .59L.035 .37L.375 .345Z',
 ];
 export const SHIRT = GLYPHS.length;
 export const SOCK = SHIRT + 1;
 export const CLOUD = SHIRT + 2;
+export const STAR = SHIRT + 3;
 
 export type Lettering = { texture: THREE.DataTexture; dispose(): void };
 /** One bold capital or digit per cell, as distances, so ink and cut edges stay sharp at any size. */

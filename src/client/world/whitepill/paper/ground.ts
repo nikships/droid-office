@@ -5,7 +5,6 @@ import { BIT, CELL, DAY, days, FOLDS, FORM, HALF, type Page, SIDE } from './page
 
 /** Rows beyond the last that is worked out, each further from the one before, so that the paper goes on to the hills. */
 const APRON = 12;
-export const STAINS = 8;
 
 const placed = /* glsl */ `
 uniform sampler2D tPage; uniform vec3 uNow;
@@ -66,7 +65,6 @@ ${forms}
 const float TEXT[10] = float[10](${text.lengths.map((n) => n.toFixed(1)).join(', ')});
 const int LETTERS[80] = int[80](${text.letters.join(', ')});
 uniform float uBeat, uEdges[8], uRun, uTick;
-uniform vec4 uStains[${STAINS}];
 float rule(float x, float wide, float soft) { return 1.0 - smoothstep(wide - soft, wide + soft, abs(x)); }
 float dice(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 void over(inout vec4 c, vec3 ink, float a) { c = vec4(mix(c.rgb, ink, a), max(c.a, a)); }
@@ -76,6 +74,8 @@ vec4 printed(int form, vec2 p, float soft) {
   vec4 c = vec4(1.0, 1.0, 1.0, 0.0);
   float r = length(p);
   if (form == PLAIN) {
+    // It can be read from both ends, like a playing card.
+    if (p.y < -4.8) p = vec2(0.0, -9.6) - p;
     // Somebody small stands on the full stop at the end of the last line.
     over(c, SKYBLUE, rule((fract((p.y + 1.6) / 9.0) - 0.5) * 9.0, 0.07, soft) * 0.75);
     over(c, RED, rule(p.x + 46.0, 0.12, soft) * 0.85);
@@ -89,6 +89,18 @@ vec4 printed(int form, vec2 p, float soft) {
       }
     }
     over(c, INK, 1.0 - smoothstep(1.15 - soft, 1.15 + soft, length(p - vec2(0.0, -0.4))));
+    // It has been through the post.
+    vec2 q = mat2(0.985, 0.17, -0.17, 0.985) * (p - vec2(29.0, 6.0));
+    float rim = max(abs(q.x) - 8.0 + 0.4 * step(0.5, fract(q.y / 1.5)), abs(q.y) - 9.6 + 0.4 * step(0.5, fract(q.x / 1.5)));
+    over(c, vec3(0.93, 0.87, 0.74), 1.0 - smoothstep(-soft, soft, rim));
+    over(c, SKYBLUE, 1.0 - smoothstep(-soft, soft, max(abs(q.x) - 6.6, abs(q.y) - 8.2)));
+    vec2 b = mat2(0.707, 0.707, -0.707, 0.707) * (q - vec2(0.0, 1.0));
+    float pill = length(vec2(b.x, max(0.0, abs(b.y) - 2.6))) - 2.3;
+    over(c, b.y > 0.0 ? RED : vec3(0.95, 0.9, 0.78), 1.0 - smoothstep(-soft, soft, pill));
+    over(c, vec3(0.95, 0.9, 0.78), max(word(34, (q + vec2(4.9, 6.4)) / 2.7 + 0.5), word(29, (q + vec2(3.1, 6.4)) / 2.7 + 0.5)));
+    vec2 mark = q - vec2(-9.0, 7.0);
+    float ring = length(mark);
+    over(c, INK, max(max(rule(ring - 5.6, 0.16, soft), rule(ring - 3.7, 0.1, soft)), step(5.6, ring) * step(mark.x, -1.0) * step(-18.0, mark.x) * step(abs(mark.y), 4.4) * rule((fract((mark.y + 0.5 * sin(mark.x * 1.1)) / 1.7) - 0.5) * 1.7, 0.12, soft)) * 0.6);
   } else if (form == LINEN) {
     // Gingham: two washes that are darker where they cross.
     vec2 g = step(0.5, fract(p / 5.2));
@@ -193,8 +205,6 @@ export function buildGround(page: Page, light: Record<string, THREE.IUniform>, l
     /** Current in the wires, and how bright. */
     uRun: { value: 0 },
     uTick: { value: 0 },
-    /** Pills of ink that burst on it: where, and how far it has soaked. */
-    uStains: { value: Array.from({ length: STAINS }, () => new THREE.Vector4(0, 0, 0, 0)) },
   };
   const mesh = new THREE.Mesh(
     geometry,
@@ -240,21 +250,12 @@ void main() {
   // The mill's mark is thinner than the rest of the sheet. Over it somebody has pencilled how all this is to be folded, and put down a cup.
   float mill = abs(length(fract(p / 46.0 + 0.5) * 46.0 - 23.0) - 8.0);
   base *= 1.0 + 0.16 * (1.0 - smoothstep(0.5, 0.8, mill)) + 0.1 * step(0.94, fract(p.x / 3.1)) * smoothstep(0.4, 0.05, soft);
-  base = mix(base, ink.rgb, ink.a * 0.92);
+  base = mix(base, ink.rgb, ink.a * 0.97);
   base = mix(base, vec3(0.16, 0.15, 0.17), 0.62 * planned(p, 11.0, soft));
   vec2 cup = p - vec2(-21.0, 24.0);
   float ring = abs(length(cup) - 11.0 - 0.3 * sin(atan(cup.y, cup.x) * 3.0));
   base = mix(base, base * vec3(0.55, 0.36, 0.2), (0.85 * smoothstep(0.75, 0.55, ring) * smoothstep(-0.6, 0.3, sin(atan(cup.y, cup.x) + 2.0)) + 0.2 * step(length(cup), 11.0)) * step(uForms.y, 5.5));
-  for (int i = 0; i < ${STAINS}; i++) {
-    vec4 stain = uStains[i];
-    if (stain.w <= 0.0) continue;
-    vec2 d = vWorld.xz - stain.xy;
-    float a = atan(d.y, d.x), r = length(d);
-    float edge = stain.z * (1.0 + 0.16 * sin(a * 5.0 + stain.x) + 0.1 * sin(a * 11.0 + stain.y) + 0.3 * (texture2D(tFibre, d / 9.0).r - 0.3));
-    float wet = smoothstep(edge, edge - 0.25, r) * stain.w;
-    base = mix(base, stain.w > 1.0 ? BLUE : RED, min(1.0, wet) * (0.78 + 0.22 * smoothstep(edge - 0.6, edge - 0.1, r)));
-  }
-  base = mix(base, vec3(0.97, 0.92, 0.82), smoothstep(0.05, 0.4, crease) * 0.55);
+  base = mix(base, vec3(0.88, 0.81, 0.67), smoothstep(0.05, 0.4, crease) * (uForms.y > 4.5 && uForms.y < 5.5 ? 0.12 : 0.4));
   base *= 1.0 - 0.35 * smoothstep(0.05, 0.5, -crease);
   vec3 view = normalize(cameraPosition - vWorld);
   vec3 lit = paper(vWorld, n, view, p, base, shut, 0.0);
