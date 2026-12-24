@@ -72,7 +72,7 @@ Places set in it go through `concert/office/`: `set.ts` borrows the room and its
 ## Rules
 
 1. Build everything up front. Nothing is created, compiled or uploaded during playback.
-2. Budget per place at 2880×1800 on Apple silicon, from the worst spot and direction the owner can find: median under 6 ms, 250 draw calls, 1.5 million triangles. A `ring`, `level` or `door` seam draws two places, so keep both light where they meet.
+2. The budget is 120 fps on the owner's M5 Pro MacBook Pro at its full 3456×2234 (`bench --size 1728x1117 --dpr 2`), with nothing else running: from the worst spot and direction the owner can find, a median under 6 ms and 95% of frames under 8.3 ms. A `ring`, `level` or `door` seam draws two places in one frame and has the same budget. There is no limit on triangles or draw calls. Pixels cost more than geometry here: with 1.4 million triangles on screen, about two thirds of the frame went on filling the picture. When a place is slow, `bench` it at `--dpr 0.1` as well. If that is fast, cut overdraw, see-through layers and heavy materials. If it is still slow, cut geometry, draw calls or work in JavaScript.
 3. Shared parts (headliner, crowd, hill, colony) are posed inside `update`, never once in `make`; `reset` clears them between places. Look at a place with its neighbours loaded before calling it done.
 4. Words appear in the world only when they are an object there. Lyrics are the HUD's.
 5. Everything is original. No logos, products, artwork or real people.
