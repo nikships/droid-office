@@ -101,7 +101,7 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
 
   /** The friends keep up with the owner, wherever that is. */
   function gather({ act, owner }: Place<K>, cue: Cue) {
-    squad.follow(cue, owner, act.venue(cue, owner), act.focus(cue, spot, owner), act.squad?.(cue, owner));
+    squad.follow(cue, owner, act.venue(cue, owner), act, act.squad?.(cue, owner));
     for (const place of places) place.owner.friends = place.owner === owner ? squad.friends : [];
   }
   /** They were worked out where the body is. `into` takes them to a place that is only seen through a seam. */
