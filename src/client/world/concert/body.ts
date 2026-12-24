@@ -645,6 +645,7 @@ export class Body {
       else if (free(x, nz)) nx = x;
       else [nx, nz] = [x, z];
     }
+    if (!this.grounded) this.duck(nx, nz, venue);
     const out = clear(venue, nx, nz, this.pos.y, HEIGHT * size, size);
     if (out.on) this.touched = out.on;
     if (!out.touched || free(out.x, out.z)) {
@@ -660,6 +661,18 @@ export class Body {
     // A slope is followed as it is; a stair is climbed smoothly.
     if (up > 0.06 * size) this.smooth -= up;
     this.pos.y = this.foot.y;
+  }
+
+  /** In the air, whatever they are a little way into with their head sends them down, unless it is nearer to go out at its side. */
+  private duck(x: number, z: number, venue: Venue) {
+    const { pos, size } = this;
+    const lid = overhead(venue, x, z, pos.y + (HEIGHT - 0.4) * size, size) - (HEIGHT + 1e-3) * size;
+    const deep = pos.y - lid;
+    if (deep <= 0) return;
+    const out = clear(venue, x, z, pos.y, HEIGHT * size, size);
+    if (Math.hypot(out.x - x, out.z - z) <= deep || under(venue, x, z, pos.y, size, this.foot).y > lid) return;
+    pos.y = lid;
+    this.rise = Math.min(this.rise, 0);
   }
 
   private fly(dt: number, input: Input, venue: Venue, wanted: number) {
@@ -708,6 +721,7 @@ export class Body {
       this.carried.addScaledVector(drift, dt);
     }
     const { x, z } = this.pos;
+    this.duck(x, z, venue);
     const out = clear(venue, x, z, this.pos.y, HEIGHT * size, size);
     this.pos.x = out.x;
     this.pos.z = out.z;
