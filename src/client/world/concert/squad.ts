@@ -280,7 +280,8 @@ export class Squad {
       vault = 0;
       if (aloft < 0.5) for (const solid of this.low) if (solid.top > ground) vault = Math.max(vault, (solid.top - ground) * (1 - ramp(distance(solid, at.x, at.z) / size, 0.5 * RADIUS, RUN_UP)));
       at.y = Math.max(at.y, ground + vault);
-      const low = overhead(venue, at.x, at.z, floor, size) - TALL * size;
+      // From where they are: over an edge, the floor they came off is above whatever is below, and no ceiling of theirs.
+      const low = overhead(venue, at.x, at.z, ground, size) - TALL * size;
       if (at.y > low) at.y = Math.max(low, floor);
     };
     rest();
