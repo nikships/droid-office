@@ -6,6 +6,7 @@ import { look, PALETTE, release, type MakeAct } from '../act';
 import { AT } from '../clockout/times';
 import { MAX_CLEARINGS } from '../colony/air';
 import { heaveAt } from '../colony/heave';
+import { LAKE, landfall, ploughed, STOPPED } from '../colony/voyage';
 import { deliver } from '../monuments/assets';
 import { ease } from '../monuments/motion';
 import type { Cue } from '../score';
@@ -41,7 +42,7 @@ export const verse1: MakeAct = async (kit) => {
   /** Puts a monument on its site, sunk as far as it has folded, and says whether it is there at all. */
   const seat = (name: keyof typeof TALL, group: THREE.Object3D, street: Street, time: number, folds = street.find(name)?.folds ?? Infinity, at?: (site: Frame) => Frame) => {
     const site = street.find(name);
-    const down = time > folds ? ease(time, folds, 0.5) : 0;
+    const down = time > folds ? ease(time, folds, 0.5) : name === 'race' && site ? 1 - ease(time, site.since, 0.7) : 0;
     group.visible = Boolean(site) && down < 1;
     if (!site || !group.visible) return false;
     const { x, z, yaw } = at ? at(site) : site;
@@ -106,6 +107,7 @@ export const verse1: MakeAct = async (kit) => {
       }
       return { at, yaw: stop.usual.yaw };
     },
+    arrive: (_cue, owner) => landfall(owner),
     venue(cue, owner) {
       const { street, heave } = shape(cue, owner);
       rubble(street, cue.time, heap);
@@ -192,6 +194,8 @@ export const verse1: MakeAct = async (kit) => {
         wind: 0.5 * (1 - doom),
         heave: heave ?? undefined,
         path: 0,
+        lake: LAKE,
+        furrow: ploughed(STOPPED),
         clear: clearings(street.all, time, MAX_CLEARINGS, floorOf(street, time)),
         road: { points: road(street.all, time), half: ROAD },
         shadow: { x: owner.at.x, z: owner.at.z - 14, reach: 44 },

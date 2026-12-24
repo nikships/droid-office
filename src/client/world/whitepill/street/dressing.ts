@@ -273,7 +273,7 @@ export function buildDressing(quarry: Quarry) {
       line.setX(n, n % SIGNS.length);
     }
     const strings = posts.flatMap((a, i) => {
-      const across = posts.find((b, j) => j > i && b.pair === a.pair);
+      const across = a.spans ? posts.find((b, j) => j > i && b.pair === a.pair) : undefined;
       const onward = posts.find((b) => b.pair === a.pair + 1 && Math.abs(b.yaw - a.yaw) < 0.01);
       return [across, onward].flatMap((b) => (b ? [{ a, b, sag: b === across ? 0.75 : 0.55 }] : []));
     });

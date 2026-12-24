@@ -30,8 +30,10 @@ type Stop = {
 const line = (from: number, to: number, r: number, count: number): Disc[] => Array.from({ length: count }, (_, i) => ({ x: 0, z: from + ((to - from) * i) / (count - 1), r }));
 export const GOAL_AWAY = 55;
 
+/** When the owner's body comes in. */
+const HERE = timeOfBar(16.5);
 export const STOPS: readonly Stop[] = [
-  { name: 'race', call: ON.start - 3, word: ON.end, away: 16, covers: [-6.6, 6.6].map((x) => ({ x, z: 0, r: 3.6 })), usual: { x: 0, z: -17, yaw: 0 }, from: 16 },
+  { name: 'race', call: HERE, word: ON.end, away: 16, covers: [-6.6, 6.6].map((x) => ({ x, z: 0, r: 3.6 })), usual: { x: 0, z: -17, yaw: 0 }, from: 16 },
   { name: 'zero', call: ON.zero - 1.05, word: ON.zero, away: 17, covers: [{ x: -5.8, z: 0, r: 5.4 }], usual: { x: 0, z: -38, yaw: 0 }, from: 17 },
   { name: 'years', call: ON.stair - 0.9, word: ON.stair, away: 9, covers: line(2, -7, 5.4, 2), usual: { x: 0, z: -59, yaw: 0 }, from: 10 },
   { name: 'paradise', call: ON.pope - 1.15, word: ON.pope, away: 13, covers: [-14, -5, 5, 14].map((x) => ({ x, z: 0, r: 5 })), clears: [{ x: 0, z: 7, r: 10 }], usual: { x: 0, z: -86, yaw: 0 }, from: 13 },
@@ -41,12 +43,12 @@ export const STOPS: readonly Stop[] = [
 ];
 export const stop = (name: StopName) => STOPS.find((s) => s.name === name)!;
 
-/** The raft lies here for good. */
-export const RAFT: Disc = { x: 0, z: 16, r: 15 };
 /** The valley floor is level this far either side. */
 export const LEVEL = 47;
+/** The lake the owner came over is behind them, from here on. */
+const SHORE = 38;
 /** Nobody walks further out than this, so there is always level ground in front of them. */
-export const FENCE = { x: 32, back: 120 };
+export const FENCE = { x: 32, back: SHORE - 3 };
 const TURNS = [0, 0.2, -0.2, 0.4, -0.4, 0.65, -0.65, 0.95, -0.95, 1.3, -1.3, 1.7, -1.7, 2.2, -2.2, 2.8, -2.8];
 
 const { sin, cos, abs, min, max, hypot } = Math;
@@ -84,10 +86,7 @@ export function choose(name: StopName, at: { x: number; z: number }, yaw: number
       const frame = { x: at.x - sin(heading) * reach, z: at.z - cos(heading) * reach, yaw: heading };
       let cost = abs(turn) * 3 + (stretch - 1) * 6;
       const discs = covered(name, frame);
-      for (const disc of discs) {
-        cost += max(0, abs(disc.x) + disc.r * 0.8 - LEVEL) * 2;
-        cost += clash(disc, RAFT) + clash(disc, them) * 3;
-      }
+      for (const disc of discs) cost += (max(0, abs(disc.x) + disc.r * 0.8 - LEVEL) + max(0, disc.z + disc.r * 0.8 - SHORE)) * 2 + clash(disc, them) * 3;
       // Whatever has had its moment folds away, so a clear site is worth only a glance to the side.
       for (const other of old) if (other.some((mine) => discs.some((disc) => clash(mine, disc) > FOLD))) cost += 0.7;
       if (cost < least) [least, best] = [cost, frame];
@@ -98,7 +97,7 @@ export function choose(name: StopName, at: { x: number; z: number }, yaw: number
 /** Where the goal stands for a ball put down here: as near straight behind it as there is level ground. */
 export function goalFor(cup: Frame): Frame {
   const at = (turn: number) => ({ x: cup.x - sin(cup.yaw + turn) * GOAL_AWAY, z: cup.z - cos(cup.yaw + turn) * GOAL_AWAY, yaw: cup.yaw + turn });
-  const room = (frame: Frame) => max(0, abs(frame.x) + 14 - LEVEL) + clash({ ...frame, r: 14 }, RAFT);
+  const room = ({ x, z }: Frame) => max(0, abs(x) + 14 - LEVEL) + max(0, z + 14 - SHORE);
   return at(TURNS.reduce((best, turn) => (room(at(turn)) + abs(turn) * 2 < room(at(best)) + abs(best) * 2 ? turn : best)));
 }
 
@@ -149,9 +148,11 @@ export function clearings(all: readonly Site[], time: number, most: number, firs
 
 /** Half the width of the street between two monuments. */
 export const ROAD = 4.2;
-/** The street as far as it has got: off the raft and on from site to site, running out to each as it is taken. */
+/** The street as far as it has got: from where the owner came in, on from site to site, running out to each as it is taken. */
 export function road(all: readonly Site[], time: number) {
-  const points = [{ x: RAFT.x, z: 2, since: -Infinity }];
+  if (!all.length) return [];
+  const [{ x, z, yaw, reach, since }] = all;
+  const points = [{ x: x + sin(yaw) * (reach + 2), z: z + cos(yaw) * (reach + 2), since }];
   for (const site of all) {
     const from = points.at(-1)!;
     const k = Math.min(1, max(0, (time - site.since) / 0.8));
@@ -166,19 +167,21 @@ export function road(all: readonly Site[], time: number) {
 
 /** Something that stands beside the street: it goes up with the stretch it is on, and folds when a later site needs the ground. */
 export type Fitting = Frame & { since: number; folds: number };
+/** `spans` is whether flags hang from it across the street. Close to whoever has just come they would hang over what the street leads to. */
+export type Lamp = Fitting & { pair: number; spans: boolean };
 const LAMP_GAP = 6.5;
 const STALL_GAP = 15;
 /** How far the lamps and the middle of a stall stand from the middle of the street. */
 const VERGE = { lamp: ROAD + 0.35, stall: ROAD + 2.7 };
 
 /** The lamps, in pairs across the street, and the stalls behind them, wherever nothing else stands. */
-export function furnish(all: readonly Site[]): { lamps: (Fitting & { pair: number })[]; stalls: Fitting[] } {
+export function furnish(all: readonly Site[]): { lamps: Lamp[]; stalls: Fitting[] } {
   const points = road(all, Infinity);
   const stretches = points.slice(1).map((to, i) => ({ from: points[i], to, since: to.since }));
   const discs = all.flatMap((site) => covered(site.name, site).map((disc) => ({ ...disc, since: site.since })));
   /** When its ground is wanted, or null if it never could stand there. */
   const until = (x: number, z: number, r: number, since: number, own: number) => {
-    if (abs(x) + r > LEVEL || hypot(x - RAFT.x, z - RAFT.z) < RAFT.r + r) return null;
+    if (abs(x) + r > LEVEL || z + r > SHORE) return null;
     let folds = Infinity;
     for (const disc of discs) {
       if (hypot(disc.x - x, disc.z - z) >= disc.r + r) continue;
@@ -195,7 +198,7 @@ export function furnish(all: readonly Site[]): { lamps: (Fitting & { pair: numbe
     }
     return folds;
   };
-  const lamps: (Fitting & { pair: number })[] = [];
+  const lamps: Lamp[] = [];
   const stalls: Fitting[] = [];
   let pair = 0;
   for (const [i, { from, to, since }] of stretches.entries()) {
@@ -214,7 +217,7 @@ export function furnish(all: readonly Site[]): { lamps: (Fitting & { pair: numbe
           if (folds !== null) add({ x, z, yaw: Math.atan2(uz * side, -ux * side), since: since + 0.15 + (along / length) * 0.7, folds }, n, side);
         }
     };
-    line(LAMP_GAP, VERGE.lamp, 0.9, (fitting, n) => lamps.push({ ...fitting, pair: pair + n }));
+    line(LAMP_GAP, VERGE.lamp, 0.9, (fitting, n) => lamps.push({ ...fitting, pair: pair + n, spans: (n + 0.5) * LAMP_GAP > length * 0.45 }));
     pair += Math.floor(length / LAMP_GAP) + 1;
     line(STALL_GAP, VERGE.stall, 2.4, (fitting) => stalls.push(fitting));
   }
@@ -224,7 +227,7 @@ export function furnish(all: readonly Site[]): { lamps: (Fitting & { pair: numbe
 /** Chooses the sites that are due. For `play`. */
 export function survey(owner: Owner, time: number) {
   for (const { name, call } of STOPS) {
-    if (time < call || time > call + 0.4 || name === 'race') continue;
+    if (time < call || time > call + 0.4) continue;
     if (owner.deeds.log.some((d) => d.kind === 'site' && d.what === name)) continue;
     const built = new Map(sites(owner, call - 1e-3).map((site) => [site.name, site]));
     const { x, z, yaw } = choose(name, owner.at, owner.yaw, owner.velocity, built);
