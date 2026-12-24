@@ -558,7 +558,8 @@ export class Squad {
 /** The part of a height that is an ordinary jump: all of a small one, none of a long flight. */
 function hopped({ grounded, flying, at, floor, size }: Footprint): number {
   const high = (at.y - floor) / size;
-  return grounded || flying || high <= 0 ? 0 : high * (1 - ramp(high, 1.2, 3));
+  // Over nothing at all the height is endless.
+  return grounded || flying || high <= 0 || high >= 3 ? 0 : high * (1 - ramp(high, 1.2, 3));
 }
 /** How much of a moment was flight, and not standing or an ordinary jump. */
 function flying({ grounded, flying: aloft, at, floor, size }: Footprint): number {
