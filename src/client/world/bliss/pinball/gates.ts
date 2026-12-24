@@ -1,11 +1,21 @@
 import * as THREE from 'three';
 import { sweep } from './forge';
-import { FORK, LAUNCH, rolled } from './path';
+import { AHEAD, ASIDE, FORK, LAUNCH, rolled } from './path';
 
-/** The hoops over the road, by the beat the ball goes through them: between the hits, never on one. */
-export const GATES = [8.62, 8.8, 9.25, 9.75, 12.25, 12.45, 12.65, 13.4, 13.6, 14.3, 14.46] as const;
+/**
+ * The hoops over the road: the beat the ball goes through each, between the hits and never on one, and how big it is.
+ * As wide as there is room for, so that no leg of one stands in the middle of the view.
+ */
+const GATES = [
+  [8.68, 1.1],
+  [9.25, 1],
+  [12.22, 1.4],
+  [12.5, 1.4],
+  [13.5, 1.6],
+  [14.35, 1.3],
+] as const;
 /** Half as wide as a hoop is, and how high it stands. */
-const [HALF, HIGH] = [4.3, 5.2] as const;
+const [HALF, HIGH] = [4.7, 6.6] as const;
 
 const heading = (beat: number, out: THREE.Vector3) =>
   out
@@ -26,7 +36,7 @@ function hoop(): THREE.BufferGeometry {
   return new THREE.TubeGeometry(points, 72, 0.2, 10);
 }
 
-/** Every hoop in one geometry. `aGate` is the beat it is passed on, and which one it is. */
+/** Every hoop in one geometry. `aGate` is the beat it is passed on, which one it is and its size. */
 export function gates(): THREE.InstancedBufferGeometry {
   const one = hoop();
   const out = new THREE.InstancedBufferGeometry();
@@ -36,15 +46,21 @@ export function gates(): THREE.InstancedBufferGeometry {
   const place: number[] = [];
   const when: number[] = [];
   const at = new THREE.Vector3();
+  const eyes = new THREE.Vector3();
   const way = new THREE.Vector3();
-  GATES.forEach((beat, i) => {
+  GATES.forEach(([beat, size], i) => {
     rolled(beat, at);
+    // The ball goes through a little off the middle, so that whoever rides behind it has the hoop all round them.
+    let late = beat;
+    while (rolled(late, eyes).z < at.z + AHEAD) late += 0.005;
+    heading(late, way);
+    eyes.x -= ASIDE * Math.tanh(eyes.x / 3) + way.x * AHEAD;
     heading(beat, way);
-    place.push(at.x, at.z, way.x, way.z);
-    when.push(beat, i);
+    place.push(THREE.MathUtils.lerp(at.x, eyes.x, 0.8), at.z, way.x, way.z);
+    when.push(beat, i, size);
   });
   out.setAttribute('aPlace', new THREE.InstancedBufferAttribute(new Float32Array(place), 4));
-  out.setAttribute('aGate', new THREE.InstancedBufferAttribute(new Float32Array(when), 2));
+  out.setAttribute('aGate', new THREE.InstancedBufferAttribute(new Float32Array(when), 3));
   out.instanceCount = GATES.length;
   return out;
 }
@@ -61,7 +77,7 @@ export function rails(): THREE.BufferGeometry[] {
     [13.28, 13.72],
   ])
     for (const side of [-1, 1])
-      for (const high of [0.7, 1.25]) {
+      for (const high of [0.32, 0.72]) {
         const path: THREE.Vector3[] = [];
         for (let i = 0; i <= 24; i++) {
           const beat = THREE.MathUtils.lerp(from, until, i / 24);

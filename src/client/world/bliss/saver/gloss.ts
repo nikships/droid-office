@@ -115,9 +115,15 @@ export const material = (air: Atmosphere, uniforms: Record<string, THREE.IUnifor
   new THREE.ShaderMaterial({
     uniforms: { ...air.uniforms, ...uniforms, ...(air.even && { uEven: air.even }) },
     vertexShader: SHIFTED + vertexShader,
-    fragmentShader: `${SHIFTED}${GLOSS}\n${air.even && !options.transparent ? evened(fragmentShader) : fragmentShader}`,
+    fragmentShader: `${SHIFTED}${GLOSS}\n${air.even && options.blending !== THREE.AdditiveBlending ? evened(fragmentShader) : fragmentShader}`,
     ...options,
   });
+
+/**
+ * The same paint with a hole in it, which its shader cuts where `HOLED` is defined. One that throws pixels away keeps the
+ * GPU from skipping whatever is hidden behind it, so it is only worn where there is a hole to see.
+ */
+export const holed = (paint: THREE.ShaderMaterial) => new THREE.ShaderMaterial({ uniforms: paint.uniforms, vertexShader: paint.vertexShader, fragmentShader: paint.fragmentShader, side: paint.side, defines: { HOLED: '' } });
 
 /** Instances of one geometry, with everything that differs between them in named attributes. */
 export function instanced(geometry: THREE.BufferGeometry, count: number, attributes: Record<string, readonly [data: Float32Array, size: number]>): THREE.InstancedBufferGeometry {

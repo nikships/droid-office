@@ -13,14 +13,15 @@ const AROUND = 18;
 const LAY = /* glsl */ `
 uniform float uBeat, uKick;
 float laid(float born, float len) { float x = clamp(uBeat - born, 0.0, 1.0); return len * (1.0 - pow(1.0 - x, 2.4)); }
-vec3 across(vec3 d) { return abs(d.y) > 0.5 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0); }`;
+vec3 across(vec3 d) { return abs(d.y) > 0.5 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0); }
+// Whatever has no size yet is put where nobody sees it.
+vec4 placed(vec3 p, float size) { return size < 0.001 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(p, 1.0); }`;
 const PIPE_FRAGMENT = /* glsl */ `
-varying vec3 vN, vP, vColor; varying vec2 vWarm;
+varying vec3 vN, vP, vColor; varying float vWarm;
 void main() {
-  if (vWarm.y < 0.5) discard;
   vec3 toEye = cameraPosition - vP;
   vec3 c = candy(vColor, normalize(vN), normalize(toEye), 0.0);
-  c += vColor * vWarm.x;
+  c += vColor * vWarm;
   gl_FragColor = vec4(distant(c, toEye), 1.0);
 }`;
 
@@ -205,7 +206,7 @@ export function pipework(runs: readonly Run[], air: Atmosphere): Pipework {
         air,
         clock,
         /* glsl */ `attribute vec3 aAt, aColor; attribute vec4 aDir, aLay;
-varying vec3 vN, vP, vColor; varying vec2 vWarm;
+varying vec3 vN, vP, vColor; varying float vWarm;
 ${LAY}
 void main() {
   float grown = laid(aLay.x, aDir.w);
@@ -216,8 +217,8 @@ void main() {
   vP = aAt + aDir.xyz * along + vN * aLay.y;
   vColor = aColor;
   float fresh = exp(-1.7 * max(0.0, uBeat - aLay.x - along / aDir.w * 0.5));
-  vWarm = vec2(fresh * 0.45, step(0.001, run));
-  gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.0);
+  vWarm = fresh * 0.45;
+  gl_Position = placed(vP, run);
 }`,
         PIPE_FRAGMENT,
       ),
@@ -241,7 +242,7 @@ void main() {
           air,
           clock,
           /* glsl */ `attribute vec3 aAt, aColor; attribute vec4 aDir, aTurn, aLay;
-varying vec3 vN, vP, vColor; varying vec2 vWarm;
+varying vec3 vN, vP, vColor; varying float vWarm;
 ${LAY}
 void main() {
   float R = aLay.z;
@@ -252,8 +253,8 @@ void main() {
   float swell = 1.0 + 0.1 * exp(-5.0 * max(0.0, uBeat - aLay.x - 1.0)) * step(1.0, uBeat - aLay.x);
   vP = aAt - aDir.xyz * R + aTurn.xyz * R + out1 * R + vN * aLay.y * swell;
   vColor = aColor;
-  vWarm = vec2(exp(-1.7 * max(0.0, uBeat - aLay.x - 1.0)) * 0.45, step(0.001, shown));
-  gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.0);
+  vWarm = exp(-1.7 * max(0.0, uBeat - aLay.x - 1.0)) * 0.45;
+  gl_Position = placed(vP, shown);
 }`,
           PIPE_FRAGMENT,
         ),
@@ -275,7 +276,7 @@ void main() {
           air,
           clock,
           /* glsl */ `attribute vec3 aAt, aColor; attribute vec4 aLay;
-varying vec3 vN, vP, vColor; varying vec2 vWarm;
+varying vec3 vN, vP, vColor; varying float vWarm;
 ${LAY}
 void main() {
   float x = uBeat - aLay.x + 0.12;
@@ -283,8 +284,8 @@ void main() {
   vN = position;
   vP = aAt + position * aLay.y * size;
   vColor = aColor;
-  vWarm = vec2(exp(-1.7 * max(0.0, x)) * 0.9, step(0.001, size));
-  gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.0);
+  vWarm = exp(-1.7 * max(0.0, x)) * 0.9;
+  gl_Position = placed(vP, size);
 }`,
           PIPE_FRAGMENT,
         ),
@@ -292,7 +293,7 @@ void main() {
     );
 
   const fittingVertex = /* glsl */ `attribute vec3 aAt, aColor; attribute vec4 aDir, aLay;
-varying vec3 vN, vP, vColor; varying vec2 vWarm;
+varying vec3 vN, vP, vColor; varying float vWarm;
 ${LAY}
 void main() {
   float x = uBeat - aDir.w;
@@ -305,15 +306,14 @@ void main() {
   vN = aDir.xyz * n.x + b * n.y + c * n.z;
   vP = aAt + (aDir.xyz * p.x + b * p.y + c * p.z) * aLay.x * size;
   vColor = aColor;
-  vWarm = vec2(aLay.y, step(0.001, size));
-  gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.0);
+  vWarm = aLay.y;
+  gl_Position = placed(vP, size);
 }`;
   const fittingFragment = /* glsl */ `
-varying vec3 vN, vP, vColor; varying vec2 vWarm;
+varying vec3 vN, vP, vColor; varying float vWarm;
 void main() {
-  if (vWarm.y < 0.5) discard;
   vec3 toEye = cameraPosition - vP;
-  gl_FragColor = vec4(distant(candy(vColor, normalize(vN), normalize(toEye), 1.0 - vWarm.x), toEye), 1.0);
+  gl_FragColor = vec4(distant(candy(vColor, normalize(vN), normalize(toEye), 1.0 - vWarm), toEye), 1.0);
 }`;
   const fitting = material(air, clock, fittingVertex, fittingFragment);
   for (const [list, shape] of [

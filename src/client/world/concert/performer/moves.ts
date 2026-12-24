@@ -1,6 +1,6 @@
 import { blendTree, ease, mirror, mirrorArm, mix, reacher, sink, strike, swing, track, wrap, type ArmPose, type Pose, type V3 } from './pose';
 
-export type Move = 'idle' | 'groove' | 'point' | 'spin' | 'jump' | 'float' | 'present' | 'reach' | 'sleep' | 'walk' | 'kneel' | 'crouch';
+export type Move = 'idle' | 'groove' | 'point' | 'spin' | 'jump' | 'float' | 'present' | 'reach' | 'sleep' | 'walk' | 'kneel' | 'crouch' | 'stomp' | 'conduct' | 'hoist';
 /** Metres a body with legs this long travels per beat of `walk` for its feet to stay put on the ground. */
 export const STRIDE = 0.75;
 
@@ -429,12 +429,101 @@ function crouch(at: Beat): Pose {
   p.chest = [0.2 + 0.04 * bounce, 0.05 + 0.08 * sway, 0.05 * sway];
   p.neck = [-0.1, -0.04, 0];
   p.head = [0.02 + 0.09 * bounce, -0.05, 0.04 + 0.11 * sway];
-  const beckon = 0.5 + 0.5 * Math.sin(beat * Math.PI);
-  p.right = { ...p.right, curl: 0.14 + 0.3 * beckon * energy };
+  // The free hand keeps talking: a wave across, then a beckon.
+  const across = Math.sin(beat * Math.PI) * energy * (0.5 + 0.5 * Math.cos((beat * Math.PI) / 4));
+  const beckon = (0.5 + 0.5 * Math.sin(beat * Math.PI)) * energy * (0.5 - 0.5 * Math.cos((beat * Math.PI) / 4));
+  p.right = { ...p.right, fore: [0.03 - 0.5 * across, 0.81 - 0.25 * beckon, 0.6 + 0.3 * beckon], fingers: [0.1 - 0.75 * across, 0.97 - 0.5 * beckon, 0.25 + 0.6 * beckon], curl: 0.14 + 0.5 * beckon };
   return p;
 }
 
-export const MOVES: Record<Move, (at: Beat) => Pose> = { idle, groove, point, spin, jump, float, present, reach, sleep, walk, kneel, crouch };
+/** A foot comes up over the last beats of a bar and down on the first of the next, the right and then the left. */
+function stomp({ beat, energy }: Beat): Pose {
+  const b = wrap(beat, 4);
+  const lift = ease(b, 1.9, 3.3) * (1 - ease(b, 3.72, 4)) * (0.4 + 0.6 * energy);
+  const since = wrap(beat + 0.3, 4) - 0.3;
+  const hit = Math.exp(-2.6 * Math.max(0, since)) * ease(since, -0.3, 0.12);
+  const down = sink(beat) * energy;
+  const p = still();
+  p.legR = { ball: [-0.2 + 0.02 * lift, 0.4 * lift, 0.02 + 0.2 * lift], yaw: -0.3, heel: 0.3 * lift, knee: 0 };
+  p.legL = { ball: [0.2, 0, 0.02], yaw: 0.3, heel: 0, knee: 0 };
+  p.hips = [0.12 * lift, -0.05 - 0.05 * down - 0.12 * hit, -0.02];
+  p.pelvis = [0.04 + 0.12 * hit, 0.14 * lift, 0.16 * lift];
+  p.spine = [-0.12 * lift + 0.16 * hit, 0, -0.14 * lift];
+  p.chest = [-0.16 * lift + 0.2 * hit + 0.06 * down, -0.2 * lift, -0.1 * lift];
+  p.head = [-0.14 * lift + 0.2 * hit + 0.06 * down, 0, 0.1 * lift];
+  const arm = (high: number): ArmPose => ({
+    upper: [0.84, mix(-0.3, 0.55, high) - 0.3 * hit, 0.22],
+    fore: [mix(0.4, 0.55, high), mix(0.3, 0.85, high) - 0.6 * hit, 0.45],
+    fingers: [0.5, mix(0.4, 0.85, high) - 0.6 * hit, 0.4],
+    thumb: [-0.6, 0.5, 0.3],
+    curl: mix(0.8, 0.12, lift),
+    point: 0,
+    pinch: 0,
+  });
+  p.left = arm(lift);
+  p.right = mirrorArm(arm(0.75 * lift));
+  p.wide = hit;
+  p.joy = ease(b, 0.4, 0.7) * (1 - ease(b, 1.7, 2));
+  // Changing feet while both are on the ground.
+  const odd = (bar: number) => wrap(bar, 2);
+  const bar = Math.floor(beat / 4);
+  const other = mix(odd(bar - 1), odd(bar), ease(b, 0.9, 1.7));
+  return other <= 0 ? p : other >= 1 ? mirror(p) : blendTree(p, mirror(p), other);
+}
+
+/** Has a field of people in both hands: down on the one, across, out, and up again. */
+function conduct({ beat, energy }: Beat): Pose {
+  const p = still();
+  const e = 0.45 + 0.55 * energy;
+  const down = sink(beat);
+  const lead = swing(beat / 2);
+  const lift = (at: number) => 0.5 + 0.5 * Math.cos((Math.PI * wrap(at, 4)) / 2);
+  p.legR = { ball: [-0.2, 0, 0.03], yaw: -0.36, heel: 0.35 * ease(lead, 0.2, 0.9), knee: 0 };
+  p.legL = { ball: [0.2, 0, -0.02], yaw: 0.36, heel: 0.35 * ease(-lead, 0.2, 0.9), knee: 0 };
+  p.hips = [0.09 * lead * e, -0.05 - 0.06 * down * e, 0.02];
+  p.pelvis = [0.05 * down, 0.12 * lead, 0.12 * lead * e];
+  p.spine = [-0.02 + 0.06 * down * e, 0.06 * lead, -0.1 * lead * e];
+  p.chest = [-0.12 + 0.18 * down * e, 0.2 * lead * e, -0.08 * lead];
+  p.head = [-0.08 + 0.18 * down * e, 0.1 * lead, 0.1 * lead];
+  const arm = (at: number, s: 1 | -1): ArmPose => {
+    const up = lift(at);
+    const out = 0.5 + 0.5 * Math.sin((Math.PI * wrap(at, 4)) / 2) * s;
+    return {
+      upper: [0.62 + 0.3 * out, mix(-0.25, 0.7, up), 0.42 - 0.2 * out],
+      fore: [mix(-0.05, 0.75, out), mix(0.15, 0.95, up), 0.6 - 0.35 * up],
+      fingers: [mix(-0.2, 0.8, out), mix(-0.1, 0.9, up), 0.55 - 0.2 * up],
+      thumb: [-0.4, 0.8, 0.2],
+      curl: 0.18 + 0.4 * (1 - up),
+      point: 0.5,
+      pinch: 0,
+    };
+  };
+  p.left = arm(beat, 1);
+  p.right = mirrorArm(arm(beat + 1, -1));
+  p.wide = 0.25 * down;
+  return p;
+}
+
+/** Both hands over its head under something wide, which goes down and up with the knees. */
+function hoist({ time, beat, energy }: Beat): Pose {
+  const p = still();
+  const down = sink(beat) * energy;
+  const sway = Math.sin((Math.PI * beat) / 4) * energy;
+  p.legR = { ball: [-0.2, 0, 0.02], yaw: -0.36, heel: 0, knee: 0 };
+  p.legL = { ball: [0.2, 0, 0.02], yaw: 0.36, heel: 0, knee: 0 };
+  p.hips = [0.06 * sway, -0.05 - 0.06 * down, 0];
+  p.pelvis = [0.03 * down, 0, 0.09 * sway];
+  p.spine = [-0.04, 0, -0.07 * sway];
+  p.chest = [-0.1 + 0.06 * down, 0, -0.02 * sway];
+  p.head = [-0.05 + 0.14 * down, 0.12 * Math.sin(time * 0.9), 0.12 * sway];
+  const arm: ArmPose = { upper: [0.6, 0.78, 0.14], fore: [0.3, 0.95, 0.08], fingers: [0.05, 0.98, 0.18], thumb: [-0.95, 0.1, 0.2], curl: 0.4, point: 0, pinch: 0 };
+  p.left = arm;
+  p.right = mirrorArm(arm);
+  p.joy = ease(wrap(beat, 8), 3.8, 4.2) * (1 - ease(wrap(beat, 8), 7.4, 7.9));
+  return p;
+}
+
+export const MOVES: Record<Move, (at: Beat) => Pose> = { idle, groove, point, spin, jump, float, present, reach, sleep, walk, kneel, crouch, stomp, conduct, hoist };
 
 export type Dance<M extends string = Move> = {
   move: M;

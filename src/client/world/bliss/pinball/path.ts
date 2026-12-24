@@ -12,6 +12,10 @@ export const FORK = { settled: 10.12, from: 10.25, until: 12.15 } as const;
 
 /** Half as wide as the ball, which is a metre and a bit across. */
 export const BALL = 0.55;
+/** The ball rolls this far ahead of whoever rides it, where they can see it take every bumper. */
+export const AHEAD = 2.5;
+/** They swing this much less than the ball does, so what it hits passes beside them and not through them. */
+export const ASIDE = 1.4;
 /** How far to either side a bumper sends it. */
 const SWING = 4.6;
 const beside = (side: number, z: number, r: number, h: number) => ({ x: side * (SWING + BALL + r * 1.16), z, r, h });

@@ -121,6 +121,11 @@ export type Act = {
    * still runs along, or 'away' while nobody can come. Left out, they find their own way on the ground of `venue`.
    */
   squad?(cue: Cue, owner: Owner): readonly (Spot | null)[] | 'away' | null;
+  /**
+   * Where a ride will have the soles of the owner's feet when their body crosses into the next place. Left out, they
+   * are taken to go straight on at the speed they have.
+   */
+  leaves?(cue: Cue, owner: Owner): THREE.Vector3;
   /** Reshapes the seam out of this place. `gate` arrives with the usual shape for `progress`, 0 to 1. */
   gate?(cue: Cue, owner: Owner, progress: number, gate: Gate): void;
   /** Pose everything for this instant, from the cue and the owner alone. No state may survive between calls. */

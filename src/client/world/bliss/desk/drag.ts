@@ -1,27 +1,38 @@
 import * as THREE from 'three';
 import { ramp } from '../score';
-import { BOTTOM, MARK } from './ground';
-import { BIN } from './place';
+import { BOTTOM, MARK, STALL } from './ground';
+import { BIN, MONITOR } from './place';
 import { T } from './times';
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 /** Where the arrow lets go of them: over the middle of the bin, higher than its rim. */
 const OVER = v(BIN.x, 2.6, BIN.z);
 /** Shares of the drag spent getting up to speed and slowing down. */
-const [IN, OUT] = [0.3, 0.3];
+const [IN, OUT] = [0.5, 0.2];
 const LEVEL = 1 / (1 - (IN + OUT) / 2);
 const pull = (u: number) => (u <= 0 ? 0 : u < IN ? (LEVEL * u * u) / (2 * IN) : u < 1 - OUT ? LEVEL * (u - IN / 2) : u < 1 ? 1 - (LEVEL * (1 - u) ** 2) / (2 * OUT) : 1);
 
-/** The way from wherever they stood to the bin: up off the desk, in front of everything on it, and out over the edge. */
+/** One clean line from wherever they stood to the bin, high enough over the desk to see down into it the whole way. */
 export class Haul {
   readonly road: THREE.CatmullRomCurve3;
   readonly length: number;
   constructor(readonly from: THREE.Vector3) {
-    const front = Math.max(from.z, 5.4);
     const points = [from.clone()];
-    if (from.x > -17) points.push(v(from.x - 3.4, Math.max(from.y, 0.9) + 1.5, THREE.MathUtils.lerp(from.z, front, 0.7)));
-    for (const x of [6, -7, -18]) if (x < from.x - 9) points.push(v(x, 3.1 + 0.05 * (from.x - x), THREE.MathUtils.lerp(front, 4.6, 0.4)));
-    points.push(v(-26.5, Math.max(5, from.y), 2.6), OVER);
+    // The monitor is the one thing in the way of anybody lower than its top.
+    const blocked = from.y < 10.5 && from.z < MONITOR.z + 1 && from.x > MONITOR.x - 6.5;
+    if (blocked) points.push(from.x < MONITOR.x + 7 ? v(from.x, 12.6, from.z) : v(from.x - 2, 4, 1.4));
+    const last = points[points.length - 1];
+    for (const [share, up] of [
+      [0.14, 2],
+      [0.5, 4.4],
+      [0.82, 5.2],
+    ])
+      points.push(
+        v(0, 0, 0)
+          .lerpVectors(last, OVER, share)
+          .setY(THREE.MathUtils.lerp(Math.max(last.y, 3.4 * Math.min(1, share * 5)), OVER.y, share) + up),
+      );
+    points.push(OVER);
     this.road = new THREE.CatmullRomCurve3(points, false, 'centripetal');
     this.road.arcLengthDivisions = 300;
     this.length = this.road.getLength();
@@ -55,8 +66,8 @@ export function haulFrom(from: THREE.Vector3): Haul {
   if (!last.from.equals(from)) last = new Haul(from);
   return last;
 }
-const plain = new Haul(MARK);
+const plain = new Haul(STALL);
 /** Where the song would have had them, if nobody was there to walk anywhere. */
-export const told = (time: number, out: THREE.Vector3) => (time < T.binned ? plain.at(time, out) : out.copy(BOTTOM));
+export const told = (time: number, out: THREE.Vector3) => (time < T.roof ? out.copy(MARK) : time < T.binned ? plain.at(time, out) : out.copy(BOTTOM));
 /** How tightly the box has closed on them, 0 to 1. */
 export const boxed = (t: number) => ramp(t, T.draws, T.drawn);

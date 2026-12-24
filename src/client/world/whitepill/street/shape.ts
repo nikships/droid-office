@@ -389,10 +389,10 @@ export function touch(owner: Owner, street: Street, time: number, sound: Host['s
     const to = flat(spot.set(street.cup.x - at.x, 0, street.cup.z - at.z)).clone();
     const away = hypot(street.cup.x - at.x, street.cup.z - at.z);
     // Anybody going at it kicks it, before it can fill their eyes.
-    if (away < BALL.reach && max(velocity.dot(to), body.asked.dot(to) * 3) > 1.2) boot(owner, street, time, sound);
+    if (away < BALL.reach && max(velocity.dot(to), body.wish.way.dot(to) * 3) > 1.2) boot(owner, street, time, sound);
   }
 
-  if (street.find('dominoes') && time > ON.years && time < ON.last && !deeds.last('topple') && max(speed, body.asked.length() * 2) > 1) {
+  if (street.find('dominoes') && time > ON.years && time < ON.last && !deeds.last('topple') && max(speed, body.wish.way.length() * 2) > 1) {
     const i = nearest(street, at, 0.55);
     if (i >= 0) {
       deeds.note('topple', time, at, velocity, 1, String(i));
@@ -447,7 +447,7 @@ export function lift(owner: Owner, street: Street, time: number, dt: number) {
   const string = street.string ?? deeds.note('string', time, at, owner.ahead);
   const [now, before] = [ride(time), ride(time - dt)];
   const steer = 7 * ease(time, AT.tonight, 0.8);
-  spot.set(at.x + body.asked.x * steer * dt, string.at.y + now.up, at.z - (now.along - before.along) + body.asked.z * steer * dt);
+  spot.set(at.x + body.wish.way.x * steer * dt, string.at.y + now.up, at.z - (now.along - before.along) + body.wish.way.z * steer * dt);
   spot.x = mix(spot.x, min(30, max(-30, spot.x)), 1 - exp(-3 * dt));
   body.hold(spot, 1);
 }
