@@ -147,6 +147,23 @@ export function clearings(all: readonly Site[], time: number, most: number, firs
   return found;
 }
 
+/** Half the width of the street between two monuments. */
+export const ROAD = 4.2;
+/** The street as far as it has got: off the raft and on from site to site, running out to each as it is taken. */
+export function road(all: readonly Site[], time: number) {
+  const points = [{ x: RAFT.x, z: 2 }];
+  for (const site of all) {
+    const from = points.at(-1)!;
+    const k = Math.min(1, max(0, (time - site.since) / 0.8));
+    const run = 1 - (1 - k) ** 3;
+    points.push({ x: from.x + (site.x - from.x) * run, z: from.z + (site.z - from.z) * run });
+    if (site.name !== 'dominoes') continue;
+    const far = 74 * run;
+    points.push({ x: site.x - sin(site.yaw) * far, z: site.z - cos(site.yaw) * far });
+  }
+  return points;
+}
+
 /** Chooses the sites that are due. For `play`. */
 export function survey(owner: Owner, time: number) {
   for (const { name, call } of STOPS) {

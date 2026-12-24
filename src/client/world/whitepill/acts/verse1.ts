@@ -14,7 +14,7 @@ import { buildCup } from '../street/cup';
 import { buildDigit } from '../street/digit';
 import { buildFolk } from '../street/folk';
 import { buildParadise } from '../street/paradise';
-import { clearings, FENCE, goalFor, local, Rubble, stop as stopFor, STOPS, survey, turned, world, type Frame } from '../street/plan';
+import { clearings, FENCE, goalFor, local, ROAD, road, Rubble, stop as stopFor, STOPS, survey, turned, world, type Frame } from '../street/plan';
 import { BALL, boot, CLOCK_Z, flight, goalFolds, LANDINGS, lift, nearest, read, ride, rubble, STAIR, touch, treads, wave, type Street } from '../street/shape';
 import { buildStart } from '../street/race';
 import { buildStair } from '../street/stair';
@@ -189,7 +189,9 @@ export const verse1: MakeAct = async (kit) => {
         gold: 0.75,
         wind: 0.5 * (1 - doom),
         heave: heave ?? undefined,
+        path: 0,
         clear: clearings(street.all, time, MAX_CLEARINGS, floorOf(street, time)),
+        road: { points: road(street.all, time), half: ROAD },
         shadow: { x: owner.at.x, z: owner.at.z - 14, reach: 44 },
       });
       folk.show(cue, owner, street, heave && ((x, z) => heaveAt(heave, x, z)));
