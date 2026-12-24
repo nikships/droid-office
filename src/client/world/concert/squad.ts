@@ -14,7 +14,9 @@ const TALL = 1.42;
 const ROOM = 0.95;
 const ELBOWS = 0.7;
 /** Seconds of the owner's way that go into where a friend is. */
-const WINDOW = 0.5;
+const WINDOW = 0.6;
+/** How far behind where they mean to be the owner can leave them, in owner sizes. */
+const SLACK = 1.1;
 /** Half the width of the view towards the focus that they keep out of, in radians. */
 const VIEW = 0.36;
 /** Which way from the owner's own, in radians to the right, how far, and how high in the air, in owner sizes. */
@@ -28,7 +30,7 @@ const RUNNING: readonly Post[] = [
 const RESTING: readonly Post[] = [
   [0.6, 2.5],
   [-0.68, 2.8],
-  [1.2, 2.0],
+  [1.2, 2.15],
   [-1.3, 2.2],
 ];
 const FLYING: readonly Post[] = [
@@ -74,7 +76,8 @@ export class Squad {
   private readonly early = footprint();
   private readonly spare = footprint();
   private readonly foot: { y: number; on: Solid | null } = { y: 0, on: null };
-  private readonly spot = { x: 0, y: 0, z: 0, ok: false };
+  /** Where the owner is for this friend, and which way and how far off that they keep. */
+  private readonly spot = { x: 0, y: 0, z: 0, toward: 0, away: 0, ok: false };
 
   constructor(
     readonly friends: readonly Friend[],
@@ -111,12 +114,19 @@ export class Squad {
     const lag = 0.05 + 0.05 * i + 0.05 * dice;
     const { step } = this;
     const at = friend.at.set(0, 0, 0);
-    let [size, aloft, there, way, vx, vz] = [0, 0, 0, 0, 0, 0];
+    let [size, aloft, there, way, vx, vz, toward, away, turning, parting] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     const facing = trail.seen(cue.time, this.spare)!.way;
+    const usual = facing - RESTING[i][0];
     lately(cue.time - lag, WINDOW, (time, weight, change) => {
       trail.seen(time, step);
       this.stand(i, time, owner, venue, focus, last, cue);
       const { x, y, z, ok } = this.spot;
+      // Bearings and distances are averaged rather than places, or a turn would take everyone straight through the owner.
+      const round = wrap(this.spot.toward - usual);
+      toward += round * weight;
+      turning += round * change;
+      away += this.spot.away * weight;
+      parting += this.spot.away * change;
       at.x += x * weight;
       at.y += y * weight;
       at.z += z * weight;
@@ -128,6 +138,30 @@ export class Squad {
       way += wrap(step.way - facing) * weight;
     });
     way += facing;
+    toward += usual;
+    // However suddenly the owner sets off, nobody is left so far behind that catching up would take them through the owner.
+    const [tx, tz] = [at.x - owner.at.x, at.z - owner.at.z];
+    const trailing = Math.hypot(tx, tz);
+    const slack = SLACK * owner.size;
+    const kept = trailing > 1e-6 ? (slack * Math.tanh(trailing / slack)) / trailing : 1;
+    at.x = owner.at.x + tx * kept;
+    at.z = owner.at.z + tz * kept;
+    const loose = 1 - Math.tanh(trailing / slack) ** 2;
+    let [ox, oz] = [0, 0];
+    lately(cue.time, 0.3, (time, _, change) => {
+      trail.seen(time, step);
+      ox += (step.at.x - step.carried.x) * change;
+      oz += (step.at.z - step.carried.z) * change;
+    });
+    vx = lerp(ox, vx, loose);
+    vz = lerp(oz, vz, loose);
+    const fallen = at.y - owner.at.y;
+    at.y = owner.at.y + lerp(fallen, 2.4 * owner.size * Math.tanh(fallen / (2.4 * owner.size)), aloft);
+    const [sx, sz] = [-Math.sin(toward), -Math.cos(toward)];
+    at.x += sx * away;
+    at.z += sz * away;
+    vx += sx * parting + sz * away * turning;
+    vz += sz * parting - sx * away * turning;
     friend.size = size;
     friend.present = ramp(there, 0.2, 0.7);
 
@@ -235,13 +269,15 @@ export class Squad {
     const off = wrap(step.way - angle - show);
     const open = Math.hypot(focus.x - from.x, focus.z - from.z) > away * size && Math.abs(off) < VIEW ? VIEW * Math.tanh((6 * off) / VIEW) : off;
     const toward = show + open;
+    spot.toward = toward;
     const dx = -Math.sin(toward) * away * size;
     const dz = -Math.cos(toward) * away * size;
 
     if (air > 0.5) {
       const out = clear(venue, from.x + dx + moved.x, from.z + dz + moved.z, from.y, TALL * size, size);
-      spot.x = out.x;
-      spot.z = out.z;
+      spot.away = away * size;
+      spot.x = out.x - dx;
+      spot.z = out.z - dz;
       under(venue, out.x, out.z, from.y, size, this.foot);
       const drift = (FLYING[i][2] ?? 0) + 0.25 * Math.sin(cue.time * 0.6 + i * 2);
       spot.y = Math.max(this.foot.y, lerp(from.y - hopped(step) * size, from.y + drift * size, air));
@@ -249,13 +285,21 @@ export class Squad {
       return;
     }
     const level = step.floor + last.carried.y - step.carried.y;
-    for (const share of [1, 0.7, 0.45]) if (this.walkable(venue, from, dx * share + moved.x * share, dz * share + moved.z * share, level, size)) return;
+    for (const share of [1, 0.7, 0.45])
+      if (this.walkable(venue, from, (dx + moved.x) * share, (dz + moved.z) * share, level, size)) {
+        spot.away = away * size * share;
+        spot.x -= dx * share;
+        spot.z -= dz * share;
+        return;
+      }
     // No room beside them: in single file, exactly where they walked.
     const back = trail.along(step.path - 1.25 - 1.15 * i, early);
-    const file = back ? came.copy(early.at).add(last.carried).sub(early.carried) : from;
+    const file = back ? ahead.copy(early.at).add(last.carried).sub(early.carried) : from;
     under(venue, file.x, file.z, Math.max(file.y, level), size, this.foot);
-    spot.x = file.x;
-    spot.z = file.z;
+    spot.away = Math.hypot(file.x - from.x, file.z - from.z);
+    if (spot.away > 1e-3 * size) spot.toward = bearing(from, file);
+    spot.x = from.x;
+    spot.z = from.z;
     spot.y = Number.isFinite(this.foot.y) ? this.foot.y : level;
     spot.ok = !!back && Number.isFinite(this.foot.y);
   }

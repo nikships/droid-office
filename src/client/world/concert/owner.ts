@@ -78,7 +78,7 @@ const LONGEST = 2400;
 /** How much of the way here comes along into the next place, in seconds. */
 const BROUGHT = 6;
 /** Metres somebody goes before their way has turned after them, how far they can look round before it does, and how fast. */
-const LEASH = 1.6;
+const LEASH = 2.4;
 const GLANCE = 0.95;
 const STROLL = 0.9;
 export const wrap = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
