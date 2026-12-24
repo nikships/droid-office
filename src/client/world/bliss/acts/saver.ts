@@ -45,11 +45,9 @@ const POINTS: readonly (readonly [beat: number, side: number])[] = [
   [13, -1],
   [14, 1],
 ];
-const HEARD: Record<'thrown' | 'out' | 'edge' | 'bounce' | 'caught' | 'tight', readonly [Sound, number]> = {
-  thrown: ['launch', 1],
+/** On top of what the body can be heard doing whenever it is thrown. */
+const HEARD: Partial<Record<string, readonly [Sound, number]>> = {
   out: ['whoosh', 1],
-  edge: ['launch', 1],
-  bounce: ['bounce', 0.7],
   caught: ['whoosh', 0.7],
   tight: ['chime', 1],
 };
@@ -175,7 +173,8 @@ export const saver: MakeAct = (kit) => {
       settle(owner, cue.time);
       const beat = beatOf(cue.time);
       const told = path.play(beat, cue.time, dt, owner, startOf);
-      if (told) host.sound(...HEARD[told]);
+      const heard = HEARD[told ?? ''];
+      if (heard) host.sound(...heard);
       if (told === 'tight') owner.body.shake(0.5);
       if (beat >= TURNS.tight && !owner.deeds.last('knot')) owner.deeds.note('knot', cue.time, way.at(TURNS.through, near).add(shift));
       if (beat >= 0 && beat - dt / BEAT < 0) {
