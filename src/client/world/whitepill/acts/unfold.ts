@@ -5,10 +5,11 @@ import { Shift } from '../../concert/office/shift';
 import type { Venue } from '../../concert/venue';
 import { look, type MakeAct, release } from '../act';
 import { buildFlotilla, FLEET_CREW } from '../colony/flotilla';
+import { buildPlough } from '../colony/plough';
 import { buildRush } from '../colony/rush';
-import { buildSpray } from '../colony/spray';
+import { buildSpray, SOIL } from '../colony/spray';
 import { titlePill } from '../colony/title';
-import { aboard, ADRIFT, daylight, LAKE, ploughed, ROAD, sailed, skims, STOPPED, swung } from '../colony/voyage';
+import { aboard, ADRIFT, daylight, digs, LAKE, ploughed, ROAD, sailed, shine, skims, STOPPED, swung, wave } from '../colony/voyage';
 import { buildWonders, FALLS, WHALE_SHOWS, WHALE_SIZE, whaleAt } from '../colony/wonders';
 import { borrowCargo } from '../office/cargo';
 import { Islands } from '../office/islands';
@@ -41,6 +42,7 @@ export const unfold: MakeAct = async (kit) => {
   const shift = new Shift(set, undefined, host.workers);
   const guests = new THREE.Group();
   const spray = buildSpray(colony.noise);
+  const soil = buildSpray(colony.noise, SOIL);
   const fleet = await buildFlotilla();
   const islands = new Islands(set, gone, cargo.beyond.texture, colony.noise);
   const crew = await Wavers.make(
@@ -50,12 +52,13 @@ export const unfold: MakeAct = async (kit) => {
   );
   const wonders = buildWonders(colony.air);
   const rush = buildRush();
+  const plough = buildPlough(colony.air);
   const pill = titlePill(TITLE, PILL.radius, PILL.length);
   /** What stands in the colony and not on the deck. */
   const ashore = new THREE.Group();
   ashore.matrixAutoUpdate = false;
-  ashore.add(pill.mesh, wonders.group);
-  guests.add(shift.droids.group, spray.group, fleet.group, islands.group, crew.mesh, rush.group, ashore);
+  ashore.add(pill.mesh, wonders.group, plough.group);
+  guests.add(shift.droids.group, spray.group, soil.group, fleet.group, islands.group, crew.mesh, rush.group, ashore);
   // The office has its own lights, and a different number of them would mean compiling every one of its materials again.
   const lamps: THREE.Object3D[] = [];
   colony.group.traverse((node) => {
@@ -158,18 +161,23 @@ export const unfold: MakeAct = async (kit) => {
         islands.group.visible = islands.show(time, BOW, { gone: going.gone, clouded: ramp(time, timeOfBar(9.6), timeOfBar(10.4)) * (1 - ramp(time, timeOfBar(13), timeOfBar(13.6))), over: onWhale(time) });
         cargo.sail(time, owner.at, broken(time) ? islands.under : undefined);
         if (scene.background) lease.set(scene, 'background', null);
-        colony.update(cue, { ...daylight(time), path: 2.2, clear: [], lake: LAKE, furrow: ploughed(time), afloat: afloat.copy(aboard(time, soft, ship)).invert() });
+        colony.update(cue, { ...daylight(time), path: 2.2, clear: [], lake: LAKE, furrow: ploughed(time), heave: wave(time, soft), ripple: shine(time), afloat: afloat.copy(aboard(time, soft, ship)).invert() });
         set.mood({ overhead: 0.77, rows: 0, air: light.setRGB(0.42, 0.33, 0.22), bulbs: 0.8, glow: 1, unlit: 1, daylight: 0 });
         set.light(cargo.glows(spots, broken(time) ? islands.under : undefined), glow);
-        const wave = skims(time);
-        spray.group.visible = wave > 0.01;
-        spray.uniforms.time.value = time;
-        spray.uniforms.speed.value = going.speed;
-        spray.uniforms.power.value = wave * (soft ? 0.5 : 0.82 + 0.24 * cue.kick);
-        spray.uniforms.water.value = -ship.elements[13];
+        for (const [{ group, uniforms }, power, speed] of [
+          [spray, skims(time), going.speed],
+          [soil, digs(time), 9 + going.speed],
+        ] as const) {
+          group.visible = power > 0.01;
+          uniforms.time.value = time;
+          uniforms.speed.value = speed;
+          uniforms.power.value = power * (soft ? 0.5 : 0.82 + 0.24 * cue.kick);
+          uniforms.water.value = -ship.elements[13];
+        }
         ashore.matrix.copy(afloat);
         ashore.matrixWorldNeedsUpdate = true;
         to.setFromMatrixPosition(ship);
+        plough.update(time, cue.kick, soft);
         wonders.update(cue, to, owner.deeds.last('whale'));
         rush.update(cue, owner.eye, going, clamp01(1 - (Math.abs(to.z - FALLS.z) - 16) / 12));
         pill.mesh.visible = time > BAR.quiet - 0.05;
