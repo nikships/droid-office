@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import type { Solid } from '../../concert/venue';
-import { BIN, BOARD, capAt, CAPS, DESK, KEY_TOP, LAMP, MONITOR, MUG, NOTES, RIM, ROOF, RUBBER, SPACE } from './place';
+import { BIN, BOARD, capAt, CAPS, capNamed, DESK, KEY_TOP, LAMP, MONITOR, MUG, NOTES, RIM, ROOF, RUBBER } from './place';
 
-/** Where somebody stands who has nowhere better to be: on the space bar, in front of the monitor. */
-export const MARK = new THREE.Vector3(CAPS[SPACE].x + 0.6, KEY_TOP, CAPS[SPACE].z);
+/** Where they come in: on Ctrl, at the near corner of the keyboard, with all of it and the desk beyond laid out in front of them. */
+export const MARK = new THREE.Vector3(CAPS[capNamed('ctrl')].x, KEY_TOP, CAPS[capNamed('ctrl')].z);
 
 /** The desk with nobody pressing anything: a car park, a keyboard standing on it, and nothing past the edge. */
 export function flatAt(x: number, z: number): number {
@@ -23,20 +23,58 @@ export function paperAt(x: number, z: number): number {
 }
 export const BOTTOM = new THREE.Vector3(BIN.x, paperAt(BIN.x, BIN.z), BIN.z);
 
-export const SCREEN: Solid = { x: MONITOR.x, z: MONITOR.z - 2.1, half: [ROOF.half[0], 3.5], top: ROOF.y };
+/** The top of the monitor as it was moulded, in its own metres: level along the front, falling away behind and round at the sides. 0 is past the edge. */
+const ACROSS = [0, 1.2, 1.8, 2.2, 2.5, 2.75, 2.95] as const;
+const LID: readonly (readonly [back: number, ...heights: number[]])[] = [
+  [0.06, 5.55, 5.55, 5.54, 5.53, 5.5, 5.41, 5.2],
+  [-0.3, 5.57, 5.57, 5.56, 5.55, 5.52, 5.44, 5.26],
+  [-0.68, 5.5, 5.5, 5.5, 5.46, 5.4, 5.25, 4.9],
+  [-0.9, 5.48, 5.48, 5.44, 5.37, 5.25, 5.02, 4.45],
+  [-1.2, 5.44, 5.43, 5.4, 5.32, 5.19, 4.94, 0],
+  [-1.5, 5.3, 5.29, 5.25, 5.16, 4.99, 4.57, 0],
+  [-1.8, 5.12, 5.11, 5.06, 4.94, 4.67, 0, 0],
+  [-2.1, 4.91, 4.9, 4.83, 4.64, 0, 0, 0],
+  [-2.4, 4.68, 4.66, 4.55, 3.77, 0, 0, 0],
+  [-2.7, 4.5, 4.48, 4.25, 0, 0, 0, 0],
+  [-3, 4.41, 4.38, 3.67, 0, 0, 0, 0],
+  [-3.65, 4.17, 4.05, 0, 0, 0, 0, 0],
+];
+export function lidAt(x: number, z: number): number {
+  const side = Math.abs(x - MONITOR.x) / MONITOR.scale;
+  const back = (z - MONITOR.z) / MONITOR.scale;
+  const row = LID.findIndex(([at]) => at <= back);
+  const column = ACROSS.findIndex((at) => at >= side);
+  if (row < 1 || column < 0) return -Infinity;
+  const c = Math.max(1, column);
+  const k = (side - ACROSS[c - 1]) / (ACROSS[c] - ACROSS[c - 1]);
+  const [near, far] = [LID[row - 1], LID[row]];
+  const four = [near[c], near[c + 1], far[c], far[c + 1]];
+  if (four.includes(0)) return -Infinity;
+  const { lerp } = THREE.MathUtils;
+  return MONITOR.scale * lerp(lerp(four[0], four[1], k), lerp(four[2], four[3], k), (near[0] - back) / (near[0] - far[0]));
+}
+/** The best seat on the monitor: at one end of it, looking along it. */
+export const STALL = new THREE.Vector3(ROOF.x + 4.4, 0, ROOF.z + 1.9);
+STALL.y = lidAt(STALL.x, STALL.z);
+/** The front of the monitor, where there is room to sit. */
+export const SCREEN: Solid = { x: MONITOR.x, z: MONITOR.z - 0.75, half: [ROOF.half[0] - 0.15, 0.85], top: ROOF.y - 0.1, footing: 'metal' };
 export const SOLIDS: readonly Solid[] = [
   SCREEN,
-  { x: MONITOR.x, z: MONITOR.z - 6.5, half: [4.4, 1], top: 9.4 },
-  { x: MUG.x, z: MUG.z, radius: 0.72 * MUG.scale, top: 1.7 * MUG.scale },
-  { x: LAMP.x, z: LAMP.z, radius: 1.12 * LAMP.scale, top: 0.3 * LAMP.scale },
-  { x: LAMP.x, z: LAMP.z, radius: 0.5, top: 6 * LAMP.scale },
-  { x: NOTES.x, z: NOTES.z, half: [0.68 * NOTES.scale, 0.64 * NOTES.scale], yaw: NOTES.yaw, top: 0.3 * NOTES.scale },
-  { x: RUBBER.x, z: RUBBER.z, half: [0.44 * RUBBER.scale, 0.21 * RUBBER.scale], yaw: RUBBER.yaw, top: 0.25 * RUBBER.scale },
+  // The rest of it, in steps that stay just under the skin: feet are on `lidAt`.
+  { x: MONITOR.x, z: MONITOR.z - 2.4, half: [5.3, 0.8], top: 10.3, footing: 'metal' },
+  { x: MONITOR.x, z: MONITOR.z - 4, half: [4.3, 0.8], top: 8.8, footing: 'metal' },
+  { x: MONITOR.x, z: MONITOR.z - 6.1, half: [3.5, 1.3], top: 7.9, footing: 'metal' },
+  { x: MONITOR.x, z: MONITOR.z - 0.4, radius: 3.5, top: 0.42 },
+  { x: MUG.x, z: MUG.z, radius: 0.72 * MUG.scale, top: 1.7 * MUG.scale, footing: 'glass' },
+  { x: LAMP.x, z: LAMP.z, radius: 1.12 * LAMP.scale, top: 0.3 * LAMP.scale, footing: 'metal' },
+  { x: LAMP.x, z: LAMP.z, radius: 0.5, top: 6 * LAMP.scale, footing: 'metal' },
+  { x: NOTES.x, z: NOTES.z, half: [0.68 * NOTES.scale, 0.64 * NOTES.scale], yaw: NOTES.yaw, top: 0.3 * NOTES.scale, footing: 'soft' },
+  { x: RUBBER.x, z: RUBBER.z, half: [0.44 * RUBBER.scale, 0.21 * RUBBER.scale], yaw: RUBBER.yaw, top: 0.25 * RUBBER.scale, footing: 'soft' },
 ];
 
 /** The highest thing under a point, for whoever is put there by the song and not by their own feet. */
 export function topAt(x: number, z: number): number {
-  let y = flatAt(x, z);
+  let y = Math.max(flatAt(x, z), lidAt(x, z));
   for (const { x: sx, z: sz, half, radius, top } of SOLIDS) if (half ? Math.abs(x - sx) < half[0] && Math.abs(z - sz) < half[1] : Math.hypot(x - sx, z - sz) < radius!) y = Math.max(y, top);
   return y;
 }

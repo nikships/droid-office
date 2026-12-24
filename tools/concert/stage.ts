@@ -149,6 +149,30 @@ window.stage = { ready: false, duration: 0, bot: () => undefined, seek: () => un
   renderer.info.autoReset = false;
   const gl = renderer.getContext() as WebGL2RenderingContext;
   const pixel = new Uint8Array(4);
+  const small = new THREE.WebGLRenderTarget(320, 200);
+  /** The share of the picture the owner's arms cover, and the sleeves alone, in percent. */
+  function arms() {
+    small.setSize(320, Math.round(320 / camera.aspect));
+    const pixels = new Uint8Array(small.width * small.height * 4);
+    const covered = () => {
+      renderer.setRenderTarget(small);
+      renderer.setClearColor(0, 0);
+      renderer.clear();
+      renderer.render(hands.scene, hands.camera);
+      renderer.readRenderTargetPixels(small, 0, 0, small.width, small.height, pixels);
+      renderer.setRenderTarget(null);
+      let n = 0;
+      for (let i = 3; i < pixels.length; i += 4) n += pixels[i] > 8 ? 1 : 0;
+      return +((100 * n) / (small.width * small.height)).toFixed(1);
+    };
+    const all = covered();
+    const shown: THREE.Object3D[] = [];
+    hands.scene.traverse((node) => void (node instanceof THREE.Mesh && node.visible && node.name !== 'sleeve' && shown.push(node)));
+    for (const node of shown) node.visible = false;
+    const sleeves = covered();
+    for (const node of shown) node.visible = true;
+    return { all, sleeves };
+  }
   Object.assign(window.stage, {
     show,
     duration: DURATION,
@@ -164,6 +188,7 @@ window.stage = { ready: false, duration: 0, bot: () => undefined, seek: () => un
       grounded: body.grounded,
       speed: +body.velocity.length().toFixed(1),
       prompt: show.prompt,
+      arms: arms(),
     }),
     stats: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, programs: renderer.info.programs?.length }),
     // Reading a pixel back waits for the GPU, so this is whole-frame cost and not just submission.

@@ -41,6 +41,222 @@ test('a wall stops them at any speed and any size, and they slide along it', () 
   }
 });
 
+const SIZES = [0.02, 1, 50];
+/** Lives a script and says how high the feet got, in the owner's sizes. */
+function leap(body: Body, venue: Venue, seconds: number, act: (time: number) => Partial<Input>) {
+  const from = body.pos.y;
+  let high = 0;
+  for (let time = 0; time < seconds; time += DT) {
+    body.step(DT, go(act(time)), venue);
+    high = Math.max(high, body.pos.y - from);
+  }
+  return high / body.size;
+}
+
+test('they get going and stop with a little weight, and move the same at every size', () => {
+  for (const size of SIZES) {
+    const venue: Venue = { ground: () => 0, size };
+    const body = new Body();
+    body.place(new THREE.Vector3(), 0, size);
+    body.step(DT, go({ ahead: 1, run: true }), venue);
+    const first = body.velocity.length() / size;
+    assert.ok(first > 0.5 && first < 4, `set off at ${first} at size ${size}`);
+    live(body, venue, 0.3, go({ ahead: 1, run: true }));
+    assert.ok(body.velocity.length() / size > 7, `only ${body.velocity.length() / size} after a third of a second`);
+    const from = body.pos.z;
+    live(body, venue, 0.6, go());
+    const slid = (from - body.pos.z) / size;
+    assert.ok(slid > 0.1 && slid < 0.8, `slid ${slid}`);
+    assert.ok(body.velocity.length() / size < 0.01);
+  }
+});
+
+test('a jump is as high for a mouse as for a giant, and lower for a tap than for a held key', () => {
+  const heights = SIZES.map((size) => {
+    const venue: Venue = { ground: () => 0, size };
+    const jump = (held: number) => {
+      const body = new Body();
+      body.place(new THREE.Vector3(), 0, size);
+      return leap(body, venue, 1.4, (time) => ({ jump: time < held }));
+    };
+    return [jump(0.6), jump(0.05)];
+  });
+  for (const [held, tapped] of heights) {
+    assert.ok(held > 1.05 && held < 1.25, `held ${held}`);
+    assert.ok(tapped > 0.5 && tapped < 0.75 * held, `tapped ${tapped}`);
+  }
+});
+
+test('a jump asked for a moment early or a moment late still happens, and a late one only once', () => {
+  const early = new Body();
+  early.place(new THREE.Vector3());
+  let jumps = 0;
+  // Down again after 0.71 s. The key goes down and up before that.
+  live(early, FLOOR, 0.1, go({ jump: true }));
+  for (let time = 0.1; time < 1.4; time += DT) {
+    early.step(DT, go({ jump: early.over < 0.45 && early.velocity.y < 0 && early.over > 0.2 }), FLOOR);
+    jumps += early.cues.filter(({ kind }) => kind === 'jump').length;
+  }
+  assert.equal(jumps, 1);
+
+  const ledge: Venue = { ground: (_, z) => (z > -3 ? 5 : 0), edge: 'fall' };
+  const late = (wait: number) => {
+    const body = new Body();
+    body.place(new THREE.Vector3(0, 5, 0));
+    let count = 0;
+    for (let time = 0; time < 2 && body.pos.y > 1; time += DT) {
+      body.step(DT, go({ ahead: 1, run: true, jump: body.air > wait }), ledge);
+      count += body.cues.filter(({ kind }) => kind === 'jump').length;
+    }
+    return count;
+  };
+  assert.equal(late(0.05), 1);
+  assert.equal(late(0.3), 0);
+});
+
+test('in the air they keep their speed, can turn it, and cannot steer past a run', () => {
+  const body = new Body();
+  body.place(new THREE.Vector3(0, 60, 0));
+  body.launch(0, 10, -14);
+  live(body, FLOOR, 0.5, go());
+  assert.ok(body.velocity.z < -11, `lost it: ${body.velocity.z}`);
+  live(body, FLOOR, 0.5, go({ ahead: 1, run: true }));
+  assert.ok(body.velocity.z > -14.5, `gained ${body.velocity.z}`);
+  live(body, FLOOR, 0.8, go({ ahead: -1, run: true }));
+  assert.ok(body.velocity.z > 3, `could not turn: ${body.velocity.z}`);
+});
+
+test('whoever is thrown at a wall comes back off it, and one press by a wall kicks away from it', () => {
+  const wall: Venue = { ground: () => 0, solids: [{ x: 0, z: -6, half: [20, 0.5], top: 30 }] };
+  const thrown = new Body();
+  thrown.place(new THREE.Vector3(0, 8, 0));
+  thrown.launch(0, 6, -20);
+  live(thrown, wall, 0.5, go());
+  assert.ok(thrown.velocity.z > 2 && thrown.pos.z > -5.2, `stuck at ${thrown.pos.z}, ${thrown.velocity.z}`);
+
+  const body = new Body();
+  body.place(new THREE.Vector3(0, 0, -3));
+  let kicks = 0;
+  let high = 0;
+  for (let time = 0; time < 3; time += DT) {
+    body.step(DT, go({ ahead: time < 0.8 ? 1 : 0, run: true, jump: Math.floor(time / 0.2) % 2 === 1 }), wall);
+    high = Math.max(high, body.pos.y);
+    if (body.over > 0.3) kicks += body.cues.filter(({ kind }) => kind === 'jump').length;
+  }
+  assert.ok(kicks >= 1 && kicks <= 2, `${kicks} kicks`);
+  assert.ok(high > 1.3 && high < 4, `climbed ${high}`);
+});
+
+test('an awning throws whoever lands on it back up, less each time, and further for a held key', () => {
+  const awning: Venue = { ground: () => 0, solids: [{ x: 0, z: 0, half: [3, 3], top: 2, bounce: 0.8 }] };
+  const drop = (jump: boolean, soft = false) => {
+    const body = new Body(soft);
+    body.place(new THREE.Vector3(0, 8, 0));
+    body.grounded = false;
+    const tops: number[] = [];
+    let was = 0;
+    live(body, awning, 12, go({ jump }), () => {
+      if (was > 0 && body.velocity.y <= 0) tops.push(body.pos.y - 2);
+      was = body.velocity.y;
+    });
+    return { tops, body };
+  };
+  const { tops, body } = drop(false);
+  assert.ok(tops[0] > 3 && tops[0] < 5 && tops[1] < tops[0], `rose ${tops}`);
+  assert.ok(body.grounded, 'it has to end');
+  assert.ok(drop(true).tops[0] > tops[0] * 1.1);
+  assert.ok(drop(false, true).tops[0] < tops[0] * 0.6);
+});
+
+test('a moving floor and a turning one take them along, and a jump off keeps the speed', () => {
+  const lorry: Venue = { ground: () => 0, solids: [{ x: 0, z: 0, half: [40, 40], top: 1, moves: new THREE.Vector3(6, 0, 0) }] };
+  const body = new Body();
+  body.place(new THREE.Vector3(0, 1, 0));
+  live(body, lorry, 0.5, go());
+  live(body, lorry, 0.4, go({ jump: true }));
+  assert.ok(body.over > 0.3 && body.velocity.x > 5, `left behind at ${body.velocity.x}`);
+  while (!body.grounded) body.step(DT, go(), lorry);
+  live(body, lorry, 0.1, go());
+  assert.ok(Math.abs(body.velocity.x - 6) < 0.5, `skidded on it at ${body.velocity.x}`);
+
+  const table: Venue = { ground: () => 0, solids: [{ x: 0, z: 0, radius: 5, top: 1, turns: Math.PI / 2 }] };
+  body.place(new THREE.Vector3(0, 1, -3), 0);
+  live(body, table, 1, go());
+  assert.ok(body.pos.distanceTo(new THREE.Vector3(-3, 1, 0)) < 0.2, `taken to ${body.pos.toArray()}`);
+  assert.equal(body.yaw, 0);
+});
+
+test('they slide down what is slick, faster and faster, and stand still on the same slope when it is dry', () => {
+  const hill = (slick: number): Venue => ({ ground: (_, z) => 200 + 0.5 * z, slick });
+  const body = new Body();
+  body.place(new THREE.Vector3(0, 200, 0));
+  live(body, hill(0), 1, go());
+  assert.ok(body.pos.length() - 200 < 1e-3 && !body.sliding);
+  live(body, hill(1), 1, go());
+  const early = body.velocity.length();
+  live(body, hill(1), 1, go());
+  assert.ok(early > 4 && body.velocity.length() > early * 1.5, `${early}, then ${body.velocity.length()}`);
+  assert.ok(body.sliding > 0.9 && body.grounded);
+});
+
+test('a dive is faster than level flight, pays for itself on the way out, and ends when they let go', () => {
+  const sky: Venue = { ground: () => -Infinity, mode: 'fly' };
+  const body = new Body();
+  body.place(new THREE.Vector3(0, 500, 0));
+  live(body, sky, 3, go({ ahead: 1 }));
+  const level = body.velocity.length();
+  live(body, sky, 2, go({ ahead: 1, pitch: -1.2 }));
+  const dive = body.velocity.length();
+  assert.ok(dive > level * 1.4, `${level}, then ${dive}`);
+  live(body, sky, 0.7, go({ ahead: 1, pitch: 0 }));
+  assert.ok(body.velocity.length() > level * 1.1, `threw it away: ${body.velocity.length()}`);
+  live(body, sky, 5, go());
+  assert.ok(body.velocity.length() < 0.2);
+});
+
+test('falling, a tuck drops faster and a spread slower', () => {
+  const settled = (over: Partial<Input>) => {
+    const body = new Body();
+    body.place(new THREE.Vector3(0, 5000, 0));
+    live(body, { ground: () => -Infinity, mode: 'fall' }, 6, go(over));
+    return -body.velocity.y;
+  };
+  const plain = settled({});
+  assert.ok(settled({ run: true }) > plain * 1.2);
+  assert.ok(settled({ jump: true }) < plain * 0.7);
+});
+
+test('the view never leaves its place by much, and not at all in reduced motion', () => {
+  const camera = new THREE.PerspectiveCamera(60, 1.6);
+  const look = (soft: boolean) => {
+    const body = new Body(soft);
+    body.place(new THREE.Vector3(0, 30, 0));
+    body.grounded = false;
+    const worst = { drop: 0, rise: 0, bank: 0, nod: 0, step: 0 };
+    let last = new THREE.Vector3();
+    let was = body.pos.clone();
+    for (let time = 0; time < 6; time += DT) {
+      const yaw = 2 * Math.sin(time * 3);
+      body.step(DT, go({ ahead: 1, run: true, yaw, right: Math.sin(time * 5) }), FLOOR);
+      body.see(camera);
+      const eye = camera.position.y - body.pos.y;
+      worst.drop = Math.max(worst.drop, 1.4 - eye);
+      worst.rise = Math.max(worst.rise, eye - 1.4);
+      worst.bank = Math.max(worst.bank, Math.abs(camera.rotation.z));
+      worst.nod = Math.max(worst.nod, Math.abs(camera.rotation.x));
+      if (time > 0) worst.step = Math.max(worst.step, camera.position.clone().sub(last).sub(body.pos).add(was).length());
+      last = camera.position.clone();
+      was = body.pos.clone();
+    }
+    return worst;
+  };
+  const usual = look(false);
+  assert.ok(usual.drop > 0.3 && usual.drop < 0.95, `ducked ${usual.drop}`);
+  assert.ok(usual.rise < 0.2 && usual.bank < 0.3 && usual.nod < 0.5 && usual.step < 0.12, JSON.stringify(usual));
+  const soft = look(true);
+  assert.ok(soft.drop < 0.02 && soft.rise < 0.04 && soft.bank === 0 && soft.nod === 0, JSON.stringify(soft));
+});
+
 test('ground that heaves up throws whoever stands on it, and only when it stops', () => {
   const body = new Body();
   body.place(new THREE.Vector3(0, 0, 0));
@@ -107,6 +323,35 @@ test('a ride carries the body, and letting go keeps its speed', () => {
   assert.ok(body.velocity.z < -8, `lost its speed: ${body.velocity.z}`);
 });
 
+test('a ride takes hold of somebody a little way off without a jump, also in the next place, and then has them exactly', () => {
+  for (const size of SIZES) {
+    const body = new Body();
+    body.place(new THREE.Vector3(), 0, size);
+    const seat = new THREE.Vector3();
+    const was = body.pos.clone();
+    const ride = (from: number, seconds: number, x: number) => {
+      let most = 0;
+      for (let time = 0; time < seconds; time += DT) {
+        was.copy(body.pos);
+        body.hold(seat.set(x, 3, -10 * (from + time)).multiplyScalar(size));
+        body.step(DT, go(), { ...FLOOR, size });
+        most = Math.max(most, was.distanceTo(body.pos) / size);
+      }
+      return most;
+    };
+    assert.ok(ride(0, 1, 5) < 0.7, `size ${size}`);
+    assert.ok(body.pos.distanceTo(seat) < 0.01 * size, 'on it');
+    body.shift(new THREE.Matrix4().makeTranslation(0, -4 * size, 0), 0.5, 1);
+    assert.ok(ride(1, 1, -2) < 1, `into the next place at size ${size}`);
+    assert.ok(body.pos.distanceTo(seat) < 0.01 * size, 'on that one too');
+  }
+  const cut = new Body();
+  cut.place(new THREE.Vector3());
+  cut.hold(new THREE.Vector3(0, 0, -300));
+  cut.step(DT, go(), FLOOR);
+  assert.ok(cut.pos.z < -299, 'far away is a cut, and nobody flies there');
+});
+
 test('a ride hears what the owner asks for while it carries them, and goes where it wants all the same', () => {
   const body = new Body();
   body.place(new THREE.Vector3());
@@ -114,7 +359,7 @@ test('a ride hears what the owner asks for while it carries them, and goes where
     body.hold(new THREE.Vector3(0, 0, -i * 0.5));
     body.step(DT, { ...go(), right: 1, jump: true }, FLOOR);
   }
-  assert.deepEqual(body.wish, { ahead: go().ahead, right: 1, jump: true });
+  assert.ok(body.wish.right === 1 && body.wish.jump && body.wish.way.distanceTo(new THREE.Vector3(1, 0, 0)) < 1e-9);
   assert.ok(Math.abs(body.pos.x) < 1e-6 && Math.abs(body.pos.y) < 1e-6);
 });
 

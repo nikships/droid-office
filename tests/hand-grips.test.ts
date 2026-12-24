@@ -3,7 +3,7 @@ import test from 'node:test';
 import * as THREE from 'three';
 import type { Grip } from '../src/client/world/concert/act.js';
 import { RELEASE } from '../src/client/world/concert/thrown.js';
-import { HandGrips, type HandsOn } from '../src/client/world/hand-grips.js';
+import { bend, FOREARM, HandGrips, type HandsOn, UPPER_ARM } from '../src/client/world/hand-grips.js';
 import { noOffset } from '../src/client/world/hand-life.js';
 
 const DT = 1 / 60;
@@ -81,6 +81,34 @@ test('hands stay on the thing they hold wherever the owner looks, and let go of 
   resting.settle(calm());
   hands.settle(held(0, 0, new THREE.Vector3(0, -0.35, -1.6)));
   assert.ok(hands.right.group.position.distanceTo(resting.right.group.position) < 0.01, 'nobody has arms that long');
+});
+
+test('hands nobody needs rest low, and come up for the song, a jump or something to press', () => {
+  const height = (over: Partial<HandsOn>, still = false) => {
+    const hands = rig();
+    for (let i = 0; i < 120; i++) hands.frame(calm(over), still);
+    return hands.right.group.position.y;
+  };
+  const rest = height({});
+  assert.ok(rest < -0.2, `resting at ${rest.toFixed(2)}`);
+  const reasons = { song: { kick: 1 }, jump: { meets: 0.6 }, press: { ready: true } };
+  for (const [name, reason] of Object.entries(reasons)) assert.ok(height(reason) > rest + 0.05, `${name}: ${height(reason).toFixed(2)}`);
+  assert.ok(Math.abs(height({ kick: 1, meets: 0.6 }, true) - rest) < 0.01, 'reduced motion leaves them down');
+});
+
+test('an arm has one elbow, on the side it was told, and only stretches when it has to', () => {
+  const shoulder = new THREE.Vector3(0.21, -0.3, 0.08);
+  const out = new THREE.Vector3(1, 0, 0);
+  const elbow = new THREE.Vector3();
+  for (const wrist of [new THREE.Vector3(0.2, -0.2, -0.4), new THREE.Vector3(0.27, 0.1, -0.1), new THREE.Vector3(0.24, -0.25, 0.02)]) {
+    bend(wrist, shoulder, out, elbow);
+    assert.ok(Math.abs(elbow.distanceTo(wrist) - FOREARM) < 0.01, `forearm ${elbow.distanceTo(wrist).toFixed(3)}`);
+    assert.ok(Math.abs(elbow.distanceTo(shoulder) - UPPER_ARM) < 0.02, `upper arm ${elbow.distanceTo(shoulder).toFixed(3)}`);
+    assert.ok(elbow.x > Math.min(wrist.x, shoulder.x), 'the elbow points out');
+  }
+  const far = new THREE.Vector3(0.3, 0.5, -0.7);
+  bend(far, shoulder, out, elbow);
+  assert.ok(elbow.distanceTo(far) + elbow.distanceTo(shoulder) < 1.1 * far.distanceTo(shoulder), 'a long reach is nearly straight');
 });
 
 test('a throw leaves the hand that throws it, on its way forward, and the hand comes home', () => {

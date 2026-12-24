@@ -6,8 +6,8 @@ const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 /** The seat's top. */
 export const SEAT = 0.36;
 export const LAPTOPS = [new THREE.Vector3(-0.5, 0.535, -0.42), new THREE.Vector3(0.52, 0.535, -0.5)] as const;
-/** Where the water tank stands: behind them, clear of whatever lands beside them. */
-export const TANK = { x: 3.6, z: 3.35, reach: 1.7 } as const;
+/** Where the water tank stands: behind them, on the slope, which its legs go down to. */
+const TANK = { x: -1.4, z: 3 } as const;
 
 function furniture() {
   const { add, done } = workshop();
@@ -71,7 +71,7 @@ function furniture() {
   add(block(3.3, 0.14, 3.3, tank.x, 2.82, tank.z), dark);
   for (const x of [-1, 1])
     for (const z of [-1, 1]) {
-      add(block(0.13, 2.8, 0.13, tank.x + x * 1.25, 1.4, tank.z + z * 1.25), dark);
+      add(block(0.13, 5.4, 0.13, tank.x + x * 1.25, 0.1, tank.z + z * 1.25), dark);
       const [a, b] = [v(tank.x + x * 1.25, 0.3, tank.z - 1.25 * z), v(tank.x + x * 1.25, 2.6, tank.z + 1.25 * z)];
       add(tube([a, a.clone().lerp(b, 0.5), b], 0.028, 2, 6), dark, 0.4);
       const [c, d] = [v(tank.x - 1.25 * z, 0.3, tank.z + x * 1.25), v(tank.x + 1.25 * z, 2.6, tank.z + x * 1.25)];
@@ -79,17 +79,17 @@ function furniture() {
     }
   // Aerials at the other end, and mushroom vents.
   for (const [x, z, h] of [
-    [-6.5, 3.9, 4.6],
-    [-6.9, 2.9, 3.1],
+    [-5, -2.4, 4.6],
+    [-4.1, -1.9, 3.1],
   ] as const) {
-    add(new THREE.CylinderGeometry(0.025, 0.04, h, 8).translate(x, h / 2, z), steel, 0.8);
+    add(new THREE.CylinderGeometry(0.025, 0.04, h + 3, 8).translate(x, h / 2 - 1.5, z), steel, 0.8);
     for (let i = 0; i < 7; i++) add(new THREE.CylinderGeometry(0.01, 0.01, 1.35 - i * 0.12, 6).rotateX(Math.PI / 2).translate(x, h - 0.1 - i * 0.17, z), steel, 0.8);
   }
   for (const [x, z, s] of [
-    [4.2, -1.1, 1.1],
-    [2.9, 0.4, 0.8],
+    [-2.5, 0.92, 1.1],
+    [-3.6, -0.4, 0.8],
   ] as const) {
-    add(new THREE.CylinderGeometry(0.17 * s, 0.17 * s, 0.7 * s, 24).translate(x, 0.35 * s, z), '#3a4a80');
+    add(new THREE.CylinderGeometry(0.17 * s, 0.17 * s, 1.5 * s, 24).translate(x, -0.05 * s, z), '#3a4a80');
     add(
       lathe(
         [

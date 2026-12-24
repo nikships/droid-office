@@ -1,39 +1,8 @@
 import * as THREE from 'three';
+import { drawDrafts, PAGES, STOCK } from './drafts';
 
-/** A wire waste basket the size of a canyon, sunk into the plain so that its rim stands above it. `seen` is where the lens stands inside it. */
-export const BASKET = { at: new THREE.Vector3(-26, 0, -62), rim: 11, floor: -30, radius: 27, base: 20, seen: new THREE.Vector3(-11, -5.2, 14) } as const;
-
-function scrawl() {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 1024;
-  const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#fff';
-  ctx.fillRect(0, 0, 1024, 1024);
-  ctx.fillStyle = '#16307c';
-  ctx.textBaseline = 'middle';
-  const lines = ['draft 1', 'draft 2', 'draft 2 (final)', 'final_FINAL', 'untitled', 'untitled (1)', 'dear cursor,', 'sorry i', 'no', 'new folder (3)', 'v2_really_final', 'hello?', 'ideas', 'copy of copy'];
-  let seed = 9;
-  const random = () => {
-    seed = (seed * 16807) % 2147483647;
-    return seed / 2147483647;
-  };
-  for (let row = 0; row < 13; row++) {
-    ctx.globalAlpha = 0.6;
-    ctx.fillStyle = '#5f93f2';
-    ctx.fillRect(0, row * 79 + 74, 1024, 5);
-    ctx.fillStyle = '#16307c';
-    ctx.globalAlpha = 0.85;
-    ctx.font = `${row % 3 ? 500 : 700} ${46 + random() * 16}px "Bradley Hand", "Chalkboard SE", cursive`;
-    ctx.fillText(lines[(row * 5) % lines.length], 30 + random() * 160, row * 79 + 44);
-    if (random() < 0.5) ctx.fillText(lines[(row * 5 + 3) % lines.length], 560 + random() * 100, row * 79 + 44);
-    if (random() < 0.4) ctx.fillRect(30, row * 79 + 42, 300 + random() * 200, 5);
-  }
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 4;
-  return texture;
-}
+/** A wire waste basket, in metres of its own: whoever uses it puts it where it belongs, at its size. */
+const BASKET = { rim: 11, floor: -30, radius: 27, base: 20 } as const;
 
 const dice = (seed: number) => {
   let state = seed;
@@ -148,9 +117,9 @@ function sheet(seed: number) {
   return finish(geometry, new Float32Array(crease), new Float32Array(uv), 0);
 }
 
-export function buildBasket() {
+/** Half full of paper, but for a floor left `clear` in it, no higher there than `floor`. */
+export function buildBasket(clear: readonly { x: number; z: number; radius: number }[], floor: number) {
   const group = new THREE.Group();
-  group.position.copy(BASKET.at);
   const tall = BASKET.rim - BASKET.floor;
   const wire = new THREE.Mesh(
     new THREE.CylinderGeometry(BASKET.radius, BASKET.base, tall, 128, 1, true).translate(0, (BASKET.rim + BASKET.floor) / 2, 0),
@@ -185,18 +154,23 @@ export function buildBasket() {
   const collar = new THREE.Mesh(new THREE.TorusGeometry(BASKET.radius - 0.9, 0.3, 10, 144).rotateX(Math.PI / 2).translate(0, BASKET.rim - 4.6, 0), steel);
   group.add(wire, lip, collar);
 
-  const paper = new THREE.MeshStandardMaterial({ color: '#a4afca', roughness: 0.95, flatShading: true, side: THREE.DoubleSide, emissive: '#3a62c8', emissiveIntensity: 0.06 });
-  const print = { uPrint: { value: scrawl() } };
+  const paper = new THREE.MeshStandardMaterial({ color: '#f4f0ea', roughness: 0.95, flatShading: true, side: THREE.DoubleSide, emissive: '#3a62c8', emissiveIntensity: 0.05 });
+  const print = { uPrint: { value: drawDrafts(dice(77)) } };
   paper.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, print);
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float crease, shift;\nvarying float vCrease;\nvarying vec2 vPage;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCrease = crease; vPage = uv + shift * float(gl_InstanceID) * vec2(0.37, 0.71);');
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute float crease, shift;\nvarying float vCrease;\nvarying vec2 vPage;').replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+        vCrease = crease;
+        // A ball shows whatever is on its outside, and a page the one drawing that was on it.
+        vec2 page = vec2(mod(float(gl_InstanceID) * 5.0 + 1.0, ${PAGES}.0), mod(float(gl_InstanceID) * 3.0 + 2.0, ${PAGES}.0));
+        vPage = shift > 0.5 ? uv + float(gl_InstanceID) * vec2(0.37, 0.71) : (page + uv) / ${PAGES}.0;`,
+    );
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vCrease;\nvarying vec2 vPage;\nuniform sampler2D uPrint;').replace(
       '#include <color_fragment>',
       `#include <color_fragment>
-        diffuseColor.rgb *= mix(vec3(1.0), texture2D(uPrint, vPage).rgb, 0.9);
-        diffuseColor.rgb *= mix(vec3(0.26, 0.36, 0.62), vec3(1.0), smoothstep(0.1, 0.72, vCrease));`,
+        diffuseColor.rgb *= texture2D(uPrint, vPage).rgb;
+        diffuseColor.rgb *= mix(vec3(0.42, 0.40, 0.56), vec3(1.0), smoothstep(0.08, 0.66, vCrease));`,
     );
   };
   paper.customProgramCacheKey = () => 'bliss-paper';
@@ -204,45 +178,47 @@ export function buildBasket() {
   paper.addEventListener('dispose', () => print.uPrint.value.dispose());
   const random = dice(31);
   const q = new THREE.Quaternion();
+  const tint = new THREE.Color();
   const heap = (geometries: THREE.BufferGeometry[], places: THREE.Matrix4[]) =>
     geometries.forEach((geometry, kind) => {
       const mine = places.filter((_, i) => i % geometries.length === kind);
       const mesh = new THREE.InstancedMesh(geometry, paper, mine.length);
-      mine.forEach((place, i) => mesh.setMatrixAt(i, place));
+      mine.forEach((place, i) => {
+        mesh.setMatrixAt(i, place);
+        mesh.setColorAt(i, tint.set(STOCK[(i * 4 + kind * 3) % STOCK.length]));
+      });
       mesh.frustumCulled = false;
       group.add(mesh);
     });
   // A hollow in the middle to land in, banked up at the walls.
   const bed = (r: number) => -17 + 11 * (r / BASKET.radius) ** 2;
+  const open = (at: THREE.Vector3, size: number) => clear.some(({ x, z, radius }) => Math.hypot(at.x - x, at.z - z) < radius + size);
   const small: THREE.Matrix4[] = [];
   const big: THREE.Matrix4[] = [];
-  const giants: THREE.Vector3[] = [];
   for (let n = 0; n < 138; n++) {
     const r = Math.sqrt((n + 0.5) / 138) * (BASKET.radius - 5);
     const a = n * 2.399963;
     const at = new THREE.Vector3(Math.cos(a) * r, bed(r) + 3.4 * random(), Math.sin(a) * r);
-    let size = 2 + 2 * random();
+    const size = 2 + 2 * random();
     q.setFromEuler(new THREE.Euler(random() * 6.28, random() * 6.28, random() * 6.28));
-    const near = Math.hypot(at.x - BASKET.seen.x, at.z - BASKET.seen.z) < 12.5;
-    if (near) {
-      // Few and huge in front of the lens, and never as high as it is.
-      if (giants.some((other) => other.distanceTo(at) < 6.4)) continue;
-      size = 3.3 + 1.1 * random();
-      at.y = Math.min(at.y, BASKET.seen.y - 2.6 - size);
-      giants.push(at);
-    }
+    // The nearest are looked at from arm's length.
+    const near = r < 12;
+    if (open(at, size)) at.y = Math.min(at.y, floor - size);
     (near ? big : small).push(new THREE.Matrix4().compose(at, q, new THREE.Vector3(size, size, size)));
   }
-  heap([ball(3, 13), ball(17, 13)], big);
+  const [round, flat] = [ball(3, 13), sheet(11)];
+  heap([round, ball(17, 13)], big);
   heap([ball(5, 6), ball(29, 6), ball(71, 6)], small);
   const pages = Array.from({ length: 15 }, (_, n) => {
     const r = 6.5 + 13 * Math.sqrt(random());
     const a = n * 2.399963 + 0.4;
     const size = 2.3 + 1.3 * random();
     q.setFromEuler(new THREE.Euler(-Math.PI / 2 + 0.95 * random(), random() * 6.28, 0.7 * (random() - 0.5), 'YXZ'));
-    const at = new THREE.Vector3(Math.cos(a) * r, Math.min(bed(r) + 5.4, BASKET.seen.y - 3.4), Math.sin(a) * r);
+    const at = new THREE.Vector3(Math.cos(a) * r, bed(r) + 3.6, Math.sin(a) * r);
+    if (open(at, size)) at.y = Math.min(at.y, floor - 0.2);
     return new THREE.Matrix4().compose(at, q, new THREE.Vector3(size, size, size));
   });
-  heap([sheet(11), sheet(47)], pages);
-  return { group };
+  heap([flat, sheet(47)], pages);
+  /** The paper, and a ball and a page of it, for whoever wants some that is not lying still. */
+  return { group, paper, round, page: flat };
 }
