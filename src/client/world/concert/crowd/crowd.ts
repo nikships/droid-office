@@ -7,7 +7,8 @@ import { chairFor, droidLods } from './droid';
 import type { Ground } from './ground';
 import { poseGlsl, ROW } from './pose';
 import { newRegard, regard, regardUniforms, stepAside } from './regard';
-import { sea, seat, seeded, type Knot, type Shape } from './seating';
+import { soon } from '../turns';
+import { sea, seatInTurns, seeded, type Knot, type Shape } from './seating';
 
 export type Assembly = {
   /** 'ring' surrounds the stage, 'field' faces it from +z, 'float' drifts weightless around it, 'lawn' lies on the grass around it looking up. */
@@ -148,9 +149,9 @@ export type Casting = {
 };
 
 type Seats = { at: Float32Array; count: number; near: number; texture: THREE.DataTexture; stand: Float32Array; knots: Knot[]; balls: THREE.Sphere[]; level: string };
-function seating(shape: Shape, clear: number, tube: number, escort: number, reach: number, barred: Ground['barred']): Seats {
-  const near = seat(shape, shape === 'lawn' ? LYING : HEADCOUNT, clear, escort);
-  const far = reach > 0 && (shape === 'ring' || shape === 'field') ? sea(shape, SEA, near, clear, reach, HEADCOUNT, barred) : { seats: new Float32Array(0), knots: [] };
+function* seating(shape: Shape, clear: number, tube: number, escort: number, reach: number, barred: Ground['barred']): Generator<void, Seats> {
+  const near = yield* seatInTurns(shape, shape === 'lawn' ? LYING : HEADCOUNT, clear, escort);
+  const far = reach > 0 && (shape === 'ring' || shape === 'field') ? yield* sea(shape, SEA, near, clear, reach, HEADCOUNT, barred) : { seats: new Float32Array(0), knots: [] };
   const at = new Float32Array(near.length + far.seats.length);
   at.set(near);
   at.set(far.seats, near.length);
@@ -196,9 +197,16 @@ export function gather({ workers, strangers, glow, kicks, ground, lamp: held, bu
   const plans = new Map<string, Seats>();
   const plan = (shape: Shape, clear: number, reach = 0, tube = 0, escort = 0) => {
     const key = `${shape} ${clear.toFixed(1)} ${reach} ${tube} ${escort}`;
-    let found = plans.get(key);
-    if (!found) plans.set(key, (found = seating(shape, clear, tube, escort, reach, ground.barred)));
-    return found;
+    return (
+      plans.get(key) ??
+      soon(
+        (function* () {
+          const made = yield* seating(shape, clear, tube, escort, reach, ground.barred);
+          plans.set(key, made);
+          return made;
+        })(),
+      )
+    );
   };
   let seats = plan('ring', 9);
   const known = newRegard();

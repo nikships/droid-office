@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import type { EmoteId } from '../../../shared/emotes';
 import type { HandsOn } from '../hand-grips';
-import { look, type Act, type Grip, type FilmedAct, type Host, type MakeAct } from './act';
+import { look, type Act, type Grip, type FilmedAct, type Given, type Host, type MakeAct } from './act';
 import { Body, STILL, type Input } from './body';
 import { adapt } from './filmed';
 import { lobby } from './lobby';
+import { readyDroid } from './crowd/droid';
 import { bearing, newOwner, watch, type Owner } from './owner';
 import { Post } from './post';
 import { drained, rehearsal } from './rehearsal';
@@ -51,8 +52,8 @@ export type Production<K> = {
   squad?: Casting & { trim?: THREE.ColorRepresentation };
   /** Puts what the acts share back as it was built. Runs before every act poses, so none inherits another's state. */
   reset?(kit: K): void;
-  /** Hands `paint` whatever the acts will paint off screen while they are built, so its shaders link without stopping the office. */
-  paints?(kit: K, paint: (run: () => void) => Promise<void>): Promise<void>;
+  /** Warms up what several acts paint off screen while they are built. An act warms up its own. */
+  paints?(kit: K): Promise<void>;
 };
 export type Show = Awaited<ReturnType<typeof direct>>;
 type Place<K> = {
@@ -85,18 +86,22 @@ const CROSSES = 0.45;
 const SETTLES = 0.8;
 
 /** Builds every place, rehearses the whole show off screen, and then runs it: `step` moves the owner, `draw` shows them where they are. */
-export async function direct<K>(production: Production<K>, given: Host, clock: { currentTime: number }, options: ShowOptions) {
+export async function direct<K>(production: Production<K>, given: Given, clock: { currentTime: number }, options: ShowOptions) {
   const { order, end } = production;
   const { cueAt, timeOfBar, timeOfBeat, beatAt } = production.score;
   const { soft, signal } = options;
-  const host = { ...given, rehearsing: true };
-  const { renderer, remaster } = host;
+  const { renderer, remaster } = given;
+  const practice = rehearsal(renderer, signal);
+  const settle = () => drained(renderer.getContext() as WebGL2RenderingContext, signal);
+  const host = { ...given, rehearsing: true, warm: practice.warm, settle };
   const slots = order.filter((slot) => !options.only || options.only.includes(slot.id));
   const steps = slots.length * 2 + 1;
   let done = 0;
   const told = async () => {
     options.onProgress?.(++done, steps);
     await breathe(signal);
+    // What a place paints while it is built must not pile up on the card, where the office's own frames wait behind it.
+    await settle();
   };
   const post = new Post(remaster.settings.msaa);
   const throwable = production.throwable(soft);
@@ -106,8 +111,8 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
   const gate = newGate();
   const hands = new THREE.Color();
   const places: Place<K>[] = [];
+  await readyDroid();
   const kit = await production.kit(host, soft);
-  const practice = rehearsal(renderer, signal);
   const squad = new Squad(company(host.workers, production.squad), production.score, soft);
   const figures = buildFigures(squad.friends, squad.bones, production.squad?.trim ?? '#ee6018');
   /** When the lights go down, before the recording starts. */
@@ -204,12 +209,12 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
 
   try {
     await told();
-    await practice.paints(() => {
+    await host.warm(() => {
       const studio = new THREE.PMREMGenerator(renderer);
       studio.fromScene(new THREE.Scene(), 0.02).dispose();
       studio.dispose();
     });
-    await production.paints?.(kit, practice.paints);
+    await production.paints?.(kit);
     for (const slot of slots) {
       const made = (await slot.make(kit)) as Act | FilmedAct;
       places.push({ slot, act: adapt(made), owner: newOwner(body), film: 'camera' in made });
@@ -234,15 +239,18 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
             if (item.frustumCulled) culled.push(item);
             item.frustumCulled = false;
           });
-        shoot(place, cue, 0, camera);
-        for (const item of culled) item.frustumCulled = true;
+        try {
+          shoot(place, cue, 0, camera);
+        } finally {
+          for (const item of culled) item.frustumCulled = true;
+        }
       };
       for (let bar = slot.from + 0.02; bar < until + 0.5; bar += 0.5) {
         await practice.pose(() => pose(bar));
         await breathe(signal);
       }
       host.rehearsing = false;
-      pose(slot.from + 0.02);
+      practice.keep(act.scene, () => pose(slot.from + 0.02));
       host.rehearsing = true;
       await told();
     }
@@ -265,12 +273,13 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
     for (const plate of [0, 1] as const) {
       post.plates[plate].size(width, height);
       shoot(places[0], first, plate, camera, true);
+      await settle();
     }
     post.compose(look(), null, null, 0, 1);
     renderer.setRenderTarget(null);
     await renderer.compileAsync(post.scene, post.camera);
     // Drawing only queues work, and the song must not start with a second of it still ahead of the first frame.
-    await drained(renderer.getContext() as WebGL2RenderingContext, signal);
+    await settle();
   } catch (error) {
     dispose();
     throw error;

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { FLOOR, WALL_HEIGHT } from '../../../../shared/layout';
 import { Laptop, LID_H, SCREEN_H, SCREEN_W } from '../../laptop';
+import { propReady } from '../../props';
 import { toonUnique } from '../../toon';
 import type { OfficeSet } from './set';
 
@@ -18,7 +19,16 @@ export const PANEL_VERTEX = /* glsl */ `
     gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
   }`;
 
+/** Several places want one, and it takes a while to put together. Nobody draws this one: they get copies. */
+let shut: THREE.BufferGeometry | null = null;
 export function laptopShell() {
+  if (shut) return shut.clone();
+  const built = assemble();
+  // Until the model has loaded it is only boxes.
+  if (propReady('macbook-base') && propReady('macbook-lid')) shut = built.clone();
+  return built;
+}
+function assemble() {
   const laptop = new Laptop({ width: 4, height: 4 });
   // One long step opens the lid and swaps in the modelled shell.
   laptop.update(10, undefined);

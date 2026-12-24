@@ -56,7 +56,16 @@ export type Host = {
   sound(kind: Sound, strength?: number): void;
   /** Set while the show is rehearsed and a draw may leave things out. A picture painted once and kept has to be painted again after it. */
   readonly rehearsing?: boolean;
+  /**
+   * Links the shaders of a picture in the background, by painting it once with nothing drawn. Without it the first real
+   * painting stops the page until they are linked. `await host.warm(() => paint(renderer).dispose())`, then paint.
+   */
+  warm(paint: () => void): Promise<void>;
+  /** Waits for the card to finish what it was given to paint, with the office's frames in between. For between two big pictures. */
+  settle(): Promise<void>;
 };
+/** What a show is given to be built with. The rest of `Host` is the director's own. */
+export type Given = Omit<Host, 'rehearsing' | 'warm' | 'settle'>;
 
 /** How the finished frame is graded. Acts may change it per frame. */
 export type Look = {
