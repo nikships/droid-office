@@ -14,12 +14,13 @@ const turn = (from: number, to: number, most: number) => from + THREE.MathUtils.
 
 /**
  * `stand` looks at what there is to see. `follow` also walks up to it. `roam` walks and jumps about at random, looking
- * anywhere, and clicks. `spin` turns on the spot. `jump` jumps on the spot. Anything else is a list of keys and seconds,
+ * anywhere, and clicks, and `roam 36` is another one of them, as `check` names them. `spin` turns on the spot. `jump` jumps on the spot. Anything else is a list of keys and seconds,
  * counted from the first frame: `W@0-2.5,Space@1,Click@2,dance@3`.
  */
-export function bot(name: string, seed = 1): Bot {
+export function bot(called: string, given = 1): Bot {
+  const [, name, seed] = /^(roam) (\d+)$/.exec(called) ?? [called, called, given];
   let clock = 0;
-  let n = seed * 7919;
+  let n = Number(seed) * 7919;
   const random = () => ((n = (n * 48271) % 2147483647), n / 2147483647);
   const still = (yaw: number, pitch: number): Input => ({ ahead: 0, right: 0, run: false, jump: false, down: false, yaw, pitch });
   const watch = ({ here: { act, owner }, cue }: Seen, dt: number, looking: { yaw: number; pitch: number }) => {

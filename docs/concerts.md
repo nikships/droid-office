@@ -146,6 +146,8 @@ They run at the owner's shoulders, a different moment late each, and gather roun
 
 - `owner.friends` says where they are right now, for a place that wants to answer them too: a tile that lights under them, a crowd that makes room.
 - Return spots from `squad(cue, owner)` to seat them on a ride or stand them on a stage: `{ at, yaw, size, pose, settled }` each, in order, `null` for whoever still runs along. Ramp `settled` from 0 to 1 and they climb in by themselves, round the view and not through it. Whoever sits, hangs or holds on stays exactly where you say, so **keep those seats out of the owner's view yourself**; whoever stands or flies still backs out of it. `check` says who is in the way for longer than a third of a second. `pose` is `stand`, `sit`, `hang`, `hold` or `fly`. Return `'away'` while nobody can come.
+- An owner who is thrown at a friend, or has them against a wall, is quicker than anyone can step aside. Within 2.5 m in the middle of the view a friend is seen through, more the nearer they are (`friend.solid`), and is all there again as soon as there is room. A seat is the exception: whoever sits, hangs or holds on is always solid.
+- Indoors they stay on the owner's side of any box solid longer than 3.6 m, so give a room its walls as long boxes and not as rows of short ones. Furniture up to 1.25 m high is hopped over, not walked round. Both limits grow and shrink with the owner.
 - A fence (`bounds`) tighter than 3.8 m holds only the owner. If friends must stay in as well, say so with solids, ground or `keep`.
 - They are lit by `look.hands`, from the direction of `focus`. If they look wrong in a place, the owner's hands do too: fix it there.
 - A show dresses them with `squad` in its `Production`: `tint` changes a worker's colour, `trim` replaces the office orange.
@@ -193,7 +195,7 @@ Places set in it go through `concert/office/`: `set.ts` borrows the room and its
 `node tools/concert/stage.mjs` walks a made-up owner through a show without an office. The header of that file lists the commands. The ones that matter:
 
 - `sheet` to see a walk through the place, `round` to see every way the owner can look, `clip` for an MP4 with the song.
-- `check` sets thirteen kinds of owner loose, from one who stands still to six who run about at random, and fails when anyone falls out, is teleported, moves absurdly or makes the place throw an error. Run it over every second of a place and the seams either side.
+- `check` sets thirteen kinds of owner loose, from one who stands still to six who run about at random (`--roamers 40` for more: run it on your own place alone, from the second it starts, or they all come in the same way), and fails when anyone falls out, is teleported, moves absurdly or makes the place throw an error. Run it over every second of a place and the seams either side.
 - `bench` for frame time, draw calls and triangles.
 - `play` prints a URL to walk through it yourself.
 - `--show yard` is a place no show has: plain ground with one of everything the engine offers, to try it out and to copy from (`tools/concert/yard.ts`). Its acts are `yard`, `rides` (one of each, a bar apart), `tiny` and `giant` (the yard at 0.02 and 50 times the size) and `crush`, the middle of a crowd.

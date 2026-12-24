@@ -138,6 +138,65 @@ test('nobody is close up in the view, on foot, among things or thrown into the a
   }
 });
 
+test('whoever can’t get out of the way in time is seen through until they can, and is all there anywhere else', () => {
+  // A room with no space to step aside in, and an owner who never stops turning and running.
+  const walls = [-1, 1].flatMap((side) => [
+    { x: side * 3.2, z: 0, half: [0.4, 4] as const, top: 3 },
+    { x: 0, z: side * 3.2, half: [4, 0.4] as const, top: 3 },
+  ]);
+  let [near, thin] = [0, 0];
+  outing(
+    { ground: () => 0, solids: walls },
+    30,
+    (time) => ({ ahead: 1, run: true, jump: time % 2 < 0.05, yaw: 2.4 * time }),
+    ({ owner, squad }) =>
+      squad.friends.forEach((friend) => {
+        const { far, off } = inView(owner, friend);
+        if (far < LENS.near - 1.1 && off < LENS.wide) near++;
+        if (far < LENS.near - 1.1 && off < LENS.wide) assert.ok(friend.solid < 0.01, `${far.toFixed(2)} away in the view and ${friend.solid} there`);
+        if (far > LENS.near || off > LENS.wide + 0.36) assert.equal(friend.solid, 1);
+        if (friend.solid < 1) thin++;
+      }),
+  );
+  assert.ok(near > 0 && thin > near, `${near} ${thin}`);
+});
+
+test('in a room full of desks they stay in it, hop over the desks and move smoothly', () => {
+  const walls = [-1, 1].flatMap((side) => [
+    { x: side * 7, z: 0, half: [0.2, 7] as const, top: 3 },
+    { x: 0, z: side * 7, half: [7, 0.2] as const, top: 3 },
+  ]);
+  const desks = [-4, 0, 4].flatMap((x) => [-3.5, 0.5, 4].map((z) => ({ x, z, half: [0.8, 0.45] as const, top: 0.75 })));
+  const walks: [name: string, keys: (time: number) => Partial<Input>, rare: number][] = [
+    ['looking round', (time) => ({ yaw: 1.6 * Math.sin(time * 1.3) }), 0.001],
+    ['walking about', wander, 0.04],
+  ];
+  for (const [name, keys, rare] of walks) {
+    const was = workers.map(() => new THREE.Vector3());
+    let [frames, quick, over] = [0, 0, 0];
+    outing(
+      { ground: () => 0, solids: [...walls, ...desks] },
+      40,
+      keys,
+      ({ time, squad }) =>
+        squad.friends.forEach(({ at, present }, i) => {
+          if (time > 0.1 && present > 0.1) {
+            frames++;
+            if (at.distanceTo(was[i]) > 0.3) quick++;
+            assert.ok(Math.abs(at.x) < 6.8 && Math.abs(at.z) < 6.8, `${name}: outside at ${at.x.toFixed(1)}, ${at.z.toFixed(1)}`);
+            const desk = desks.find((solid) => distance(solid, at.x, at.z) < 0);
+            if (desk) assert.ok(at.y >= desk.top - 1e-3, `${name}: ${at.y} up, in a desk`);
+            if (desk) over++;
+          }
+          was[i].copy(at);
+        }),
+      { at: new THREE.Vector3(1.6, 0, 1.8) },
+    );
+    assert.ok(quick / frames < rare, `${name}: ${quick} of ${frames}`);
+    if (name === 'walking about') assert.ok(over > 0);
+  }
+});
+
 test('on the way to a seat they go round the view, all of them there the whole way', () => {
   const { squad, owner, place, focus, time } = outing({ ground: () => 0 }, 2, () => ({}));
   const seats = squad.friends.map((_, i) => ({ at: new THREE.Vector3((i - 1.5) * -1.5, 3, -14), yaw: 0, settled: 0, pose: 'sit' as const }));
