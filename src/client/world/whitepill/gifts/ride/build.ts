@@ -83,6 +83,42 @@ function doorOf(body: THREE.BufferGeometry, side: number): THREE.BufferGeometry 
   return door;
 }
 
+/** The roof, folded down behind the back seat and strapped: they stand up in this car. */
+function softTop(): THREE.BufferGeometry {
+  const parts = [painted(new RoundedBoxGeometry(1.36, 0.06, 0.62, 2, 0.025).translate(0, 0.84, -1.3), FINISHES.Linen, 0.7)];
+  for (const [y, z, thick, color] of [
+    [0.86, -1.21, 0.09, '#dcc69d'],
+    [0.88, -1.36, 0.1, '#c9b083'],
+    [0.94, -1.27, 0.08, '#e2cda6'],
+  ] as const)
+    parts.push(
+      painted(
+        new THREE.CapsuleGeometry(thick, 1.1, 8, 20)
+          .rotateZ(PI / 2)
+          .scale(1, 0.72, 1.25)
+          .translate(0, y, z),
+        [color, 0.85, 0, 0, 0.3],
+        1,
+      ),
+    );
+  for (const x of [-0.42, 0.42]) {
+    parts.push(
+      painted(
+        new THREE.TorusGeometry(0.19, 0.016, 8, 32)
+          .rotateY(PI / 2)
+          .scale(1.6, 0.72, 1.12)
+          .translate(x, 0.89, -1.28),
+        FINISHES.Poppy,
+        1,
+      ),
+    );
+    parts.push(painted(new RoundedBoxGeometry(0.07, 0.02, 0.055, 2, 0.008).translate(x, 1.03, -1.27), FINISHES.Gold, 1));
+  }
+  const all = mergeGeometries(parts)!;
+  for (const part of parts) part.dispose();
+  return all;
+}
+
 /** Eight gores of silk and the strings they hang from. */
 function parachute(): THREE.BufferGeometry {
   const colors = ['#ef5a45', '#fff6e4', '#f4b53c', '#fff6e4', '#4f9fd8', '#fff6e4', '#59b596', '#fff6e4'];
@@ -120,6 +156,16 @@ export async function buildRide(box: PaintBox, colors: readonly (readonly number
   const seat = new THREE.Group();
   seat.matrixAutoUpdate = false;
   seat.add(car.group);
+  // Whoever stands up in the back would have the headrests in their eyes.
+  const cabin = car.group.getObjectByName('Cabin')!.getObjectByName('Paint') as THREE.Mesh;
+  const { position, aPaint } = cabin.geometry.attributes;
+  const corners = [...cabin.geometry.index!.array];
+  // Cream on steel posts, over seats that have hardly any blue in them.
+  const headrest = (v: number) => position.getY(v) > 1.05 && position.getZ(v) < -0.93 && aPaint.getZ(v) > 0.3;
+  cabin.geometry.setIndex(corners.filter((_, i) => !headrest(corners[i - (i % 3)])));
+  const top = new THREE.Mesh(softTop(), box.paint());
+  top.castShadow = top.receiveShadow = true;
+  car.group.getObjectByName('Body')!.add(top);
   // A door each side, sawn out of the body and hinged at the front.
   const shell = car.group.getObjectByName('Body')!;
   const skin = shell.getObjectByName('Paint') as THREE.Mesh;
