@@ -3,7 +3,7 @@ import { seeded } from '../stage/kit';
 import { FLIGHT, T, topOf } from './shot';
 
 const BITS = 1500;
-const EMBERS = 2600;
+const EMBERS = 900;
 const STREAKS = 220;
 /** Metres each way round the shot that the air streaks past. */
 const TUNNEL = 26;
@@ -119,7 +119,7 @@ void main() {
   vec3 p = uFoot.xyz + vec3(cos(a) * r, gone + 1.0 + 9.0 * (1.0 - exp(-1.6 * top)) * (aDice.x - 0.2) - 1.1 * top * top, sin(a) * r);
   vec4 view = viewMatrix * vec4(p, 1.0);
   float life = step(0.0, t) * (1.0 - smoothstep(1.0, 3.4, top + aDice.y)) * (0.6 + 0.4 * sin(uTime * (9.0 + 9.0 * aDice.z) + aDice.y * 80.0));
-  vTone = mix(vec3(1.0, 0.5, 0.14), vec3(1.0, 0.82, 0.45), aDice.w) * life * smoothstep(0.7, 2.6, -view.z) * (1.0 + 2.0 * exp(-3.0 * t));
+  vTone = mix(vec3(1.0, 0.5, 0.14), vec3(1.0, 0.82, 0.45), aDice.w) * life * smoothstep(0.7, 2.6, -view.z) * (0.3 + 2.4 * exp(-2.4 * t));
   gl_Position = life < 0.01 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * view;
   gl_PointSize = clamp(uPixels * (0.05 + 0.05 * aDice.z) / -view.z, uPixels * 0.0022, uPixels * 0.016);
 }`,
