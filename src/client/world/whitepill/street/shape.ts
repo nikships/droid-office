@@ -8,10 +8,10 @@ import { goalFor, local, type Rubble, sites, turned, world, type Frame, type Sit
 import { ON } from './times';
 
 const { sin, cos, abs, min, max, hypot, exp } = Math;
-const BEAT = timeOfBar(20.25) - timeOfBar(20);
+export const BEAT = timeOfBar(20.25) - timeOfBar(20);
 
 export const GATE = { half: 9.3, open: 3.9, tapeZ: 3.6 };
-export const DIGIT = { x: -4.5, radius: 2.9, hop: 14 };
+export const DIGIT = { x: -5.8, radius: 2.2, hop: 14, scale: 0.42 };
 export const STAIR = { days: 5, hours: 8, kept: 3, rise: 0.1875, run: 0.4, half: 4, front: 4 };
 export const PARADISE = { open: 4.3, half: 20, rose: 1.2 };
 export const BALL = { radius: 5, flight: 1.5, reach: 4.2 };
@@ -43,16 +43,15 @@ export function read(owner: Owner, time: number) {
   const find = (name: StopName): Site | undefined => all.find((s) => s.name === name);
   const { deeds } = owner;
 
-  const tape = min(deeds.last('tape')?.time ?? Infinity, ON.race);
+  const burst = deeds.last('tape');
+  const tape = min(burst?.time ?? Infinity, ON.race);
 
   const zeroSite = find('zero');
   const hop = deeds.last('hop');
-  let zero: Frame | null = null;
+  const stood = zeroSite && world(zeroSite, new THREE.Vector3(DIGIT.x, 0, 0));
+  const plinth: Frame | null = zeroSite && stood ? { x: stood.x, z: stood.z, yaw: zeroSite.yaw } : null;
+  let zero: Frame | null = plinth;
   if (hop && zeroSite) zero = { x: hop.at.x, z: hop.at.z, yaw: Math.atan2(-hop.toward.x, -hop.toward.z) };
-  else if (zeroSite) {
-    const at = world(zeroSite, new THREE.Vector3(DIGIT.x, 0, 0));
-    zero = { x: at.x, z: at.z, yaw: zeroSite.yaw };
-  }
 
   const cup = find('cup');
   const kicked = deeds.last('kick');
@@ -63,7 +62,7 @@ export function read(owner: Owner, time: number) {
   const push = deeds.last('topple');
   const topple = push ? { from: Number(push.what), time: push.time } : { from: 0, time: ON.last };
 
-  return { all, find, tape, zero, cup, kick, topple, string: deeds.last('string'), dropped: deeds.last('let go') };
+  return { all, find, tape, tapeAt: burst?.at, plinth, hopped: Boolean(hop), zero, cup, kick, topple, string: deeds.last('string'), dropped: deeds.last('let go') };
 }
 export type Street = ReturnType<typeof read>;
 
@@ -166,9 +165,13 @@ export function rubble(street: Street, time: number, out: Rubble): Rubble {
     if (site.name === 'clock') out.box(0, -28, 5, 3, 30 * ease(time, site.since, 0.8));
   }
   out.stands = 1;
-  if (street.zero && time > ON.zero) {
-    out.frame = street.zero;
-    out.post(0, 0, DIGIT.radius, 12);
+  const { plinth, zero } = street;
+  if (plinth && zero && time > ON.zero) {
+    out.frame = plinth;
+    out.box(0, 0, 12.5 * DIGIT.scale, 8.5 * DIGIT.scale, 1.05 * DIGIT.scale);
+    out.box(0, 0, 10.5 * DIGIT.scale, 6.5 * DIGIT.scale, 4.45 * DIGIT.scale);
+    out.frame = zero;
+    out.post(0, 0, DIGIT.radius, 10);
   }
   return out;
 }
@@ -195,9 +198,10 @@ export function touch(owner: Owner, street: Street, time: number, sound: (kind: 
   const { deeds, at, velocity, body } = owner;
   const speed = hypot(velocity.x, velocity.z);
   const race = street.find('race');
-  if (race && time < ON.race && !deeds.last('tape')) {
+  if (race && time < ON.race + 0.3 && !deeds.last('tape')) {
     local(race, spot.copy(at));
-    if (spot.z < GATE.tapeZ && spot.z > -4 && abs(spot.x) < GATE.open) {
+    // They run through it, or it is run to them on the word.
+    if (time >= ON.race || (spot.z < GATE.tapeZ && spot.z > -4 && abs(spot.x) < GATE.open)) {
       deeds.note('tape', time, at, velocity);
       sound('pop', 1);
     }

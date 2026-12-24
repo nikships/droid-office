@@ -29,8 +29,8 @@ const line = (from: number, to: number, r: number, count: number): Disc[] => Arr
 export const GOAL_AWAY = 55;
 
 export const STOPS: readonly Stop[] = [
-  { name: 'race', call: ON.start - 3, word: ON.end, away: 16, covers: [{ x: 0, z: 0, r: 9.5 }], usual: { x: 0, z: -17, yaw: 0 }, from: 16 },
-  { name: 'zero', call: ON.zero - 1.05, word: ON.zero, away: 17, covers: [{ x: -4.5, z: 0, r: 7 }], usual: { x: 0, z: -38, yaw: 0 }, from: 17 },
+  { name: 'race', call: ON.start - 3, word: ON.end, away: 16, covers: [-6.6, 6.6].map((x) => ({ x, z: 0, r: 3.6 })), usual: { x: 0, z: -17, yaw: 0 }, from: 16 },
+  { name: 'zero', call: ON.zero - 1.05, word: ON.zero, away: 17, covers: [{ x: -5.8, z: 0, r: 5.4 }], usual: { x: 0, z: -38, yaw: 0 }, from: 17 },
   { name: 'years', call: ON.stair - 0.9, word: ON.stair, away: 9, covers: line(2, -7, 5.4, 2), usual: { x: 0, z: -59, yaw: 0 }, from: 10 },
   { name: 'paradise', call: ON.pope - 1.15, word: ON.pope, away: 13, covers: [-14, -5, 5, 14].map((x) => ({ x, z: 0, r: 5 })), usual: { x: 0, z: -86, yaw: 0 }, from: 13 },
   { name: 'cup', call: ON.world - 1.5, word: ON.world, away: 11, covers: [{ x: 0, z: 0, r: 7 }], usual: { x: 0, z: -116, yaw: 0 }, from: 11 },
@@ -101,25 +101,44 @@ export function goalFor(cup: Frame): Frame {
 
 export type Site = Frame & {
   name: StopName;
+  /** Metres it was put up in front of whoever it was for. */
+  reach: number;
   /** When it was chosen, and when something newer needed the ground, if ever. */
   since: number;
   folds: number;
 };
 
+/** Whether something stands between a monument and whoever it was put up for. */
+function hides(disc: Disc, { x, z, yaw, reach }: Site) {
+  const [dx, dz] = [disc.x - x, disc.z - z];
+  const along = Math.min(reach, max(0, dx * sin(yaw) + dz * cos(yaw)));
+  return hypot(dx - sin(yaw) * along, dz - cos(yaw) * along) < disc.r;
+}
+
 /** Every site that has been chosen by now, in order. What the owner has not been here for stands where it usually does. */
 export function sites(owner: Owner | null, time: number): Site[] {
   const found: Site[] = [];
-  for (const { name, call, usual } of STOPS) {
+  for (const { name, call, usual, from } of STOPS) {
     if (time < call) break;
     const deed = owner?.deeds.log.findLast((d) => d.kind === 'site' && d.what === name);
-    if (!deed) found.push({ name, ...usual, since: call, folds: Infinity });
-    else found.push({ name, x: deed.at.x, z: deed.at.z, yaw: Math.atan2(-deed.toward.x, -deed.toward.z), since: deed.time, folds: Infinity });
+    if (!deed) found.push({ name, ...usual, reach: from, since: call, folds: Infinity });
+    else found.push({ name, x: deed.at.x, z: deed.at.z, yaw: Math.atan2(-deed.toward.x, -deed.toward.z), reach: deed.strength, since: deed.time, folds: Infinity });
   }
   for (const [i, site] of found.entries()) {
     if (site.name === 'dominoes') continue;
     const mine = covered(site.name, site);
-    const over = found.slice(i + 1).find((later) => covered(later.name, later).some((disc) => mine.some((m) => clash(disc, m) > FOLD)));
+    const over = found.slice(i + 1).find((later) => mine.some((m) => hides(m, later) || covered(later.name, later).some((disc) => clash(disc, m) > FOLD)));
     if (over) site.folds = over.since;
+  }
+  return found;
+}
+
+/** Where the wheat makes way, newest first, as each site is taken. */
+export function clearings(all: readonly Site[], time: number, most: number) {
+  const found: { x: number; z: number; radius: number }[] = [];
+  for (const site of [...all].reverse()) {
+    const open = Math.min(1, Math.max(0, (time - site.since) / 0.5));
+    for (const { x, z, r } of covered(site.name, site)) if (found.length < most && open > 0) found.push({ x, z, radius: (r + 1) * open });
   }
   return found;
 }
@@ -131,7 +150,7 @@ export function survey(owner: Owner, time: number) {
     if (owner.deeds.log.some((d) => d.kind === 'site' && d.what === name)) continue;
     const built = new Map(sites(owner, call - 1e-3).map((site) => [site.name, site]));
     const { x, z, yaw } = choose(name, owner.at, owner.yaw, owner.velocity, built);
-    owner.deeds.note('site', time, new THREE.Vector3(x, 0, z), new THREE.Vector3(-sin(yaw), 0, -cos(yaw)), 1, name);
+    owner.deeds.note('site', time, new THREE.Vector3(x, 0, z), new THREE.Vector3(-sin(yaw), 0, -cos(yaw)), hypot(x - owner.at.x, z - owner.at.z), name);
   }
 }
 

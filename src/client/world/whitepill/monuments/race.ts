@@ -60,6 +60,8 @@ export function buildGate({ quarry, prints, model }: Assets) {
       embers.set(cue.time, 1 - turned);
       confetti.set(since, 1);
     },
+    /** Moves the burst to whoever broke the tape, in the gate's own metres. */
+    burst: (x: number, y: number, z: number) => void confetti.mesh.position.set(x, y, z),
   };
 }
 

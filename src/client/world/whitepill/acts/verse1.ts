@@ -3,23 +3,45 @@ import type { Owner } from '../../concert/owner';
 import type { Solid, Venue } from '../../concert/venue';
 import { look, release, type MakeAct } from '../act';
 import { AT } from '../clockout/times';
+import { MAX_CLEARINGS } from '../colony/air';
 import { heaveAt } from '../colony/heave';
+import { deliver } from '../monuments/assets';
 import { ease } from '../monuments/motion';
 import type { Cue } from '../score';
 import { mix } from '../stage/kit';
-import { FENCE, Rubble, STOPS, survey, world } from '../street/plan';
-import { BALL, boot, fallsIn, flight, lift, nearest, read, ride, rubble, touch, wave } from '../street/shape';
+import { buildDigit } from '../street/digit';
+import { clearings, FENCE, Rubble, STOPS, survey, world } from '../street/plan';
+import { BALL, boot, fallsIn, flight, lift, nearest, read, ride, rubble, touch, wave, type Street } from '../street/shape';
+import { buildStart } from '../street/race';
+import { buildStair } from '../street/stair';
+import { buildTallies } from '../street/tallies';
 import { ON } from '../street/times';
 
 const BLOCKS = 260;
+/** Still plain blocks. */
+const PLAIN = new Set(['paradise', 'cup', 'clock']);
 
 export const verse1: MakeAct = async (kit) => {
   const scene = new THREE.Scene();
   scene.fog = kit.colony.fog;
   kit.colony.useShadows(kit.host.renderer);
-  const grade = look();
+  const grade = look({ exposure: 0.88 });
   const heap = new Rubble();
   const spot = new THREE.Vector3();
+  const assets = await deliver(kit.host.renderer, ['race', 'zero', 'years']);
+  const [start, digit, stair, tallies] = [buildStart(assets), buildDigit(assets), buildStair(assets), buildTallies(assets)];
+  scene.add(start.group, digit.group, stair.group, tallies.group);
+  const TALL = { race: 18, years: 11, dominoes: 8 };
+  /** Puts a monument on its site, sunk as far as it has folded, and says whether it is there at all. */
+  const seat = (name: keyof typeof TALL, group: THREE.Object3D, street: Street, time: number) => {
+    const site = street.find(name);
+    const down = site && time > site.folds ? ease(time, site.folds, 0.5) : 0;
+    group.visible = Boolean(site) && down < 1;
+    if (!site || !group.visible) return false;
+    group.position.set(site.x, -TALL[name] * down, site.z);
+    group.rotation.y = site.yaw;
+    return true;
+  };
 
   const paint = new THREE.MeshStandardMaterial({ color: '#d9c6a6', roughness: 0.8 });
   const boxes = new THREE.InstancedMesh(new THREE.BoxGeometry(2, 1, 2).translate(0, 0.5, 0), paint, BLOCKS);
@@ -112,8 +134,21 @@ export const verse1: MakeAct = async (kit) => {
       const { street, heave } = shape(cue, owner);
       const doom = ease(time, AT.world - 0.3, 0.5) * (1 - ease(time, AT.absolutely, 0.4));
       const night = ease(time, AT.tonight, 3.5);
-      kit.colony.update(cue, { day: mix(mix(0.9, 0.24, doom), 0.18, night), gold: 0.75, wind: 0.5 * (1 - doom), heave: heave ?? undefined, shadow: { x: owner.at.x, z: owner.at.z - 14, reach: 44 } });
-      const { solids } = rubble(street, time, new Rubble());
+      // Dread for each headline, sun for its punchline.
+      const dread = Math.max(1 - ease(time, ON.race - 0.1, 0.5), ease(time, ON.kill - 0.4, 0.5) * (1 - ease(time, ON.week, 0.6)));
+      kit.colony.update(cue, {
+        day: mix(mix(0.88 - 0.34 * dread, 0.24, doom), 0.18, night),
+        gold: 0.75,
+        wind: 0.5 * (1 - doom),
+        heave: heave ?? undefined,
+        clear: clearings(street.all, time, MAX_CLEARINGS),
+        shadow: { x: owner.at.x, z: owner.at.z - 14, reach: 44 },
+      });
+      if (seat('race', start.group, street, time)) start.show(cue, owner, street);
+      digit.show(cue, street);
+      if (seat('years', stair.group, street, time)) stair.show(cue, owner, street);
+      if (seat('dominoes', tallies.group, street, time)) tallies.show(cue, street);
+      const { solids } = rubble({ ...street, all: street.all.filter((s) => PLAIN.has(s.name)), zero: null }, time, new Rubble());
       pose(
         boxes,
         solids.filter((s) => s.half),
@@ -128,7 +163,9 @@ export const verse1: MakeAct = async (kit) => {
     },
     dispose() {
       scene.remove(kit.colony.group);
+      start.dispose();
       release(scene);
+      assets.dispose();
     },
   };
 };
