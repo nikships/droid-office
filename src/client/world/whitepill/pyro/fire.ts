@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { glyphFlat } from '../../glyph3d';
-import { seeded } from '../crowd/seating';
+import { seeded } from '../../concert/crowd/seating';
 import { copies, glowing, piece, strip, type RigUniforms } from './rig';
 
 const NOZZLES = 24;

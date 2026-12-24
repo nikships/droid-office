@@ -1,16 +1,9 @@
 // Word times come from a forced alignment of the published lyric to this recording's
 // isolated vocal. Section openings follow the published bar map.
-export type Word = readonly [text: string, start: number, end: number];
+import type { Line as SungLine, Word } from '../concert/score';
+
 export type Section = 'intro' | 'verse1' | 'pre1' | 'chorus1' | 'verse2' | 'pre2' | 'chorus2' | 'break' | 'bridge' | 'finale' | 'outro';
-export type Line = {
-  section: Section;
-  text: string;
-  start: number;
-  end: number;
-  words: readonly Word[];
-  /** The scene itself spells this line out, so the overlay stays silent. */
-  inScene?: true;
-};
+export type Line = SungLine & { section: Section };
 const line = (section: Section, text: string, ...words: Word[]): Line => ({ section, text, start: words[0][1], end: words[words.length - 1][2], words });
 const inScene = (shown: Line): Line => ({ ...shown, inScene: true });
 export const LYRICS: readonly Line[] = [

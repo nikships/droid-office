@@ -4,12 +4,14 @@ import { look, release, type MakeAct } from '../act';
 import { type Cue, ramp, sung, timeOfBar } from '../score';
 import { clamp01, mix } from '../stage/kit';
 import { EndingCard } from '../office/card';
-import { castReady, gazeAt, Launderer, Shift, type Gaze } from '../office/cast';
-import { flare, Outside, Shafts } from '../office/light';
+import { gazeAt, Shift, type Gaze } from '../../concert/office/shift';
+import { castReady, Launderer } from '../office/cast';
+import { flare, Outside, Shafts } from '../../concert/office/light';
 import { BELL, bellAt, Money, NOTE, type Fountain } from '../office/money';
-import { knock, leave, ride, type Key } from '../office/rail';
-import { PAGE, Screens } from '../office/screens';
-import { borrowSet, type Lamp, type Spot } from '../office/set';
+import { knock, leave, ride, type Key } from '../../concert/office/rail';
+import { Screens } from '../../concert/office/screens';
+import { PAGE, pages } from '../office/screens';
+import { borrowSet, type Lamp, type Spot } from '../../concert/office/set';
 import { GiftBox } from '../office/shell';
 import { Socks, whitePill } from '../office/wardrobe';
 
@@ -104,7 +106,7 @@ export const wake: MakeAct = async (kit) => {
   const set = await borrowSet(kit);
   const props = await castReady();
   const { scene } = set;
-  const screens = new Screens(set);
+  const screens = new Screens(set, pages());
   const outside = new Outside();
   const shafts = new Shafts();
   const shift = new Shift(set, undefined, kit.host.workers);

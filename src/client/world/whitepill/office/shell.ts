@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { FLOOR, WALL_HEIGHT } from '../../../../shared/layout';
-import type { OfficeSet } from './set';
+import type { OfficeSet } from '../../concert/office/set';
 
 const DEPTH = FLOOR.maxZ - FLOOR.minZ;
 const WIDTH = FLOOR.maxX - FLOOR.minX;

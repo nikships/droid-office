@@ -22,6 +22,7 @@ A 3D browser and Mac office where one owner hires Droid workers at desks and wor
 | Local telemetry: investigate an incident, trace a prompt or review a week of usage | [docs/telemetry.md](docs/telemetry.md) |
 | Mission Control: Orchestrator, external Tailscale bots, remote MCP | [docs/mission-control.md](docs/mission-control.md) |
 | WHITEPILL jukebox concert: score, acts, look, performance budget, interaction | [docs/whitepill.md](docs/whitepill.md) |
+| BLISS jukebox concert: acts, cast, look | [docs/bliss.md](docs/bliss.md) |
 | External guest sharing: share links, presets, the Funnel guest backend, enforcement, audit | [docs/guest-sharing.md](docs/guest-sharing.md) |
 
 ## Repository map

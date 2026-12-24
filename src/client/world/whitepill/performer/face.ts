@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ease } from './pose';
+import { ease } from '../../concert/performer/pose';
 
 /** 0 open, 1 shut. Blinks fall at uneven moments that depend on nothing but the time. */
 export function blinkAt(time: number): number {

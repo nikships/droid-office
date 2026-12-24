@@ -1,4 +1,4 @@
-import type { View, Viewer } from '../world/whitepill/viewer';
+import type { View, Viewer } from '../world/concert/viewer';
 import { h, openModal, toast } from './dom';
 import { readStorage, writeStorage } from './kit';
 
@@ -35,9 +35,18 @@ export type Programme = {
   art: { el: HTMLElement; fill(fraction: number): void };
   /** What the stagehands are doing at this step. */
   say(done: number, of: number): string;
+  /** What a click in the show throws: "a pill". */
+  throws: string;
   captions?(soft: boolean): Promise<Captions>;
   /** The show ends in the dark; let the room come back slowly. */
-  afterglow?: boolean;
+  afterglow?: 'dark' | 'morning';
+};
+
+/** One line for each act as it is built, then a few while every act is compiled. A show of n acts reports 2n + 1 steps. */
+export const sayStep = (building: readonly string[], rehearsing: readonly string[]) => (done: number, of: number) => {
+  const acts = (of - 1) / 2;
+  if (done <= acts) return building[done - 1] ?? 'Raising the stage';
+  return rehearsing[Math.min(rehearsing.length - 1, Math.floor(((done - acts - 1) / (acts + 1)) * rehearsing.length))];
 };
 
 const HINTED = 'droid-office.concert-crowd-hint';
@@ -225,7 +234,7 @@ export function openConcert(programme: Programme, soft: boolean, start: StartCon
     if (!playing || !viewer) return;
     viewer.view = next;
     writeStorage(HINTED, true);
-    if (next === 'crowd') say(viewer.canJoin ? 'WASD to walk · Click to throw a pill · V to leave' : 'You’ll join the crowd when there’s room to stand', 5);
+    if (next === 'crowd') say(viewer.canJoin ? `WASD to walk · Click to throw ${programme.throws} · V to leave` : 'You’ll join the crowd when there’s room to stand', 5);
     else if (hintUntil) hintUntil = 1;
     stir();
   }
@@ -310,7 +319,7 @@ export function openConcert(programme: Programme, soft: boolean, start: StartCon
       modal.close();
       ended?.();
       if (!programme.afterglow) return;
-      const dark = h('div.concert-afterglow', { 'aria-hidden': 'true' });
+      const dark = h(`div.concert-afterglow.${programme.afterglow}`, { 'aria-hidden': 'true' });
       dark.addEventListener('animationend', () => dark.remove());
       document.getElementById('app')!.append(dark);
     },

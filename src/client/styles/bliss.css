@@ -4,29 +4,65 @@
 .jb-now-title, .jb-now-meta { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .jb-now-title { font: 500 var(--text-body)/var(--leading-body) var(--font-sans); }
 .jb-now-meta { color: var(--text-secondary); font: 400 var(--text-small)/var(--leading-small) var(--font-sans); }
-/* A small, original landscape for the second concert's sleeve. */
-.bliss-card { display: flex; align-items: center; gap: var(--space-3); }
-.bliss-sleeve {
-  flex: none;
-  width: 56px;
-  height: 40px;
-  border-radius: var(--radius);
-  background:
-    radial-gradient(ellipse 60% 90% at 78% 118%, #b2e531 20%, #4db42c 60%, transparent 62%),
-    radial-gradient(ellipse 70% 70% at 20% 112%, #147662 40%, #348917 90%, transparent 92%),
-    radial-gradient(ellipse 22% 20% at 68% 30%, #ffffffe6, transparent),
-    linear-gradient(#0c4ae6, #3b9aff 45%, #c3eeff 85%);
+/* Print shops of 2001 had one friendly italic. */
+.concert-bliss, .bl-feature { --font-title: "Trebuchet MS", "Lucida Grande", var(--font-sans); --font-dialog: Tahoma, "Lucida Grande", var(--font-sans); }
+.bl-poster { position: relative; aspect-ratio: 640 / 290; container-type: inline-size; border-radius: var(--radius-lg); overflow: hidden; background: #2b74e4; }
+.bl-poster > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 62%; }
+.bl-title { position: absolute; top: 5cqi; left: 5cqi; display: flex; flex-direction: column; color: #fff; font-family: var(--font-title); font-style: italic; text-shadow: 0 .02em .06em #0b2f94, 0 .05em .5em #0b2f9480; }
+.bl-title > strong { font-size: 15cqi; line-height: .8; letter-spacing: -.045em; }
+.bl-title > span { margin: 2.2cqi 0 0 1cqi; font-size: 3.4cqi; line-height: 1; }
+.bl-balloon { position: relative; box-sizing: border-box; padding: .8em 1.1em; border: 1px solid #1b1b12; border-radius: .6em; background: #ffffe1; color: #10100a; font: 400 1em/1.35 var(--font-dialog); box-shadow: .15em .2em .5em #08142e80; }
+.bl-balloon::before { content: ''; position: absolute; bottom: calc(-.8em - 1px); left: 2.4em; width: 1em; height: .8em; background: linear-gradient(to bottom right, #ffffe1 47%, #1b1b12 48% 53%, transparent 54%); border-left: 1px solid #1b1b12; }
+.bl-offer { position: absolute; right: 4cqi; bottom: 6.5cqi; font-size: max(12px, 2.35cqi); }
+.bl-offer > p { margin: 0 0 .8em; }
+.bl-offer > div { display: flex; gap: .7em; }
+.bl-offer button { flex: 1; padding: .5em 1.1em; border: 1px solid #003c9d; border-radius: .3em; background: linear-gradient(#fff, #f3f2ea 60%, #dcd8cb); color: #10100a; font: inherit; cursor: pointer; }
+.bl-offer button:hover { box-shadow: inset 0 0 0 2px #f9b53a; }
+.bl-offer button:active { background: linear-gradient(#dcd8cb, #eceade); }
+.bl-poster :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+.bl-boot { width: min(720px, 84vw, 86vh); padding: 0 4px 4px; border-radius: 9px 9px 0 0; background: linear-gradient(90deg, #0f49d8, #2a6df0 50%, #0f49d8); box-shadow: 0 30px 80px #000a; }
+.bl-boot-title { display: flex; align-items: baseline; gap: .6em; padding: 7px 8px; background: linear-gradient(#ffffff70, #ffffff14 14%, transparent 60%, #0002); border-radius: 9px 9px 0 0; color: #fff; font: 700 15px/1.3 var(--font-title); text-shadow: 0 1px 2px #061c66; }
+.bl-boot-title > span { font-weight: 400; opacity: .85; }
+.bl-boot-picture { background: #06103a; aspect-ratio: 1200 / 750; }
+.bl-boot-picture > canvas { display: block; width: 100%; height: 100%; }
+.bl-progress { --blocks: 32; padding: 3px; background: #fff; box-shadow: inset 0 0 0 1px #8a8f97, inset 0 2px 3px #0003; }
+/* Green blocks, and only ever whole ones. */
+.bl-progress > i {
+  display: block;
+  height: 14px;
+  width: calc(round(up, var(--done, 0) * var(--blocks), 1) / var(--blocks) * 100%);
+  background: linear-gradient(90deg, transparent calc(100% - 2px), #fff 0) 0 0 / calc(100% / max(1, round(up, var(--done, 0) * var(--blocks), 1))) 100%, linear-gradient(#a9e89f, #3fc936 45%, #2fae2a 70%, #8fe384);
 }
-.bliss-text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
-.bliss-text > strong { font: 500 var(--text-body)/var(--leading-body) var(--font-sans); }
-.bliss-text > span { color: var(--text-secondary); font: 400 var(--text-small)/var(--leading-small) var(--font-sans); }
-.bliss-boot { display: grid; justify-items: center; gap: var(--space-5); }
-.bliss-boot > strong { font: italic 820 44px/1 var(--font-sans); letter-spacing: -.04em; }
-.bliss-boot-bar { position: relative; width: 170px; height: 16px; border: 2px solid #b2b2b2; border-radius: 5px; overflow: hidden; }
-.bliss-boot-bar > i { position: absolute; inset: 2px auto 2px 0; width: 9px; border-radius: 1px; background: linear-gradient(#2838c7, #979ef2 45%, #2838c7); animation: bliss-boot 1.8s linear infinite; }
-.bliss-boot-bar > i:nth-child(2) { margin-left: 11px; }
-.bliss-boot-bar > i:nth-child(3) { margin-left: 22px; }
-@keyframes bliss-boot { from { transform: translateX(-34px); } to { transform: translateX(168px); } }
+.concert-bliss > .concert-curtain > .concert-log { font-family: var(--font-dialog); font-size: 17px; }
+.concert-curtain.up .bl-boot { animation: bl-maximise 460ms cubic-bezier(.5, 0, .9, .5) forwards; }
+@keyframes bl-maximise { to { transform: scale(3.4); } }
+
+/* The words, as they are sung. In front of the shade under the controls, which would grey them. */
+.bl-lyrics { position: absolute; inset: 0; z-index: 1; pointer-events: none; color: #fff; font-family: var(--font-title); transition: opacity 180ms ease; }
+.bl-lyrics.off { opacity: 0; }
+.bl-words { position: absolute; inset: auto 3vw max(12vh, 104px); display: flex; justify-content: center; text-align: center; transform-origin: 50% 60%; }
+.bl-line { position: relative; font-weight: 700; font-size: clamp(24px, min(3.3vw, 6.4vh), 90px); line-height: 1.14; letter-spacing: -.015em; text-wrap: balance; }
+.bl-shade { position: absolute; inset: 0; color: transparent; text-shadow: 0 0 .28em #08142e, 0 0 .7em #08142e, 0 0 .8em #08142eb0, 0 .05em 1.8em #08142e; }
+.bl-ink { position: relative; text-shadow: 0 .03em .05em #08142e; }
+/* A layer per word, or every step of its fade repaints the blurred shadows and drops frames. */
+.bl-words span { display: inline-block; opacity: 0; transform-origin: 50% 90%; will-change: opacity, transform; }
+.bl-close > .bl-line, .bl-touch > .bl-line, .bl-place > .bl-line { font-style: italic; font-size: min(7vw, 14vh); line-height: 1; letter-spacing: -.045em; word-spacing: .04em; }
+.bl-close > .bl-line span { transform-origin: 50% 20%; }
+.bl-place > .bl-line { letter-spacing: -.02em; word-spacing: .12em; }
+.bl-ink > .bl-green { color: #c9f56a; }
+.bl-close .bl-shade, .bl-touch .bl-shade, .bl-place .bl-shade { text-shadow: 0 0 .1em #08142e, 0 .02em .3em #08142ea0, 0 .04em .7em #08142e70; }
+.bl-plain > .bl-line { font-weight: 400; font-size: clamp(20px, min(2.7vw, 5.4vh), 70px); letter-spacing: 0; }
+/* Above the wire, pointing down at it. */
+.bl-ask { inset-block: 5vh auto; }
+.bl-ask > .bl-balloon { font-size: clamp(18px, min(2.1vw, 4.2vh), 54px); opacity: 0; }
+@media (max-aspect-ratio: 11/10) {
+  .bl-line { font-size: clamp(24px, 6vw, 60px); }
+  .bl-close > .bl-line, .bl-touch > .bl-line, .bl-place > .bl-line { font-size: min(9vw, 9vh); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .concert-curtain.up .bl-boot { animation: none; }
+}
 @media (max-height: 760px) {
   .jukebox > .body { gap: var(--space-3); padding: var(--space-3) var(--space-4); }
   .jukebox .section { gap: var(--space-2); }

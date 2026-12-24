@@ -1,4 +1,5 @@
-import { bend, ground, RADIUS, smooth, SURVEY_GLSL } from '../colony/survey';
+import type { Ground } from '../../concert/crowd/ground';
+import { bend, ground, RADIUS, smooth, SURVEY_GLSL, toRiver, toWindow } from '../colony/survey';
 
 /** Inside this the valley floor is level, so a point is already where it should be. */
 const LEVEL = 48;
@@ -35,3 +36,17 @@ float leanAt(float x) {
   return uLand * s / HULL * smoothstep(48.0, 112.0, abs(s));
 }
 `;
+
+/** The colony's valley, for the crowd. */
+export const VALLEY: Ground = {
+  glsl: LAND_GLSL,
+  uniforms: {},
+  stand: landAt,
+  uneven,
+  barred(x, z) {
+    const s = RADIUS * Math.atan(x / RADIUS);
+    return Math.abs(x) > LEVEL && (toRiver(s, z) < 2 || toWindow(s) < 4);
+  },
+  version: () => 0,
+  dispose() {},
+};
