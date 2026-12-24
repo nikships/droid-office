@@ -3,9 +3,12 @@ import test from 'node:test';
 import * as THREE from 'three';
 import { cueAt } from '../src/client/world/bliss/score.js';
 import { Body, STILL, type Input } from '../src/client/world/concert/body.js';
+import { BONE } from '../src/client/world/concert/crowd/droid.js';
 import { newOwner, watch, type Owner } from '../src/client/world/concert/owner.js';
 import { company, inView, LENS, Squad } from '../src/client/world/concert/squad.js';
+import { ROWS } from '../src/client/world/concert/squad/moves.js';
 import { distance, type Venue } from '../src/client/world/concert/venue.js';
+import { WORKER_PIVOTS } from '../src/client/world/character/worker-model.js';
 import { workers } from './helpers/concert.js';
 
 const FOCUS = new THREE.Vector3(0, 2, -60);
@@ -197,6 +200,46 @@ test('in a room full of desks they stay in it, hop over the desks and move smoot
   }
 });
 
+test('with a wall behind them they slip out of the view to one side', () => {
+  const dt = 1 / 30;
+  for (const [away, right] of [
+    [2.6, -1],
+    [2.6, 1],
+    [2.3, -1],
+    [2, 1],
+  ]) {
+    let since = 0;
+    outing(
+      { ground: () => 0, solids: [{ x: away + 0.3, z: 0, half: [0.3, 60], top: 4 }] },
+      8,
+      // Sidling along it with their eyes on it, a little one way and then the other.
+      (time) => ({ right: time % 3 < 2 ? right : 0, yaw: -Math.PI / 2 + 0.35 * Math.sin(time * 1.3) }),
+      ({ time, owner, squad }) => {
+        const near = squad.friends.filter((friend) => friend.present > 0.1).map((friend) => inView(owner, friend));
+        since = near.some(({ far, off }) => far < LENS.near && off < LENS.wide) ? since + dt : 0;
+        assert.ok(since < 0.35, `${away} m off, ${time.toFixed(2)} s: ${near.map(({ far, off }) => `${far.toFixed(1)} at ${off.toFixed(2)}`)}`);
+      },
+      { dt },
+    );
+  }
+});
+
+test('on something too small to step back on they slip out of the view to one side as well', () => {
+  const dt = 1 / 30;
+  let since = 0;
+  outing(
+    { ground: () => -Infinity, solids: [{ x: 0, z: 0, half: [2.1, 2.1], top: 0, bottom: -0.7 }] },
+    16,
+    (time) => ({ yaw: time * 0.9 }),
+    ({ time, owner, squad }) => {
+      const near = squad.friends.filter((friend) => friend.present > 0.1).map((friend) => inView(owner, friend));
+      since = near.some(({ far, off }) => far < LENS.near && off < LENS.wide) ? since + dt : 0;
+      assert.ok(since < 0.35, `${time.toFixed(2)} s: ${near.map(({ far, off }) => `${far.toFixed(1)} at ${off.toFixed(2)}`)}`);
+    },
+    { dt },
+  );
+});
+
 test('on the way to a seat they go round the view, all of them there the whole way', () => {
   const { squad, owner, place, focus, time } = outing({ ground: () => 0 }, 2, () => ({}));
   const seats = squad.friends.map((_, i) => ({ at: new THREE.Vector3((i - 1.5) * -1.5, 3, -14), yaw: 0, settled: 0, pose: 'sit' as const }));
@@ -286,6 +329,25 @@ test('a place can seat them, or go without them', () => {
   assert.ok(squad.friends[1].at.y === 0 && squad.friends[1].present === 1);
   squad.follow(cueAt(time), owner, place, { focus: (_, out) => out.copy(focus) }, 'away');
   assert.ok(squad.friends.every(({ present }) => present === 0));
+});
+
+test('whoever clings keeps their hands where they were told, however their feet fly', () => {
+  const { squad, owner, place, focus, time } = outing({ ground: () => 0 }, 1, () => ({}));
+  const palm = (bone: number, { x, y, z }: THREE.Vector3) => {
+    const row = (n: number) => new THREE.Vector4().fromArray(squad.bones, (bone * ROWS + n) * 4).dot(new THREE.Vector4(x, y - 0.3, z, 1));
+    return new THREE.Vector3(row(0), row(1), row(2));
+  };
+  const feet: number[] = [];
+  for (const tip of [-0.8, 0, 0.8])
+    for (const later of [0, 0.3, 0.9]) {
+      const at = new THREE.Vector3(4, 0.8, -3);
+      squad.follow(cueAt(time + later), owner, place, { focus: (_, out) => out.copy(focus) }, [{ at, yaw: Math.PI / 2, pose: 'cling', tip }]);
+      const middle = palm(BONE.foreL, WORKER_PIVOTS.forearmL).add(palm(BONE.foreR, WORKER_PIVOTS.forearmR)).multiplyScalar(0.5);
+      assert.ok(middle.distanceTo(at) < 1e-3, `their hands are ${middle.distanceTo(at).toFixed(3)} m off`);
+      assert.ok(squad.friends[0].at.x > at.x + 0.3, 'they stream out behind it');
+      if (!later) feet.push(palm(BONE.footL, WORKER_PIVOTS.footL).y);
+    }
+  assert.ok(feet[0] < feet[1] && feet[1] < feet[2], 'their feet go up with the tip');
 });
 
 test('up to four of the owner’s own workers come, or strangers when there are none', () => {

@@ -3,7 +3,7 @@ import type { Act, Host, Spot } from './act';
 import { bearing, footprint, lately, since, wrap, type Footprint, type Friend, type Owner } from './owner';
 import { ramp, type Cue, type Score } from './score';
 import type { Figure } from './squad/figures';
-import { BONES, bones, hold, ROWS, Stance, type Mood } from './squad/moves';
+import { BONES, bones, CLING, hold, pin, ROWS, Stance, type Mood } from './squad/moves';
 import { RADIUS, STEP } from '../../player';
 import { clear, distance, overhead, under, type Solid, type Venue } from './venue';
 
@@ -68,7 +68,7 @@ const TRIES = [
   [2, 0.45],
 ] as const;
 /** What they are fastened to stays where it is, whoever looks at them. */
-const FASTENED: ReadonlySet<Spot['pose']> = new Set(['sit', 'hang', 'hold']);
+const FASTENED: ReadonlySet<Spot['pose']> = new Set(['sit', 'hang', 'hold', 'cling']);
 const { lerp, clamp } = THREE.MathUtils;
 
 const hash = (text: string) => {
@@ -287,14 +287,24 @@ export class Squad {
     // Higher or lower than they set out to be, they may be in the view after all.
     const [x, z] = [at.x, at.z];
     if (this.stepBack(friend, side, 1, venue)) {
-      if (aloft < 0.5) for (const wall of this.long) sameSide(wall, owner.at, at, at.y, size);
-      const out = clear({ ...venue, solids: aloft < 0.5 ? this.walls : venue.solids }, at.x, at.z, at.y, TALL * size, size);
-      [at.x, at.z] = [out.x, out.z];
-      venue.keep?.(at);
+      const settle = () => {
+        if (aloft < 0.5) for (const wall of this.long) sameSide(wall, owner.at, at, at.y, size);
+        const out = clear({ ...venue, solids: aloft < 0.5 ? this.walls : venue.solids }, at.x, at.z, at.y, TALL * size, size);
+        [at.x, at.z] = [out.x, out.z];
+        venue.keep?.(at);
+      };
+      settle();
+      if (this.slip(friend)) settle();
       rest();
-      if (aloft < 0.5 && Math.abs(floor - level) > 1.2 * size) {
-        [at.x, at.z] = [x, z];
-        rest();
+      const off = () => aloft < 0.5 && Math.abs(floor - level) > 1.2 * size;
+      if (off()) {
+        // Nowhere to step back to on something this small, but there may be beside the view, or beside it and nearer.
+        for (const share of [1, 0.75, 0]) {
+          [at.x, at.z] = [x, z];
+          if (share && this.slip(friend, share)) settle();
+          rest();
+          if (!off()) break;
+        }
       }
     }
     if (Math.hypot(at.x - owner.at.x, at.z - owner.at.z) < 0.6 * owner.size && Math.abs(at.y - owner.at.y) < 1.5 * owner.size) friend.present = 0;
@@ -314,7 +324,8 @@ export class Squad {
     let fast = 0;
     if (spot) {
       settled = spot.settled ?? 1;
-      at.lerp(spot.at, settled);
+      const tall = spot.pose === 'cling' ? (spot.size ?? owner.size) : 0;
+      at.lerp(pointed.set(spot.at.x + Math.sin(spot.yaw) * CLING.on * tall, spot.at.y - CLING.up * tall, spot.at.z + Math.cos(spot.yaw) * CLING.on * tall), settled);
       if (settled < 1) this.goRound(side, spot.at, settled, at);
       friend.yaw += wrap(spot.yaw - friend.yaw) * settled;
       friend.size = lerp(size, spot.size ?? owner.size, settled);
@@ -350,6 +361,7 @@ export class Squad {
       ...this.answers(i, cue, owner),
       pose: spot?.pose ?? 'stand',
       posed: settled,
+      tip: spot?.tip,
     };
     hold(this.stance, mood);
     this.stance.add({ dip: sunk });
@@ -358,6 +370,7 @@ export class Squad {
     // They spring up out of the ground rather than appear.
     const risen = friend.present;
     bones(this.stance, at, friend.yaw, friend.size * risen, blink, -cue.beat * 0.8 - dice * 6, this.bones, i);
+    if (spot?.pose === 'cling' && settled > 0) at.add(pin(this.bones, i, spot.at, settled, pointed));
     const figure = this.figures[i];
     figure.floor = settled > 0.5 ? spot!.at.y : floor;
     figure.crown = at.y + (TALL + this.stance.get('hop') - this.stance.get('dip')) * friend.size;
@@ -482,12 +495,17 @@ export class Squad {
     return true;
   }
 
+  /** How much further off somebody close up in the view ought to be, in owner sizes. */
+  private crowds(friend: Friend): number {
+    const { far, off } = inView(this.gaze, friend);
+    return (LENS.near + 0.12) * (1 - ramp(off, LENS.wide + 0.04, LENS.wide + 0.4)) - far;
+  }
+
   /** Whoever is close up in the view backs off until they are not, by this much of the way. Going round would mean jumping from one side to the other. */
   private stepBack(friend: Friend, side: number, much: number, venue: Venue): boolean {
     const { gaze } = this;
     const { at } = friend;
-    const { far, off } = inView(gaze, friend);
-    const room = (LENS.near + 0.12) * (1 - ramp(off, LENS.wide + 0.04, LENS.wide + 0.4)) - far;
+    const room = this.crowds(friend);
     if (room <= 0 || much <= 0) return false;
     const [dx, dz] = [at.x - gaze.eye.x, at.z - gaze.eye.z];
     const flat = Math.hypot(dx, dz);
@@ -498,6 +516,23 @@ export class Squad {
     const back = free(venue, at, nx, nz, room * gaze.size * much, friend.size);
     at.x += nx * back;
     at.z += nz * back;
+    return true;
+  }
+
+  /** With something at their back that they can't step through, they go off to the side they are nearer to. */
+  private slip({ at, size }: Friend, share = 1): boolean {
+    const { eye, yaw, ahead: gaze, size: own } = this.gaze;
+    const { far } = inView(this.gaze, { at, size });
+    const tight = ramp(LENS.near + 0.1 - far, 0, 0.25);
+    const [dx, dz] = [at.x - eye.x, at.z - eye.z];
+    const flat = Math.max(0.3 * own, Math.hypot(dx, dz));
+    const from = wrap(Math.atan2(-dx, -dz) - yaw);
+    // Quick through the middle, so that a slow turn of the head leaves nobody there. The gaze here trails a turning head by a little, hence the room at the sides.
+    const to = ((LENS.wide + 0.22) / Math.max(0.6, Math.hypot(gaze.x, gaze.z))) * Math.tanh(from / 0.08);
+    if (tight <= 0 || Math.abs(to) <= Math.abs(from)) return false;
+    const way = yaw + lerp(from, to, tight);
+    at.x = eye.x - Math.sin(way) * flat * share;
+    at.z = eye.z - Math.cos(way) * flat * share;
     return true;
   }
 
@@ -638,7 +673,8 @@ function sameSide({ x, z, top, bottom = -Infinity, half, yaw = 0 }: Solid, owner
 /** The part of a height that is an ordinary jump: all of a small one, none of a long flight. */
 function hopped({ grounded, flying, at, floor, size }: Footprint): number {
   const high = (at.y - floor) / size;
-  return grounded || flying || high <= 0 ? 0 : high * (1 - ramp(high, 1.2, 3));
+  // Over nothing at all the height is endless.
+  return grounded || flying || high <= 0 || high >= 3 ? 0 : high * (1 - ramp(high, 1.2, 3));
 }
 /** How much of a moment was flight, and not standing or an ordinary jump. */
 function flying({ grounded, flying: aloft, at, floor, size }: Footprint): number {

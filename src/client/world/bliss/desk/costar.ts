@@ -4,7 +4,7 @@ import { hanging } from '../office/arrow';
 import type { Performance, Touch } from '../performer';
 import { type Cue, cueAt, ramp, timeOfBeat } from '../score';
 import { haulFrom } from './drag';
-import { BOTTOM, MARK, paperAt, topAt } from './ground';
+import { BOTTOM, markAt, MARKS, paperAt, topAt } from './ground';
 import { BIN, CAPS, capNamed, KEY_SINK, KEY_TOP, ROOF, SPACE } from './place';
 import { gait, onMouse } from './ride';
 import { floor, type Tale, was } from './tale';
@@ -12,8 +12,6 @@ import { T } from './times';
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const { clamp, lerp } = THREE.MathUtils;
-/** The key it waits on for whoever is dropped on the space bar. */
-export const WAITS = capNamed('G');
 /** On the last letters, with the mouse's tail in its hands. */
 const HAUL = v(4.5, KEY_TOP, 2.4);
 /** Side by side in the middle of the monitor, turned a little to whoever is thrown down at the end of it, who can see them both that way. */
@@ -52,20 +50,22 @@ export function pulled(owner: Owner, t: number): number {
   return seen + Math.atan2(Math.sin(to - seen), Math.cos(to - seen)) * ramp(t, T.drags, T.drags + 0.4);
 }
 const [p, q] = [v(0, 0, 0), v(0, 0, 0)];
-/** What it hops out for somebody who has not moved off the space bar, a key a beat. */
+/** What it hops out for somebody who stays where they were set down, a key a beat. */
 const GREETS = ['U', 'O', 'K', 'M', '8', '8', '8'].map(capNamed);
 /** The first beat it hops on. */
 const HOPS = 18;
 /** How far in front of them it keeps: near enough to dance with, and far enough to be seen from hat to boots. */
 const AHEAD = 4.6;
 /** The key it is on from beat `n`: on ahead of them, whichever way they look, where they can see it. */
-export function keyOn(n: number, owner: Owner): number {
-  if (n < HOPS) return WAITS;
+function keyOn(n: number, owner: Owner): number {
+  const mark = markAt(owner.deeds.last('set')?.at ?? owner.at) ?? MARKS[0];
+  if (n < HOPS) return mark.waits;
   const then = owner.trail.when(timeOfBeat(n) - 0.34, print);
-  if (!then || Math.hypot(then.at.x - MARK.x, then.at.z - MARK.z) < 1.6) return GREETS[Math.min(n - HOPS, GREETS.length - 1)];
+  // Nobody reads a greeting on a screen behind them: it dances in front of those instead.
+  if (!then || (!mark.away && Math.hypot(then.at.x - mark.at.x, then.at.z - mark.at.z) < 1.6)) return GREETS[Math.min(n - HOPS, GREETS.length - 1)];
   const toward = (Math.round(then.yaw / (Math.PI / 4)) * Math.PI) / 4 - 0.25;
   const [x, z] = [then.at.x - Math.sin(toward) * AHEAD, then.at.z - Math.cos(toward) * AHEAD];
-  let best = WAITS;
+  let best = mark.waits;
   let least = Infinity;
   for (const [i, cap] of CAPS.entries()) {
     if (cap.row === 0 || cap.half[0] > 1.4 || Math.hypot(cap.x - then.at.x, cap.z - then.at.z) < 0.6 * AHEAD) continue;
@@ -83,7 +83,7 @@ export function tread({ t, undone }: Tale, cue: Cue, owner: Owner) {
   return { key: keyOn(n, owner), down: pressed(cue.beat - n), age: cue.beat - n };
 }
 
-/** The spaces in that are left to whoever is bouncing on the space bar. */
+/** The beats the spaces in that fall on, which nobody has to be seen to hop on. */
 const GAPS = [18.5, 20.5];
 /** The letters it has hopped on by a moment, as `typed` counts them: a key it stays on is one letter. */
 export function hopped(until: number, owner: Owner): { time: number; key: number }[] {

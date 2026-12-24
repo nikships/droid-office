@@ -1,7 +1,9 @@
 import * as THREE from 'three';
+import { FLOOR } from '../../../../shared/layout';
 import { SANS } from '../../../fonts';
 import { PALETTE } from '../act';
-import { painted, patch } from '../stage/kit';
+import { ramp, timeOfBar } from '../score';
+import { clamp01, mix, painted, patch } from '../stage/kit';
 
 /** A white pill lying on its side with words pressed into its face. Its length runs along x and the words face +z. */
 export function titlePill(text: string, radius: number, length: number) {
@@ -54,7 +56,11 @@ diffuseColor.rgb *= mix(vec3(1.0), vec3(0.42, 0.25, 0.32), clamp(pressed.r - ove
 diffuseColor.rgb *= 1.0 - 0.16 * pressed.g * (1.0 - pressed.r);`,
         roughnessmap_fragment: 'roughnessFactor = mix(roughnessFactor, 0.95, pressed.r);',
         lights_physical_fragment: 'material.clearcoat *= 1.0 - pressed.r;\nmaterial.specularColor *= 1.0 - pressed.r;',
-        emissivemap_fragment: 'totalEmissiveRadiance *= 1.0 - pressed.r;',
+        // The wheat lights it from below, and its letters are red whichever way it is turned.
+        emissivemap_fragment: /* glsl */ `
+float below = max(0.0, -inverseTransformDirection(normal, viewMatrix).y);
+totalEmissiveRadiance += vec3(0.62, 0.42, 0.2) * below * (0.55 + 0.45 * below);
+totalEmissiveRadiance = mix(totalEmissiveRadiance, vec3(0.4, 0.016, 0.004), pressed.r);`,
         normal_fragment_maps: /* glsl */ `
 {
   vec2 uvP = pressAt(), e = vec2(1.5 / 4096.0, 1.5 / 1024.0);
@@ -68,4 +74,50 @@ diffuseColor.rgb *= 1.0 - 0.16 * pressed.g * (1.0 - pressed.r);`,
   );
   const mesh = new THREE.Mesh(new THREE.CapsuleGeometry(radius, straight, 40, 128, 1).rotateZ(Math.PI / 2), material);
   return { mesh, material, press };
+}
+
+/** Out of the sun, there on the bar, held while it is read, and then over their heads. */
+const FLIGHT = { from: timeOfBar(14.55), there: timeOfBar(15.05), leaves: timeOfBar(15.12), over: timeOfBar(16.05), ahead: 235, sun: 1500 } as const;
+export const TITLE_SHOWS = { from: FLIGHT.from, over: FLIGHT.over } as const;
+/** Where the title is: metres in front of the bow's middle, and up from the valley, and how far it has rolled to keep its face to them. */
+export function titleAt(time: number, out: { ahead: number; y: number; roll: number }): typeof out {
+  const come = clamp01((time - FLIGHT.from) / (FLIGHT.there - FLIGHT.from));
+  const go = Math.max(0, time - FLIGHT.leaves) / (FLIGHT.over - FLIGHT.leaves);
+  // Then away into the other sun.
+  const gone = go < 1 ? go ** 1.5 : 1 + 1.5 * (go - 1) + 3 * (go - 1) ** 2;
+  out.ahead = FLIGHT.ahead * (1 - gone) + FLIGHT.sun * (1 - come) ** 3;
+  out.y = mix(mix(70, 112, clamp01(out.ahead / FLIGHT.ahead)), 236, (1 - come) ** 2);
+  if (go > 1) out.y += 160 * clamp01((go - 1.1) / 0.9);
+  out.roll = Math.atan2(out.y - 4, out.ahead) * ramp(time, FLIGHT.leaves, FLIGHT.leaves + 0.5) - 5.5 * (1 - come) ** 2;
+  return out;
+}
+
+/** The shade under it, for the flat of the valley. It lies on the tops of the wheat. */
+export function titleShade(radius: number, length: number) {
+  const mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(length + radius, radius * 3.4).rotateX(-Math.PI / 2),
+    new THREE.ShaderMaterial({
+      uniforms: { halves: { value: new THREE.Vector2(length / 2 - radius, radius) }, deck: { value: 0 } },
+      transparent: true,
+      depthWrite: false,
+      vertexShader: /* glsl */ `
+        varying vec2 vAt;
+        void main() {
+          vAt = position.xz;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }`,
+      fragmentShader: /* glsl */ `
+        uniform vec2 halves;
+        uniform float deck;
+        varying vec2 vAt;
+        void main() {
+          // The deck is lit by the office's own lamp, which is turned down instead.
+          if (abs(vAt.x) < ${(FLOOR.maxZ + 0.3).toFixed(1)} && abs(vAt.y - deck) < ${(FLOOR.maxX + 0.3).toFixed(1)}) discard;
+          float off = length(vec2(max(abs(vAt.x) - halves.x, 0.0), vAt.y)) - halves.y;
+          gl_FragColor = vec4(0.1, 0.03, 0.12, 0.42 * smoothstep(10.0, -10.0, off));
+        }`,
+    }),
+  );
+  mesh.renderOrder = 2;
+  return mesh;
 }

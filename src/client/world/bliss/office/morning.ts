@@ -55,8 +55,18 @@ function lidOf(set: OfficeSet) {
   return { lid, away };
 }
 
+/** The screen of the jukebox, which most people are looking at as the show begins. */
+function jukebox(set: OfficeSet) {
+  const found: THREE.Mesh<THREE.PlaneGeometry>[] = [];
+  set.room.traverse((node) => {
+    const it = node.userData.interact as { kind?: string } | undefined;
+    if (it?.kind === 'jukebox') for (const child of node.children) if (child instanceof THREE.Mesh && child.geometry instanceof THREE.PlaneGeometry) found.push(child);
+  });
+  return found;
+}
+
 /** What the owner has set off by standing where they stand. */
-export type Woken = {
+type Woken = {
   /** Where the first light ran from. */
   from: THREE.Vector3;
   /** Whom everybody looks at. */
@@ -77,7 +87,7 @@ async function build(kit: Kit) {
   const puffs = new Puffs(maps, drifts());
   const ring = new Ring();
   const portraits = new Portraits(set.desks.length);
-  const screens = new Screens(set, ink);
+  const screens = new Screens(set, ink, false, jukebox(set));
   const shift = new Shift(set, undefined, kit.host.workers);
   const hush = quiet(set);
   const { lid, away } = lidOf(set);
@@ -133,6 +143,7 @@ async function build(kit: Kit) {
     const woke = seats.map((seat) => HOUR.welcome + reach(seat.x, seat.z) / RUSH);
     ink.uniforms.horizon.value = 0.42;
     screens.show(t, 1, (screen) => {
+      if (screen.desk === -2) return { page: PAGE.welcome, age: t - HOUR.welcome, gain: mix(1.3, 1, day) };
       const age = t - (woke[screen.desk] ?? HOUR.welcome + reach(screen.at.x, screen.at.z) / RUSH);
       return screen.desk < 0 ? { page: PAGE.hill, age: age - 0.1, gain: 0.85 } : { page: PAGE.welcome, age, gain: mix(1.3, 1, day) };
     });
@@ -189,7 +200,7 @@ async function build(kit: Kit) {
     if (lid) set.lease.hide(lid);
     for (const part of away) set.lease.hide(part);
     puffs.show(time, over, () => 0);
-    screens.show(time, 1, (screen, i) => ({ page: screen.desk < 0 ? PAGE.hill : PAGE.welcome, age: i % 3 ? 9 : -1, gain: 0.5 }));
+    screens.show(time, 1, (screen, i) => ({ page: screen.desk === -1 ? PAGE.hill : PAGE.welcome, age: i % 3 ? 9 : -1, gain: 0.5 }));
     for (const spot of spots) spot.power = 2.4;
     shift.show(eyes, () => ({ gaze: { yaw: 0, pitch: 0.5 }, lid: 0.02 }));
     for (const [i, seat] of seats.entries()) portraits.place(i, over.copy(seat), over, -1);

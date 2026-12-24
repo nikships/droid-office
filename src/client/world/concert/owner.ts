@@ -59,6 +59,7 @@ export type Footprint = {
   time: number;
   at: THREE.Vector3;
   yaw: number;
+  pitch: number;
   size: number;
   grounded: boolean;
   /** In the air for good: flying, falling or on a ride, and not just off the ground for a moment. */
@@ -74,9 +75,9 @@ export type Footprint = {
   /** How far whatever they stood on had carried them by then. */
   carried: THREE.Vector3;
 };
-export const footprint = (): Footprint => ({ time: 0, at: new THREE.Vector3(), yaw: 0, size: 1, grounded: true, flying: false, way: 0, path: 0, floor: 0, stride: 0, carried: new THREE.Vector3() });
+export const footprint = (): Footprint => ({ time: 0, at: new THREE.Vector3(), yaw: 0, pitch: 0, size: 1, grounded: true, flying: false, way: 0, path: 0, floor: 0, stride: 0, carried: new THREE.Vector3() });
 /** What has to be known to leave one. The rest follows from the one before. */
-export type Step = Pick<Footprint, 'time' | 'at' | 'yaw' | 'size' | 'grounded'> & { flying?: boolean; stride?: number; carried?: THREE.Vector3 };
+export type Step = Pick<Footprint, 'time' | 'at' | 'yaw' | 'size' | 'grounded'> & { pitch?: number; flying?: boolean; stride?: number; carried?: THREE.Vector3 };
 
 const LONGEST = 2400;
 /** How much of the way here comes along into the next place, in seconds. */
@@ -91,7 +92,7 @@ export const wrap = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angl
 export class Trail {
   readonly steps: Footprint[] = [];
 
-  note({ time, at, yaw, size, grounded, flying = false, stride = 0, carried }: Step) {
+  note({ time, at, yaw, pitch = 0, size, grounded, flying = false, stride = 0, carried }: Step) {
     const before = this.steps.at(-1);
     if (before && time <= before.time) return;
     let way = before?.way ?? yaw;
@@ -112,7 +113,7 @@ export class Trail {
     step.at.copy(at);
     if (carried) step.carried.copy(carried);
     else step.carried.set(0, 0, 0);
-    this.steps.push(Object.assign(step, { time, yaw, size, grounded, flying, way, path, floor, stride }));
+    this.steps.push(Object.assign(step, { time, yaw, pitch, size, grounded, flying, way, path, floor, stride }));
   }
   /** The last step at or before a moment, or -1. */
   index(time: number): number {
@@ -141,6 +142,7 @@ export class Trail {
     return Object.assign(out, {
       time,
       yaw: a.yaw + wrap(b.yaw - a.yaw) * k,
+      pitch: lerp(a.pitch, b.pitch, k),
       way: a.way + wrap(b.way - a.way) * k,
       size: lerp(a.size, b.size, k),
       path: lerp(a.path, b.path, k),

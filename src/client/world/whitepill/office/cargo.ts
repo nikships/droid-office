@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Screens } from '../../concert/office/screens';
 import type { OfficeSet, Spot } from '../../concert/office/set';
+import { breathe } from '../../concert/turns';
 import type { Solid } from '../../concert/venue';
 import { type Kit, release } from '../act';
 import { ADRIFT, vista } from '../colony/voyage';
@@ -37,11 +38,6 @@ const blown = (since: number, out: THREE.Vector3) => {
  */
 export class Cargo {
   readonly group = new THREE.Group();
-  readonly screens: Screens;
-  readonly hero: Launderer;
-  readonly rotary: Rotary;
-  readonly money: Money;
-  readonly card: EndingCard;
   /** Where things came to rest: worked out from the owner's steps while those still reach back far enough. */
   readonly rest = { eye: new THREE.Vector3(-1.4, 2.42, 0), spot: { x: 6.5, z: 1, yaw: Math.PI / 2 } as Stand, tip: null as Tip | null, pace: 0, phase: 0 };
   private readonly washer: Solid = { x: 0, z: 0, radius: WASHER, top: LID };
@@ -52,21 +48,37 @@ export class Cargo {
   private readonly day = new THREE.Color(1, 0.93, 0.84).multiplyScalar(1.15);
   private readonly flat: Bell = { x: 0, z: 0, height: 0, sigma: 2.4 };
 
-  constructor(
-    set: OfficeSet,
+  private constructor(
     readonly props: Awaited<ReturnType<typeof castReady>>,
     readonly beyond: THREE.WebGLCubeRenderTarget,
+    readonly screens: Screens,
+    readonly hero: Launderer,
+    readonly rotary: Rotary,
+    readonly money: Money,
+    readonly card: EndingCard,
   ) {
-    this.screens = new Screens(set, pages());
-    this.hero = new Launderer(props);
-    this.rotary = new Rotary(props.Sock);
-    this.money = new Money(
-      this.screens.list.map(({ at, facing, desk }) => ({ at, facing, weight: desk < 0 ? 3 : 1 })),
+    this.group.add(screens.group, rotary.group, hero.group, card.group, money.group);
+  }
+
+  static async make(kit: Kit, set: OfficeSet): Promise<Cargo> {
+    const props = await castReady();
+    await breathe();
+    const beyond = await vista(kit.host, kit.colony, kit.soft);
+    await breathe();
+    const screens = new Screens(set, pages());
+    await breathe();
+    const hero = new Launderer(props);
+    const rotary = new Rotary(props.Sock);
+    await breathe();
+    const patches = plaster(1300, screens.list);
+    await breathe();
+    const money = new Money(
+      screens.list.map(({ at, facing, desk }) => ({ at, facing, weight: desk < 0 ? 3 : 1 })),
       4200,
-      plaster(1300, this.screens.list),
+      patches,
     );
-    this.card = new EndingCard(beyond.texture);
-    this.group.add(this.screens.group, this.rotary.group, this.hero.group, this.card.group, this.money.group);
+    await breathe();
+    return new Cargo(props, beyond, screens, hero, rotary, money, new EndingCard(beyond.texture));
   }
 
   /** What is still in the owner's way. */
@@ -153,7 +165,7 @@ const loads = new WeakMap<Kit, { cargo: Promise<Cargo>; users: number }>();
 /** Every place that shows the leftovers borrows the same ones. Give them back with the function it returns. */
 export async function borrowCargo(kit: Kit, set: OfficeSet): Promise<{ cargo: Cargo; back: () => void }> {
   let load = loads.get(kit);
-  if (!load) loads.set(kit, (load = { cargo: castReady().then((props) => new Cargo(set, props, vista(kit.host.renderer, kit.colony, kit.soft))), users: 0 }));
+  if (!load) loads.set(kit, (load = { cargo: Cargo.make(kit, set), users: 0 }));
   load.users++;
   const cargo = await load.cargo;
   return {

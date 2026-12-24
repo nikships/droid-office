@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { DESK_LAPTOP, DESK_SIZE } from '../../../../shared/layout';
 import { MONO } from '../../../fonts';
+import { breathe } from '../../concert/turns';
 import { glyphFlat } from '../../glyph3d';
 import { terrazzo } from '../../office/finishes';
 import { floorTexture } from '../../office/materials';
@@ -103,7 +104,8 @@ export async function buildRaft() {
   const lampMaterial = own(new THREE.MeshBasicMaterial({ vertexColors: true }));
   lampMaterial.color.setScalar(1.7);
 
-  const put = (name: PropName, spots: readonly Spot3[]) => {
+  const put = async (name: PropName, spots: readonly Spot3[]) => {
+    await breathe();
     const { solid, lamp } = bake(name);
     for (const [geometry, material] of [
       [solid, paint],
@@ -125,35 +127,35 @@ export async function buildRaft() {
     ].flatMap(([dz, turn]) => [-1.1, 1.1].map((dx) => ({ x: x + dx, z: z + dz, turn }))),
   );
   const beside = (d: (typeof desks)[number], forward: number, y = 0, extra = 0) => ({ x: d.x + Math.sin(d.turn) * forward, z: d.z + Math.cos(d.turn) * forward, y, turn: d.turn + extra });
-  put('workbench', desks);
+  await put('workbench', desks);
   // Nobody is sitting in some of these, so they have rolled where the deck took them.
-  put(
+  await put(
     'task-chair',
     desks.map((d, i) => beside(d, EMPTY(i) ? 1.15 : 0.92, 0, EMPTY(i) ? 1.1 : 0)),
   );
-  put(
+  await put(
     'macbook-base',
     desks.map((d) => ({ ...beside(d, DESK_LAPTOP.z, DESK_SIZE.height), size: DESK_LAPTOP.scale })),
   );
-  put('jukebox', [{ x: 4.9, z: -11, turn: Math.PI, size: 1.25 }]);
-  put('lounge-sofa', [{ ...SOFA }]);
-  put('lounge-table', [{ x: 4.9, z: -6.7, size: 0.8 }]);
-  put('lounge-beanbag', [
+  await put('jukebox', [{ x: 4.9, z: -11, turn: Math.PI, size: 1.25 }]);
+  await put('lounge-sofa', [{ ...SOFA }]);
+  await put('lounge-table', [{ x: 4.9, z: -6.7, size: 0.8 }]);
+  await put('lounge-beanbag', [
     { x: -8.4, z: 6.4, turn: 0.7 },
     { x: -1.4, z: -9.6, turn: 2.4 },
   ]);
-  put('merge-gong', [{ x: 7.2, z: 9.7 }]);
-  put('rooftop-planter', [
+  await put('merge-gong', [{ x: 7.2, z: 9.7 }]);
+  await put('rooftop-planter', [
     { x: -6, z: 10 },
     { x: -5.4, z: -8.6, turn: 1.05 },
   ]);
-  put('pr-crate', [
+  await put('pr-crate', [
     { x: -8.7, z: 9.4, size: 4.2, turn: 0.1 },
     { x: -8.6, y: 0.84, z: 9.3, size: 3.4, turn: 0.5 },
     { x: 0, z: 6.75, size: 3.1 },
     { x: 8.9, z: 2.2, size: 3.6, turn: 0.3 },
   ]);
-  put('exit-door', [{ x: 9.7, z: -1.4, turn: Math.PI / 2 }]);
+  await put('exit-door', [{ x: 9.7, z: -1.4, turn: Math.PI / 2 }]);
 
   const [lidWidth, lidHeight] = [1.065 * DESK_LAPTOP.scale * 0.76, 0.635 * DESK_LAPTOP.scale * 0.76];
   const shell = own(painting(new THREE.BoxGeometry(lidWidth, lidHeight, 0.018).translate(0, lidHeight / 2, 0), new THREE.Color('#2c2c30')));
@@ -200,6 +202,7 @@ export async function buildRaft() {
     group.add(mesh);
   }
 
+  await breathe();
   // The slab broke where the walls stood.
   const [w, d] = [20, 26];
   const edge: [number, number, number, number][] = [];
@@ -233,6 +236,7 @@ export async function buildRaft() {
   ] as const)
     rubble.push(painting(new THREE.CylinderGeometry(0.4, 0.4, beam(z) * 2 - 2.6, 20).rotateZ(Math.PI / 2).translate(0, -1.2, z), new THREE.Color(color)));
 
+  await breathe();
   // What is left of the ceiling below: tiles still in their grid, tiles hanging by a corner, lights still on.
   const [tile, bar] = [new THREE.Color('#a39a88'), new THREE.Color('#77706a')];
   const troffers: Spot3[] = [];
@@ -259,6 +263,7 @@ export async function buildRaft() {
   const troffer = own(new THREE.InstancedMesh(own(new THREE.BoxGeometry(1.3, 0.05, 0.5)), own(new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffdca6').multiplyScalar(1.7) })), troffers.length));
   for (const [i, spot] of troffers.entries()) troffer.setMatrixAt(i, at(spot));
   group.add(troffer);
+  await breathe();
   const steel = new THREE.Color('#7a4a34');
   const wire = ['#ee6018', '#26262a', '#3f6fae', '#d9d2c4'].map((c) => new THREE.Color(c));
   for (const [i, [x, z, nx, nz]] of edge.entries()) {
@@ -296,12 +301,14 @@ export async function buildRaft() {
   const frame = new THREE.Color('#d8d1c4');
   for (const z of [-2.1, -0.7]) rubble.push(painting(new THREE.BoxGeometry(0.16, 2.5, 0.1).translate(9.7, 1.25, z), frame));
   rubble.push(painting(new THREE.BoxGeometry(0.16, 0.12, 1.5).translate(9.7, 2.5, -1.4), frame));
+  await breathe();
   const deck = new THREE.Mesh(own(mergeGeometries(rubble)!), paint);
   deck.castShadow = deck.receiveShadow = true;
   const top = own(new THREE.ShapeGeometry(outline(0.02, 0)).rotateX(Math.PI / 2));
   const uv = top.getAttribute('uv');
   const spot = top.getAttribute('position');
   for (let i = 0; i < uv.count; i++) uv.setXY(i, spot.getX(i) / w + 0.5, spot.getZ(i) / d + 0.5);
+  await breathe();
   const floorMap = own(floorTexture());
   const stone = own(terrazzo(floorMap));
   own(stone.normalMap!);
@@ -319,6 +326,7 @@ export async function buildRaft() {
   const exitBack = exit.clone();
   exitBack.position.x = 9.81;
   exitBack.rotation.y = Math.PI / 2;
+  await breathe();
   const area = { x: -10, z: -15, width: w, depth: d };
   const coat = own(top.clone());
   const spread = coat.getAttribute('uv');
@@ -331,6 +339,7 @@ export async function buildRaft() {
   planks.receiveShadow = true;
   group.add(deck, floor, planks, exit, exitBack);
 
+  await breathe();
   // Plain blocks throw the furniture's shadows; the real models would double its cost.
   const block = own(new THREE.BoxGeometry(1, 1, 1));
   const unseen = own(new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));

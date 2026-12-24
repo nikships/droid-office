@@ -32,6 +32,8 @@ export type Handle = {
   upright?: boolean | THREE.Vector3;
   /** A click works the thing itself, a stamp or a lever, so the hands go with it and do not reach out. */
   works?: boolean;
+  /** Only this hand is on it, right at `at`, and the other does what it did. */
+  hand?: 'left' | 'right';
 };
 
 /** A place kept for one of the owner's friends: a seat on a ride, a spot on a stage. */
@@ -43,8 +45,13 @@ export type Spot = {
   size?: number;
   /** 0 still running along with the owner, 1 there. Ramp it, and they get in and out by themselves. 1 unless given. */
   settled?: number;
-  /** 'stand' dances, 'hang' has both hands on something overhead, 'hold' on something in front. */
-  pose?: 'stand' | 'sit' | 'hang' | 'hold' | 'fly';
+  /**
+   * 'stand' dances, 'hang' has both hands on something overhead, 'hold' on something in front. 'cling' has them on
+   * whatever is at `at`, with the rest streaming out behind like a flag.
+   */
+  pose?: 'stand' | 'sit' | 'hang' | 'hold' | 'cling' | 'fly';
+  /** For 'cling': how far their feet are thrown up above level, in radians. */
+  tip?: number;
 };
 
 export type Host = {
@@ -59,6 +66,8 @@ export type Host = {
   sound(kind: Sound, strength?: number): void;
   /** Set while the show is rehearsed and a draw may leave things out. A picture painted once and kept has to be painted again after it. */
   readonly rehearsing?: boolean;
+  /** Draws a picture while a place is built, without holding up the office for its shaders. `run` is called until all of it is there, so it has to draw the same thing every time and put back what it moved. */
+  picture?(run: () => void): Promise<void>;
 };
 
 /** How the finished frame is graded. Acts may change it per frame. */

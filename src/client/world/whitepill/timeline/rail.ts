@@ -7,7 +7,7 @@ import { sung, timeOfBar } from '../score';
 /** Metres a second along it: feeling the way in the dark, once it has caught light, and off the end. */
 const DARK = 6;
 export const FAST = 44;
-const OFF = 17;
+export const OFF = 17;
 /** And for whoever asked for less motion, all the way. */
 const CALM = 13;
 

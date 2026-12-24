@@ -69,7 +69,6 @@ export const happy: MakeAct = async (kit) => {
     uDusk: { value: 1 },
     uAir: { value: AIR.air },
     uHigh: { value: AIR.high },
-    uHole: { value: 0 },
     uWake: { value: 0 },
   };
   const skyline = buildSkyline(town);

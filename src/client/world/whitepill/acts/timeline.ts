@@ -5,7 +5,7 @@ import type { Venue } from '../../concert/venue';
 import { look, release, type MakeAct } from '../act';
 import { envelope, ramp, timeOfBar, type Cue } from '../score';
 import { mix, reflections } from '../stage/kit';
-import { dip, frame, frameAt, GAP, GAPS, height, HOP, hopping, leaning, LENGTH, lit, metres, outward, T } from '../timeline/rail';
+import { dip, frame, frameAt, GAP, GAPS, height, HOP, hopping, leaning, LENGTH, OFF, lit, metres, outward, T } from '../timeline/rail';
 import { buildSparks, type Burst } from '../timeline/sparks';
 import { buildTree } from '../timeline/tree';
 
@@ -107,11 +107,14 @@ export const timeline: MakeAct = (kit) => {
     },
     leaves({ time }, { at, velocity }) {
       if (soft) return to.copy(frameAt(metres(night, soft), f).at);
-      const left = Math.max(0, night - time);
+      // The end of the line is steeper and slower than wherever they are on it when the night asks.
+      const off = time < T.off;
+      const left = Math.max(0, night - Math.max(time, T.off));
+      if (off) frameAt(LENGTH, f);
       return to
-        .copy(at)
-        .addScaledVector(velocity, 0.8 * left)
-        .setY(at.y + 0.8 * velocity.y * left - 9 * venue.gravity! * left * left);
+        .copy(off ? f.at : at)
+        .addScaledVector(off ? f.ahead.multiplyScalar(OFF) : velocity, left)
+        .setY(to.y - 9 * venue.gravity! * left * left);
     },
     /** They come up out of the crown of the tree, and the night is all there is above it. */
     gate(_cue, { eye }, progress, gate) {

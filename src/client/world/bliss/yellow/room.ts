@@ -1,0 +1,237 @@
+import * as THREE from 'three';
+import type { Solid } from '../../concert/venue';
+import { roundedBox } from '../../toon';
+import { PICTURE } from '../desk/spring';
+import { CUSHION } from './way';
+
+type Shared = Record<string, THREE.IUniform>;
+
+const WALL = -4.4;
+const RIGHT = 4.9;
+const BACK = 9.5;
+const PANE = { y: [1.25, 2.35], z: [0.7, 2.1] } as const;
+const DESK = { x: 2.9, z: 0.9 } as const;
+const CHAIR = { x: 2.3, z: 1.85 } as const;
+export const FURNITURE: readonly Solid[] = [
+  { x: DESK.x, z: DESK.z, half: [0.8, 0.42], top: 0.76, yaw: 0.25 },
+  { x: CHAIR.x, z: CHAIR.z, radius: 0.3, top: 0.5 },
+  { x: WALL - 0.2, z: 4, half: [0.2, 9], top: 9 },
+  { x: RIGHT + 0.2, z: 4, half: [0.2, 9], top: 9 },
+  { x: 0, z: BACK + 0.2, half: [9, 0.2], top: 9 },
+];
+
+/** Where a ray from p along d meets the glass, as a place in the picture and the distance to it. */
+export const ONTO = /* glsl */ `
+uniform vec4 glass;
+vec3 onto(vec3 p, vec3 d) { float t = (glass.w - p.z) / d.z; vec3 q = p + d * t; return vec3(q.x / glass.x + 0.5, (q.y - glass.z) / glass.y + 0.5, t); }`;
+
+/** Stars, the same ones through the window and the door. */
+const STARS = /* glsl */ `
+float stars(vec3 d) {
+  vec2 p = vec2(atan(d.z, d.x) * 26.0, d.y * 30.0);
+  vec2 cell = floor(p);
+  vec3 h = fract(sin(vec3(dot(cell, vec2(127.1, 311.7)), dot(cell, vec2(269.5, 183.3)), dot(cell, vec2(419.2, 371.9)))) * 43758.5453);
+  return step(0.62, h.z) * smoothstep(0.075, 0.02, length(fract(p) - 0.15 - 0.7 * h.xy)) * (0.3 + h.x);
+}`;
+
+/** Everything flat in the room is lit by the picture alone, taken as nine lamps, and keeps the shadows of the two who sit in front of it. */
+const LIT = /* glsl */ `
+varying vec3 vAt;
+uniform vec3 globe, body, head, trunk;
+uniform float bright, moon;
+${ONTO}
+${PICTURE}
+${STARS}
+float past(vec3 p, vec3 d, vec3 c, vec3 r, float soft) {
+  vec3 a = (p - c) / r, b = d / r;
+  float t = max(0.0, -dot(a, b) / dot(b, b));
+  return smoothstep(1.0 - soft, 1.0 + soft, length(a + b * t));
+}
+float open(vec3 p, vec3 d, float soft) {
+  return past(p, d, globe, vec3(0.27), soft) * past(p, d, body, vec3(0.27, 0.42, 0.30), soft) * past(p, d, head, vec3(0.17, 0.2, 0.17), soft) * past(p, d, trunk, vec3(0.25, 0.42, 0.2), soft);
+}
+vec3 lit(vec3 p, vec3 n, float soft) {
+  vec3 c = vec3(0.0);
+  // The light of a wall of picture comes from what is near, not from all its thirteen metres.
+  vec2 span = min(glass.xy, vec2(6.0, 4.5));
+  for (int i = 0; i < 9; i++) {
+    vec2 at = ((vec2(float(i % 3), float(i / 3)) + 0.5) / 3.0 - 0.5) * span;
+    vec3 to = vec3(at.x, max(0.15, glass.z + at.y), glass.w) - p;
+    float l = length(to);
+    to /= l;
+    c += picture(vec2(at.x / glass.x, (max(0.15, glass.z + at.y) - glass.z) / glass.y) + 0.5, 7.0) * max(0.0, dot(to, n)) * max(0.0, -to.z) * span.x * span.y / 12.0 / (0.35 + l * l) * open(p, to, soft);
+  }
+  // Most of it comes from the middle, so whoever sits there throws a shadow with an edge to it.
+  vec3 middle = normalize(vec3(0.0, min(glass.z, 1.5), glass.w) - p);
+  // The moon's patch on the boards lights the rest of the room a very little.
+  vec3 patch_ = vec3(-2.3, 0.0, 1.9) - p;
+  float off = length(patch_);
+  vec3 moonlit = vec3(0.045, 0.080, 0.170) * moon * (0.25 + 0.75 * max(0.0, dot(patch_ / off, n))) / (1.5 + off * off);
+  return moonlit + c * bright * mix(vec3(1.0), vec3(1.45, 1.0, 0.66), smoothstep(2.0, 10.0, glass.x)) * mix(0.3, 1.0, open(p, middle, soft * 0.6));
+}`;
+const vertexShader = 'varying vec3 vAt; void main() { vec4 p = modelMatrix * vec4(position, 1.0); vAt = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }';
+
+/** A cushion somebody has sat on before. */
+function cushion(color: string) {
+  const geometry = new THREE.SphereGeometry(1, 48, 24);
+  const at = geometry.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < at.count; i++) {
+    const [x, y, z] = [at.getX(i), at.getY(i), at.getZ(i)];
+    const square = 1 / Math.max(1e-4, (Math.abs(x) ** 5 + Math.abs(z) ** 5) ** 0.2 / Math.max(1e-4, Math.hypot(x, z)));
+    const dent = Math.exp(-(x * x + z * z) * 5) * 0.3;
+    at.setXYZ(i, x * square * 0.3, (Math.sign(y) * Math.abs(y) ** 0.7 * (1 - dent) + 1) * CUSHION * 0.62, z * square * 0.3);
+  }
+  geometry.computeVertexNormals();
+  return new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color, roughness: 0.95 }));
+}
+
+export function buildRoom(shared: Shared, glass: THREE.IUniform<THREE.Vector4>) {
+  const uniforms = {
+    ...shared,
+    glass,
+    globe: { value: new THREE.Vector3() },
+    body: { value: new THREE.Vector3() },
+    head: { value: new THREE.Vector3() },
+    trunk: { value: new THREE.Vector3() },
+    bright: { value: 1 },
+    moon: { value: 1 },
+  };
+  const surface = (geometry: THREE.BufferGeometry, main: string) => new THREE.Mesh(geometry, new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader: `${LIT}\nvoid main() {${main}}` }));
+  const within = ([from, to]: readonly [number, number], at: string) => `smoothstep(${from.toFixed(3)}, ${(from + 0.03).toFixed(3)}, ${at}) * smoothstep(${to.toFixed(3)}, ${(to - 0.03).toFixed(3)}, ${at})`;
+  const beside = ([from, to]: readonly [number, number], at: string) => `smoothstep(0.02, 0.04, abs(${at} - ${((from + to) / 2).toFixed(3)}))`;
+  const pane = `${within(PANE.y, 'w.x')} * ${within(PANE.z, 'w.y')}`;
+  const bars = `${beside(PANE.y, 'w.x')} * ${beside(PANE.z, 'w.y')}`;
+
+  // Boards, polished by socks, that hold the picture and lose it round whoever sits in front.
+  const floor = surface(
+    new THREE.PlaneGeometry(60, 60).rotateX(-Math.PI / 2),
+    /* glsl */ `
+    vec3 eye = normalize(vAt - cameraPosition);
+    float worn = texture2D(grain, vAt.xz * 0.31).r;
+    float board = vAt.x / 0.17;
+    float along = vAt.z * 0.05 + floor(board) * 0.37;
+    float wood = texture2D(grain, vec2(vAt.x * 1.9, along)).g;
+    float close = smoothstep(9.0, 3.0, length(vAt - cameraPosition));
+    float gap = mix(1.0, smoothstep(0.0, 0.035, min(fract(board), 1.0 - fract(board))), close);
+    vec3 n = normalize(vec3((texture2D(grain, vAt.xz * 0.83).rg - 0.5) * 0.03 + vec2((fract(board) - 0.5) * 0.02, 0.0), 1.0)).xzy;
+    vec3 d = reflect(eye, n);
+    vec3 c = vec3(0.0);
+    if (d.z < -0.001) {
+      vec3 hit = onto(vAt, d);
+      float fresnel = 0.03 + 0.7 * pow(1.0 - max(0.0, -eye.y), 5.0);
+      c += picture(hit.xy, clamp(2.5 + 1.6 * hit.z, 0.0, 7.0)) * fresnel * open(vAt, d, 0.12) * (0.5 + 0.6 * worn) * gap;
+    }
+    c += lit(vAt, vec3(0.0, 1.0, 0.0), 0.25) * mix(vec3(0.34, 0.22, 0.15), vec3(0.62, 0.45, 0.32), wood) * gap;
+    // The moon, through the window and down across the boards.
+    float t = vAt.x + ${(-WALL).toFixed(2)};
+    vec2 w = vec2(t * 0.85, vAt.z - 0.2 * t);
+    float through = ${pane};
+    c += vec3(0.034, 0.060, 0.125) * through * ${bars} * (0.4 + wood) * gap * moon;
+    gl_FragColor = vec4(c, 1.0);`,
+  );
+  const left = surface(
+    new THREE.PlaneGeometry(11, 4.4).rotateY(Math.PI / 2).translate(WALL, 2.2, 4),
+    /* glsl */ `
+    vec2 w = vAt.yz;
+    float through = ${pane};
+    float sash = ${bars};
+    vec3 night = mix(vec3(0.022, 0.044, 0.115), vec3(0.008, 0.017, 0.055), smoothstep(${PANE.y[0].toFixed(3)}, ${PANE.y[1].toFixed(3)}, w.x));
+    vec3 to = normalize(vAt - cameraPosition);
+    float disc = dot(to, normalize(vec3(-1.0, 0.55, 0.12)));
+    night += vec3(0.85, 0.90, 1.0) * smoothstep(0.9990, 0.9993, disc) + vec3(0.05, 0.08, 0.16) * pow(max(0.0, disc), 60.0);
+    night += vec3(0.45, 0.55, 0.8) * stars(to);
+    vec3 c = lit(vAt, vec3(1.0, 0.0, 0.0), 0.35) * 0.30 * (0.8 + 0.3 * texture2D(grain, vAt.zy * 0.4).r);
+    c = mix(c, mix(vec3(0.003, 0.004, 0.008), night * moon, sash), through);
+    gl_FragColor = vec4(c, 1.0);`,
+  );
+  const right = surface(new THREE.PlaneGeometry(11, 4.4).rotateY(-Math.PI / 2).translate(RIGHT, 2.2, 4), 'gl_FragColor = vec4(lit(vAt, vec3(-1.0, 0.0, 0.0), 0.35) * 0.30 * (0.8 + 0.3 * texture2D(grain, vAt.zy * 0.4 + 0.5).r), 1.0);');
+  const back = surface(
+    new THREE.PlaneGeometry(9.3, 4.4).rotateY(Math.PI).translate(0.25, 2.2, BACK),
+    /* glsl */ `
+    float door = step(abs(vAt.x - 0.15), 0.5) * step(vAt.y, 2.1);
+    float trim = step(abs(vAt.x - 0.15), 0.58) * step(vAt.y, 2.18) - door;
+    vec3 c = lit(vAt, vec3(0.0, 0.0, -1.0), 0.2) * (0.75 + 0.25 * trim) * (0.85 + 0.3 * texture2D(grain, vAt.xy * 0.4).r);
+    c = mix(c, (vec3(0.006, 0.013, 0.040) * (0.6 + 0.3 * vAt.y) + vec3(0.45, 0.55, 0.8) * stars(normalize(vAt - cameraPosition))) * moon, door);
+    gl_FragColor = vec4(c, 1.0);`,
+  );
+
+  const group = new THREE.Group();
+  group.add(floor, left, right, back);
+  const wood = new THREE.MeshStandardMaterial({ color: '#8a5f3f', roughness: 0.5 });
+  const cloth = new THREE.MeshStandardMaterial({ color: '#3f5c8c', roughness: 0.9 });
+  const metal = new THREE.MeshStandardMaterial({ color: '#70757e', roughness: 0.35, metalness: 0.6 });
+  const put = (geometry: THREE.BufferGeometry, material: THREE.Material, parent: THREE.Object3D, x: number, y: number, z: number) => {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.set(x, y, z);
+    parent.add(mesh);
+    return mesh;
+  };
+  const desk = new THREE.Group();
+  desk.position.set(DESK.x, 0, DESK.z);
+  desk.rotation.y = 0.25;
+  put(roundedBox(1.6, 0.05, 0.8, 0.02), wood, desk, 0, 0.73, 0);
+  for (const [x, z] of [
+    [-0.72, -0.32],
+    [0.72, -0.32],
+    [-0.72, 0.32],
+    [0.72, 0.32],
+  ])
+    put(roundedBox(0.06, 0.71, 0.06, 0.015), wood, desk, x, 0.355, z);
+  const chair = new THREE.Group();
+  chair.position.set(CHAIR.x, 0, CHAIR.z);
+  chair.rotation.y = 2.5;
+  put(roundedBox(0.48, 0.09, 0.46, 0.04), cloth, chair, 0, 0.48, 0);
+  put(roundedBox(0.44, 0.5, 0.08, 0.04), cloth, chair, 0, 0.84, -0.24).rotation.x = -0.12;
+  put(new THREE.CylinderGeometry(0.025, 0.025, 0.42, 12), metal, chair, 0, 0.25, 0);
+  for (let i = 0; i < 5; i++) {
+    const foot = put(roundedBox(0.04, 0.035, 0.28, 0.012), metal, chair, 0.13 * Math.sin(i * 1.2566), 0.05, 0.13 * Math.cos(i * 1.2566));
+    foot.rotation.y = i * 1.2566;
+  }
+  // The monitor was carried down from the desk, as far as its cable goes.
+  const run = [
+    [2.5, 0.72, 0.52],
+    [2.42, 0.02, 0.42],
+    [1.7, 0.014, 0.75],
+    [1.5, 0.014, -0.2],
+    [1.1, 0.014, -1.0],
+    [0.5, 0.05, -2.0],
+  ].map(([x, y, z]) => new THREE.Vector3(x, y, z));
+  put(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(run), 90, 0.013, 8), new THREE.MeshStandardMaterial({ color: '#23262e', roughness: 0.5 }), group, 0, 0, 0);
+  const cushions = { its: cushion('#3f78d8'), ours: cushion('#e8b23a') };
+  group.add(desk, chair, cushions.its, cushions.ours);
+
+  // Dust, only where there is light to see it by.
+  const motes = 420;
+  const seeds = Float32Array.from({ length: motes * 3 }, (_, i) => Math.abs((Math.sin((i + 1) * 78.233) * 43758.5453) % 1));
+  const dusty = new THREE.BufferGeometry();
+  dusty.setAttribute('position', new THREE.BufferAttribute(seeds, 3));
+  const dust = new THREE.Points(
+    dusty,
+    new THREE.ShaderMaterial({
+      uniforms,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      vertexShader: /* glsl */ `
+      varying vec3 vC;
+      ${ONTO}
+      ${PICTURE}
+      void main() {
+        vec3 p = vec3((position.x - 0.5) * 5.0, position.y * 2.4, -1.2 + position.z * 6.0);
+        p += 0.12 * vec3(sin(clock * 0.21 + position.y * 40.0), sin(clock * 0.17 + position.z * 50.0), cos(clock * 0.19 + position.x * 60.0));
+        vec3 to = p - vec3(0.0, glass.z, glass.w);
+        float l = length(to);
+        vC = picture(vec2(0.5, 0.45), 7.0) * smoothstep(0.35, 0.95, to.z / l) / (0.5 + l * l) * 0.9;
+        vec4 view = viewMatrix * vec4(p, 1.0);
+        vC *= smoothstep(0.25, 0.8, -view.z) * step(glass.w, p.z);
+        gl_Position = projectionMatrix * view;
+        gl_PointSize = clamp(projectionMatrix[1][1] * 4.6 / -view.z, 1.5, 9.0);
+      }`,
+      fragmentShader: 'varying vec3 vC; void main() { float r = length(gl_PointCoord - 0.5); gl_FragColor = vec4(vC * smoothstep(0.5, 0.1, r), 1.0); }',
+    }),
+  );
+  dust.frustumCulled = false;
+  dust.renderOrder = 7;
+  group.add(dust);
+  return { group, uniforms, cushions };
+}

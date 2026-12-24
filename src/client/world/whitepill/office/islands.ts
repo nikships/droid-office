@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { FLOOR } from '../../../../shared/layout';
 import type { OfficeSet } from '../../concert/office/set';
+import { breathe } from '../../concert/turns';
 import type { Solid } from '../../concert/venue';
 import { toonUnique } from '../../toon';
 import { seeded } from '../colony/survey';
@@ -219,26 +220,36 @@ export class Islands {
   readonly group = new THREE.Group();
   readonly matrices = ISLANDS.map(() => new THREE.Matrix4());
   private readonly later = ISLANDS.map(() => new THREE.Matrix4());
-  private readonly roots: THREE.Group[];
+  private roots: THREE.Group[] = [];
   private readonly movers: { node: THREE.Object3D; piece: number }[] = [];
   /** What the pieces are cut from, and the slab under it. */
   private readonly whole: THREE.Object3D[] = [];
   private readonly blocks: { island: number; block: Block & { top: number; bottom: number }; footing?: Solid['footing']; out: Solid }[] = [];
   private readonly havens = new Map<number, Rest>();
+  /** The last answer from `solids`, which is wanted several times a frame. */
+  private readonly asked = { near: new THREE.Vector3(), reach: -1, out: [] as Solid[] };
   private readonly light: THREE.ShaderMaterial;
   private readonly sheen: THREE.ShaderMaterial;
   private readonly mine: { dispose(): void }[] = [];
 
   /** `gone` went with the walls. `beyond` is what the floor has to reflect, seen from the middle of it. */
-  constructor(
+  static async make(set: OfficeSet, gone: readonly THREE.Object3D[], beyond: THREE.CubeTexture, noise: THREE.Texture): Promise<Islands> {
+    const islands = new Islands(set, beyond, noise);
+    await islands.build(gone);
+    return islands;
+  }
+
+  private own<T extends { dispose(): void }>(thing: T): T {
+    this.mine.push(thing);
+    return thing;
+  }
+
+  private constructor(
     private readonly set: OfficeSet,
-    gone: readonly THREE.Object3D[],
     beyond: THREE.CubeTexture,
     noise: THREE.Texture,
   ) {
-    const own = <T extends { dispose(): void }>(thing: T) => (this.mine.push(thing), thing);
-    const random = seeded(1212);
-    this.light = own(
+    this.light = this.own(
       new THREE.ShaderMaterial({
         uniforms: { power: { value: 0 }, high: { value: 1 }, from: { value: new THREE.Vector2() }, reach: { value: 0 }, time: { value: 0 }, noiseMap: { value: noise } },
         transparent: true,
@@ -271,9 +282,9 @@ export class Islands {
           }`,
       }),
     );
-    this.sheen = own(
+    this.sheen = this.own(
       new THREE.ShaderMaterial({
-        uniforms: { map: { value: beyond }, noiseMap: { value: noise }, power: { value: 0 }, gone: { value: 0 }, clouded: { value: 0 }, over: { value: new THREE.Matrix4() } },
+        uniforms: { map: { value: beyond }, noiseMap: { value: noise }, power: { value: 0 }, gone: { value: 0 }, clouded: { value: 0 }, wet: { value: 0 }, over: { value: new THREE.Matrix4() } },
         transparent: true,
         blending: THREE.CustomBlending,
         blendSrc: THREE.OneFactor,
@@ -295,7 +306,7 @@ export class Islands {
         fragmentShader: /* glsl */ `
           uniform samplerCube map;
           uniform sampler2D noiseMap;
-          uniform float power, gone, clouded;
+          uniform float power, gone, clouded, wet;
           uniform mat4 over;
           varying vec3 vWorld, vN;
           varying vec2 vTile;
@@ -309,6 +320,10 @@ export class Islands {
             // The joints are matt.
             vec2 joint = abs(fract(vTile + 0.5) - 0.5);
             f *= smoothstep(0.004, 0.012, min(joint.x, joint.y)) * power;
+            // What came over the bow lies in the hollows, and draws off from the edges in.
+            vec4 hollow = texture2D(noiseMap, vTile * 0.071 + 0.4);
+            float pool = smoothstep(1.02 - wet, 1.1 - wet, hollow.r * 0.8 + hollow.b * 0.3 + 0.12) * step(0.001, wet);
+            f = mix(f, 0.16 + 0.7 * edge * edge * edge, pool);
             // The office's west is the way the raft sails, and that is -z out there.
             vec3 c = min(textureLod(map, vec3(-r.z, r.y, r.x), 2.5 + 2.0 * worn.a).rgb, 2.2);
             // Shadows of clouds they pass under run aft across the floor, and the whale's with them.
@@ -318,12 +333,17 @@ export class Islands {
             vec2 b = vec2(w.x / (5.6 * (1.0 - 0.75 * smoothstep(0.0, 18.0, w.z))), w.z / 19.0);
             float fins = (1.0 - smoothstep(0.7, 1.0, length(vec2((abs(w.x) - 9.0) / 6.0, (w.z + 3.0 - abs(w.x) * 0.4) / 2.2)))) + (1.0 - smoothstep(0.7, 1.0, length(vec2(w.x / 7.5, (w.z - 21.0 - abs(w.x) * 0.4) / 2.4))));
             shade = max(shade, clamp(1.0 - smoothstep(0.82, 1.08, length(b)) + fins, 0.0, 1.0) * step(0.001, abs(over[3].w)) * smoothstep(60.0, 20.0, abs(w.y)));
-            float dark = 0.5 * shade * power;
+            float dark = max(0.5 * shade * power, 0.16 * pool);
             gl_FragColor = vec4(c * f * (1.0 - 0.6 * shade) + vec3(0.05, 0.02, 0.07) * dark, f + (1.0 - f) * dark);
           }`,
       }),
     );
-    const stone = own(toonUnique('#ffffff', 'concrete'));
+  }
+
+  private async build(gone: readonly THREE.Object3D[]) {
+    const { set } = this;
+    const random = seeded(1212);
+    const stone = this.own(toonUnique('#ffffff', 'concrete'));
     stone.vertexColors = true;
     stone.side = THREE.DoubleSide;
 
@@ -343,7 +363,8 @@ export class Islands {
       return bounds;
     };
     const desks = new Map(set.desks.map((d) => [d.group, d.def]));
-    const sort = (node: THREE.Object3D) => {
+    const sort = async (node: THREE.Object3D) => {
+      await breathe();
       if (hidden.has(node) || !node.visible || node instanceof THREE.Light) return;
       const def = desks.get(node as THREE.Group);
       if (def) return void this.movers.push({ node, piece: pieceAt(def.x, def.z) });
@@ -365,7 +386,7 @@ export class Islands {
         this.whole.push(node);
         if (!first.flat) return;
         for (const [piece, geometry] of carve(node)) {
-          const top = new THREE.Mesh(own(geometry), node.material);
+          const top = new THREE.Mesh(this.own(geometry), node.material);
           top.renderOrder = node.renderOrder;
           tops[piece].push(top);
           if ((node.material as THREE.Material).userData?.floorContact) {
@@ -376,16 +397,19 @@ export class Islands {
         }
         return;
       }
-      for (const child of node.children) sort(child);
+      for (const child of [...node.children]) await sort(child);
     };
-    for (const child of set.room.children) sort(child);
+    // Somebody may come into the office while it is being cut up.
+    for (const child of [...set.room.children]) await sort(child);
 
-    const bodies = PIECES.map((piece) => {
+    const bodies: THREE.Mesh[][] = [];
+    for (const piece of PIECES) {
+      await breathe();
       const { body, edges } = underside(piece, random);
-      const glow = new THREE.Mesh(own(curtains(edges)), this.light);
+      const glow = new THREE.Mesh(this.own(curtains(edges)), this.light);
       glow.renderOrder = 4;
-      return [new THREE.Mesh(own(body), stone), glow];
-    });
+      bodies.push([new THREE.Mesh(this.own(body), stone), glow]);
+    }
     this.roots = ISLANDS.map(({ piece, stray }) => {
       const i = PIECES.indexOf(piece);
       const root = new THREE.Group();
@@ -415,6 +439,7 @@ export class Islands {
    * twice, because feet are carried at the speed between the two.
    */
   sail(time: number, soft: boolean, cracked: Rest, swung: (time: number, soft: boolean) => Swing) {
+    this.asked.reach = -1;
     const [swing, next] = [swung(time, soft), swung(time + NEXT, soft)];
     for (const [i, island] of ISLANDS.entries()) {
       moved(island, time, soft, this.matrices[i], cracked, swing);
@@ -438,7 +463,11 @@ export class Islands {
 
   /** What there is to stand on and bump into within reach of somebody. */
   solids(near: THREE.Vector3, reach: number): Solid[] {
+    const { asked } = this;
+    if (asked.reach === reach && asked.near.equals(near)) return asked.out;
     const out: Solid[] = [];
+    asked.near.copy(near);
+    Object.assign(asked, { reach, out });
     for (const { island, block, footing, out: solid } of this.blocks) {
       const e = this.matrices[island].elements;
       const dx = e[0] * block.x + e[8] * block.z + e[12] - near.x;
@@ -470,13 +499,14 @@ export class Islands {
   }
 
   /** Shows the pieces instead of the floor. Call after `sail`, inside the set's guard. */
-  show(time: number, cracked: Rest, sky: { gone: number; clouded: number; over: THREE.Matrix4 }) {
+  show(time: number, cracked: Rest, sky: { gone: number; clouded: number; wet: number; over: THREE.Matrix4 }) {
     const { set, light, sheen } = this;
     const apart = broken(time);
     const since = time - BREAK.cracks;
     light.uniforms.time.value = time;
     sheen.uniforms.gone.value = sky.gone;
     sheen.uniforms.clouded.value = sky.clouded;
+    sheen.uniforms.wet.value = sky.wet;
     sheen.uniforms.over.value.copy(sky.over);
     light.uniforms.from.value.set(cracked.x, cracked.z);
     light.uniforms.reach.value = Math.max(0, since) * 34;

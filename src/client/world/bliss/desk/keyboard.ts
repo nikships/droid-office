@@ -34,11 +34,6 @@ export const KEYS: readonly Key[] = ROWS.flatMap((row, r) => {
     return { label, x, z: (r - 2.5) * PITCH, units };
   });
 });
-export const keyNamed = (label: string) => {
-  const at = KEYS.findIndex((key) => key.label === label);
-  if (at < 0) throw new Error(`No key "${label}"`);
-  return at;
-};
 
 const COLS = 16;
 const CELL = 96;

@@ -89,8 +89,9 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
   const { order, end } = production;
   const { cueAt, timeOfBar, timeOfBeat } = production.score;
   const { soft, signal } = options;
-  const host = { ...given, rehearsing: true };
-  const { renderer, remaster } = host;
+  const { renderer, remaster } = given;
+  const practice = rehearsal(renderer, signal);
+  const host = { ...given, rehearsing: true, picture: practice.pose };
   const slots = order.filter((slot) => !options.only || options.only.includes(slot.id));
   const steps = slots.length * 2 + 1;
   let done = 0;
@@ -107,7 +108,6 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
   const hands = new THREE.Color();
   const places: Place<K>[] = [];
   const kit = await production.kit(host, soft);
-  const practice = rehearsal(renderer, signal);
   const squad = new Squad(company(host.workers, production.squad), production.score, soft);
   const figures = buildFigures(squad.friends, squad.bones, production.squad?.trim ?? '#ee6018');
   /** When the lights go down, before the recording starts. */
@@ -198,7 +198,7 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
     owner.trail.clear();
     body.place(at, yaw ?? bearing(at, act.focus(cue, spot, owner)), sizeIn(place, cue));
     watch(owner, body);
-    owner.trail.note({ time: cue.time, at, yaw: owner.yaw, size: owner.size, grounded: true, flying: (act.venue(cue, owner).mode ?? 'walk') !== 'walk' });
+    owner.trail.note({ time: cue.time, at, yaw: owner.yaw, pitch: owner.pitch, size: owner.size, grounded: true, flying: (act.venue(cue, owner).mode ?? 'walk') !== 'walk' });
     gather(place, cue);
   }
 
@@ -292,7 +292,7 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
   let winding: { at: number; side: 1 | -1 }[] = [];
   let pitched = { at: -Infinity, side: 1 as 1 | -1 };
   const doing: HandsOn = { grip: 'free', handle: null, did: null, speed: new THREE.Vector3(), light: new THREE.Vector3(0, 1, 0), pitch: 0, meets: Infinity, cues: body.cues, kick: 0, lens: 60 };
-  const handle: NonNullable<HandsOn['handle']> = { at: new THREE.Vector3(), yaw: 0, roll: 0, apart: 0.36, upright: false, works: false };
+  const handle: NonNullable<HandsOn['handle']> = { at: new THREE.Vector3(), yaw: 0, roll: 0, apart: 0.36, upright: false, works: false, only: 0 };
 
   const leaning = new THREE.Vector3();
 
@@ -314,6 +314,7 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
         apart: held.apart ?? 0.36,
         upright: held.upright instanceof THREE.Vector3 ? facing(leaning.copy(held.upright).normalize()) : (held.upright ?? false),
         works: held.works ?? false,
+        only: held.hand ? (held.hand === 'right' ? 1 : -1) : 0,
       });
     }
     facing(doing.speed.copy(body.velocity)).divideScalar(size);
@@ -509,7 +510,7 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
       // A track would carry them on, and the office is coming to where they were.
       body.step(dt, { ...input, yaw }, waits ? { ...venue, keep: undefined } : venue);
       watch(owner, body);
-      owner.trail.note({ time: now.time, at: owner.at, yaw: owner.yaw, size: owner.size, grounded: owner.grounded, flying: body.flying, stride: body.stride, carried: body.carried });
+      owner.trail.note({ time: now.time, at: owner.at, yaw: owner.yaw, pitch: owner.pitch, size: owner.size, grounded: owner.grounded, flying: body.flying, stride: body.stride, carried: body.carried });
       gather(home, now);
       for (const { kind, strength } of body.cues) owner.deeds.note(kind, now.time, owner.at, owner.ahead, strength);
       doing.did = null;

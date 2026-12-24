@@ -1,244 +1,130 @@
 import * as THREE from 'three';
-import { DESK, buildCopies } from '../performer';
-import { look, release, type MakeAct } from '../act';
+import type { Handle, Spot } from '../../concert/act';
 import { droidsReady } from '../../concert/office/droids';
-import { ride, type Key } from '../../concert/office/rail';
-import { laptopShell } from '../../concert/office/screens';
+import { bearing, footprint, type Owner } from '../../concert/owner';
+import type { Solid, Venue } from '../../concert/venue';
+import { mix, reflections } from '../../whitepill/stage/kit';
+import { look, release, type MakeAct } from '../act';
+import { doorway } from '../night/doorway';
+import { Blanket, type Held } from '../night/blanket';
+import { furniture, KERB, outside, roots } from '../night/office';
+import { DANCING as CROWD, Pairs } from '../night/pairs';
+import { BEGINS, Strokes } from '../night/strokes';
+import { belongings } from '../night/belongings';
+import {
+  approach,
+  BED,
+  beside,
+  blanket,
+  boxAt,
+  BOX,
+  carries,
+  CAUGHT,
+  caught,
+  comesOn,
+  dancer,
+  darkness,
+  DESKS,
+  door,
+  DOOR,
+  drawn as step,
+  draws,
+  hemAt,
+  KEEPER,
+  LETS_GO,
+  lifted,
+  OFFICE,
+  opened,
+  packs,
+  PULL,
+  rootsAt,
+  SET_DOWN,
+  SLAB,
+  SPARE,
+  swept,
+  switches,
+  T,
+  takes,
+} from '../night/way';
 import { Bedding, hardHat } from '../office/bedding';
-import { bakeClouds, Puffs } from '../office/clouds';
 import { Homeward } from '../office/homeward';
 import { Macrohard } from '../office/macrohard';
-import { CITY, DESK_LAMP, GRID, waxed } from '../office/nightfloor';
-import { type Cue, ramp, sung, timeOfBar, timeOfBeat } from '../score';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { roundedBox } from '../../toon';
-import { mix, reflections } from '../../whitepill/stage/kit';
+import { polished } from '../office/nightfloor';
+import { buildCopies, type Performance } from '../performer';
+import { beatAt, type Cue, cueAt, ramp } from '../score';
 
-const FLOORED = 'Somebody built a Macrohard';
-const SHIFT = "I'll take the night shift";
-const T = {
-  in: timeOfBar(41) - 1.5,
-  macrohard: sung(FLOORED, 'Macrohard'),
-  sleeps: sung(FLOORED, 'sleeps'),
-  floor: sung(FLOORED, 'floor'),
-  take: sung(SHIFT, 'take'),
-  bar43: timeOfBar(43),
-  shift: sung(SHIFT, 'shift'),
-  you: sung(SHIFT, 'You'),
-  anymore: sung(SHIFT, 'anymore'),
-  bar45: timeOfBar(45),
-} as const;
-
-const WINDOW = 7.9;
-/** The street runs higher than the office, so whoever passes is seen over the desks. */
-const KERB = 0.62;
-const BED = new THREE.Vector3(0, 0, 2.7);
-/** Behind the sleeper, facing the lens. */
-const KEEPER = new THREE.Vector3(0.28, 0, 2.04);
-const FAVOURITE = new THREE.Vector3(-GRID.files[0], 0, GRID.near);
 /** The part of the hat's brim that gets held. */
 const BRIM = new THREE.Vector3(0.18, 0.004, 0.16);
-
-// Eye to eye with the power button, straight down the face of the tower to the floor, a held breath, then backwards down the aisle.
-const TRACK: Key[] = [
-  [T.in, 2.9, 28.2, 6.6, 0.1, 28.9, -1.2, 46],
-  [timeOfBar(41) + 0.05, 2.4, 27.8, 6.9, 0.1, 28.6, -1.2, 47],
-  [timeOfBar(41) + 0.72, 1.7, 15.5, 8.6, 0.2, 8.6, 0, 56],
-  [T.macrohard + 0.12, 1.1, 3.0, 8.3, 0.25, 1.15, 1.4, 46],
-  [T.sleeps - 0.05, 0.75, 1.08, 6.1, 0.35, 0.64, 2.5, 35],
-  [T.bar43 - 0.1, 0.55, 1.0, 5.6, 0.35, 0.68, 2.4, 35],
-  [T.shift + 0.2, 0.2, 1.5, 9.5, 0.4, 1.5, 0, 40],
-  [T.you + 0.7, -0.2, 2.55, 20, 1.0, 2.2, 2, 47],
-  [T.anymore + 0.3, -1.1, 1.95, 28.9, 0.6, 1.6, 14, 46],
-  [T.bar45 + 1, -1.25, 1.75, 29.1, 0.4, 1.58, 14, 45],
-];
-const HOLDS = [T.in, T.sleeps - 0.1, T.bar43 + 0.1, T.anymore - 0.2] as const;
-const HELD: Key[] = [
-  [0, 2.6, 28.2, 6.8, 0.1, 29.8, -1.2, 45],
-  [0, 0.6, 1.0, 5.7, 0.35, 0.67, 2.4, 35],
-  [0, -0.6, 2.4, 19, 0.9, 2.2, 2, 46],
-  [0, -1.2, 1.8, 29, 0.5, 1.6, 14, 46],
-];
-
-const FILES = [...GRID.files]
-  .reverse()
-  .map((x) => -x)
-  .concat(GRID.files);
-/** From here on the one by the bed is too far away to be worth the real model. */
-const FAR = 15;
+/** The desk where the real one sits, and not a copy: the first on the right of the aisle but one. */
+const FAVOURITE = 6;
+/** The desks go down through the floor, and take this long about it. */
+const SINKS = [T.mirror - 0.35, T.mirror + 0.2] as const;
+const DEEP = 2.4;
+/** Metres from the owner's eyes that their hands can hold something. */
+const ARM = 0.66;
+/** From here on the two of them are dancing, and no longer in the office. */
+const DANCING = T.mirror - 0.3;
+const MACHINE = { half: [3.95, 2.8], z: -2.8, high: 33 } as const;
 
 export const night: MakeAct = async (kit) => {
   await droidsReady();
-  const { performer, double } = kit;
+  const { performer, double, host, soft } = kit;
   const scene = new THREE.Scene();
   const midnight = new THREE.Color().setRGB(0.006, 0.012, 0.06);
-  scene.background = midnight;
   const hazy = new THREE.Color().setRGB(0.035, 0.07, 0.235);
+  const nothing = new THREE.Color().setRGB(0.0006, 0.001, 0.003);
   const fog = new THREE.Fog(midnight.clone(), 26, 74);
-  const air = fog.color;
+  scene.background = fog.color;
   scene.fog = fog;
-  const studio = reflections(kit.host.renderer, { sky: '#23407e', horizon: '#3a5a96', ground: '#0a1020', key: '#bcd8ff', strength: 0.35 });
-  const tower = new Macrohard(studio.texture);
+  const studio = reflections(host.renderer, { sky: '#23407e', horizon: '#3a5a96', ground: '#0a1020', key: '#bcd8ff', strength: 0.35 });
+  const clock = { value: 0 };
+  const tower = new Macrohard(studio.texture, [4.4, 1.9]);
+  const cables = roots(clock);
   const bed = new Bedding();
-  bed.group.position.copy(BED);
-  const hats = [hardHat(), hardHat()];
-  // The one in the office stands in much less light.
-  hats[1].material.emissiveIntensity = 2.4;
-  const maps = bakeClouds(kit.host.renderer);
-  // It breathes out: steam off every setback.
-  const steam = new Puffs(
-    maps,
-    Array.from({ length: 14 }, (_, i) => ({ x: ((i * 0.618) % 1) * 11 - 6, y: 9 + ((i * 0.382) % 1) * 22, z: i % 3 ? -1.2 - (i % 4) : 0.7, size: 1.3 + ((i * 0.77) % 1) * 1.9, speed: 0.05 + 0.03 * (i % 3), kind: i, flip: i % 2 > 0 })),
-  );
-  steam.mesh.material.uniforms.sun.value.setRGB(0.3, 0.45, 0.85);
-  steam.mesh.material.uniforms.sky.value.setRGB(0.07, 0.12, 0.34);
-  const home = new Homeward(15, kit.host.workers.length > 3 ? kit.host.workers.map((w) => w.color) : ['#2f7fd0', '#f0b429', '#3aa676', '#d64a8a', '#7b5fd6', '#d8dee8'], WINDOW + 1.1, [-9, 34]);
-  const copies = await buildCopies(GRID.rows * FILES.length, ['type', 'sit']);
-
-  const wax = waxed(studio.texture);
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 80).rotateX(-Math.PI / 2).translate(0, 0, 24), wax.material);
-  floor.receiveShadow = true;
-
-  // Desks, chairs and laptops for forty.
-  const desks: THREE.Vector3[] = [];
-  for (let r = 0; r < GRID.rows; r++) for (const x of FILES) desks.push(new THREE.Vector3(x, 0, FAVOURITE.z - (GRID.rows - 1 - r) * GRID.pitch));
-  const furniture = new THREE.Group();
-  const put = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, turn = 0) => {
-    const mesh = new THREE.InstancedMesh(geo, mat, desks.length);
-    const m = new THREE.Matrix4();
-    for (const [i, at] of desks.entries()) mesh.setMatrixAt(i, m.makeRotationY(turn).setPosition(at.x + x, y, at.z + z));
-    mesh.castShadow = mesh.receiveShadow = false;
-    furniture.add(mesh);
-    return mesh;
-  };
-  const top = new THREE.MeshStandardMaterial({ color: '#8d99b0', roughness: 0.3, envMap: studio.texture, envMapIntensity: 0.4 });
-  const steel = new THREE.MeshStandardMaterial({ color: '#6c7890', roughness: 0.35, metalness: 0.8, envMap: studio.texture, envMapIntensity: 0.6 });
-  const wool = new THREE.MeshStandardMaterial({ color: '#2f55a8', roughness: 0.85 });
-  put(roundedBox(1.5, 0.045, 0.72, 0.02), top, 0, DESK.keys.y - 0.055, DESK.keys.z + 0.16);
-  for (const x of [-0.66, 0.66]) {
-    put(new THREE.CylinderGeometry(0.022, 0.028, DESK.keys.y - 0.08, 12), steel, x, (DESK.keys.y - 0.08) / 2, DESK.keys.z + 0.16);
-    put(roundedBox(0.07, 0.03, 0.62, 0.014), steel, x, 0.016, DESK.keys.z + 0.16);
-  }
-  put(roundedBox(0.46, 0.07, 0.44, 0.03), wool, 0, DESK.seat - 0.045, 0);
-  put(roundedBox(0.42, 0.42, 0.06, 0.03), wool, 0, DESK.seat + 0.32, -0.24);
-  put(new THREE.CylinderGeometry(0.025, 0.025, DESK.seat - 0.1, 10), steel, 0, (DESK.seat - 0.1) / 2, 0);
-  put(roundedBox(0.44, 0.03, 0.07, 0.014), steel, 0, 0.02, 0);
-  put(roundedBox(0.07, 0.03, 0.44, 0.014), steel, 0, 0.02, 0);
-  const shell = laptopShell();
-  shell.scale(0.62, 0.62, 0.62);
-  put(shell, new THREE.MeshStandardMaterial({ vertexColors: true, color: '#aab6cc', roughness: 0.35, envMap: studio.texture, envMapIntensity: 0.5 }), 0, DESK.keys.y - 0.03, DESK.keys.z + 0.06, Math.PI);
-
-  const bell = (points: [number, number][]) => new THREE.LatheGeometry(new THREE.SplineCurve(points.map(([x, y]) => new THREE.Vector2(x, y))).getPoints(10), 20);
-  const stem = [
-    [0, 0, 0],
-    [0.02, 0.2, 0],
-    [0, 0.32, 0],
-    [-0.0, 0.36, -0.07],
-    [0, 0.345, -0.13],
-  ].map(([x, y, z]) => new THREE.Vector3(x, y, z));
-  const lampParts = [
-    bell([
-      [0.001, 0.022],
-      [0.06, 0.016],
-      [0.07, 0],
-    ]),
-    new THREE.TubeGeometry(new THREE.CatmullRomCurve3(stem), 14, 0.008, 6),
-    bell([
-      [0.012, 0.045],
-      [0.04, 0.035],
-      [0.075, -0.03],
-    ]).translate(0, 0.32, -0.15),
-  ];
-  const lampBody = mergeGeometries(lampParts);
-  for (const part of lampParts) part.dispose();
-  const enamel = new THREE.MeshStandardMaterial({ color: '#2f6d58', roughness: 0.3, side: THREE.DoubleSide, envMap: studio.texture, envMapIntensity: 0.5 });
-  put(lampBody, enamel, DESK_LAMP.x, DESK_LAMP.y, DESK_LAMP.z, 0.3);
-
-  // What the screens and the lamps throw back over the desk, and into the haze behind whoever sits there.
-  const power = { value: 0 };
-  const added = (body: string) =>
-    new THREE.ShaderMaterial({
-      uniforms: { power },
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      vertexShader: 'varying vec2 vAt; void main() { vAt = position.xy + vec2(0.0, -position.z); gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }',
-      fragmentShader: `varying vec2 vAt; uniform float power; float soft(vec2 p, float k) { return exp(-dot(p, p) * k); }\nvoid main() { vec3 c = vec3(0.0); ${body} gl_FragColor = vec4(c * power, 1.0); }`,
-    });
-  const over = DESK.keys.z + 0.16;
-  const pool = put(
-    new THREE.PlaneGeometry(1.48, 0.7).rotateX(-Math.PI / 2),
-    added(/* glsl */ `
-      vec2 lamp = vAt - vec2(${DESK_LAMP.x.toFixed(3)}, ${(over - DESK_LAMP.z + 0.13).toFixed(3)});
-      vec2 rim = smoothstep(vec2(0.74, 0.35), vec2(0.7, 0.31), abs(vAt));
-      c = (vec3(0.35, 0.6, 1.0) * 0.55 * soft(vAt - vec2(0.0, 0.08), 7.0) + vec3(1.0, 0.72, 0.4) * 1.1 * soft(lamp, 16.0)) * rim.x * rim.y;`),
-    0,
-    DESK.keys.y - 0.028,
-    over,
-  );
-  const halo = put(
-    new THREE.PlaneGeometry(2.6, 1.6),
-    added(/* glsl */ `
-      vec2 lid = max(abs(vAt - vec2(0.0, -0.05)) - vec2(0.3, 0.16), 0.0);
-      float edge = smoothstep(1.3, 0.7, abs(vAt.x)) * smoothstep(0.8, 0.4, abs(vAt.y));
-      c = (vec3(0.13, 0.3, 1.0) * 0.32 * soft(lid, 5.0)) * edge;`),
-    0,
-    DESK.keys.y + 0.27,
-    -0.5,
-  );
-  const bulbs = put(
-    new THREE.PlaneGeometry(1.1, 1.1),
-    added(/* glsl */ `c = vec3(1.0, 0.68, 0.34) * (0.26 * soft(vAt, 14.0) + 1.5 * soft(vAt * vec2(1.0, 1.6), 900.0)) * smoothstep(0.55, 0.35, length(vAt));`),
-    DESK_LAMP.x - 0.04,
-    DESK_LAMP.y + 0.29,
-    DESK_LAMP.z - 0.13,
-  );
-  pool.renderOrder = halo.renderOrder = bulbs.renderOrder = 2;
-
-  // The long window, the pavement and the street lamps beyond it.
-  const street = new THREE.Group();
-  // Glass all round, so behind everything there is the city, and somebody still up in it.
-  const outside = new THREE.Mesh(
-    new THREE.CylinderGeometry(66, 66, 440, 64, 1, true).translate(0, 205, 12),
-    new THREE.ShaderMaterial({
-      side: THREE.BackSide,
-      depthWrite: false,
-      vertexShader: 'varying vec3 vAt; void main() { vAt = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: /* glsl */ `
-        varying vec3 vAt;
-        ${CITY}
-        void main() {
-          float a = atan(vAt.z - 12.0, vAt.x) * 66.0;
-          float y = vAt.y;
-          vec3 c = dusk(y);
-          vec2 s = vec2(a, y) * 0.55;
-          float star = h(dot(floor(s), vec2(1.0, 57.0)));
-          c += vec3(0.8, 0.9, 1.0) * step(0.965, star) * smoothstep(0.16, 0.0, length(fract(s) - 0.5)) * smoothstep(18.0, 36.0, y) * 0.9;
-          for (int k = 0; k < 3; k++) {
-            float f = float(k), wide = 9.0 - f * 1.8, column = a / wide + f * 7.3, id = floor(column);
-            float top = 6.0 + h(id + f * 31.0) * (12.0 - f * 3.4) - f * 1.0;
-            vec2 cell = vec2(fract(column) * 7.0, y * 0.95);
-            vec2 q = abs(fract(cell) - 0.5);
-            float lit = step(0.72, h(dot(floor(cell), vec2(1.0, 17.0)) + id * 3.0)) * step(q.x, 0.24) * step(q.y, 0.3);
-            vec3 house = mix(vec3(0.12, 0.17, 0.42), vec3(0.03, 0.045, 0.14), f / 2.0) + lit * vec3(1.0, 0.82, 0.5) * (0.35 + 0.18 * f);
-            c = mix(c, house, step(y, top));
-          }
-          gl_FragColor = vec4(c, 1.0);
-        }`,
-    }),
-  );
-  const pavement = new THREE.Mesh(new THREE.PlaneGeometry(6, 70).rotateX(-Math.PI / 2).translate(WINDOW + 3.1, KERB, 20), new THREE.MeshStandardMaterial({ color: '#5a6684', roughness: 0.6 }));
-  const frame = new THREE.MeshStandardMaterial({ color: '#3b4660', roughness: 0.4, metalness: 0.6, envMap: studio.texture, envMapIntensity: 0.5 });
-  const posts = new THREE.InstancedMesh(roundedBox(0.16, 6.4, 0.12, 0.03).translate(0, 3.2, 0), frame, 30);
-  for (let i = 0; i < 30; i++) posts.setMatrixAt(i, new THREE.Matrix4().makeTranslation(i % 2 ? WINDOW : -WINDOW, 0, -8 + (i >> 1) * 3.2));
-  const rails = [0.1, 3.4, 6.4].flatMap((y) => [-WINDOW, WINDOW].map((x) => new THREE.Mesh(roundedBox(0.2, 0.14, 46, 0.04).translate(x, y, 14), frame)));
+  const slab = new THREE.Mesh(new THREE.BoxGeometry(SLAB[0] * 2, BED.y, SLAB[1] * 2).translate(0, BED.y / 2, 0), new THREE.MeshStandardMaterial({ color: '#4c515c', roughness: 0.92 }));
+  slab.receiveShadow = slab.castShadow = true;
+  const quilt = new Blanket();
+  quilt.mesh.position.y = BED.y;
+  const near: Held = { at: new THREE.Vector3(), firm: 0 };
+  const far: Held = { at: new THREE.Vector3(), firm: 0 };
+  const bedside = new THREE.Group();
+  bedside.position.set(BED.x, 0, BED.z);
+  bed.group.position.y = BED.y;
+  bedside.add(slab, bed.group, quilt.mesh);
+  const hat = hardHat();
+  const floor = polished(studio.texture);
+  const desks = furniture(studio.texture);
+  const spare = belongings(studio.texture);
+  const world = outside(studio.texture);
+  const colors = host.workers.length > 3 ? host.workers.map((w) => w.color) : ['#2f7fd0', '#f0b429', '#3aa676', '#d64a8a', '#7b5fd6', '#d8dee8'];
+  const home = new Homeward(15, colors, OFFICE.glass + 1.1, [OFFICE.far + 2, 14]);
   home.group.position.y = KERB;
-  street.add(outside, pavement, posts, ...rails, home.group);
+  world.room.add(home.group);
+  const copies = await buildCopies(Math.max(DESKS.length, CROWD), ['type', 'groove']);
 
-  // These five light everything; no shot adds or removes one, so no shader changes mid-song.
+  const pair = [
+    { who: performer, side: 1 },
+    { who: double, side: -1 },
+  ] as const;
+  const dancing = (cue: Cue): Performance => ({ move: 'groove', energy: 1, night: 1, room: 0.12, glow: 0.12 + 0.5 * ramp(cue.time, T.talking, T.glow) + (soft ? 0 : 0.12 * cue.kick) });
+  const strokes = new Strokes((time, side, left, right) => {
+    const { who } = pair[side > 0 ? 0 : 1];
+    who.group.removeFromParent();
+    who.group.position.set(0, 0, 0);
+    who.group.rotation.set(0, 0, 0);
+    who.group.scale.setScalar(1);
+    const cue = cueAt(time, soft);
+    who.update(cue, dancing(cue));
+    left.copy(who.hands.left);
+    right.copy(who.hands.right);
+  });
+  const pairs = new Pairs(strokes.steps);
+  const way = doorway(DOOR);
+
+  // These light everything from the first frame to the last, so no shader changes in the middle of the song.
   const lamp = new THREE.SpotLight('#ffbe78', 0, 9, 1.12, 0.75, 1.6);
-  lamp.position.set(1.5, 2.5, 3.9);
-  lamp.target.position.set(0.25, 0, 2.5);
+  lamp.position.set(BED.x + 1.5, 2.8, BED.z + 1.2);
+  lamp.target.position.set(BED.x + 0.25, 0.3, BED.z - 0.2);
   lamp.castShadow = true;
   lamp.shadow.mapSize.set(1024, 1024);
   lamp.shadow.radius = 5;
@@ -246,141 +132,361 @@ export const night: MakeAct = async (kit) => {
   lamp.shadow.normalBias = 0.02;
   const moon = new THREE.DirectionalLight('#8fb4ff', 1);
   moon.position.set(12, 14, 16);
-  const screenlight = new THREE.DirectionalLight('#a9ccff', 0);
-  screenlight.position.set(-2, 1.5, 30);
-  // The machine's own light washes up its face.
+  const screens = new THREE.DirectionalLight('#a9ccff', 0);
+  screens.position.set(-2, 1.5, 30);
   const wash = new THREE.SpotLight('#5fa8ff', 0, 60, 0.6, 1, 0.9);
   wash.position.set(-3.5, 0.6, 9);
-  wash.target.position.set(0, 17, 0);
   const sky = new THREE.HemisphereLight('#5f82d8', '#141a30', 0.6);
-  scene.add(steam.mesh, tower.group, bed.group, ...hats, floor, furniture, copies.mesh, street, lamp, lamp.target, wash, wash.target, moon, screenlight, screenlight.target, sky);
+  const lamps = [new THREE.PointLight('#ff8a3a', 0, 12, 1.6), new THREE.PointLight('#8fc4ff', 0, 12, 1.6)];
+  scene.add(tower.group, cables, bedside, hat, floor.mesh, desks.group, world.group, copies.mesh, strokes.mesh, pairs.mesh, way.mesh, lamp, lamp.target, spare.group, wash, wash.target, moon, screens, screens.target, sky, ...lamps);
 
   const grade = look({ bloom: 0.55, bloomThreshold: 1, exposure: 1.15, vignette: 0.34, saturation: 1.12, grain: 0.02 });
   const m = new THREE.Matrix4();
   const at = new THREE.Vector3();
-  const q = new THREE.Quaternion();
-  const s = new THREE.Vector3(1, 1, 1);
-  const worn = { at: new THREE.Vector3(), q: new THREE.Quaternion() };
+  const worn = { at: new THREE.Vector3(), q: new THREE.Quaternion(), size: new THREE.Vector3() };
+  const seat = new THREE.Vector3();
   const hem = new THREE.Vector3();
-  const held = new THREE.Vector3();
   const reach = new THREE.Vector3();
-  const lens = new THREE.PerspectiveCamera();
-  const favourite = desks.findIndex((d) => d.distanceTo(FAVOURITE) < 0.01);
+  const spot = new THREE.Vector3();
+  const print = footprint();
+  const drawn = new THREE.Color();
+  const half = new THREE.Vector2();
 
-  function wear(hat: THREE.Object3D, globe: THREE.Vector3) {
-    hat.position.set(globe.x, globe.y + 0.135, globe.z);
-    hat.rotation.set(-0.12, 0.2, -0.13);
-    hat.scale.setScalar(1.22);
-  }
+  /** The corner of the hem that is towards the owner, brought up to where they can have hold of it. */
+  const corner = (k: number, owner: Owner, out: THREE.Vector3) => {
+    hemAt(k, out).z += 0.4;
+    const reach = spot.subVectors(out, owner.eye);
+    return reach.length() < ARM ? out : out.copy(owner.eye).add(reach.setLength(ARM));
+  };
+  /** How firmly the owner has it. */
+  const firm = (time: number, owner: Owner) => {
+    const { from, shared } = blanket(time, owner);
+    return shared && owner.eye.distanceTo(BED) < 2.3 ? ramp(time, from - 0.02, from + 0.12) * (1 - ramp(time, from + LETS_GO, from + LETS_GO + 0.14)) : 0;
+  };
+  /** They came through the pinball's drain, and are still falling when they get here. */
+  const fell = (owner: Owner) => (owner.trail.when(T.in, print)?.at.y ?? 0) > 4;
 
-  function shoot(cue: Cue, camera: THREE.PerspectiveCamera) {
-    if (!cue.soft) return ride(TRACK, cue.time, camera);
-    let shot = 0;
-    while (shot < HOLDS.length - 1 && cue.time >= HOLDS[shot + 1]) shot++;
-    ride([HELD[shot], HELD[shot]], 0, camera, true);
-  }
+  const handle: Handle = { grip: 'hold', at: new THREE.Vector3(), yaw: 0, apart: 0.2 };
+  const wall = (x: number): Solid => ({ x, z: (OFFICE.far + OFFICE.back) / 2, half: [0.2, 40], top: 9 });
+  const walls = [wall(-OFFICE.glass - 0.1), wall(OFFICE.glass + 0.1), ...[OFFICE.far, OFFICE.back].map((z): Solid => ({ x: 0, z, half: [12, 0.2], top: 9 }))];
+  const machine: Solid = { x: 0, z: MACHINE.z, half: MACHINE.half, top: MACHINE.high };
+  const asleep: Solid[] = [
+    { x: BED.x, z: BED.z, half: SLAB, top: BED.y },
+    { x: BED.x + 0.1, z: BED.z, half: [1.05, 0.42], top: 2.4 },
+    { x: KEEPER.x, z: KEEPER.z, radius: 0.3, top: 2 },
+  ];
+  const cells = DESKS.map(({ cell }) => cell);
+  const places: Solid[] = [...DESKS.map(({ at: { x, z } }): Solid => ({ x, z: z + 0.35, half: [0.72, 0.62], top: 0.78 })), { x: SPARE.x, z: SPARE.z, half: [0.75, 0.36], top: 0.6 }];
+  const venue: Venue = { ground: () => 0 };
+
+  const starts = ({ time }: Cue) => (time < T.lift ? SET_DOWN.clone() : new THREE.Vector3(0, 0, time < T.mirror ? -2 : -14));
 
   return {
     id: 'night',
     scene,
     look: grade,
-    update(cue) {
+    spawn: (cue) => ({ at: starts(cue), yaw: 0 }),
+    arrive: () => ({ at: caught(T.in, new THREE.Vector3()) }),
+    leaves: (_, owner) => swept(T.end, owner, new THREE.Vector3()),
+    venue({ time }) {
+      const dark = time > SINKS[1];
+      const up = lifted(time, soft);
+      machine.bottom = up;
+      machine.top = MACHINE.high + up;
+      const solids = dark ? [] : [...walls, ...(time < SINKS[0] ? asleep : []), machine, ...(time > T.lift && time < SINKS[0] ? places : [])];
+      return Object.assign<Venue, Venue>(venue, {
+        ground: time < T.lift + 0.08 ? rootsAt : () => 0,
+        solids,
+        gravity: dark ? 0.62 : 1,
+        lens: mix(60, 68, ramp(time, T.glow, T.mine)),
+        footing: dark ? 'glass' : 'floor',
+        far: 1200,
+        size: 1,
+      });
+    },
+    gate({ time }, owner, _, gate) {
+      const k = Math.max(0, time - T.go) / (T.end - T.go);
+      const yaw = approach(owner, time, gate.at);
+      gate.normal.set(Math.sin(yaw), 0, Math.cos(yaw));
+      opened(k, gate.half);
+      gate.at.y = gate.half.y;
+      gate.glow.setRGB(1, 0.97, 0.9).multiplyScalar(2.6 * Math.exp(-1.4 * k));
+      gate.width = 0.3 + 2.4 * Math.exp(-9 * k);
+    },
+    focus({ time }, out, owner) {
+      if (time < T.lift) return out.set(BED.x, 0.9, BED.z);
+      if (time < DANCING) return out.set(0, 1.3, Math.min(-8, owner.at.z - 9));
+      if (time < T.yours) return out.set(-Math.sin(strokes.began), 0, -Math.cos(strokes.began)).multiplyScalar(5).add(strokes.centre).setY(1.4);
+      door(owner, time, out);
+      return out.setY(3);
+    },
+    play(cue, owner, dt) {
+      const { time } = cue;
+      const passed = (when: number) => time >= when && time - dt < when;
+      strokes.follow(time, owner);
+      if (time < T.in + CAUGHT && fell(owner)) owner.body.hold(caught(time, spot));
+      if (draws(time, owner)) owner.deeds.note('drawn', time, owner.at);
+      const steps = step(time, owner, spot);
+      if (steps) owner.body.hold(steps, 0.8);
+      if (takes(time, owner)) {
+        owner.deeds.note('hem', time, BED);
+        host.sound('rustle', 1);
+      }
+      const { from, shared, k } = blanket(time, owner);
+      if (shared && time < from + LETS_GO) owner.body.hold(beside(k, spot), 0.5);
+      if (passed(T.lift)) {
+        host.sound('thud', 0.8);
+        owner.body.shake(0.5);
+      }
+      if (passed(T.lift + 0.3)) host.sound('whoosh', 0.5);
+      for (const i of switches(time, owner)) {
+        owner.deeds.note('lamp', time, DESKS[i].lamp, undefined, 1, String(i));
+        host.sound('click', 0.5);
+      }
+      if (packs(time, owner)) {
+        owner.deeds.note('box', time, BOX);
+        host.sound('rustle', 0.7);
+      }
+      if (passed(SINKS[0])) host.sound('splash', 0.35);
+      if (passed(T.go)) host.sound('whoosh', 1);
+      if (time >= T.go) owner.body.hold(swept(time, owner, spot));
+    },
+    press({ time }, owner) {
+      if (time < T.lift) {
+        if (draws(time, owner, true)) owner.deeds.note('drawn', time, owner.at);
+        return true;
+      }
+      if (time < SINKS[0]) {
+        if (packs(time, owner, true)) {
+          owner.deeds.note('box', time, BOX);
+          host.sound('rustle', 0.7);
+          return true;
+        }
+        const [i] = switches(time, owner, true);
+        if (i === undefined) return false;
+        owner.deeds.note('lamp', time, DESKS[i].lamp, undefined, 1, String(i));
+        host.sound('click', 0.8);
+        return true;
+      }
+      if (time > T.go) return true;
+      const { yaw, at: feet } = owner;
+      at.set(feet.x + 0.4 * Math.cos(yaw), feet.y + 1.1, feet.z - 0.4 * Math.sin(yaw)).addScaledVector(owner.ahead, 0.5);
+      owner.deeds.note('line', time, at, owner.ahead);
+      host.sound('spark', 0.6);
+      return true;
+    },
+    prompt({ time }, owner) {
+      if (draws(time, owner, true)) return 'Click to pull the blanket up';
+      if (packs(time, owner, true)) return 'Click to take your things';
+      if (time > T.shift + 0.5 && time < T.anymore) return owner.deeds.last('lamp') ? null : 'Click to switch a lamp off';
+      if (time > T.talking && time < T.glow) return owner.deeds.last('line') ? null : 'Move to draw. Click to throw light';
+      return null;
+    },
+    grip({ time }, owner) {
+      if (time >= T.go) return 'fly';
+      if (carries(time, owner)) {
+        handle.yaw = boxAt(time, owner, handle.at);
+        handle.apart = 0.42;
+        return handle;
+      }
+      if (firm(time, owner) < 0.3) return null;
+      handle.yaw = 0;
+      handle.apart = 0.2;
+      // Both fists are on the cloth, and not one of them past its edge.
+      corner(blanket(time, owner).k, owner, handle.at).x -= 0.13;
+      return handle;
+    },
+    squad({ time }, owner) {
+      if (time < SINKS[0]) return null;
+      const centre = time < T.go ? strokes.centre : owner.at;
+      return owner.friends.map((_, i): Spot => {
+        // Behind the owner's shoulders, out of the way of the two who are dancing.
+        const angle = strokes.began + (i % 2 ? -1 : 1) * (2.05 + 0.5 * (i >> 1));
+        const stood = new THREE.Vector3(centre.x - Math.sin(angle) * 4.8, owner.at.y * ramp(time, T.go, T.end), centre.z - Math.cos(angle) * 4.8);
+        return { at: stood, yaw: bearing(stood, owner.at), settled: ramp(time, SINKS[0], T.talking), pose: time < T.go ? 'stand' : 'fly' };
+      });
+    },
+    update(cue, owner) {
       const t = cue.time;
-      shoot(cue, lens);
+      clock.value = t;
       scene.add(performer.group, double.group);
-      // Tuck on "sleeps", hat on "floor", and the light goes down on the bar.
-      const tuck = ramp(t, T.sleeps - 0.12, T.sleeps + 0.55);
-      const lift = ramp(t, T.floor - 0.1, T.floor + 0.62);
-      const dark = ramp(t, T.bar43 - 0.12, T.bar43 + 0.35);
-      const office = ramp(t, T.bar43, T.shift + 0.3);
+      strokes.show(cue, owner);
+      const { k: tuck, from } = blanket(t, owner);
+      const settled = from + PULL;
+      const hatted = Math.max(T.floor, from + LETS_GO + 0.1);
+      const lift = ramp(t, hatted, hatted + 0.55);
+      const dim = ramp(t, Math.max(T.lift - 0.12, hatted + 0.3), Math.max(T.lift + 0.35, hatted + 0.7));
+      const office = ramp(t, T.lift + 0.1, T.shift + 0.3);
+      const black = ramp(t, ...SINKS);
+      const up = lifted(t, soft);
+      const awake = ramp(t, T.in - 0.2, T.macrohard + 0.2);
+      const wound = ramp(t, T.until + 0.15, T.mine + 0.3);
+      const rush = Math.max(0, t - T.go) / (T.end - T.go);
 
-      bed.show({ tuck, lamp: 1 - dark * 0.94, time: t });
-      lamp.intensity = mix(27, 5, dark);
-      lamp.color.setRGB(1, mix(0.62, 0.5, dark), mix(0.3, 0.2, dark));
-      // Nobody can see the bedside shadows from across the office.
-      lamp.shadow.autoUpdate = office < 0.9;
-      wash.intensity = mix(150, 60, office);
-      moon.intensity = mix(0.55, 0.5, office);
-      screenlight.intensity = 1.9 * office;
-      sky.intensity = mix(0.5, 0.6, office);
-      tower.show(t, timeOfBeat(0) < t ? cue.beat : 0, mix(1, 0.8, office));
-      steam.show(t - T.in, lens.position, () => 0.8);
-      home.group.visible = office > 0;
+      // The pool of light opens up to whoever comes to it.
+      const close = ramp(owner.at.distanceTo(BED), 7.5, 2.2);
+      lamp.intensity = mix(mix(24, 62, close), 5, dim) * (1 - black);
+      lamp.angle = mix(0.95, 1.25, close);
+      lamp.distance = mix(8, 14, close);
+      lamp.color.setRGB(1, mix(0.62, 0.5, dim), mix(0.3, 0.2, dim));
+      lamp.shadow.autoUpdate = t < T.shift;
+      wash.intensity = 150 * awake * Math.exp(-up / 30) * (1 - black);
+      wash.target.position.set(0, 17 + up, 0);
+      moon.intensity = mix(mix(0.1, 0.5, office), 0.12, black);
+      screens.intensity = 1.6 * office * (1 - black);
+      sky.intensity = mix(mix(0.16, 0.5, office), 0.06, black);
+      tower.show(t, cue.beat, awake);
+      tower.group.position.y = cables.position.y = up;
+      tower.group.visible = cables.visible = up < 160 && black < 1;
+      const sunk = DEEP * black;
+      bedside.position.y = desks.group.position.y = -sunk;
+      world.room.position.y = -7 * black;
+      bedside.visible = desks.group.visible = world.room.visible = black < 1;
       home.show(t, cue.soft ? 1 : ramp(t, T.you, T.anymore));
+      world.uniforms.shown.value = 1 - black;
+      world.uniforms.bright.value = office;
 
-      performer.group.position.copy(KEEPER);
-      performer.group.rotation.set(0, 0, 0);
-      performer.group.scale.setScalar(1);
-      hem.set(BED.x + mix(0.02, 0.3, tuck), 0.42, BED.z - 0.06);
-      bed.brow.decompose(worn.at, worn.q, at);
-      worn.at.add(BED);
-      const tucking = ramp(t, T.macrohard + 0.3, T.sleeps - 0.12) * (1 - ramp(t, T.sleeps + 0.55, T.sleeps + 0.8));
-      const hatting = ramp(t, T.sleeps + 0.5, T.floor - 0.1) * (1 - ramp(t, T.floor + 0.62, T.floor + 0.9));
-      const [hat, other] = hats;
-      const seated = {
-        move: 'sit',
-        energy: 0.35,
-        sing: true,
-        gaze: office > 0.1 ? lens.position : at.set(BED.x + 0.5, 0.3, BED.z),
-        night: 1,
-        room: mix(0.5, 0.35, office),
-        sun: 0.4,
-        glow: 0.03 * office,
-      } as const;
-      const away = lens.position.z > FAR;
-      performer.group.visible = !away;
-      if (!away) {
-        performer.update(cue, { ...seated, touch: { hand: 'left', at: hem, amount: tucking } });
-        wear(hat, performer.globe.center);
+      const dark = darkness(owner);
+      const levels = DESKS.map(({ row }, i) => ramp(t, comesOn(row), comesOn(row) + 0.14) * (1 - ramp(t, dark[i], dark[i] + 0.09)));
+      desks.light(levels);
+      floor.light(levels, cells);
+      desks.group.visible &&= t > T.lift;
+      spare.group.visible = t > T.lift && black < 1;
+      spare.desk.position.y = -sunk;
+      spare.box.rotation.y = boxAt(t, owner, spare.box.position);
+      if (!owner.deeds.last('box')) spare.box.position.y -= sunk;
+      const pixel = (2 * Math.tan(THREE.MathUtils.degToRad(33))) / Math.max(1, host.remaster.sizes().render.height);
+      let n = 0;
+      for (const [i, desk] of DESKS.entries()) {
+        if (i === FAVOURITE) continue;
+        // Whoever comes by is looked up at, and followed for as long as a neck allows.
+        spot.subVectors(owner.eye, desk.at);
+        const level = Math.hypot(spot.x, spot.z);
+        // And as each lamp goes out, whoever sat by it looks up at the one who is leaving.
+        const left = ramp(t, dark[i] + 0.04 + 0.2 * ((i * 0.618) % 1), dark[i] + 0.4 + 0.2 * ((i * 0.618) % 1));
+        const minds = Math.max(ramp(level, 7.5, 4), left) * ramp(spot.z / level, -0.35, 0.25);
+        copies.set(n++, {
+          matrix: m.makeTranslation(desk.at.x, -sunk, desk.at.z),
+          move: 'type',
+          beat: Math.min(cue.beat, beatAt(dark[i])) + ((i * 7) % 16) * 0.5,
+          night: 0.25 + 0.75 * (1 - levels[i]),
+          turn: i,
+          yaw: minds * THREE.MathUtils.clamp(Math.atan2(spot.x, spot.z), -1.3, 1.3),
+          pitch: minds * THREE.MathUtils.clamp(Math.atan2(spot.y - 1.05, level) + 0.18, -0.2, 0.6),
+        });
+      }
+      if (desks.group.visible) copies.commit(n, t, 0.12 + 0.43 * office);
+      else if (t > SINKS[1]) {
+        const stood = owner.trail.seen(BEGINS, print);
+        pairs.show(cue, stood?.at ?? owner.at, stood?.yaw ?? owner.yaw, copies, pixel);
+      }
+      copies.mesh.visible = desks.group.visible || t > SINKS[1];
+      pairs.mesh.visible = t > SINKS[1] && t < T.yours + 0.6;
+
+      if (t < DANCING) {
+        performer.group.position.copy(KEEPER);
+        performer.group.rotation.set(0, 0, 0);
+        hemAt(tuck, hem).z -= 0.4;
+        const holding = ramp(t, T.in, T.macrohard) * (1 - ramp(t, settled - 0.2, settled));
+        far.firm = holding;
+        far.at.copy(hem).sub(bedside.position).y -= BED.y;
+        near.firm = firm(t, owner);
+        corner(tuck, owner, near.at).sub(bedside.position).y -= BED.y;
+        const breath = Math.sin(t * 1.05);
+        bed.show(1 - dim * 0.94, breath);
+        // Nobody sees the cloth breathe from between the desks.
+        if (t < T.shift || tuck < 1) quilt.show(tuck, near, far, breath);
+        bed.brow.decompose(worn.at, worn.q, worn.size);
+        worn.at.add(BED);
+        const taking = ramp(t, hatted - 0.35, hatted) * (1 - ramp(t, hatted + 0.55, hatted + 0.8));
+        const act = { move: 'sit', energy: 0.35, sing: true, gaze: t > from && t < T.lift ? BED : owner.eye, night: 1, room: mix(0.5, 0.35, office), sun: 0.4 } as const;
+        performer.update(cue, { ...act, touch: { hand: 'left', at: hem, amount: holding } });
+        const { center } = performer.globe;
+        hat.position.set(center.x, center.y + 0.135, center.z);
+        hat.rotation.set(-0.12, 0.2, -0.13);
+        hat.scale.setScalar(mix(1, 1.22, lift));
         if (lift < 1) {
           // The hat knows where it is going, and the hand goes with it, holding on by the brim.
-          hat.position.lerpVectors(worn.at, held.copy(hat.position), lift);
+          hat.position.lerpVectors(worn.at, spot.copy(hat.position), lift);
           hat.position.y += 0.16 * Math.sin(lift * Math.PI);
           hat.position.z += 0.24 * Math.sin(lift * Math.PI);
           hat.quaternion.slerp(worn.q, 1 - lift);
-          hat.scale.setScalar(mix(1, 1.22, lift));
         }
         hat.updateMatrixWorld(true);
-        if (hatting > 0) performer.update(cue, { ...seated, touch: { hand: 'left', at: hat.localToWorld(reach.copy(BRIM)), amount: Math.max(tucking, hatting), grip: 0.85 } });
+        if (taking > 0) performer.update(cue, { ...act, touch: { hand: 'left', at: hat.localToWorld(reach.copy(BRIM)), amount: Math.max(taking, holding), grip: 0.85 } });
+        double.group.position.copy(DESKS[FAVOURITE].at);
+        double.group.rotation.set(0, 0, 0);
+        double.group.visible = t > T.lift;
+        double.update(cue, { move: 'type', energy: 0.8, gaze: owner.at.z < 1 ? owner.eye : undefined, sing: true, night: 1 - levels[FAVOURITE], sun: 0.8, room: 0.12 + 0.4 * levels[FAVOURITE] });
+      }
+      hat.visible = t < DANCING;
+      for (const [i, { who, side }] of pair.entries()) {
+        const gone = ramp(t, T.mine, T.mine + 0.4);
+        if (t >= DANCING) {
+          who.group.rotation.set(0, dancer(t, side, strokes.centre, strokes.facing, seat), 0);
+          // On "That's" each of them is drawn out into one more line of light, and goes up into the wings.
+          who.group.position.copy(seat).y += 5 * gone * gone;
+          who.group.scale.set((1 - gone) ** 2 + 0.01, 1 + 2.5 * gone * gone, (1 - gone) ** 2 + 0.01);
+          const act = dancing(cue);
+          who.update(cue, { ...act, gaze: t < T.dance ? owner.eye : undefined, glow: (act.glow ?? 0) + 2.5 * gone });
+          who.group.visible = gone < 1;
+        }
+        lamps[i].position.lerpVectors(who.hands.left, who.hands.right, 0.5).y += 0.3;
+        lamps[i].intensity = t < DANCING ? 0 : (1.2 + 1.6 * ramp(t, T.talking, T.glow) + (soft ? 0 : 0.8 * cue.kick)) * (1 - gone) * black;
       }
 
-      // The one nearest the lens is the real headliner; the rest are its copies.
-      double.group.position.copy(FAVOURITE);
-      double.group.rotation.set(0, 0, 0);
-      double.group.scale.setScalar(1);
-      double.group.visible = office > 0;
-      double.update(cue, { move: 'type', energy: 0.8, gaze: t > T.anymore - 0.35 ? lens.position : undefined, sing: true, night: 0, sun: 0.8, room: 0.5, glow: 0.05 });
-      wear(other, double.globe.center);
-      other.visible = office > 0;
-      furniture.visible = copies.mesh.visible = office > 0;
-      // The lens looks back up the aisle, so the rows it has yet to pass are behind it. They were laid from the far end.
-      const ahead = desks.filter((desk) => desk.z < lens.position.z + 1.2).length;
-      for (const mesh of furniture.children as THREE.InstancedMesh[]) mesh.count = ahead;
-      let n = 0;
-      if (away) copies.set(n++, { matrix: performer.group.matrixWorld, move: 'sit', beat: cue.beat, night: 1 });
-      for (const [i, desk] of desks.slice(0, ahead).entries()) {
-        if (i === favourite) continue;
-        copies.set(n, { matrix: m.compose(desk, q, s), move: 'type', beat: cue.beat + ((i * 7) % 16) * 0.5, night: 0 });
-        n++;
-      }
-      copies.commit(n, t, 0.55);
-      power.value = (0.85 + 0.15 * cue.kick) * ramp(t, T.bar43, T.shift + 0.3);
-      wax.uniforms.office.value = power.value;
-      wax.uniforms.beat.value = cue.beat;
-      air.lerpColors(midnight, hazy, office);
-      fog.near = mix(26, 7, office);
-      fog.far = mix(74, 62, office);
-      grade.bloom = mix(0.6, 0.42, office);
+      const u = strokes.uniforms;
+      strokes.mesh.visible = t > DANCING;
+      u.uWind.value = wound;
+      u.uTurn.value = (owner.trail.seen(Math.min(t, T.until), print)?.yaw ?? owner.yaw) + 0.07 * Math.sin(0.7 * Math.max(0, t - T.until));
+      u.uLean.value = ramp(t, T.yours, T.go);
+      u.uRush.value = rush;
+      u.uBeat.value = cue.kick;
+      u.uGain.value = mix(0.6, 0.42, wound) + (soft ? 0 : 0.14 * cue.kick);
+      u.uPixel.value = pixel;
+      const yaw = approach(owner, t, at);
+      u.uDoor.value.copy(at).setY(DOOR.high * 0.45);
+      way.mesh.position.copy(at);
+      way.mesh.rotation.y = yaw;
+      const burst = Math.max(0, t - T.go);
+      const ajar = 0.012 * ramp(t, T.yours, T.out) + 0.05 * ramp(t, T.out, T.go);
+      opened(rush, half);
+      way.show(burst > 0 ? Math.max(ajar, soft ? ramp(burst, 0, 0.5) : Math.min(1, (half.x * 2) / DOOR.wide)) : ajar, 0.35 * ramp(t, T.yours, T.go) * (1 - 0.7 * Math.min(1, rush)), 1 - 0.6 * Math.min(1, rush));
+      way.mesh.scale.set(Math.max(1, (half.x * 2) / DOOR.wide), (half.y * 2) / DOOR.high, 1);
+      // From "Go." on the door is the real one, with the next place in it. The floor goes on showing this one. Reduced motion has no such seam.
+      way.mesh.visible = t > T.yours;
+      way.mirrored(soft || burst < 0.02 ? null : floor.mesh.getRenderTarget());
+
+      const f = floor.uniforms;
+      f.uBlack.value = black;
+      f.uUnder.value = 0.9 * ramp(t, T.lift, T.lift + 0.2) * Math.exp(-up / 9) * (1 - black);
+      f.uRing.value.set(strokes.centre.x, strokes.centre.z, cue.phase, cue.driving && !soft ? black * (1 - ramp(t, T.glow, T.mine)) : 0);
+      fog.color.lerpColors(midnight, hazy, office).lerp(nothing, black);
+      fog.near = mix(mix(26, 9, office), 200, black);
+      fog.far = mix(mix(74, 64, office), 900, black);
+      const day = ramp(burst, 0, 0.2);
+      grade.bloom = mix(mix(0.6, 0.45, office), mix(0.95, 0.6, day), black);
+      grade.bloomThreshold = mix(1, mix(0.55, 1.1, day), black);
+      grade.exposure = mix(1.15, 1, black);
+      const warmth = Math.max(0, 1 - owner.at.distanceTo(BED) / 7) * (1 - 0.85 * dim) * (1 - black);
+      grade.hands
+        .setRGB(0.2 + 0.9 * warmth, 0.26 + 0.5 * warmth, 0.46 + 0.1 * warmth)
+        .multiplyScalar(1 + 0.8 * office * (1 - black))
+        .lerp(drawn.setRGB(0.5, 0.45, 0.6).multiplyScalar(0.7 + 0.5 * wound + 1.4 * Math.min(1, rush)), black);
     },
-    camera: shoot,
     dispose() {
       performer.group.removeFromParent();
       double.group.removeFromParent();
       copies.mesh.removeFromParent();
       copies.dispose();
+      strokes.mesh.removeFromParent();
+      strokes.dispose();
+      pairs.dispose();
+      floor.mesh.removeFromParent();
+      floor.dispose();
+      way.dispose();
       studio.dispose();
       tower.dispose();
-      maps.dispose();
       release(scene);
     },
   };

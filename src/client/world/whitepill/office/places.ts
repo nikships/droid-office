@@ -23,16 +23,18 @@ export function covered(from: { x: number; z: number }, way: number, away: numbe
   return Math.min(1, Math.max(0, (wide / 2) * Math.min(1, along / away) + body - off) / (body * 2));
 }
 
+/** What there is on the floor to land on, or to be hidden by, for something this tall. */
+export const inTheWay = (solids: readonly Solid[], tall: number) => solids.filter((solid) => solid.top > 0.12 && (solid.bottom ?? 0) < tall && solid.top < 90);
+
 /**
- * Where something `wide` metres across and `tall` can come down through the ceiling and be seen by somebody at `from`:
+ * Where something `wide` metres across can come down through the ceiling and be seen by somebody at `from`:
  * as near the middle of their view as there is a clear piece of floor, and turned to face them. It never lands under
  * the loft or in a wall, and lands on furniture only if there is nowhere else. `star` is somebody standing in the room
- * who would hide the middle of it, so it comes down to one side of them.
+ * who would hide the middle of it, so it comes down to one side of them. `near` is what `inTheWay` left. A long search, so ask once.
  */
-export function landing(solids: readonly Solid[], from: Stand, wide: number, tall: number, star?: { x: number; z: number }): Stand {
+export function landing(near: readonly Solid[], from: Stand, wide: number, star?: { x: number; z: number }): Stand {
   let best: Stand = { x: 0, z: 0, yaw: 0 };
   let least = Infinity;
-  const near = solids.filter((solid) => solid.top > 0.12 && (solid.bottom ?? 0) < tall && solid.top < 90);
   for (const away of AWAY)
     for (let i = 0; i < TURNS; i++) {
       const turn = ((i + 1) >> 1) * (i % 2 ? 1 : -1) * ((Math.PI * 2) / TURNS);

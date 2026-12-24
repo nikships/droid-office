@@ -83,7 +83,7 @@ window.stage = { ready: false, duration: 0, bot: () => undefined, seek: () => un
   const show = await prepareShow({ renderer, remaster, office: null, camera, workers: names.map((name, i) => ({ name, color: colors[i] })), sound: () => undefined }, clock, { soft, only });
   const { body } = show;
   /** Which bot, by name and number, so that every seek can start it over and what `check` finds can be played again. */
-  let who: [name: string, seed?: number] = [q.get('bot') ?? 'follow'];
+  let who: [name: string, seed?: number] = [q.get('bot') ?? 'follow', Number(q.get('seed') ?? 1)];
   let mind: Bot = bot(...who);
   let yaw = 0;
   let pitch = 0;
@@ -183,7 +183,7 @@ window.stage = { ready: false, duration: 0, bot: () => undefined, seek: () => un
   Object.assign(window.stage, {
     show,
     duration: DURATION,
-    bot: (name: string) => void ((who = [name]), (mind = bot(name))),
+    bot: (name: string, seed?: number) => void ((who = [name, seed]), (mind = bot(name, seed))),
     seek,
     play,
     draw,
