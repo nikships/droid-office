@@ -4,7 +4,7 @@ import { after, ease, max, ring } from '../monuments/motion';
 import { buildZero } from '../monuments/zero';
 import type { Cue } from '../score';
 import { clamp01, pop, thud } from '../stage/kit';
-import { DIGIT, type Street } from './shape';
+import { DIGIT, plinthAt, type Street } from './shape';
 import { ON } from './times';
 
 /** Height of the plinth's top in the model, which the 0 no longer needs once it has left. */
@@ -28,9 +28,12 @@ export function buildDigit(assets: Assets) {
       const { zero: at, plinth } = street;
       group.visible = Boolean(at && plinth);
       if (!at || !plinth) return;
-      stands.position.set(plinth.x, 0, plinth.z);
+      const left = plinthAt(street, time);
+      stands.visible = left > 0;
+      stands.position.set(plinth.x, -3 * (1 - left), plinth.z);
       stands.rotation.y = plinth.yaw;
-      walks.position.set(at.x, street.hopped ? -PERCH * DIGIT.scale : 0, at.z);
+      walks.visible = street.sunk < 1;
+      walks.position.set(at.x, (street.hopped ? -PERCH * DIGIT.scale : 0) - 13 * street.sunk, at.z);
       walks.rotation.y = at.yaw;
       const worn = after(time, ON.jacket - 0.42, 0.5);
       zero.show(cue, thud(after(time, ON.zero - 0.5, 0.5) * (1 + 0.6 * after(time, ON.zero, 0.35))), pop(worn), ease(time, ON.straight - 0.1, 0.4), 1 - ease(time, ON.face - 0.1, 0.2));
