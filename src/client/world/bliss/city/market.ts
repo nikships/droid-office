@@ -98,16 +98,23 @@ export function buildMarket(shared: Record<string, THREE.IUniform>): Market {
 attribute float aPart;
 attribute vec3 aTint;
 uniform float uFold;
+uniform vec2 uFrom;
 uniform vec4 uDents[${DENTS}];
 varying vec3 vAt, vN, vTint, vIn;
 varying float vPart;
 void main() {
   vPart = aPart; vTint = aTint; vIn = position;
   vec3 p = position;
+  #ifdef FOLDS
+  float back = smoothstep(0.0, 0.6, clamp(uFold * 2.2 - min(1.0, distance(instanceMatrix[3].xz, uFrom) / 60.0) * 1.2, 0.0, 1.0));
+  if (aPart < 0.5 || (aPart > 1.5 && aPart < 2.5)) p.z = mix(p.z, ${(-AWNING.half[1] + 0.2).toFixed(2)} + p.z * 0.05, back);
+  #endif
   vec4 w = instanceMatrix * vec4(p, 1.0);
   #ifdef FOLDS
-  float late = clamp((${MARKET.from.toFixed(1)} - instanceMatrix[3].z) / ${(MARKET.from - MARKET.to).toFixed(1)}, 0.0, 1.0);
-  float gone = smoothstep(0.0, 1.0, clamp(uFold * 1.6 - late * 0.6, 0.0, 1.0));
+  // Shut up like shops at closing time, theirs first: the cloth runs back over its counter, and then all of it goes into the deck.
+  float late = min(1.0, distance(instanceMatrix[3].xz, uFrom) / 60.0);
+  float shutting = clamp(uFold * 2.2 - late * 1.2, 0.0, 1.0);
+  float gone = smoothstep(0.55, 1.0, shutting);
   if (aPart < 0.5)
     for (int i = 0; i < ${DENTS}; i++) {
       vec4 dent = uDents[i];

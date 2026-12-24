@@ -15,16 +15,15 @@ export const T = {
   /** The first awning, and the first floor of windows. */
   windows: sung('Close all', 'windows', 2),
   go: sung('Go touch', 'Go', 1),
-  grass: sung('Go touch', 'grass', 1),
-  /** The hand comes down on the market, lies there, takes them up and puts them down in the grass. */
-  hand: beat(9),
-  lies: beat(10.5),
-  lifts: beat(11),
-  /** Its first step throws everybody who is still in the street over the gate. */
-  stamps: beat(12),
-  sets: beat(16),
+  /** The giant's hand comes along the street for them, and lifts on the word. */
+  hand: beat(9.4),
+  lifts: sung('Go touch', 'grass', 1),
+  tops: beat(15.4),
   close: sung('Close all', 'Close', 3),
   last: sung('Close all', 'windows', 3),
+  /** It lets them go, and they are down in the grass. */
+  flies: beat(19.6),
+  lands: beat(25.4),
   bliss: sung('Bliss is', 'Bliss', 1),
   real: sung('Bliss is', 'real', 1),
   end: timeOfBar(61),
@@ -104,64 +103,85 @@ export function solids(): { all: Solid[]; bare: Solid[]; soft(landed: boolean): 
   };
 }
 
-/** The palm: half its width and length in metres, how thick it is, and how far from the middle its flat part goes. */
-export const PALM = { half: [6.5, 8.5], thick: 1.7, flat: 0.62 } as const;
-/** Where the grass is that they are put down in. */
-export const SET = { x: 0, z: -68 } as const;
-const HIGH = 26;
-const REACHES = 12;
+/**
+ * The headliner's open right hand at its full height: half its width and length in metres, how far its floor is over the point the performer calls
+ * `hands.right`, how far in front of that the middle of the floor is, and how high the rim stands round it. Measured from the `kneel` pose.
+ */
+export const PALM = { half: [5.6, 8.4], floor: 2.4, ahead: 1.8, rim: 1.3 } as const;
+/** How high `hands.right` is with the back of the hand on the ground. */
+const LOW = 2.1;
+/** The middle of the palm at the top, level with the headliner's face, and the grass they come down in. */
+export const TOP = new THREE.Vector3(0, 104, -160);
+export const SET = { x: 0, z: -50 } as const;
+/** How far to either side the hand comes for them, and how far off it starts to slide in under them. */
+const REACHES = 16;
+const SLIDES = 30;
+/** Seconds it is behind them while it does. */
+const BEHIND = 0.2;
 const print = footprint();
 const { clamp, lerp } = THREE.MathUtils;
 export type Lay = { x: number; z: number };
-/** The hand is laid where they are a beat before it comes, and no further than an arm reaches. */
-export function layFor({ trail }: Owner): Lay {
-  const seen = trail.seen(T.hand - 0.46, print);
-  return { x: clamp(seen?.at.x ?? 0, -REACHES, REACHES), z: clamp(seen?.at.z ?? -189, MARKET.to + 9, MARKET.from - 9) };
+/** The hand goes where they go until it lifts, so nobody can run away from it. */
+export function layFor({ trail }: Owner, time: number): Lay {
+  const seen = trail.seen(Math.min(time, T.lifts) - BEHIND, print);
+  return { x: clamp(seen?.at.x ?? 0, -REACHES, REACHES), z: clamp(seen?.at.z ?? -189, MARKET.to + 9, -KERB) };
 }
 /** From 0 to 1 at one speed, with a fifth of the way at each end to get going and to stop in. */
-const glide = (x: number) => {
+const glide = (x: number, ends = 0.2) => {
   const k = clamp(x, 0, 1);
-  const ends = 0.2;
   const top = 1 / (1 - ends);
   if (k < ends) return (top * k * k) / (2 * ends);
   if (k > 1 - ends) return 1 - (top * (1 - k) ** 2) / (2 * ends);
   return top * (k - ends / 2);
 };
-/** The middle of the underside of the palm. */
-export function palmAt(time: number, lay: Lay, soft: boolean, out: THREE.Vector3): THREE.Vector3 {
-  const b = local(time);
-  const over = glide((b - local(T.lifts)) / (local(T.sets) - local(T.lifts)));
-  const up = (soft ? 0.5 : 1) * HIGH * ramp(b, 11, 13.8) * (1 - ramp(b, 13.8, 16));
-  const [x, z] = [lerp(lay.x, SET.x, over), lerp(lay.z - 34 * (1 - ramp(b, 9, 10.5)), SET.z, over)];
-  return out.set(x, lerp(STREET, lawnAt(SET.x, SET.z), ramp(b, 14, 16)) + 14 * (1 - ramp(b, 8.4, 9.2)) + up, z);
+/** How far up it has lifted them, from 0 to 1. */
+export const lifted = (time: number) => glide((time - T.lifts) / (T.tops - T.lifts), 0.3);
+/** The middle of the palm, level with `hands.right`. */
+export function palmAt(time: number, lay: Lay, out: THREE.Vector3): THREE.Vector3 {
+  const up = lifted(time);
+  return out.set(lerp(lay.x, TOP.x, up), lerp(STREET + LOW, TOP.y, up), lerp(lay.z - SLIDES * (1 - ramp(local(time), 9.4, 10.8)), TOP.z, up));
 }
-export const riding = (time: number) => time > T.lifts && time < T.sets;
+export const riding = (time: number) => time > T.lifts && time < T.flies;
+export const gliding = (time: number) => time >= T.flies && time < T.lands;
+const down = new THREE.QuadraticBezierCurve3();
+/** Down from the palm like a seed: out over the gate, low over the trees, and on to the grass. */
+export function glideAt(time: number, from: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+  down.v0.copy(from);
+  down.v1.set(lerp(from.x, SET.x, 0.6), 17, -120);
+  down.v2.set(SET.x, lawnAt(SET.x, SET.z), SET.z);
+  down.updateArcLengths();
+  return down.getPointAt(glide((time - T.flies) / (T.lands - T.flies), 0.3), out);
+}
+const outOf = (x: number, z: number) => Math.hypot(x / PALM.half[0], z / PALM.half[1]);
 /** Height of the floor it makes. Lying down it is a slope all round, that slides in under whoever is there. */
 export function palmFloor(palm: THREE.Vector3, time: number, x: number, z: number): number {
   const b = local(time);
-  if (b < 8.4 || b > 17.6) return -Infinity;
-  const away = Math.hypot((x - palm.x) / PALM.half[0], (z - palm.z) / PALM.half[1]);
-  if (away > 1) return -Infinity;
-  // Put down, it sinks away into the grass from under them.
-  const thick = PALM.thick * (1 - ramp(b, 16.2, 17.6));
-  return palm.y + thick * (1 - (riding(time) ? 0 : ramp(away, PALM.flat, 1)));
+  if (b < 9.4 || time >= T.flies) return -Infinity;
+  const away = outOf(x - palm.x, z - palm.z);
+  if (away > 1.35) return -Infinity;
+  return palm.y - LOW + (PALM.floor + LOW) * (riding(time) ? 1 : 1 - ramp(away, 0.6, 1.35));
 }
 /** How far off somebody can stand and still be picked up. */
-const PICKED = 21;
+const PICKED = 17;
 export const picked = (palm: THREE.Vector3, { x, z }: THREE.Vector3) => Math.hypot(x - palm.x, z - palm.z) < PICKED;
 /** Seconds a jump on the palm takes, and how high it goes. */
 const HOP = { long: 0.7, high: 1.3 } as const;
 export const hopped = (since: number) => (since < 0 || since > HOP.long ? 0 : 4 * HOP.high * (since / HOP.long) * (1 - since / HOP.long));
-/** Where they are on the palm a moment later: they walk about on it as on any floor, and the fingers are the fence. */
-export function aboard(was: THREE.Vector3, now: THREE.Vector3, at: THREE.Vector3, step: THREE.Vector3, hop: number, out: THREE.Vector3): THREE.Vector3 {
+/** Where the floor of the palm is under somebody that far from its middle. */
+const bedAt = (x: number, z: number) => PALM.floor + PALM.rim * Math.min(1, outOf(x, z)) ** 4;
+/** How far over the palm somebody is as it takes them, for `aboard`. */
+export const above = (palm: THREE.Vector3, { x, y, z }: THREE.Vector3) => y - palm.y - bedAt(x - palm.x, z - palm.z);
+/**
+ * Where they are on the palm a moment later: they walk about on it as on any floor, and the fingers are the fence. `since` is how long it has had
+ * them, and `off` how far over it they were then: nobody is snatched.
+ */
+export function aboard(was: THREE.Vector3, now: THREE.Vector3, at: THREE.Vector3, step: THREE.Vector3, { hop, since, off }: { hop: number; since: number; off: number }, out: THREE.Vector3): THREE.Vector3 {
   const [x, z] = [at.x - was.x + step.x, at.z - was.z + step.z];
-  const out1 = Math.max(1, Math.hypot(x / PALM.half[0], z / PALM.half[1]) / 0.78);
-  return out.set(now.x + x / out1, now.y + PALM.thick + hop, now.z + z / out1);
+  const room = 0.72 + 2.4 * (1 - ramp(since, 0, 0.7));
+  const over = Math.max(1, outOf(x, z) / room);
+  return out.set(now.x + x / over, now.y + bedAt(x / over, z / over) + off * (1 - ramp(since, 0, 0.45)) + hop, now.z + z / over);
 }
 /** Nobody leaves the avenue by a side street: that is where everybody else is coming from. */
 export const AVENUE = 24.5;
 /** And nobody runs off the north end of the market, where the headliner kneels in the canal. */
 export const KNEES = MARKET.to + 2.5;
-/** Where somebody thrown out of the street comes down, and how high they go on the way. */
-export const thrownTo = ({ x }: THREE.Vector3, out: THREE.Vector3) => out.set(x * 0.4, lawnAt(x * 0.4, SET.z + 6), SET.z + 6);
-export const OVER = 17;
