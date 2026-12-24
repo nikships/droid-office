@@ -133,8 +133,8 @@ export function bakeClouds(renderer: THREE.WebGLRenderer) {
 }
 export type CloudMaps = ReturnType<typeof bakeClouds>;
 
-/** The sky over the office, for anything that is a hole looking out at it. */
-export const skyDome = (maps: CloudMaps) => ({ layer: { value: maps.layer }, time: { value: 0 }, day: { value: 1 }, sunrise: { value: 0 }, sunAt: { value: new THREE.Vector3(0.55, 0.62, -0.35).normalize() } });
+/** The sky over the office, for anything that is a hole looking out at it. `hole` leaves the picture clear there, for another sky to show through. */
+export const skyDome = (maps: CloudMaps) => ({ hole: { value: 0 }, layer: { value: maps.layer }, time: { value: 0 }, day: { value: 1 }, sunrise: { value: 0 }, sunAt: { value: new THREE.Vector3(0.55, 0.62, -0.35).normalize() } });
 export type SkyDome = ReturnType<typeof skyDome>;
 export const HEAVEN = /* glsl */ `
 uniform sampler2D layer;

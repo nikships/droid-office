@@ -2,13 +2,13 @@ import * as THREE from 'three';
 import { PALETTE } from '../act';
 import { sung, timeOfBar, type Cue } from '../score';
 import { clamp01, mix, painted, pop, seeded, thud } from '../stage/kit';
-import type { Assets } from './assets';
-import { dust } from './dust';
-import { newTurn, type Shade } from './materials';
-import { after, cos, ease, max, PI, sin } from './motion';
-import type { Monument } from './monument';
+import type { Assets } from '../monuments/assets';
+import { dust } from '../monuments/dust';
+import { newTurn, type Shade } from '../monuments/materials';
+import { after, cos, ease, max, PI, sin } from '../monuments/motion';
+import type { Monument } from '../monuments/monument';
 import { parasols } from './parasol';
-import { Troupe, type Pose } from './troupe';
+import { Troupe, type Pose } from '../monuments/troupe';
 
 const DOOM = 'By twenty-thirty I could';
 const WEEK = 'By twenty-thirty, fifteen';
@@ -93,7 +93,7 @@ const lounge = (beat: number, i: number): Pose => ({
 });
 
 /** 'By twenty-thirty I could kill you all?' ... 'fifteen-hour weeks, that's all.' */
-export function buildYears({ quarry, droid, model, shape }: Assets): Monument {
+export function buildYears({ quarry, droid, model, shape }: Assets) {
   const group = new THREE.Group();
   group.name = 'years';
   const turn = newTurn(16);
@@ -196,7 +196,7 @@ export function buildYears({ quarry, droid, model, shape }: Assets): Monument {
 
   return {
     group,
-    play(cue) {
+    play(cue: Cue) {
       const { time } = cue;
       const landed = (i: number) => beat(i + 1);
       show(cue, {
@@ -211,7 +211,7 @@ export function buildYears({ quarry, droid, model, shape }: Assets): Monument {
       turn.turn.value = ease(time, at.open, 0.7);
       for (const [i, puff] of puffs.entries()) puff.set(time - landed(i));
     },
-    pose(k, cue) {
+    pose(k: number, cue: Cue) {
       show(cue, { week: true, step: () => 1, menace: 1 - clamp01(k * 1.5), loom: 1, open: thud(k), gone: (late) => (k <= 0 ? 0 : clamp01(k * 1.4 - late * 0.4)), rest: k });
       turn.turn.value = k;
       for (const puff of puffs) puff.set(-1);
@@ -219,5 +219,5 @@ export function buildYears({ quarry, droid, model, shape }: Assets): Monument {
     dispose() {
       troupe.dispose();
     },
-  };
+  } satisfies Monument & Record<string, unknown>;
 }

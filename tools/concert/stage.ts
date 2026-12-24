@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { REMASTER_DEFAULTS, resolveRemaster } from '../../src/client/remaster-settings';
 import { Hands } from '../../src/client/world/hands';
 import { setWorkerModel } from '../../src/client/world/character/worker-model';
+import type { Grip } from '../../src/client/world/concert/act';
 import type { Input } from '../../src/client/world/concert/body';
 import type { Show } from '../../src/client/world/concert/director';
 import { loadPropManifest, preloadProps, propScene } from '../../src/client/world/props';
@@ -12,9 +13,11 @@ import { bot, type Bot } from './bots';
 // for the live one.
 const q = new URLSearchParams(location.search);
 const load = async () =>
-  q.get('show') === 'bliss'
-    ? { ...(await import('../../src/client/world/bliss/show')), ...(await import('../../src/client/world/bliss/score')) }
-    : { ...(await import('../../src/client/world/whitepill/show')), ...(await import('../../src/client/world/whitepill/score')) };
+  q.get('show') === 'yard'
+    ? import('./yard')
+    : q.get('show') === 'bliss'
+      ? { ...(await import('../../src/client/world/bliss/show')), ...(await import('../../src/client/world/bliss/score')) }
+      : { ...(await import('../../src/client/world/whitepill/show')), ...(await import('../../src/client/world/whitepill/score')) };
 const canvas = document.querySelector('canvas')!;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: true });
 renderer.setPixelRatio(Number(q.get('dpr') ?? 1));
@@ -78,6 +81,7 @@ window.stage = { ready: false, duration: 0, bot: () => undefined, seek: () => un
   let mind: Bot = bot(q.get('bot') ?? 'follow');
   let yaw = 0;
   let pitch = 0;
+  const grip = q.get('grip') as Grip | null;
   let lyrics: { el: HTMLElement; update(time: number): void } | undefined;
   if (q.has('lyrics')) {
     await import('../../src/client/style.css');
@@ -105,6 +109,7 @@ window.stage = { ready: false, duration: 0, bot: () => undefined, seek: () => un
       fidgets: false,
       resting: false,
       armBusy: false,
+      show: grip ? { ...show.doing, grip, handle: null } : show.doing,
     });
   }
   function draw(turn = 0, tilt = 0) {

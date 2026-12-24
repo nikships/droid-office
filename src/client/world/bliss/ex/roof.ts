@@ -6,12 +6,12 @@ const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 /** The seat's top. */
 export const SEAT = 0.36;
 export const LAPTOPS = [new THREE.Vector3(-0.5, 0.535, -0.42), new THREE.Vector3(0.52, 0.535, -0.5)] as const;
-/** The far edge of the roof, toward the city. */
-const EDGE = -3.4;
+/** Where the water tank stands: behind them, clear of whatever lands beside them. */
+export const TANK = { x: 3.6, z: 3.35, reach: 1.7 } as const;
 
 function furniture() {
   const { add, done } = workshop();
-  const [slate, steel, dark, wood] = ['#27386a', '#8c9bbd', '#121a38', '#33406e'];
+  const [steel, dark, wood] = ['#8c9bbd', '#121a38', '#33406e'];
   // The seat is the lid of an old air unit, dressed with a folded blanket.
   add(block(2.9, 0.28, 0.86, 0.12, 0.16, 0.02, 0.04), '#3a4c80', 0, (p) => 0.55 + p.y);
   add(block(3.04, 0.07, 0.98, 0.12, SEAT - 0.035, 0.02, 0.03), '#5a6da3');
@@ -41,15 +41,8 @@ function furniture() {
     add(lathe(mug, 24).translate(x, SEAT, z), c);
     add(new THREE.TorusGeometry(0.026, 0.007, 8, 18).translate(x - 0.05, SEAT + 0.046, z), c);
   }
-  // Parapet with a coping, a low rail and its posts.
-  add(block(40, 0.62, 0.34, 0, 0.31, EDGE, 0.03), slate, 0, (p) => 0.5 + 0.7 * p.y);
-  add(block(40, 0.09, 0.5, 0, 0.66, EDGE, 0.03), '#4a5c92');
-  for (const x of [-1, 1]) add(block(0.34, 0.62, 30, x * 13, 0.31, 6, 0.03), slate);
-  for (let i = -6; i <= 6; i++) add(new THREE.CylinderGeometry(0.018, 0.018, 0.46, 10).translate(i * 2.1, 0.92, EDGE), steel, 1);
-  add(new THREE.CylinderGeometry(0.022, 0.022, 27, 10).rotateZ(Math.PI / 2).translate(0, 1.15, EDGE), steel, 1);
-
-  // A water tank on legs, left of the couple.
-  const tank = v(-6.2, 0, -1.7);
+  // A water tank on legs.
+  const tank = v(TANK.x, 0, TANK.z);
   const staves = 34;
   for (let i = 0; i < staves; i++) {
     const a = (i / staves) * Math.PI * 2;
@@ -84,18 +77,17 @@ function furniture() {
       const [c, d] = [v(tank.x - 1.25 * z, 0.3, tank.z + x * 1.25), v(tank.x + 1.25 * z, 2.6, tank.z + x * 1.25)];
       add(tube([c, c.clone().lerp(d, 0.5), d], 0.028, 2, 6), dark, 0.4);
     }
-  // Aerials, a dish and two mushroom vents on the right.
+  // Aerials at the other end, and mushroom vents.
   for (const [x, z, h] of [
-    [8.6, -2.4, 4.6],
-    [9.3, -1.2, 3.1],
+    [-6.5, 3.9, 4.6],
+    [-6.9, 2.9, 3.1],
   ] as const) {
     add(new THREE.CylinderGeometry(0.025, 0.04, h, 8).translate(x, h / 2, z), steel, 0.8);
     for (let i = 0; i < 7; i++) add(new THREE.CylinderGeometry(0.01, 0.01, 1.35 - i * 0.12, 6).rotateX(Math.PI / 2).translate(x, h - 0.1 - i * 0.17, z), steel, 0.8);
   }
   for (const [x, z, s] of [
-    [-3.4, -2.3, 1],
-    [6.7, -2.2, 1.25],
-    [7.6, 1.8, 0.9],
+    [4.2, -1.1, 1.1],
+    [2.9, 0.4, 0.8],
   ] as const) {
     add(new THREE.CylinderGeometry(0.17 * s, 0.17 * s, 0.7 * s, 24).translate(x, 0.35 * s, z), '#3a4a80');
     add(
@@ -166,52 +158,8 @@ export function buildRoof(night: Night) {
     group.add(machine);
   }
 
-  // Tar paper after rain. The puddles reflect the sky itself.
-  const wet = {
-    ...night.uniforms,
-    uLaptop: { value: 1 },
-    uJet: { value: new THREE.Vector4(0, 1, 0, 0) },
-    uJetColour: { value: new THREE.Color('#ffffff') },
-    uShade: { value: Array.from({ length: 3 }, () => new THREE.Vector4(0, 0, 0, 0)) },
-  };
-  const deck = new THREE.Mesh(
-    new THREE.PlaneGeometry(40, 34).rotateX(-Math.PI / 2).translate(0, 0, 13.4),
-    new THREE.ShaderMaterial({
-      uniforms: wet,
-      vertexShader: 'varying vec3 vW; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-      fragmentShader: /* glsl */ `
-      varying vec3 vW;
-      uniform float uLaptop; uniform vec4 uJet, uShade[3]; uniform vec3 uJetColour;
-      ${night.sky}
-      void main() {
-        vec3 eye = normalize(vW - cameraPosition);
-        vec2 p = vW.xz;
-        float grit = nNoise(p * 60.0) * 0.6 + nNoise(p * 23.0) * 0.4;
-        float seam = smoothstep(0.03, 0.0, abs(fract(p.x / 1.9 + 0.5) - 0.5) * 1.9);
-        float pool = smoothstep(0.46, 0.56, nFbm(p * 0.42 + 2.0) + 0.05 * grit);
-        vec3 base = mix(vec3(0.020, 0.034, 0.085), vec3(0.034, 0.052, 0.120), grit) * (1.0 - 0.45 * seam) * (1.0 - 0.45 * pool);
-        vec3 to = vec3(0.0, 0.78, -0.45) - vW;
-        float d = dot(to, to);
-        base += base * vec3(0.55, 1.10, 1.70) * uLaptop * 2.4 * max(to.y / sqrt(d), 0.0) / (0.25 + d);
-        vec3 jet = uJet.xyz - vW;
-        float e = dot(jet, jet);
-        base += (base * 2.0 + 0.012) * uJetColour * uJet.w * 26.0 * max(jet.y / sqrt(e), 0.05) / (1.2 + e);
-        float shade = 1.0;
-        for (int i = 0; i < 3; i++) shade *= 1.0 - 0.75 * uShade[i].w * exp(-dot(p - uShade[i].xy, p - uShade[i].xy) / (uShade[i].z * uShade[i].z + 1e-4));
-        vec2 ripple = (vec2(nNoise(p * 9.0), nNoise(p * 9.0 + 40.0)) - 0.5) * mix(0.16, 0.012, pool);
-        vec3 r = normalize(vec3(eye.x + ripple.x, abs(eye.y) + 0.02, eye.z + ripple.y));
-        float f = 0.04 + 0.96 * pow(1.0 - clamp(-eye.y, 0.0, 1.0), 5.0);
-        vec3 mirror = codeSky(r, mix(9.0, 0.6, pool));
-        mirror += uJetColour * uJet.w * 3.0 * pow(max(dot(r, normalize(jet)), 0.0), mix(8.0, 90.0, pool));
-        vec3 c = base * shade + mirror * f * mix(0.35, 1.0, pool) * mix(1.0, shade, 0.6);
-        gl_FragColor = vec4(c, 1.0);
-      }`,
-    }),
-  );
-  group.add(deck);
-
   const glow = new THREE.PointLight('#a8e4ff', 1.6, 6, 1.7);
   glow.position.set(-0.12, 1.0, -0.78);
   group.add(glow);
-  return { group, glow, screen: screenUniforms, wet };
+  return { group, glow, screen: screenUniforms };
 }

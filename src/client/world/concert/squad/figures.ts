@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { labelFade } from '../../character/worker-model';
 import { textSprite } from '../../toon';
 import { release } from '../act';
 import { droidWhole } from '../crowd/droid';
 import type { Friend } from '../owner';
+import { ramp } from '../score';
 import { BONES, ROWS } from './moves';
 
 /** What the squad has worked out for one friend, ready to draw. */
@@ -15,7 +15,10 @@ export type Figure = {
   crown: number;
 };
 
-const TAG = { bg: '#0a0a0a', color: '#eeeeee', size: 36, border: '#2f2f2f' } as const;
+const TAG = { bg: '#0a0a0a', color: '#eeeeee', size: 30, border: '#4a4a4a' } as const;
+/** A name is solid from here, or it is grey on white in a bright place, and gone before it is in the owner's face. */
+const READ = 2.1;
+const GONE = 1.5;
 
 /**
  * Draws the friends: one call for all of them, one for their shadows and one for each name in reach. They bring their
@@ -130,7 +133,11 @@ void main() { float d = 1.0 - dot(vAt, vAt); if (d <= 0.0) discard; gl_FragColor
 
   const tags = friends.map(({ name }) => {
     const tag = name ? textSprite(name, TAG) : null;
-    if (tag) group.add(tag);
+    if (tag) {
+      // Stood on its lower edge, so it clears the head from above as well.
+      tag.center.set(0.5, 0);
+      group.add(tag);
+    }
     return { tag, wide: tag?.scale.clone() ?? new THREE.Vector3() };
   });
 
@@ -149,9 +156,11 @@ void main() { float d = 1.0 - dot(vAt, vAt); if (d <= 0.0) discard; gl_FragColor
         uniforms.uWide.value[i] = size * present * (0.95 + 0.3 * Math.min(4, Math.max(0, up)));
         const { tag, wide } = tags[i];
         if (!tag) return;
-        tag.position.set(at.x, crown + 0.17 * size, at.z);
-        tag.scale.copy(wide).multiplyScalar(size);
-        const shown = labelFade(tag.position.distanceTo(eye) / size) * present;
+        const far = Math.hypot(at.x - eye.x, crown - eye.y, at.z - eye.z) / size;
+        tag.position.set(at.x, crown + (0.03 + 0.12 * (1 - ramp(far, 1.8, 4.5))) * size, at.z);
+        // Past arm's length a name grows no bigger on the glass.
+        tag.scale.copy(wide).multiplyScalar(size * Math.min(1, 0.35 + far / 5));
+        const shown = ramp(far, GONE, READ) * present;
         tag.material.opacity = shown;
         tag.visible = shown > 0.01;
       });

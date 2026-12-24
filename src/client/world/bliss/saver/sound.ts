@@ -28,7 +28,17 @@ export function soundtrack(fromBar: number, untilBar: number) {
   });
   const texture = new THREE.DataTexture(data, count, 2, THREE.RGBAFormat, THREE.FloatType);
   texture.needsUpdate = true;
-  return { uniforms: { tSound: { value: texture }, uHeard: { value: 0 } }, rate: RATE, start, dispose: () => texture.dispose() };
+  return {
+    uniforms: { tSound: { value: texture }, uHeard: { value: 0 } },
+    start,
+    /** The level a shader reads, for whatever has to be stood on: bass 0, mid 1 or air 2, at a moment of the song. */
+    level(time: number, band: 0 | 1 | 2) {
+      const x = THREE.MathUtils.clamp((time - start) * RATE, 0, count - 1.001);
+      const i = Math.floor(x);
+      return THREE.MathUtils.lerp(data[i * 4 + band], data[(i + 1) * 4 + band], x - i);
+    },
+    dispose: () => texture.dispose(),
+  };
 }
 export type Soundtrack = ReturnType<typeof soundtrack>;
 

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { PALETTE } from '../act';
-import { sung, type Cue } from '../score';
+import type { Cue } from '../score';
 import { clamp01, painted, seeded, thud } from '../stage/kit';
 import type { Assets } from './assets';
 import { dust } from './dust';
@@ -10,11 +10,10 @@ import { after, ease, max, PI, ring, sin } from './motion';
 import type { Monument } from './monument';
 import { cheer, Troupe } from './troupe';
 
-const LINE = 'Eighty-seven years';
 const CHIPS = 46;
 
 /** "Eighty-seven years, it didn't last": Keller's conjecture, one tally for every year it stood. */
-export function buildConjecture({ quarry, droid, model, shape }: Assets): Monument {
+export function buildConjecture({ quarry, droid, model, shape }: Assets) {
   const group = new THREE.Group();
   group.name = 'conjecture';
   const turn = newTurn(22);
@@ -101,7 +100,6 @@ export function buildConjecture({ quarry, droid, model, shape }: Assets): Monume
   light.position.set(0, 11, -3);
   group.add(place, chips, puff.mesh, paper.mesh, sister.mesh, sheet, light);
 
-  const at = { years: sung(LINE, 'Eighty'), last: sung(LINE, 'last') };
   const matrix = new THREE.Matrix4();
   const spin = new THREE.Quaternion();
   const euler = new THREE.Euler();
@@ -134,15 +132,13 @@ export function buildConjecture({ quarry, droid, model, shape }: Assets): Monume
 
   return {
     group,
-    play(cue) {
-      const { time } = cue;
-      const since = time - at.last;
-      const strain = (cue.soft ? 0 : 0.012) * sin(time * 60) * ease(time, at.last - 0.4, 0.35) * (1 - ease(time, at.last, 0.05));
-      show(cue, 87 * after(time, at.years, 1.5), thud(after(time, at.last - 0.02, 0.5) * 1.6) + strain + 0.03 * ring(time, at.last + 0.4, 12, 5), since, ease(time, at.last + 0.15, 0.45));
+    /** `count` tallies cut, and seconds since something knocked it in two. */
+    fall(cue: Cue, count: number, since: number) {
+      show(cue, count, thud(after(since, -0.02, 0.5) * 1.6) + 0.03 * ring(since, 0.4, 12, 5), since, ease(since, 0.15, 0.45));
       puff.set(since - 0.22);
       paper.set(since);
     },
-    pose(k, cue) {
+    pose(k: number, cue: Cue) {
       show(cue, 87, thud(k * 1.6), -1, k);
       puff.set(-1);
       paper.set(-1);
@@ -150,5 +146,5 @@ export function buildConjecture({ quarry, droid, model, shape }: Assets): Monume
     dispose() {
       sister.dispose();
     },
-  };
+  } satisfies Monument & Record<string, unknown>;
 }

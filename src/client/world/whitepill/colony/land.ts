@@ -74,7 +74,7 @@ void main() {
   }
 #endif
   vShade = shadowMatrix * vec4(vWorld + vNormal2 * 0.06, 1.0);
-  gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(vWorld, 1.0);
 }`;
 const landFragment = /* glsl */ `
 varying vec3 vWorld, vNormal2;
@@ -94,7 +94,7 @@ float strawAt(vec2 q) {
   return (1.0 - smoothstep(0.006, 0.013 + blur, off)) * step(0.25, h.x) * (1.0 - smoothstep(0.15, 0.5, blur));
 }
 void main() {
-  vec3 away = vWorld - cameraPosition;
+  vec3 away = vWorld - landEye;
   float d = length(away);
   vec3 dir = away / d;
   vec3 n = normalize(vNormal2);
@@ -200,7 +200,7 @@ void main() {
     float miss = abs(r.x * toAxis.y - r.y * toAxis.x) / length(toAxis);
     float streak = exp(-miss * miss * 160.0) + exp(-miss * miss * 9.0) * 0.16;
     // From near the axis every river would mirror the whole line at once and burn out white.
-    streak *= 0.05 + 0.95 * smoothstep(0.3, 0.85, length(cameraPosition.xy - vec2(0.0, HULL)) / HULL);
+    streak *= 0.05 + 0.95 * smoothstep(0.3, 0.85, length(landEye.xy - vec2(0.0, HULL)) / HULL);
     float glint = pow(max(dot(r, keyDir), 0.0), 220.0);
     float fresnel = 0.12 + 0.88 * pow(1.0 - max(dot(-dir, up), 0.0), 4.0);
     vec3 deep = vec3(0.02, 0.21, 0.27) * (shadeColor + axisColor + keyColor * 0.8);
@@ -235,7 +235,7 @@ varying vec2 vSurvey;
 varying vec4 vShade;
 ${AIR_GLSL}
 void main() {
-  vec3 dir = normalize(vWorld - cameraPosition);
+  vec3 dir = normalize(vWorld - landEye);
   float across = (abs(vSurvey.x) - ${WINDOW.at.toFixed(1)}) / ${WINDOW.half.toFixed(1)};
   float cloud = texture2D(noiseMap, vec2(vSurvey.x * 0.0021, vSurvey.y * 0.0009) + clock * 0.0008).r * 0.7 + texture2D(noiseMap, vSurvey * vec2(0.009, 0.0042)).g * 0.3;
   vec3 sky = paneColor * (1.05 + 0.35 * across);
@@ -256,7 +256,7 @@ void main() {
   float major = 1.0 - smoothstep(4.5, 4.5 + blur.y, abs(fract(vSurvey.y / 240.0 + 0.5) - 0.5) * 240.0);
   vec3 stone = vec3(0.86, 0.73, 0.53) * lit(normalize(vNormal2), vWorld, 1.0);
   vec3 c = mix(sky, stone, max(bar, major) * 0.92);
-  gl_FragColor = vec4(mix(c, airColor(dir), hazeAt(distance(vWorld, cameraPosition)) * 0.86), 1.0);
+  gl_FragColor = vec4(mix(c, airColor(dir), hazeAt(distance(vWorld, landEye)) * 0.86), 1.0);
 }`;
 
 /** The far ends: terraces of garden round an iris full of sun. */
@@ -269,7 +269,7 @@ void main() {
   vec2 q = vec2(vWorld.x, vWorld.y - HULL) / HULL;
   float r = length(q);
   float turn = atan(q.y, q.x) / 6.28318;
-  vec3 dir = normalize(vWorld - cameraPosition);
+  vec3 dir = normalize(vWorld - landEye);
   float ring = (r - 0.36) / 0.64 * 7.0;
   float k = fract(ring);
   vec3 garden = mix(vec3(0.44, 0.50, 0.20), vec3(0.86, 0.56, 0.22), step(0.5, fract(floor(ring) * 0.5)));
@@ -296,7 +296,7 @@ const lineFragment = /* glsl */ `
 varying vec3 vWorld;
 ${AIR_GLSL}
 void main() {
-  vec3 away = vWorld - cameraPosition;
+  vec3 away = vWorld - landEye;
   float d = length(away);
   vec3 n = vec3(normalize(vWorld.xy - vec2(0.0, HULL)), 0.0);
   float facing = clamp(-dot(n, normalize(vec3(away.xy, 0.0001))), 0.0, 1.0);
@@ -311,13 +311,16 @@ void main() {
 
 export function buildLand(u: AirUniforms, sun: THREE.DirectionalLight) {
   const group = new THREE.Group();
+  const ashore = new THREE.Matrix4();
   const material = (fragmentShader: string, defines: Record<string, unknown> = {}) => new THREE.ShaderMaterial({ vertexShader: landVertex, fragmentShader, uniforms: u, defines });
   // The shadow map is drawn after update() and before the first mesh, so this is the earliest it can be read.
-  const readShadow = () => {
+  // The camera is only known here too.
+  const settle = (_renderer: THREE.WebGLRenderer, _scene: THREE.Scene, camera: THREE.Camera) => {
+    u.landEye.value.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(ashore.copy(line.matrixWorld).invert());
     u.shadowOn.value = sun.castShadow && sun.shadow.map ? 1 : 0;
     if (!sun.shadow.map) return;
     u.shadowMap.value = sun.shadow.map.depthTexture;
-    u.shadowMatrix.value.copy(sun.shadow.matrix);
+    u.shadowMatrix.value.copy(sun.shadow.matrix).multiply(line.matrixWorld);
   };
   const skin = material(landFragment, { SUN_SHADOW: '', HEAVES: '' });
   const land = landGeometry().map((half) => {
@@ -357,14 +360,14 @@ export function buildLand(u: AirUniforms, sun: THREE.DirectionalLight) {
   const line = new THREE.Mesh(
     new THREE.CylinderGeometry(1.5, 1.5, HALF_LENGTH * 2, 10, 1, true).rotateX(Math.PI / 2).translate(0, RADIUS, 0),
     new THREE.ShaderMaterial({
-      vertexShader: 'varying vec3 vWorld; void main() { vWorld = position; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }',
+      vertexShader: 'varying vec3 vWorld; void main() { vWorld = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: lineFragment,
       uniforms: u,
     }),
   );
   line.renderOrder = -20;
   line.frustumCulled = false;
-  line.onBeforeRender = readShadow;
+  line.onBeforeRender = settle;
   group.add(...land, ...panes, ...caps, line);
   return group;
 }

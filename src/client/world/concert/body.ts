@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { EYE_HEIGHT, GRAVITY, HEIGHT, JUMP_V, RUN, STEP, WALK } from '../../player';
 import { Spring } from '../spring';
-import { clear, LENS, overhead, under, type Solid, type Venue } from './venue';
+import { clear, LENS, overhead, under, type Footing, type Solid, type Venue } from './venue';
 
 /** What the owner's hands are asking for this frame. */
 export type Input = {
@@ -17,7 +17,10 @@ export type Input = {
 };
 export const STILL: Input = { ahead: 0, right: 0, run: false, jump: false, down: false, yaw: 0, pitch: 0 };
 
-/** Something the body just did, for its sound, its hands and the crowd. */
+/**
+ * Something the body just did, for its sound, its hands and the crowd. A landing and a launch are as strong as they are
+ * fast, in the owner's own sizes a second: 6 comes down from an ordinary jump, 20 from high up.
+ */
 export type BodyCue = { kind: 'step' | 'jump' | 'land' | 'launch' | 'bump'; strength: number };
 
 const FLY = 9;
@@ -31,6 +34,8 @@ const LOST = 24;
 const HEAVE = 1.4;
 /** How hard a landing dips the view, and the most it can. */
 const DIP = 0.1;
+/** Radians the view tips when somebody in the air steers sideways. */
+const TIP = 0.075;
 const { clamp } = THREE.MathUtils;
 const settle = (dt: number, rate: number) => 1 - Math.exp(-rate * dt);
 
@@ -45,9 +50,15 @@ export class Body {
   grounded = true;
   moving = false;
   running = false;
+  /** What the owner's hands ask for, also while something carries the body: a ride decides for itself what to make of it. */
+  readonly wish = { ahead: 0, right: 0, jump: false };
+  /** Which way the legs are being asked to go, at most 1 long, even while something carries the body: a ride can be steered by it. */
+  readonly asked = new THREE.Vector3();
   /** Seconds since the feet left the ground. */
   air = 0;
   size = 1;
+  /** Sizes between the feet and whatever is under them. Infinity over nothing, and on a ride. */
+  over = 0;
   /** Counts through a stride, for hands and footsteps. */
   stride = 0;
   /** Cleared at the start of every step. */
@@ -60,6 +71,8 @@ export class Body {
   readonly carried = new THREE.Vector3();
   /** What it stands on, when that is a solid. */
   on: Solid | null = null;
+  /** What it stands on is made of, or did last. */
+  footing: Footing = 'floor';
   mode: NonNullable<Venue['mode']> = 'walk';
 
   private rise = 0;
@@ -87,6 +100,11 @@ export class Body {
   /** In the air for good, and not just off the ground for a moment. */
   get flying() {
     return this.held || (this.mode !== 'walk' && !this.grounded);
+  }
+
+  /** Something is carrying it. */
+  get riding() {
+    return this.held;
   }
 
   /** Stand somewhere at once, at rest. */
@@ -128,7 +146,7 @@ export class Body {
     this.grounded = false;
     this.held = false;
     this.under = Number.NaN;
-    this.cues.push({ kind: 'launch', strength: Math.hypot(x, y, z) });
+    this.cues.push({ kind: 'launch', strength: Math.hypot(x, y, z) / this.size });
   }
 
   /** Shoves without lifting the feet: a shockwave, a shoulder. */
@@ -163,8 +181,13 @@ export class Body {
     this.size = size;
     this.before.copy(this.pos);
     const wanted = Math.hypot(input.ahead, input.right);
+    this.wish.ahead = input.ahead;
+    this.wish.right = input.right;
+    this.wish.jump = input.jump;
     this.moving = wanted > 0;
     this.running = this.moving && input.run;
+    const [s, c, share] = [Math.sin(this.yaw), Math.cos(this.yaw), 1 / Math.max(1, wanted)];
+    this.asked.set(input.right * c - input.ahead * s, 0, -input.right * s - input.ahead * c).multiplyScalar(share);
     if (this.grip > 0) this.ride(dt);
     else {
       if (this.held) {
@@ -183,10 +206,12 @@ export class Body {
     venue.keep?.(this.pos);
     if (this.pos.y < this.safe.y - LOST * size && venue.ground(this.pos.x, this.pos.z, this.pos.y) === -Infinity && this.mode === 'walk') this.rescue();
     if (!this.grounded) this.on = null;
+    else this.footing = this.on?.footing ?? venue.footing ?? 'floor';
+    this.over = this.grounded ? 0 : this.held || !Number.isFinite(this.foot.y) ? Infinity : (this.pos.y - this.foot.y) / size;
     this.velocity.copy(this.pos).sub(this.before).divideScalar(dt);
     this.grip = 0;
     this.air = this.grounded ? 0 : this.air + dt;
-    this.sway(dt, input, venue.lens ?? LENS);
+    this.sway(dt, input, venue);
   }
 
   /** Nobody falls out of the world: back to the last thing they stood on, dropping in from just above it. */
@@ -229,7 +254,7 @@ export class Body {
       if (this.lift > 3 * size && speed < this.lift - gravity * dt * 1.5) {
         this.rise = Math.min(this.lift, 26 * size) * (this.soft ? 0.5 : 1);
         this.grounded = false;
-        this.cues.push({ kind: 'launch', strength: this.rise });
+        this.cues.push({ kind: 'launch', strength: this.rise / size });
         this.lift = 0;
       } else if (here > this.pos.y - 1e-4) {
         this.lift = speed;
@@ -280,7 +305,7 @@ export class Body {
 
   private land(ground: number) {
     if (this.pos.y > ground) return;
-    const hit = -this.rise;
+    const hit = -this.rise / this.size;
     if (!this.grounded) {
       this.cues.push({ kind: 'land', strength: hit });
       if (hit > 3 && !this.soft) this.dip.velocity -= Math.min(2.2, hit * DIP);
@@ -385,7 +410,7 @@ export class Body {
     this.pos.z = bounds.z + (dz / away) * to;
   }
 
-  private sway(dt: number, input: Input, lens: number) {
+  private sway(dt: number, input: Input, { lens = LENS, tip = this.mode === 'walk' ? 0 : TIP }: Venue) {
     const walking = this.moving && this.grounded && this.mode === 'walk';
     this.bob += ((walking ? Math.abs(Math.sin(this.stride)) * 0.035 : 0) - this.bob) * settle(dt, 18);
     this.smooth *= Math.exp(-dt * 16);
@@ -395,8 +420,7 @@ export class Body {
     const calm = this.soft ? 0 : 1;
     this.widen += (calm * clamp((fast - 9) * 0.34, 0, 12) - this.widen) * settle(dt, 3);
     this.lens += (lens - this.lens) * (this.lens ? settle(dt, 4) : 1);
-    const leaning = this.mode === 'walk' ? 0 : -input.right * 0.075;
-    this.bank += (calm * leaning - this.bank) * settle(dt, 3.5);
+    this.bank += (calm * -input.right * tip - this.bank) * settle(dt, 3.5);
   }
 
   /** Where the eyes are, and what they do besides look. */
