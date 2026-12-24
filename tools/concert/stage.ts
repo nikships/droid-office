@@ -5,6 +5,7 @@ import { setWorkerModel } from '../../src/client/world/character/worker-model';
 import type { Grip } from '../../src/client/world/concert/act';
 import type { Input } from '../../src/client/world/concert/body';
 import type { Show } from '../../src/client/world/concert/director';
+import { inView, LENS } from '../../src/client/world/concert/squad';
 import { loadPropManifest, preloadProps, propScene } from '../../src/client/world/props';
 import { Remaster } from '../../src/client/world/remaster';
 import { bot, type Bot } from './bots';
@@ -42,6 +43,9 @@ const names = ['Nibble', 'Bolt', 'Cosmo', 'Pixel', 'Widget', 'Echo', 'Dot', 'Giz
 const colors = ['#ee6018', '#35c6e6', '#a673ff', '#ff6399', '#9fd65a', '#ffc861', '#e8e4da', '#4d7cff'];
 /** Seconds between two steps of the made-up owner, so a take is the same every time. */
 const STEP = 1 / 60;
+
+/** Seconds a friend may be close up in the view, while the owner turns round or walks up to them. */
+const IN_THE_WAY = 0.35;
 
 type Stats = { calls: number; triangles: number; textures: number; geometries: number; programs: number | undefined };
 declare global {
@@ -241,6 +245,7 @@ window.stage = { ready: false, duration: 0, bot: () => undefined, seek: () => un
           let place = show.here;
           body.eye(was);
           let { rescues } = body;
+          let blocked = 0;
           for (let n = 0; clock.currentTime < to - 1e-3; n++) {
             play(Math.min(to, clock.currentTime + STEP));
             const { act, owner } = show.here;
@@ -250,6 +255,9 @@ window.stage = { ready: false, duration: 0, bot: () => undefined, seek: () => un
             rescues = body.rescues;
             if (show.here === place && eye.distanceTo(was) > body.velocity.length() * STEP * 1.6 + 0.12 * body.size) say(`${act.id}: the view jumped ${eye.distanceTo(was).toFixed(2)} m in a frame`);
             if (body.velocity.length() > 90 * body.size) say(`${act.id}: moving at ${body.velocity.length().toFixed()} m/s, ${body.velocity.toArray().map((v) => v.toFixed())}, to ${owner.at.toArray().map((v) => v.toFixed(2))}`);
+            const close = owner.friends.map((friend) => ({ friend, ...inView(owner, friend) })).filter(({ friend, far, off }) => friend.present > 0.1 && far < LENS.near && off < LENS.wide);
+            blocked = close.length ? blocked + STEP : 0;
+            if (blocked > IN_THE_WAY) say(`${act.id}: ${close[0].friend.name} is in the view, ${close[0].far.toFixed(1)} away and ${THREE.MathUtils.radToDeg(close[0].off).toFixed()}° off`);
             place = show.here;
             was.copy(eye);
             // Everything that is drawn has to survive being asked for from wherever they got to.
