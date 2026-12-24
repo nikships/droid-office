@@ -37,7 +37,8 @@ function arrived(time: number) {
 }
 
 export const yellowstone: MakeAct = async ({ host, performer }) => {
-  RectAreaLightUniformsLib.init();
+  // Every call makes its tables again and drops the old ones without freeing them.
+  if (!('LTC_FLOAT_1' in THREE.UniformsLib)) RectAreaLightUniformsLib.init();
   const world = new THREE.Scene();
   world.background = new THREE.Color('#010205');
   const grain = noiseTexture();

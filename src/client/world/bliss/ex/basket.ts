@@ -200,6 +200,8 @@ export function buildBasket() {
     );
   };
   paper.customProgramCacheKey = () => 'bliss-paper';
+  // `release` can't see a texture that only the compiled shader holds.
+  paper.addEventListener('dispose', () => print.uPrint.value.dispose());
   const random = dice(31);
   const q = new THREE.Quaternion();
   const heap = (geometries: THREE.BufferGeometry[], places: THREE.Matrix4[]) =>

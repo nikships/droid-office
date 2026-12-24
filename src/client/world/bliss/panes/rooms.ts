@@ -128,7 +128,11 @@ export async function library(): Promise<Library> {
   shared ??= { ready: load(), uses: 0 };
   const mine = shared;
   mine.uses++;
-  const loaded = await mine.ready;
+  const loaded = await mine.ready.catch((error) => {
+    // The next start should ask for the picture again.
+    if (shared === mine) shared = null;
+    throw error;
+  });
   return {
     ...loaded,
     release() {

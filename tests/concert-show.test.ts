@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import * as THREE from 'three';
 import { loadModelsFromDisk } from './helpers/models.js';
 
 loadModelsFromDisk();
 // Loading a running order loads every act, and with it every word their cues are timed to.
 const { billing } = await import('../src/client/world/concert/director.js');
+const { release } = await import('../src/client/world/concert/act.js');
 const shows = {
   WHITEPILL: { ...(await import('../src/client/world/whitepill/show.js')), ...(await import('../src/client/world/whitepill/score.js')) },
   BLISS: { ...(await import('../src/client/world/bliss/show.js')), ...(await import('../src/client/world/bliss/score.js')) },
@@ -40,3 +42,13 @@ for (const [name, { RUNNING_ORDER, cueAt, DURATION, timeOfBar }] of Object.entri
     });
   });
 }
+
+test('an act that is let go frees the shadow maps of its lamps', () => {
+  const lamp = new THREE.SpotLight();
+  lamp.castShadow = true;
+  lamp.shadow.map = new THREE.WebGLRenderTarget(4, 4);
+  let freed = 0;
+  lamp.shadow.map.addEventListener('dispose', () => freed++);
+  release(new THREE.Scene().add(new THREE.Group().add(lamp)));
+  assert.equal(freed, 1);
+});

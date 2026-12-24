@@ -87,7 +87,7 @@ export function lens(camera: THREE.PerspectiveCamera, fov: number) {
 export function release(root: THREE.Object3D, keep: ReadonlySet<unknown> = new Set()) {
   const found = new Set<{ dispose(): void }>();
   root.traverse((node) => {
-    if (node instanceof THREE.InstancedMesh || node instanceof THREE.BatchedMesh) found.add(node);
+    if (node instanceof THREE.InstancedMesh || node instanceof THREE.BatchedMesh || node instanceof THREE.Light) found.add(node);
     if (!(node instanceof THREE.Mesh || node instanceof THREE.Points || node instanceof THREE.Line || node instanceof THREE.Sprite)) return;
     found.add(node.geometry);
     for (const material of [node.material].flat() as THREE.Material[]) {
