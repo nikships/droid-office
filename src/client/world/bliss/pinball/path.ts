@@ -133,7 +133,9 @@ const spare = new THREE.Vector3();
 /** How far to either side the owner may swing it: not at all where it has to hit something. */
 export function room(beat: number): number {
   if (beat > FORK.from - 0.1 && beat < FORK.until) return 1.1;
-  let wide = beat > RAMP.from - 0.1 && beat < FLIP ? RAMP.half - 1.1 : 3.2;
+  // It closes in ahead of the narrow places: whoever is leaning all the way out has to be eased back in, not snatched.
+  let wide = beat < FLIP ? Math.min(3.2, RAMP.half - 1.1 + 4 * Math.max(0, RAMP.from - 0.1 - beat)) : 3.2;
+  if (beat < FORK.from) wide = Math.min(wide, 1.1 + 4 * (FORK.from - 0.1 - beat));
   for (const hit of HITS) wide = Math.min(wide, 0.35 + 9 * Math.abs(beat - hit.beat));
   return Math.min(wide, 0.35 + 6 * Math.max(0, beat - LAUNCH), 0.35 + 6 * Math.max(0, DRAIN - beat));
 }
@@ -144,9 +146,11 @@ export function clear(p: THREE.Vector3, eye: number, gap: number): THREE.Vector3
     const [dx, dz] = [p.x - x, p.z - z];
     const away = Math.hypot(dx, dz);
     const least = r * 1.16 + gap;
-    if (!i || eye > h + 2 || away >= least || away < 1e-3) continue;
-    p.x = x + (dx / away) * least;
-    p.z = z + (dz / away) * least;
+    if (!i || away >= least || away < 1e-3) continue;
+    // Its lid is no higher than this by the rim, so it lets go of whoever is rising over it a little at a time.
+    const out = (least - away) * (1 - smoothstep(eye, h + 0.9, h + 2.4));
+    p.x += (dx / away) * out;
+    p.z += (dz / away) * out;
   }
   // Past the ends of these two there is room again, a little at a time.
   const beyond = (z: number, half: number) => 0.7 * Math.max(0, Math.abs(p.z - z) - half);

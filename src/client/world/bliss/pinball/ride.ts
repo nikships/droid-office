@@ -44,6 +44,7 @@ export function ride(startOf: (beat: number) => number) {
     rolled(beat, out, branch, off);
     out.x -= ASIDE * Math.tanh(out.x / 3) * (1 - tracked(beat));
     out.addScaledVector(start, 1 - smoothstep(beat, LAUNCH, LAUNCH + 0.42));
+    out.y -= BALL * (1 - smoothstep(beat, LAUNCH, LAUNCH + 0.3));
     return out
       .addScaledVector(off, EYE_HEIGHT)
       .addScaledVector(UP, -EYE_HEIGHT)
@@ -70,9 +71,9 @@ export function ride(startOf: (beat: number) => number) {
     seat(now - 0.01, gap);
     speed.sub(gap).divideScalar(0.02 * BEAT);
     dir.copy(speed).normalize();
-    side.set(dir.z, 0, -dir.x);
-    if (side.lengthSq() < 1e-4) side.set(1, 0, 0);
-    side.normalize();
+    // Across the track and not across the ground, which has no answer where the loop goes straight up.
+    rolled(now, spare, branch, off);
+    side.crossVectors(off, dir).normalize();
   };
   const venue: Venue = { ground: () => 0, near: 0.06, drift };
   const keep = (p: THREE.Vector3) => {
@@ -82,7 +83,7 @@ export function ride(startOf: (beat: number) => number) {
     const along = clamp(gap.dot(dir), -TUCK * sits, TUCK * sits);
     const wide = room(now);
     const lean = clamp(gap.dot(side), -wide, wide);
-    const high = clamp(gap.y - dir.y * along, 0, HOP * sits * Math.min(1, 5 * Math.abs(now - FLIP)));
+    const high = clamp(gap.y - dir.y * along - side.y * lean, 0, HOP * sits * Math.min(1, 5 * Math.abs(now - FLIP)));
     p.copy(on).addScaledVector(dir, along).addScaledVector(side, lean).addScaledVector(UP, high);
     clear(p, p.y + EYE_HEIGHT, ELBOW);
   };
