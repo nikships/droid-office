@@ -8,7 +8,8 @@ const HALF = { x: 2.55, y: 1.62 } as const;
 /** Where it hangs on the screen. */
 const HOME = new THREE.Vector3(MONITOR.x + 1.6, 5.1, MONITOR.z + 2.6);
 /** It comes off the screen, is in front of them, and has gone over them on the bar line. */
-export const SENT = { off: timeOfBeat(62), near: timeOfBeat(62.9), over: timeOfBeat(64), shut: timeOfBeat(64.9) } as const;
+/** When the way out begins to open, when the window leaves the screen, and so on until it has shut behind them. */
+export const SENT = { opens: timeOfBeat(61), off: timeOfBeat(62), near: timeOfBeat(62.9), over: timeOfBeat(64), shut: timeOfBeat(64.9) } as const;
 const FAR = 5.2;
 const RIM = 0.16;
 const BAR = 0.46;

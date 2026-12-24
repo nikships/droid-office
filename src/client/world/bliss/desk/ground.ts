@@ -2,8 +2,20 @@ import * as THREE from 'three';
 import type { Solid } from '../../concert/venue';
 import { BIN, BOARD, capAt, CAPS, capNamed, DESK, KEY_TOP, LAMP, MONITOR, MUG, NOTES, RIM, ROOF, RUBBER } from './place';
 
-/** Where they come in: on Ctrl, at the near corner of the keyboard, with all of it and the desk beyond laid out in front of them. */
-export const MARK = new THREE.Vector3(CAPS[capNamed('ctrl')].x, KEY_TOP, CAPS[capNamed('ctrl')].z);
+/** Where somebody comes in, the key the headliner is waiting for them on, and whether they have the screen behind them. */
+export type Mark = { at: THREE.Vector3; waits: number; away: boolean };
+const mark = (key: string, waits: string, away = false): Mark => ({ at: new THREE.Vector3(CAPS[capNamed(key)].x, KEY_TOP, CAPS[capNamed(key)].z), waits: capNamed(waits), away });
+/** Whichever way they look, the rest of the keyboard is laid out in front of them: along it from either Ctrl, at the screen from the space bar, and at their office from the top row. */
+export const MARKS = [mark('ctrl', 'G'), mark('ctrl ', 'K'), mark('space', '5'), mark('6', 'space', true)] as const;
+export const MARK = MARKS[0].at;
+/** The one for somebody who looks this way, as a yaw on the desk. */
+export function markFor(yaw: number): Mark {
+  const [x, z] = [-Math.sin(yaw), -Math.cos(yaw)];
+  if (Math.abs(z) > Math.abs(x)) return MARKS[z < 0 ? 2 : 3];
+  return MARKS[x > 0 ? 0 : 1];
+}
+/** The one somebody has just been set down on, if they have. */
+export const markAt = (at: THREE.Vector3) => MARKS.find((one) => one.at.distanceTo(at) < 1);
 
 /** The desk with nobody pressing anything: a car park, a keyboard standing on it, and nothing past the edge. */
 export function flatAt(x: number, z: number): number {
