@@ -176,7 +176,10 @@ export const wake: MakeAct = async (kit) => {
     if (time > T.dropped) extra.push(...cardSolids(cardFor(owner), tipFor(owner), time).map((solid) => ({ ...solid, top: solid.top + Math.max(0, beneath(solid.x, solid.z, 0)) })));
     return { ...room, solids: [...(room.solids ?? []), ...extra] };
   }
-  const indoors: Venue = { ...set.venue, ground: beneath };
+  /** The walls are thin enough to run through at a sprint, and friends would. */
+  const keep = (at: THREE.Vector3) => void ((at.x = THREE.MathUtils.clamp(at.x, FLOOR.minX + 0.3, FLOOR.maxX - 0.3)), (at.z = THREE.MathUtils.clamp(at.z, FLOOR.minZ + 0.3, FLOOR.maxZ - 0.3)));
+  const dark: Venue = { ...set.venue, keep };
+  const indoors: Venue = { ...dark, ground: beneath };
   // With the walls go everything that hung on them, and the street.
   const raft: Venue = { ...set.venue, ground: adrift, solids: solids.filter((solid) => solid.top < 2.9 && Math.abs(solid.x) < FLOOR.maxX && Math.abs(solid.z) < FLOOR.maxZ && !(solid.x > LOFT.minX - 6 && solid.z > LOFT.minZ)) };
 
@@ -382,6 +385,13 @@ export const wake: MakeAct = async (kit) => {
         .lerp(tint.setRGB(1, 0.86, 0.72), dawn);
   }
 
+  /** Where each friend tends to be as the washing comes down: metres on towards the eye, and to the right of that. */
+  const COVER = [
+    [2.4, 1.7],
+    [2.4, -1.9],
+    [1, 2.6],
+    [0.8, -2.8],
+  ] as const;
   const behind: Place[] = Array.from({ length: 4 }, () => ({ at: new THREE.Vector3(), yaw: 0, settled: 0, pose: 'hold' }));
 
   function topple(owner: Owner, time: number, way: 1 | -1) {
@@ -416,8 +426,8 @@ export const wake: MakeAct = async (kit) => {
     id: 'wake',
     scene,
     look: grade,
-    // The curve rises under whoever has just come in, so somebody who skips to the middle of it starts at the top.
-    spawn: ({ time }) => ({ at: new THREE.Vector3(JUKEBOX.x - 2.35, curve(time), JUKEBOX.z + 0.47), yaw: -Math.PI / 2 }),
+    // Up against the jukebox and facing it, as somebody who has just put the record on is. The curve rises under them, so somebody who skips to the middle of it starts at the top.
+    spawn: ({ time }) => ({ at: new THREE.Vector3(JUKEBOX.x - 1.3, curve(time), JUKEBOX.z), yaw: -Math.PI / 2 }),
     focus({ time }, out, owner) {
       if (time < T.dropped - 0.3) return out.copy(EYES[0]);
       const tip = tipFor(owner);
@@ -426,7 +436,7 @@ export const wake: MakeAct = async (kit) => {
       return out.set(x, 1.8, z).lerp(to.set(0, 2, 0), Math.max(ramp(time, T.universal + 0.6, T.high + 1), tip ? ramp(time, tip.time, tip.time + 0.8) : 0));
     },
     venue({ time }, owner) {
-      if (time < T.opens) return set.venue;
+      if (time < T.opens) return dark;
       bellFor(owner, time);
       return furnished(time < T.open ? indoors : { ...raft, ground: time < T.drops ? adrift : bare, gravity: mix(1, ADRIFT, ramp(time, T.open + 0.3, T.free)) }, owner, time);
     },
@@ -436,15 +446,21 @@ export const wake: MakeAct = async (kit) => {
       const hung = linesFor(owner);
       if (!hung.length) return null;
       const eye = EYES[eyeFor(owner)];
+      const [cx, cz] = [from.x, from.z];
+      const off = Math.hypot(eye.x - cx, eye.z - cz);
+      const [ux, uz] = [(eye.x - cx) / off, (eye.z - cz) / off];
+      // Two can stand behind each. The nearest sheet is the owner's, until there is nowhere else.
+      const free = hung.flatMap((sheet) => [-0.42, 0.42].map((along) => ({ x: sheet.x - ux * 0.6 - uz * along, z: sheet.z - uz * 0.6 + ux * along, spare: Math.hypot(sheet.x - cx, sheet.z - cz) > 2.4 ? 0 : 5 })));
       for (const [i, seat] of behind.entries()) {
-        // The nearest sheet is the owner's, until there is nowhere else.
-        const sheet = hung[(i + 1) % hung.length];
-        const [dx, dz] = [sheet.x - eye.x, sheet.z - eye.z];
-        const off = Math.hypot(dx, dz);
-        const along = i >= hung.length - 1 ? 0.5 : -0.35;
-        seat.at.set(sheet.x + (dx / off) * 0.6 - (dz / off) * along, 0, sheet.z + (dz / off) * 0.6 + (dx / off) * along);
-        seat.yaw = Math.atan2(dx, dz);
-        seat.settled = settled;
+        const [on, side] = COVER[i];
+        const [x, z] = [cx + ux * on - uz * side, cz + uz * on + ux * side];
+        const cost = (spot: (typeof free)[number]) => Math.hypot(spot.x - x, spot.z - z) + spot.spare;
+        const spot = free.reduce((a, b) => (cost(b) < cost(a) ? b : a), free[0]);
+        if (free.length > 1) free.splice(free.indexOf(spot), 1);
+        seat.at.set(spot.x, 0, spot.z);
+        seat.yaw = Math.atan2(-ux, -uz);
+        // They make room for an owner who comes to hide in the same place.
+        seat.settled = settled * ramp(Math.hypot(owner.at.x - spot.x, owner.at.z - spot.z), 1.6, 3.2);
       }
       return behind;
     },

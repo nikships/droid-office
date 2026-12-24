@@ -106,7 +106,7 @@ export const unfold: MakeAct = async (kit) => {
     id: 'unfold',
     scene,
     look: grade,
-    spawn: () => ({ at: new THREE.Vector3(JUKEBOX.x - 2.35, 0, JUKEBOX.z + 0.47), yaw: Math.PI / 2 }),
+    spawn: () => ({ at: new THREE.Vector3(JUKEBOX.x - 1.3, 0, JUKEBOX.z), yaw: Math.PI / 2 }),
     arrive: (_cue, owner) => ({ at: owner.at.clone(), yaw: owner.yaw, from: { at: owner.at.clone(), yaw: owner.yaw } }),
     focus: ({ time }, out) => (time < BAR.quiet - 0.3 ? out.copy(BOW).setY(1.6) : out.set(0, PILL.y, PILL.z).applyMatrix4(afloat.copy(aboard(time, soft, ship)).invert())),
     wide: ({ time }) => (time < BAR.quiet - 0.3 ? 2 : PILL.length),
