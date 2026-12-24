@@ -71,7 +71,9 @@ vec3 along(float up, float all, vec3 way, vec3 side, vec3 out1) {
   float lift = aHow.y * exp(-up / 9.0);
   vec3 p = aFrom.xyz + way * (up + lift);
   float a = up * 0.42 + seed + uTime * 0.7, b = up * 0.31 - seed * 2.0 - uTime * 0.5;
-  float from = 1.0 - exp(-up * mix(0.7, 4.0, min(1.0, aHow.y)));
+  // Straight as far as the hands that still have hold of it.
+  float gone = min(1.0, aHow.y), over = max(0.0, up - 1.5 * (1.0 - gone));
+  float from = 1.0 - exp(-over * over / (over + 0.6) * mix(0.7, 4.0, gone));
   return p + (side * sin(a) + out1 * cos(b)) * free * 1.25 * from - way * free * from * 1.1 * (0.5 + 0.5 * sin(up * 0.21 + seed));
 }
 void main() {

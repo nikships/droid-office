@@ -14,7 +14,7 @@ Every office tab exposes `window.office` (`src/client/automation.ts`; full spec 
 
 ## 2. Drive and assert
 
-Action methods (`goTo`, `interact`, `open`, `closeAll`, `ride`, `teleport`, `camera`, `height`) and `presenterStats()` return promises; `await` every one (`closeAll()` included). Inspection methods (`state()`, `list()`, `commands()`, `visits()`, `frameStats()`) are synchronous. Assert on `state()` JSON, and pair visual checks with `await js(() => window.office.camera('first'))` before `shot()`:
+Action methods (`goTo`, `interact`, `open`, `closeAll`, `ride`, `teleport`, `camera`, `height`) and `presenterStats()` return promises; `await` every one (`closeAll()` included). Inspection methods (`state()`, `list()`, `commands()`, `visits()`, `frameStats()`, `concert.state()`) are synchronous. Assert on `state()` JSON, and pair visual checks with `await js(() => window.office.camera('first'))` before `shot()`:
 
 ```js
 // steps.mjs
@@ -40,6 +40,7 @@ export default async ({ js, shot, log }) => {
 | `office.camera('first')` / `office.height(scale)` | Level straight-ahead camera preset for repeatable shots; smooth eye-height scale (`1`–`3`) |
 | `office.state()` / `office.visits()` | Scene snapshot (`floor`, `player`, `using`, `modals`, `terminal`, `workers`, `floors`, `agents`) and active worker visit steps/poses |
 | `office.frameStats({reset?})` / `office.presenterStats({reset?, samples?})` | Drawn pacing and CPU/GPU pass times; Mac Metal presenter counters (`null` in browser) |
+| `office.concert.open('bliss' \| 'whitepill')`, then `.goTo(place)`, `.walk()`, `.look()`, `.press()`, `.pause()`, `.resume()`, `.leave()`, `.state()` | Runs a jukebox show around the owner and steers them through it ([every option](../verify-droid-office/features/jukebox.md)). While one is on, `goTo`, `interact`, `ride` and `teleport` are refused |
 
 **Settings categories:** run `await open('settings')`. Choose a `.settings-destination` by label and, for multi-page categories, select `#settings-tab-<pane>` (see `src/client/ui/settings/sections.ts`). Alternatively fill `.settings-search` and interact with the matching `[data-setting="<title>"]` control directly. Its `.settings-hit` link opens the full section. Click a `details.disclosure > summary` to reach folded controls.
 

@@ -7,7 +7,7 @@ import { ANCHOR, type Arc, T } from './arc';
 import { type Hung, SEAT } from './ropes';
 
 /** Metres to either side of the owner, and how far ahead of them. Between the ropes nobody ever meets. */
-const LANES = [6.9, 10.2, 13.4] as const;
+const LANES = [6.4, 9.4, 12.8] as const;
 const ROWS = [-49, -34, -21, -9, 3, 14] as const;
 export const RIDERS = LANES.length * ROWS.length * 2;
 /** Seconds they take to swing back to where the owner is waiting. */
@@ -20,13 +20,13 @@ export type Seat = { x: number; z: number; late: number; high: number; dice: num
 export function riders(): Seat[] {
   const random = seeded(52);
   return ROWS.flatMap((z) =>
-    [-1, 1].flatMap((side) => LANES.map((x) => ({ x: side * (x + (random() - 0.5) * 0.7), z: z + (random() - 0.5) * 7, late: random() * 0.16, high: (random() - 0.4) * 15, dice: random(), turns: (random() - 0.5) * 2 }))),
+    [-1, 1].flatMap((side) => LANES.map((x) => ({ x: side * (x + (random() - 0.5) * 0.7), z: z + (random() - 0.5) * 7, late: random() * 0.16, high: (random() - 0.42) * 13, dice: random(), turns: (random() - 0.5) * 2 }))),
   );
 }
 
 const ahead = new THREE.Vector3();
 /** Where one of them has their feet, and whether they are on the way out or back. */
-export function riding(arc: Arc, { x, z, late, high }: Seat, time: number, out: THREE.Vector3): number {
+export function riding(arc: Arc, { x, z, late, high, dice }: Seat, time: number, lifted: number, out: THREE.Vector3): number {
   let at = time - late;
   let way = 1;
   if (at < T.drop) {
@@ -39,7 +39,8 @@ export function riding(arc: Arc, { x, z, late, high }: Seat, time: number, out: 
   const up = ramp(time, T.water + 0.3, T.silence + 0.6);
   out.x = x;
   out.z += z;
-  out.y += high * up + 0.25 * Math.sin(time * 1.7 + x) * up;
+  // They pump as hard as they are pumped at, each as well as they can.
+  out.y += lifted * (0.55 + 0.5 * dice) + high * up + 0.25 * Math.sin(time * 1.7 + x) * up;
   return way;
 }
 
@@ -52,14 +53,14 @@ export function buildRiders(troupe: Troupe, arc: Arc, colors: readonly string[],
   const hung: Hung = { at: new THREE.Vector3(), top: new THREE.Vector3(), size: SIZE, slack: 0, loose: 0 };
   return {
     seats,
-    /** Poses everybody and hands each one's ropes to `hang`. `glad` is when the owner last called out, or -Infinity. */
-    update(cue: Cue, owner: Owner, glad: number, hang: (i: number, hung: Hung) => void) {
+    /** Poses everybody and hands each one's ropes to `hang`. `glad` is when the owner last called out, or -Infinity, and `lifted` how far their pumping takes them. */
+    update(cue: Cue, owner: Owner, glad: number, lifted: number, hang: (i: number, hung: Hung) => void) {
       const { time } = cue;
       const falling = Math.max(0, time - T.falls);
       const weightless = ramp(time, T.silence - 0.15, T.silence + 0.7);
       seats.forEach((seat, i) => {
-        const way = riding(arc, seat, time, at);
-        riding(arc, seat, time + 0.02, next);
+        const way = riding(arc, seat, time, lifted, at);
+        riding(arc, seat, time + 0.02, lifted, next);
         const speed = ahead.subVectors(next, at).length() / 0.02;
         at.y -= 21 * falling * falling;
         // They keep off the owner's ropes when the owner comes swinging over.

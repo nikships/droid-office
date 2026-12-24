@@ -68,6 +68,12 @@ Every office tab has `window.office`, so an agent or a browser test can check a 
 | `office.presenterStats({ reset?, samples? })` | The Mac app's native presenter numbers since the last `{ reset: true }`: `presented`, `dropped` (frames replaced before a refresh could show them), `ticks`, `ticksWithFrame`, `maxInFlight`, `fps`, and `interval`, `latency` (paint reaching the presenter to the display showing it), `wait` (time in the mailbox) and `gpu` as p50, p95, p99 and max ms, plus `late` and `early` frames against `plannedMs`; `samples: true` adds every presented frame (id, paint arrival, display link tick, target time, presented time in seconds on the app's monotonic clock, GPU ms). `null` in a browser |
 | `office.state()` | JSON for assertions: floor, position, facing and view, seat, what E would use (`using`), open windows (`modals`, by their labels), the open terminal, workers with desk and status, floors, and Mission Control's building agents (`agents`: the Orchestrator while it's on, then the bots, each with `remote`, `status` and `waiting`) |
 | `office.visits()` | The floor's visits as the server sent them, and per worker its part in one: `step` (`getting up`, `walking`, `at spot`, `walking back`, `sitting down`, `seated`), `pose` (`stand`, `peer` while reading, `talk`), position, `facing`, `lean`, and `says` (its speech card) |
+| `office.concert.open(show, { soft? })` | Builds `'bliss'` or `'whitepill'` and resolves when it counts in around you, as if you had started it at the jukebox. Closes open windows first; `soft` is reduced motion |
+| `office.concert.goTo(place, { after? })` | Goes to a place of the show by id or title, or to a number of seconds into the song |
+| `office.concert.walk({ ahead?, right?, run?, jump?, down?, seconds? })` | Holds those keys for so many seconds of the song (one second straight ahead by default) |
+| `office.concert.look({ yaw?, pitch? })`, `.press()` | Turns to an angle in radians, or to what is worth seeing when given nothing; a click |
+| `office.concert.pause()`, `.resume()`, `.leave()` | The pause menu, and the way back to the office, resolving once you're there |
+| `office.concert.state()` | The show, its phase, seconds into the song, the place, its prompt, you (`owner`: position, speed, size, whether you're flying or carried), the next seam, the GPU time of a frame and the set list |
 
 With [agent-browser](https://github.com/vercel-labs/agent-browser) (`agent-browser eval --stdin`) or Playwright (`page.evaluate`):
 
@@ -89,7 +95,7 @@ curl -s localhost:4600/api/automation -H 'content-type: application/json' -d '{"
 # {"ok": true, "value": {…the state…}}  · 422 {"ok": false, "error": "…"} · 409 no tab open · 504 no answer in time
 ```
 
-`args` is the command's arguments as a JSON array, and `timeout` (milliseconds, default 90 000) is how long to wait for the tab.
+The show's commands go by `concert.open`, `concert.goTo` and so on. `args` is the command's arguments as a JSON array, and `timeout` (milliseconds, default 90 000) is how long to wait for the tab.
 
 Rules for changing the code are in [`AGENTS.md`](../../AGENTS.md). A directory with its own rules has an `AGENTS.md` beside the code; the root file lists them.
 
