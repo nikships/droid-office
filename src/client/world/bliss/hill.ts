@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { release } from '../concert/act';
 import { buildGrass, thin, type Trodden } from './hill/grass';
 import { buildLand, readShadow } from './hill/land';
-import { lightUniforms, MAX_TOUCHES, setHour } from './hill/light';
+import { lightUniforms, MAX_SPROUTS, MAX_TOUCHES, setHour } from './hill/light';
 import { heightAt, heightTexture, noiseTexture, quickHeight } from './hill/shape';
 import { buildSky } from './hill/sky';
 import type { Cue } from './score';
@@ -31,8 +31,8 @@ export type Weather = {
   trodden?: Trodden;
   /** Where someone stands in the grass: the blades round their feet darken for `radius` metres. */
   stood?: { at: THREE.Vector3; radius: number };
-  /** Grass that spreads from one spot over whatever `grown` leaves bare, out to `radius` metres. */
-  sprout?: { at: THREE.Vector3; radius: number };
+  /** Grass that spreads over whatever `grown` leaves bare, out to `radius` metres from each spot. The last sixteen count. */
+  sprouts?: readonly { at: THREE.Vector3; radius: number }[];
   /** Cast sun shadows this many metres either side of a point. Call `useShadows` while building the act; meshes still need `castShadow`. */
   shadow?: { at: THREE.Vector3; reach: number };
 };
@@ -102,9 +102,11 @@ export function buildHill(soft: boolean): Hill {
       u.grown.value = weather.grown ?? 1;
       thin(grass, weather.lush ?? 1);
       tread(weather.trodden);
-      const { sprout, shadow, stood } = weather;
+      const { shadow, stood } = weather;
       u.stood.value.set(stood?.at.x ?? 0, stood?.at.z ?? 0, stood?.radius ?? 1, stood ? 0.8 : 0);
-      u.sprout.value.set(sprout?.at.x ?? 0, sprout?.at.z ?? 0, sprout ? sprout.radius : -1);
+      const sprouts = (weather.sprouts ?? []).slice(-MAX_SPROUTS);
+      u.sprouting.value = sprouts.length;
+      sprouts.forEach(({ at, radius }, i) => void u.sprouts.value[i].set(at.x, at.z, radius));
       const touches = (weather.touches ?? []).filter((t) => t.age >= 0).slice(-MAX_TOUCHES);
       u.touches.value = touches.length;
       touches.forEach(({ at, radius, age, bright = 1 }, i) => {

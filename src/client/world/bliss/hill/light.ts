@@ -23,6 +23,7 @@ const TONES: readonly Tone[] = ['zenith', 'middle', 'horizon', 'sun', 'fill', 'g
 const hours = HOURS.map((hour) => ({ ...hour, tones: Object.fromEntries(TONES.map((t) => [t, new THREE.Color(hour[t])])) as Record<Tone, THREE.Color>, dir: new THREE.Vector3(...hour.dir).normalize() }));
 
 export const MAX_TOUCHES = 8;
+export const MAX_SPROUTS = 16;
 export type LightUniforms = ReturnType<typeof lightUniforms>;
 export function lightUniforms(noise: THREE.Texture, height: THREE.Texture) {
   return {
@@ -40,7 +41,9 @@ export function lightUniforms(noise: THREE.Texture, height: THREE.Texture) {
     wind: { value: 0.5 },
     cloudiness: { value: 0.6 },
     grown: { value: 1 },
-    sprout: { value: new THREE.Vector3(0, 0, -1) },
+    /** x, z and how far it has spread. */
+    sprouts: { value: Array.from({ length: MAX_SPROUTS }, () => new THREE.Vector3()) },
+    sprouting: { value: 0 },
     /** x, z, radius and how far the grass is pressed. */
     touchAt: { value: Array.from({ length: MAX_TOUCHES }, () => new THREE.Vector4()) },
     /** The wave: its radius, width, brightness, and the freshness it leaves behind. */
@@ -80,7 +83,8 @@ uniform sampler2D noiseMap;
 uniform highp sampler2D heightMap;
 uniform vec3 zenithColor, middleColor, horizonColor, sunColor, fillColor, glowColor, sunDir;
 uniform float stars, clock, wind, cloudiness, grown;
-uniform vec3 sprout;
+uniform vec3 sprouts[${MAX_SPROUTS}];
+uniform int sprouting;
 uniform vec4 touchAt[${MAX_TOUCHES}];
 uniform vec4 touchWave[${MAX_TOUCHES}];
 uniform int touches;
@@ -143,7 +147,10 @@ float growthAt(vec2 p) {
   if (grown >= 1.0) return 1.0;
   float patchy = textureLod(noiseMap, p * 0.021, 0.0).g * 0.7 + textureLod(noiseMap, p * 0.17, 0.0).b * 0.3;
   float g = smoothstep(0.0, 0.34, grown * 1.36 - patchy);
-  if (sprout.z >= 0.0) g = max(g, smoothstep(0.0, 1.0, (sprout.z - distance(p, sprout.xy)) / (1.0 + sprout.z * 0.22) + 0.5 - patchy));
+  for (int i = 0; i < sprouting; i++) {
+    vec3 from = sprouts[i];
+    g = max(g, smoothstep(0.0, 1.0, (from.z - distance(p, from.xy)) / (1.0 + from.z * 0.22) + 0.5 - patchy));
+  }
   return g;
 }
 /** The colour of the grass itself: cooler hollows, warmer backs, and slow drifts between. */
