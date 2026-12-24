@@ -3,7 +3,7 @@ import type { Owner } from '../../concert/owner';
 import type { buildBasket } from '../ex/basket';
 import { STOCK } from '../ex/drafts';
 import { type Cue, ramp } from '../score';
-import { BED, BOTTOM, paperAt } from './ground';
+import { BED, BOTTOM, paperAt, STUCK } from './ground';
 import { BIN } from './place';
 import { backBy, type Tale, was, wayPoints } from './tale';
 import { T } from './times';
@@ -12,8 +12,8 @@ const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const { clamp, lerp } = THREE.MathUtils;
 /** Screwed-up pages nobody has buried yet, from the middle of the bin: between whoever lands there and the two keys, and all round. */
 const BALLS = [
-  { x: -1.3, z: 0.15, size: 0.3 },
-  { x: -0.9, z: -1.7, size: 0.36 },
+  { x: -0.85, z: 0.2, size: 0.22 },
+  { x: 2.3, z: -0.3, size: 0.36 },
   { x: 0.3, z: 1.6, size: 0.42 },
   { x: 1.7, z: 0.5, size: 0.5 },
   { x: 1.2, z: -1.6, size: 0.34 },
@@ -22,10 +22,14 @@ const BALLS = [
   { x: 2.9, z: -1.2, size: 0.4 },
   { x: 2.4, z: 2.4, size: 0.56 },
   { x: -1.9, z: -3.5, size: 0.38 },
-] as const;
+  { x: STUCK.x - BIN.x - 0.3, z: STUCK.z - BIN.z, size: 0.4 },
+];
+/** The last of them is not for kicking. */
+const LOOSE = BALLS.length - 1;
 const PAGES = 34;
 const STREAKS = 460;
 const SLOWS = 1.7;
+const CLEAR = 2.1;
 const G = 14;
 
 const dice = (seed: number) => {
@@ -178,7 +182,7 @@ export function buildLitter({ paper, round, page }: Awaited<ReturnType<typeof bu
     kicked(owner: Owner, story: Tale): { ball: number; at: THREE.Vector3; way: THREE.Vector3; force: number } | null {
       const speed = Math.hypot(owner.velocity.x, owner.velocity.z);
       if (speed < 0.6) return null;
-      for (const [i, { size: big }] of BALLS.entries()) {
+      for (const [i, { size: big }] of BALLS.slice(0, LOOSE).entries()) {
         ballAt(i, owner, story, at);
         side.subVectors(at, owner.at).setY(0);
         const last = owner.deeds.log.findLast(({ kind, what }) => kind === 'kick' && what === String(i));
@@ -199,8 +203,9 @@ export function buildLitter({ paper, round, page }: Awaited<ReturnType<typeof bu
       for (let i = 0; i < BALLS.length; i++) {
         const { spin, late } = leaves[i];
         const rolled = ballAt(i, owner, story, to);
-        if (landed > 0) to.y += bounce(landed, 2.4 + 5 * late);
-        to.y += hangs * (0.5 + 2.4 * late);
+        if (landed > 0 && i < LOOSE) to.y += bounce(landed, 2.4 + 5 * late);
+        // What is right under their nose stays down there.
+        to.y += hangs * (0.5 + 2.4 * late) * ramp(Math.hypot(to.x - owner.at.x, to.z - owner.at.z), 1.4, 3);
         let whole = 1;
         if (goes > 0) {
           const k = stream(i, time, owner, at);
@@ -211,7 +216,9 @@ export function buildLitter({ paper, round, page }: Awaited<ReturnType<typeof bu
         balls.setMatrixAt(i, matrix.compose(to, turn, size.setScalar(Math.max(0.001, BALLS[i].size * whole))));
       }
       for (let i = 0; i < PAGES; i++) {
-        const { round: a, far, up, spin } = leaves[i];
+        const { round, far, up, spin } = leaves[i];
+        // All round them but for the way to the keys, which has to be seen.
+        const a = (round / Math.PI - 1) * CLEAR;
         // They go up round whoever comes down on them, and take their time about coming back.
         const age = Math.max(0, landed);
         const high = (1.4 + 3.4 * up) * (1 - Math.exp(-5.5 * age)) - 1.15 * age * (0.7 + 0.6 * far);
@@ -257,4 +264,3 @@ export function buildLitter({ paper, round, page }: Awaited<ReturnType<typeof bu
   }
 }
 const Z = v(0, 0, 1);
-export type Litter = ReturnType<typeof buildLitter>;

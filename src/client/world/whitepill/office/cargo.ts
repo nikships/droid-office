@@ -1,19 +1,20 @@
 import * as THREE from 'three';
 import { Screens } from '../../concert/office/screens';
 import type { OfficeSet, Spot } from '../../concert/office/set';
+import { breathe } from '../../concert/turns';
 import type { Solid } from '../../concert/venue';
 import { type Kit, release } from '../act';
 import { ADRIFT, vista } from '../colony/voyage';
 import { sung, timeOfBar } from '../score';
 import { mix } from '../stage/kit';
-import { CARD, EndingCard } from './card';
+import { EndingCard } from './card';
 import { castReady, Launderer } from './cast';
 import { HUNT } from './hunt';
 import { type Bell, Money } from './money';
 import { plaster, type Stand } from './places';
 import { LID, Rotary, WASHER } from './rotary';
 import { PAGE, pages } from './screens';
-import { breathe } from '../../concert/turns';
+import { cardSolids, leaning, type Tip } from './topple';
 
 /** The money starts, the walls go, and the curve has put everything down on the deck. */
 export const CASH = sung('Universal high', 'Universal');
@@ -37,14 +38,9 @@ const blown = (since: number, out: THREE.Vector3) => {
  */
 export class Cargo {
   readonly group = new THREE.Group();
-  readonly screens: Screens;
-  readonly rotary: Rotary;
-  readonly money: Money;
-  readonly card: EndingCard;
   /** Where things came to rest: worked out from the owner's steps while those still reach back far enough. */
-  readonly rest = { eye: new THREE.Vector3(-1.4, 2.42, 0), spot: { x: 6.5, z: 1, yaw: Math.PI / 2 } as Stand, pace: 0, phase: 0 };
+  readonly rest = { eye: new THREE.Vector3(-1.4, 2.42, 0), spot: { x: 6.5, z: 1, yaw: Math.PI / 2 } as Stand, tip: null as Tip | null, pace: 0, phase: 0 };
   private readonly washer: Solid = { x: 0, z: 0, radius: WASHER, top: LID };
-  private readonly slab = { x: 0, z: 0, half: [CARD.width / 2, CARD.depth / 2] as const, yaw: 0, top: CARD.height };
   private readonly gone = new THREE.Vector3();
   private readonly glow = new THREE.Color(0.5, 0.62, 0.7);
   private readonly eyes = new THREE.Color(1, 1.12, 1.2);
@@ -52,29 +48,45 @@ export class Cargo {
   private readonly day = new THREE.Color(1, 0.93, 0.84).multiplyScalar(1.15);
   private readonly flat: Bell = { x: 0, z: 0, height: 0, sigma: 2.4 };
 
-  constructor(
-    set: OfficeSet,
+  private constructor(
     readonly props: Awaited<ReturnType<typeof castReady>>,
-    readonly hero: Launderer,
     readonly beyond: THREE.WebGLCubeRenderTarget,
+    readonly screens: Screens,
+    readonly hero: Launderer,
+    readonly rotary: Rotary,
+    readonly money: Money,
+    readonly card: EndingCard,
   ) {
-    this.screens = new Screens(set, pages());
-    this.rotary = new Rotary(props.Sock);
-    this.money = new Money(
-      this.screens.list.map(({ at, facing, desk }) => ({ at, facing, weight: desk < 0 ? 3 : 1 })),
+    this.group.add(screens.group, rotary.group, hero.group, card.group, money.group);
+  }
+
+  static async make(kit: Kit, set: OfficeSet): Promise<Cargo> {
+    const props = await castReady();
+    await breathe();
+    const beyond = await vista(kit.host, kit.colony, kit.soft);
+    await breathe();
+    const screens = new Screens(set, pages());
+    await breathe();
+    const hero = new Launderer(props);
+    const rotary = new Rotary(props.Sock);
+    await breathe();
+    const patches = plaster(1300, screens.list);
+    await breathe();
+    const money = new Money(
+      screens.list.map(({ at, facing, desk }) => ({ at, facing, weight: desk < 0 ? 3 : 1 })),
       4200,
-      plaster(1300, this.screens.list),
+      patches,
     );
-    this.card = new EndingCard(beyond.texture);
-    this.group.add(this.screens.group, this.rotary.group, this.hero.group, this.card.group, this.money.group);
+    await breathe();
+    return new Cargo(props, beyond, screens, hero, rotary, money, new EndingCard(beyond.texture));
   }
 
   /** What is still in the owner's way. */
   solids(time: number): Solid[] {
-    const { eye, spot } = this.rest;
+    const { eye, spot, tip } = this.rest;
     const out: Solid[] = [];
     if (time < LEAVES.washer) out.push(Object.assign(this.washer, { x: eye.x, z: eye.z }));
-    if (time < LEAVES.card) out.push(Object.assign(this.slab, spot));
+    if (time < LEAVES.card) out.push(...cardSolids(spot, tip, time));
     return out;
   }
 
@@ -105,7 +117,7 @@ export class Cargo {
 
     blown(time - LEAVES.card, gone);
     card.group.visible = time < LEAVES.card + AWAY;
-    card.show(time - HUNT.dropped, rest.spot, this.day, 0, false);
+    card.show(time - HUNT.dropped, rest.spot, this.day, 0, false, leaning(rest.tip, time));
     card.group.position.add(gone);
     const spin = Math.max(0, time - LEAVES.card);
     card.group.rotation.z = 0.5 * spin * spin;
@@ -149,26 +161,17 @@ export class Cargo {
   }
 }
 
-async function load({ host, colony, soft }: Kit, set: OfficeSet): Promise<Cargo> {
-  const props = await castReady();
-  await host.warm(() => vista(host.renderer, colony, soft).dispose());
-  const beyond = vista(host.renderer, colony, soft);
-  await host.settle();
-  const hero = new Launderer(props);
-  await breathe();
-  return new Cargo(set, props, hero, beyond);
-}
 const loads = new WeakMap<Kit, { cargo: Promise<Cargo>; users: number }>();
 /** Every place that shows the leftovers borrows the same ones. Give them back with the function it returns. */
 export async function borrowCargo(kit: Kit, set: OfficeSet): Promise<{ cargo: Cargo; back: () => void }> {
-  let entry = loads.get(kit);
-  if (!entry) loads.set(kit, (entry = { cargo: load(kit, set), users: 0 }));
-  entry.users++;
-  const cargo = await entry.cargo;
+  let load = loads.get(kit);
+  if (!load) loads.set(kit, (load = { cargo: Cargo.make(kit, set), users: 0 }));
+  load.users++;
+  const cargo = await load.cargo;
   return {
     cargo,
     back: () => {
-      if (--entry.users) return;
+      if (--load.users) return;
       loads.delete(kit);
       cargo.dispose();
     },

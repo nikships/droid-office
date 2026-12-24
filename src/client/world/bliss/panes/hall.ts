@@ -15,14 +15,26 @@ const BENCHES = [-10.4, -4.1, 4.1, 10.4] as const;
 const PLACES = 6;
 const APART = 3.6;
 const SEAT = 1.02;
-export const STAFF = BENCHES.length * PLACES * 2;
+/** What everybody falls past down the middle: a rug each for the beanbags, the table tennis and the jukebox, and who is there. */
+const RUGS = [-5.6, -13.4, -21.4] as const;
+const IDLERS = [
+  { x: -1.5, z: RUGS[0] + 1.3, turn: 2.3 },
+  { x: 1.55, z: RUGS[0] - 0.9, turn: -1.2 },
+  { x: 2, z: RUGS[1] + 0.2, turn: -Math.PI / 2 },
+  { x: -2, z: RUGS[1] - 0.2, turn: Math.PI / 2 },
+  { x: -1.65, z: RUGS[2] + 0.5, turn: 2.6 },
+  { x: 1.7, z: RUGS[2] + 0.9, turn: -2.5 },
+  { x: -1.7, z: RUGS[2] - 1.6, turn: 1.4 },
+] as const;
+const SITTERS = BENCHES.length * PLACES * 2;
+export const STAFF = SITTERS + IDLERS.length;
 const { smoothstep } = THREE.MathUtils;
 
 const SITTING: Pose = { lift: -0.436, thighL: [-1.45, 0, 0], thighR: [-1.45, 0, 0], shinL: [1.45, 0, 0], shinR: [1.45, 0, 0], armL: [-0.65, 0, 0], armR: [-0.65, 0, 0], forearmL: [-0.98, 0, 0.38], forearmR: [-0.98, 0, -0.38] };
 
 export async function buildHall(foot: THREE.Vector3, light: PaneLight, troupe: Troupe, colors: readonly string[]) {
   const random = seeded(12);
-  await furniture(['task-chair', 'droid-computer', 'bookshelf', 'rooftop-planter']);
+  await furniture(['task-chair', 'droid-computer', 'bookshelf', 'rooftop-planter', 'lounge-table', 'jukebox']);
   const whole = new THREE.Group();
   whole.position.set(foot.x, foot.y + HALL.top, foot.z);
   // On its back, with the floor ahead of whoever falls in: they go down past everybody's desk, and everybody looks up.
@@ -36,7 +48,7 @@ export async function buildHall(foot: THREE.Vector3, light: PaneLight, troupe: T
   whole.add(group, framed);
   const shell = new Fitout();
   const wall = { color: '#c9d9ee', gloss: 0.1 };
-  shell.box([SIZE.width, 0.3, SIZE.depth], [0, -0.15, -SIZE.depth / 2], { color: '#2a5fae', gloss: 0.05 }, 0.02);
+  shell.box([SIZE.width, 0.3, SIZE.depth], [0, -0.15, -SIZE.depth / 2], { color: '#3a78cf', gloss: 0.05 }, 0.02);
   shell.box([SIZE.width, 0.3, SIZE.depth], [0, SIZE.height + 0.15, -SIZE.depth / 2], { color: '#e8f1fb', gloss: 0.1 }, 0.02);
   for (const side of [-1, 1]) {
     shell.box([0.3, SIZE.height, SIZE.depth], [side * (SIZE.width / 2 + 0.15), SIZE.height / 2, -SIZE.depth / 2], wall, 0.02);
@@ -47,6 +59,22 @@ export async function buildHall(foot: THREE.Vector3, light: PaneLight, troupe: T
     for (let i = 0; i < 3; i++) shell.prop('rooftop-planter', [side * (SIZE.width / 2 - 1), 0, -7.7 - i * 6.4], Math.PI / 2, 1.2);
   }
   await breathe();
+  const [lounge, tennis, music] = RUGS;
+  shell.prop('lounge-table', [0, 0.02, lounge], 0.3, 0.8);
+  for (const [x, z, color] of [
+    [-1.45, -0.7, '#ff5d73'],
+    [1.4, 0.85, '#1fb5c4'],
+    [-0.35, 1.75, '#fdf3df'],
+  ] as const) {
+    shell.add(new THREE.SphereGeometry(0.66, 28, 18).scale(1, 0.56, 1), [x, 0.33, lounge + z], { color, gloss: 0.15 });
+    shell.add(new THREE.SphereGeometry(0.42, 24, 16).scale(1, 0.8, 0.8), [x * 1.16, 0.62, lounge + z * 1.16], { color, gloss: 0.15 });
+  }
+  shell.box([2.74, 0.07, 1.52], [0, 0.78, tennis], { color: '#12925f', gloss: 0.5 }, 0.02);
+  for (const z of [-0.73, 0, 0.73]) shell.box([2.74, 0.006, z ? 0.04 : 0.02], [0, 0.818, tennis + z], { color: '#ffffff' }, 0.002);
+  shell.box([0.02, 0.17, 1.8], [0, 0.9, tennis], { color: '#f4f8ff' }, 0.005);
+  for (const x of [-1.1, 1.1]) for (const z of [-0.62, 0.62]) shell.box([0.07, 0.76, 0.07], [x, 0.38, tennis + z], { color: '#33496f', gloss: 0.4 }, 0.02);
+  shell.add(new THREE.SphereGeometry(0.07, 16, 12), [0.55, 1.4, tennis + 0.2], { color: '#fff6c8', glow: 0.8 });
+  shell.prop('jukebox', [0, 0.02, music - 0.6], 0, 1.25, 0.6);
   // Rows of light, hung a little way down from the ceiling.
   for (const x of [-12.4, -7.3, 0, 7.3, 12.4])
     for (let i = 0; i < 4; i++) {
@@ -73,7 +101,25 @@ export async function buildHall(foot: THREE.Vector3, light: PaneLight, troupe: T
   if (p.y < 0.02 && n.y > 0.5) {
     // Carpet tiles, and the dark under every bench.
     vec2 q = p.xz / 1.2;
+    float side = abs(p.x);
+    c = mix(c, vec3(0.3, 0.62, 0.95), 0.55 * smoothstep(1.3, 1.2, abs(side - 7.25)));
     c *= 0.82 + 0.22 * mod(floor(q.x) + floor(q.y), 2.0) + 0.12 * noise(p.xz * 14.0);
+    // Arrows down the middle aisle, to the window everybody leaves by.
+    float arrow = 0.0;
+    for (int i = 0; i < 4; i++) {
+      float to = p.z - side * 0.75 - (i == 0 ? -1.6 : i == 1 ? -9.3 : i == 2 ? -17.2 : ${(3.2 - SIZE.depth).toFixed(2)});
+      arrow += smoothstep(0.2, 0.16, abs(to)) + smoothstep(0.2, 0.16, abs(to + 0.85));
+    }
+    arrow = min(1.0, arrow * smoothstep(1.25, 1.2, side) + smoothstep(0.06, 0.03, abs(side - 2.3)));
+    c = mix(c, vec3(0.95, 0.97, 1.0), arrow);
+    for (int i = 0; i < 3; i++) {
+      float d = length((p.xz - vec2(0.0, i == 0 ? ${RUGS[0].toFixed(1)} : i == 1 ? ${RUGS[1].toFixed(1)} : ${RUGS[2].toFixed(1)})) * vec2(1.0, 0.72));
+      vec3 rug = i == 0 ? vec3(1.0, 0.66, 0.08) : i == 1 ? vec3(0.62, 0.9, 0.3) : vec3(0.93, 0.2, 0.42);
+      rug = mix(rug, vec3(1.0, 0.95, 0.86), smoothstep(0.03, 0.0, abs(d - 1.75) - 0.08));
+      c = mix(c, rug * (0.86 + 0.2 * noise(p.xz * 30.0)), smoothstep(2.16, 2.12, d));
+    }
+    // Daylight comes a long way in from the far end.
+    c *= 1.35 + 1.5 * exp(-(p.z + ${SIZE.depth.toFixed(2)}) * 0.16) + 0.5 * exp(p.z * 0.3);
     for (int i = 0; i < 4; i++) shade *= 1.0 - 0.62 * under(p.xz, vec2(float(i) < 2.0 ? -10.4 + 6.3 * float(i) : 4.1 + 6.3 * float(i - 2), ${(-SIZE.depth / 2).toFixed(2)}), vec2(1.5, ${((PLACES * APART) / 2).toFixed(2)}), 0.9);
   }
   if (glow > 1.0 && glow < 2.0) glow *= 0.5 + awake;`,
@@ -160,6 +206,28 @@ export async function buildHall(foot: THREE.Vector3, light: PaneLight, troupe: T
             armR: [-0.65 * s - 2.8 * up - type, 0, 0.35 * up],
             forearmL: [-0.98 * s - 0.25 * up, 0, 0.38 * s],
             forearmR: [-0.98 * s - 0.25 * up, 0, -0.38 * s],
+          },
+        );
+      });
+      IDLERS.forEach(({ x, z, turn }, i) => {
+        const dice = (i * 0.618034 + 0.3) % 1;
+        const up = smoothstep(hit, -0.06 + dice * 0.08, 0.1 + dice * 0.12);
+        const toward = Math.atan2(local.x - x, local.z - z);
+        const yaw = THREE.MathUtils.clamp(Math.atan2(Math.sin(toward - turn), Math.cos(toward - turn)), -1.4, 1.4);
+        const sway = Math.sin(time * 13.6 + i * 2) * (1 - up);
+        troupe.set(
+          SITTERS + i,
+          { x, y: 0.04 + 0.9 * Math.abs(Math.sin(Math.max(0, hit) * 7 + dice)) * up + 0.05 * Math.abs(sway), z, turn: turn + yaw * 0.8 * up, size: 1.18, color: colors[(i * 5 + 2) % colors.length] },
+          {
+            body: [-0.15 * up, 0, 0.08 * sway],
+            neck: [-0.3 * up, yaw * 0.4 * up, 0],
+            thighL: [-0.5 * up, 0, 0],
+            thighR: [0.12 * up, 0, 0],
+            shinL: [0.8 * up, 0, 0],
+            armL: [-0.5 - 2.3 * up + 0.3 * sway, 0, -0.4 * up],
+            armR: [-0.5 - 2.3 * up - 0.3 * sway, 0, 0.4 * up],
+            forearmL: [-0.9 * (1 - up), 0, 0],
+            forearmR: [-0.9 * (1 - up), 0, 0],
           },
         );
       });

@@ -3,7 +3,7 @@ import type { OfficeSet } from '../../concert/office/set';
 import { TOP_AT } from '../desk/place';
 
 /** The office's own desk in the loft, its laptop, and the chair in front of it. */
-export type OwnDesk = { desk: readonly THREE.Object3D[]; chair: THREE.Object3D | undefined };
+type OwnDesk = { desk: readonly THREE.Object3D[]; chair: THREE.Object3D | undefined };
 export function ownDesk(set: OfficeSet): OwnDesk {
   const desk: THREE.Object3D[] = [set.boss];
   const at = new THREE.Vector3();

@@ -21,6 +21,10 @@ type Stop = {
   away: number;
   /** Radians to the left of where they are looking that it would rather stand, so the street winds. */
   bend?: number;
+  /** Radians it is turned to the left of square on, so what is one long row is not seen end on. */
+  skew?: number;
+  /** It is too long to run just anywhere, but it always starts right in front of their eyes. */
+  starts?: true;
   /** Metres across, for the owner's friends to keep clear. */
   wide: number;
   /** What it covers, in its own metres. */
@@ -44,7 +48,7 @@ export const STOPS: readonly Stop[] = [
   { name: 'years', call: ON.stair - 0.9, word: ON.stair, away: 9, bend: 0.4, wide: 11, covers: line(2, -7, 5.4, 2), usual: { x: 0, z: -59, yaw: 0 }, from: 10 },
   { name: 'paradise', call: ON.pope - 1.15, word: ON.pope, away: 17, bend: -0.4, wide: 26, covers: [-14, -5, 5, 14].map((x) => ({ x, z: 0, r: 5 })), clears: [{ x: 0, z: 7, r: 10 }], usual: { x: 0, z: -86, yaw: 0 }, from: 13 },
   { name: 'cup', call: ON.world - 1.5, word: ON.world, away: 14, bend: -0.4, wide: 12, covers: [{ x: 0, z: 0, r: 7 }], usual: { x: 0, z: -116, yaw: 0 }, from: 11 },
-  { name: 'dominoes', call: ON.eighty - 0.75, word: ON.eighty, until: ON.years, away: 4, wide: 5, covers: line(-14, -72, 4, 7), usual: { x: 7, z: -120, yaw: -0.5 }, from: 1 },
+  { name: 'dominoes', call: ON.eighty - 0.75, word: ON.eighty, until: ON.years, away: 4, skew: -0.17, starts: true, wide: 5, covers: line(-14, -72, 4, 7), usual: { x: 7, z: -120, yaw: -0.5 }, from: 1 },
   { name: 'clock', call: timeOfBar(32.4), word: timeOfBar(33), away: 0, wide: 22, covers: [{ x: 0, z: -34, r: 10 }], usual: { x: 14, z: -134, yaw: -0.1 }, from: 0 },
 ];
 export const stop = (name: StopName) => STOPS.find((s) => s.name === name)!;
@@ -69,6 +73,11 @@ export const turned = (yaw: number, v: THREE.Vector3): THREE.Vector3 => v.set(v.
 
 const placed = (discs: readonly Disc[], { x, z, yaw }: Frame): Disc[] => discs.map((c) => ({ x: x + c.x * cos(yaw) + c.z * sin(yaw), z: z - c.x * sin(yaw) + c.z * cos(yaw), r: c.r }));
 const covered = (name: StopName, frame: Frame) => placed(stop(name).covers, frame);
+/** The ball at rest and the 0 in goal, in the goal's own metres. */
+const IN_NET: readonly Disc[] = [
+  { x: 0, z: -3, r: 5 },
+  { x: -10.8, z: 1.6, r: 3 },
+];
 /** Metres two sites may overlap before the older one makes way. */
 const FOLD = 2.5;
 const clash = (a: Disc, b: Disc) => max(0, a.r + b.r - hypot(a.x - b.x, a.z - b.z));
@@ -78,21 +87,25 @@ const clash = (a: Disc, b: Disc) => max(0, a.r + b.r - hypot(a.x - b.x, a.z - b.
  * nearest thing to that which is level and not already built on.
  */
 export function choose(name: StopName, at: { x: number; z: number }, yaw: number, speed: { x: number; z: number }, built: ReadonlyMap<StopName, Frame>): Frame {
-  const { away, word, until = word, call, bend = 0 } = stop(name);
+  const { away, word, until = word, call, bend = 0, skew = 0, starts } = stop(name);
   const wait = until - call;
   const old = [...built].filter(([other]) => other !== 'dominoes').map(([other, frame]) => covered(other, frame));
   const them = { x: at.x + speed.x * wait * 0.9, z: at.z + speed.z * wait * 0.9, r: 2.2 };
+  const cup = built.get('cup');
+  const goalmouth = cup && name === 'dominoes' ? placed(IN_NET, goalFor(cup)) : [];
   let best: Frame = { x: at.x, z: at.z, yaw };
   let least = Infinity;
   for (const turn of TURNS)
     for (const stretch of away ? [1, 1.35] : [1]) {
       const heading = yaw + turn;
-      const pace = max(0, -speed.x * sin(heading) - speed.z * cos(heading));
+      const toward = starts ? yaw : heading;
+      const pace = max(0, -speed.x * sin(toward) - speed.z * cos(toward));
       const reach = (away + pace * wait * 0.9) * stretch;
-      const frame = { x: at.x - sin(heading) * reach, z: at.z - cos(heading) * reach, yaw: heading };
+      const frame = { x: at.x - sin(toward) * reach, z: at.z - cos(toward) * reach, yaw: heading + skew };
       let cost = abs(turn - bend) * 3 + (stretch - 1) * 6;
       const discs = covered(name, frame);
       for (const disc of discs) cost += (max(0, abs(disc.x) + disc.r * 0.8 - LEVEL) + max(0, disc.z + disc.r * 0.8 - SHORE)) * 2 + clash(disc, them) * 3;
+      for (const other of goalmouth) for (const disc of discs) cost += clash(disc, other) * 0.4;
       // Whatever has had its moment folds away, so a clear site is worth only a glance to the side.
       for (const other of old) if (other.some((mine) => discs.some((disc) => clash(mine, disc) > FOLD))) cost += 0.7;
       if (cost < least) [least, best] = [cost, frame];
@@ -106,6 +119,11 @@ export function goalFor(cup: Frame): Frame {
   const room = ({ x, z }: Frame) => max(0, abs(x) + 14 - LEVEL) + max(0, z + 14 - SHORE);
   return at(TURNS.reduce((best, turn) => (room(at(turn)) + abs(turn) * 2 < room(at(best)) + abs(best) * 2 ? turn : best)));
 }
+
+/** The ground the pitch and its seats want, in the goal's own metres. */
+const GROUND = { half: 34, back: -16, near: 77 };
+/** The wheat comes off all of it. */
+const MOWN: readonly Disc[] = [2, 23, 44, 63].map((z) => ({ x: 0, z, r: 24 }));
 
 export type Site = Frame & {
   name: StopName;
@@ -141,6 +159,9 @@ export function sites(owner: Owner | null, time: number): Site[] {
   return found;
 }
 
+/** When the match is over. The tall years come up through the goal's mouth, so it has to outlast them. */
+export const FINAL_WHISTLE = stop('clock').call - 0.7;
+
 /** Where the wheat makes way, newest first, as each site is taken. */
 export function clearings(all: readonly Site[], time: number, most: number, first: readonly { x: number; z: number; radius: number }[] = []) {
   const found = [...first];
@@ -148,6 +169,9 @@ export function clearings(all: readonly Site[], time: number, most: number, firs
     const open = Math.min(1, Math.max(0, (time - site.since) / 0.5));
     const { covers, clears = [] } = stop(site.name);
     for (const { x, z, r } of placed([...clears, ...covers], site)) if (found.length < most && open > 0) found.push({ x, z, radius: (r + 1) * open });
+    if (site.name !== 'cup') continue;
+    const played = open * (1 - min(1, max(0, (time - FINAL_WHISTLE) / 0.8)));
+    for (const { x, z, r } of placed(MOWN, goalFor(site))) if (found.length < most && played > 0) found.push({ x, z, radius: r * played });
   }
   return found;
 }
@@ -189,15 +213,30 @@ const STALL_GAP = 15;
 /** How far the lamps and the middle of a stall stand from the middle of the street. */
 const VERGE = { lamp: ROAD + 0.35, stall: ROAD + 2.7 };
 
+type Fittings = { lamps: Lamp[]; stalls: Fitting[] };
+let laid: { key: string; fittings: Fittings } | null = null;
 /** The lamps, in pairs across the street, and the stalls behind them, wherever nothing else stands. */
-export function furnish(all: readonly Site[]): { lamps: Lamp[]; stalls: Fitting[] } {
+export function furnish(all: readonly Site[]): Fittings {
+  const key = all.map(({ name, x, z, yaw, since }) => `${name},${x},${z},${yaw},${since}`).join();
+  if (laid?.key !== key) laid = { key, fittings: fit(all) };
+  return laid.fittings;
+}
+function fit(all: readonly Site[]): Fittings {
   const points = road(all, Infinity);
   const stretches = points.slice(1).map((to, i) => ({ from: points[i], to, since: to.since }));
+  const cup = all.find((site) => site.name === 'cup');
+  const match = cup && { ground: goalFor(cup), since: cup.since };
+  const spot = new THREE.Vector3();
+  const played = (x: number, z: number) => {
+    if (!match) return false;
+    local(match.ground, spot.set(x, 0, z));
+    return abs(spot.x) < GROUND.half && spot.z > GROUND.back && spot.z < GROUND.near;
+  };
   const discs = all.flatMap((site) => covered(site.name, site).map((disc) => ({ ...disc, since: site.since })));
   /** When its ground is wanted, or null if it never could stand there. */
   const until = (x: number, z: number, r: number, since: number, own: number) => {
     if (abs(x) + r > LEVEL || z + r > SHORE) return null;
-    let folds = Infinity;
+    let folds = match && since < match.since && played(x, z) ? match.since : Infinity;
     for (const disc of discs) {
       if (hypot(disc.x - x, disc.z - z) >= disc.r + r) continue;
       if (disc.since <= since) return null;
@@ -229,7 +268,7 @@ export function furnish(all: readonly Site[]): { lamps: Lamp[]; stalls: Fitting[
           const [x, z] = [from.x + ux * along - uz * off * side, from.z + uz * along + ux * off * side];
           const folds = until(x, z, r, since, i);
           // Its front looks across the street.
-          if (folds !== null) add({ x, z, yaw: Math.atan2(uz * side, -ux * side), since: since + 0.15 + (along / length) * 0.7, folds }, n, side);
+          if (folds !== null) add({ x, z, yaw: Math.atan2(uz * side, -ux * side), since: (match && since >= match.since && played(x, z) ? max(since, FINAL_WHISTLE + 0.2) : since) + 0.15 + (along / length) * 0.7, folds }, n, side);
         }
     };
     line(LAMP_GAP, VERGE.lamp, 0.9, (fitting, n) => lamps.push({ ...fitting, pair: pair + n, spans: (n + 0.5) * LAMP_GAP > length * 0.45 }));

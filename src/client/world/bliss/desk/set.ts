@@ -5,11 +5,10 @@ import { buildMonitor } from './monitor';
 import { moulded } from './shell';
 
 /** The desk ends here on the right. Everything on the act's timeline runs towards it. */
-export const EDGE = 10.4;
+const EDGE = 10.4;
 const FRONT = 8.6;
 const LAMP = new THREE.Vector3(7.4, 0, -2.6);
 export const BULB = LAMP.clone().add(new THREE.Vector3(-2.2, 6.4, 1.05));
-export const POOL = LAMP.clone().add(new THREE.Vector3(-2.9, 0, 1.9));
 
 /** Red light through frosted gel: a hot spot under the nose that dies away towards the heel. */
 function ember() {
@@ -79,7 +78,7 @@ export function fittings(parts: Parts) {
   gel.customProgramCacheKey = () => 'bliss-gel';
   const material = {
     gel,
-    pearl: moulded(new THREE.MeshPhysicalMaterial({ ...paint, color: '#d9dde4', roughness: 0.2, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 0.85 }), grain),
+    pearl: moulded(new THREE.MeshPhysicalMaterial({ ...paint, color: '#bcc2ce', roughness: 0.24, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 0.85 }), grain),
     dark: new THREE.MeshStandardMaterial({ ...paint, roughness: 0.55 }),
     rubber: new THREE.MeshStandardMaterial({ ...paint, roughness: 0.8, envMapIntensity: 0.5 }),
     glaze: new THREE.MeshPhysicalMaterial({ ...paint, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.03 }),
@@ -292,4 +291,3 @@ export function buildSet(parts: Parts, soft: boolean) {
     grain,
   };
 }
-export type DeskSet = ReturnType<typeof buildSet>;

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { ramp } from '../score';
 import { BOTTOM, MARK, STALL } from './ground';
-import { BIN, MONITOR } from './place';
+import { BIN, MONITOR, MUG } from './place';
 import { T } from './times';
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -13,7 +13,7 @@ const LEVEL = 1 / (1 - (IN + OUT) / 2);
 const pull = (u: number) => (u <= 0 ? 0 : u < IN ? (LEVEL * u * u) / (2 * IN) : u < 1 - OUT ? LEVEL * (u - IN / 2) : u < 1 ? 1 - (LEVEL * (1 - u) ** 2) / (2 * OUT) : 1);
 
 /** One clean line from wherever they stood to the bin, high enough over the desk to see down into it the whole way. */
-export class Haul {
+class Haul {
   readonly road: THREE.CatmullRomCurve3;
   readonly length: number;
   constructor(readonly from: THREE.Vector3) {
@@ -21,6 +21,8 @@ export class Haul {
     // The monitor is the one thing in the way of anybody lower than its top.
     const blocked = from.y < 10.5 && from.z < MONITOR.z + 1 && from.x > MONITOR.x - 6.5;
     if (blocked) points.push(from.x < MONITOR.x + 7 ? v(from.x, 12.6, from.z) : v(from.x - 2, 4, 1.4));
+    // Whoever stands under the mug goes up beside it first, and not through it.
+    if (from.y < 5 && Math.hypot(from.x - MUG.x, from.z - MUG.z) < 6) points.push(v(from.x + (from.x > MUG.x ? 0.4 : -0.4), 7.6, from.z));
     const last = points[points.length - 1];
     for (const [share, up] of [
       [0.14, 2],
@@ -30,7 +32,7 @@ export class Haul {
       points.push(
         v(0, 0, 0)
           .lerpVectors(last, OVER, share)
-          .setY(THREE.MathUtils.lerp(Math.max(last.y, 3.4 * Math.min(1, share * 5)), OVER.y, share) + up),
+          .setY(THREE.MathUtils.lerp(Math.max(last.y, 6.4 * Math.min(1, share * 5)), OVER.y, share) + up),
       );
     points.push(OVER);
     this.road = new THREE.CatmullRomCurve3(points, false, 'centripetal');

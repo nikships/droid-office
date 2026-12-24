@@ -53,6 +53,24 @@ function leap(body: Body, venue: Venue, seconds: number, act: (time: number) => 
   return high / body.size;
 }
 
+test('a ceiling stops a jump, and one that slides in over somebody in the air does not slam them down', () => {
+  const slab = (x: number): Venue => ({ ground: () => 0, solids: [{ x, z: 0, half: [3, 3], bottom: 2.1, top: 2.4 }] });
+  const under = new Body();
+  under.place(new THREE.Vector3(), 0);
+  assert.ok(leap(under, slab(0), 1, () => ({ jump: true })) < 0.45);
+  const beside = new Body();
+  beside.place(new THREE.Vector3(), 0);
+  let fastest = 0;
+  live(
+    beside,
+    (time) => slab(6 - time * 9),
+    0.5,
+    go({ jump: true }),
+    () => (fastest = Math.max(fastest, -beside.velocity.y)),
+  );
+  assert.ok(fastest < 6, `knocked down at ${fastest} m/s`);
+});
+
 test('they get going and stop with a little weight, and move the same at every size', () => {
   for (const size of SIZES) {
     const venue: Venue = { ground: () => 0, size };
@@ -309,6 +327,41 @@ test('nobody can walk off an edge they were not meant to, and whoever falls out 
   assert.ok(Math.hypot(body.pos.x, body.pos.z) < 5.5 && body.pos.y >= 0, `lost at ${body.pos.toArray()}`);
 });
 
+test('a launch is felt in the frame after the place asks for it, once, and comes down where it was sent', () => {
+  for (const size of SIZES)
+    for (const soft of [false, true])
+      for (const [x, y, high] of [
+        [12, 0, 4],
+        [-5, 3, 1.5],
+        [8, -6, 2],
+      ]) {
+        const to = new THREE.Vector3(x, y, -9).multiplyScalar(size);
+        // Whatever is under them until they are nearly there, they land on the thing itself.
+        const place: Venue = { size, ground: (px, pz) => (Math.hypot(px - to.x, pz - to.z) < 1.2 * size ? to.y : -30 * size), edge: 'fall' };
+        const body = new Body(soft);
+        body.place(new THREE.Vector3(), 0, size);
+        body.lob(to, high * size);
+        const [launches, landings]: [number[], THREE.Vector3[]] = [[], []];
+        live(body, place, 3, go(), () => {
+          for (const { kind, strength } of body.cues) {
+            if (kind === 'launch') launches.push(strength);
+            if (kind === 'land') landings.push(body.pos.clone());
+          }
+        });
+        assert.equal(launches.length, 1, `${launches.length} launches at size ${size}`);
+        assert.ok(launches[0] > 5, `${launches[0]}`);
+        assert.ok(
+          landings.length === 1 && landings[0].distanceTo(to) < 0.3 * size,
+          `size ${size}, soft ${soft}: ${landings.map((at) =>
+            at
+              .divideScalar(size)
+              .toArray()
+              .map((v) => v.toFixed(2)),
+          )} for ${x}, ${y}, -9`,
+        );
+      }
+});
+
 test('a ride carries the body, and letting go keeps its speed', () => {
   const body = new Body();
   body.place(new THREE.Vector3());
@@ -350,6 +403,29 @@ test('a ride takes hold of somebody a little way off without a jump, also in the
   cut.hold(new THREE.Vector3(0, 0, -300));
   cut.step(DT, go(), FLOOR);
   assert.ok(cut.pos.z < -299, 'far away is a cut, and nobody flies there');
+  assert.ok(cut.velocity.length() < 1e-6, 'and the way there is not a speed');
+  assert.equal(cut.cuts, 1, 'and it can be told');
+  live(cut, FLOOR, 1, go());
+  assert.ok(cut.pos.z > -301, `let go at once they stay there, not at ${cut.pos.z}`);
+});
+
+test('somebody who runs into the next place from higher up or lower down stands on its ground, and their eyes follow', () => {
+  for (const size of SIZES)
+    for (const off of [-1, 0.8]) {
+      const body = new Body();
+      body.place(new THREE.Vector3(), 0, size);
+      const place = { ...FLOOR, size };
+      live(body, place, 1, go({ ahead: 1, run: true }));
+      const [was, eye] = [body.eye(new THREE.Vector3()), new THREE.Vector3()];
+      was.y += off * size;
+      body.shift(new THREE.Matrix4().makeTranslation(0, off * size, 0), 0, 1);
+      live(body, place, 0.6, go({ ahead: 1, run: true }), () => {
+        body.eye(eye);
+        assert.ok(eye.distanceTo(was) < 0.24 * size, `from ${off} at size ${size}: ${eye.distanceTo(was) / size}`);
+        assert.ok(body.grounded && Math.abs(body.velocity.y) < 0.1 * size, 'and nothing throws them there');
+        was.copy(eye);
+      });
+    }
 });
 
 test('a ride hears what the owner asks for while it carries them, and goes where it wants all the same', () => {

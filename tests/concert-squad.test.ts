@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { cueAt } from '../src/client/world/bliss/score.js';
 import { Body, STILL, type Input } from '../src/client/world/concert/body.js';
 import { newOwner, watch, type Owner } from '../src/client/world/concert/owner.js';
-import { company, Squad } from '../src/client/world/concert/squad.js';
+import { company, inView, LENS, Squad } from '../src/client/world/concert/squad.js';
 import { distance, type Venue } from '../src/client/world/concert/venue.js';
 import { workers } from './helpers/concert.js';
 
@@ -110,9 +110,89 @@ test('nobody stands between the owner and what there is to see, whichever way th
     return least;
   };
   const usual = across(0);
-  assert.ok(usual > 0.33, `${usual.toFixed(2)} off the line to it`);
+  assert.ok(usual > LENS.wide, `${usual.toFixed(2)} off the line to it`);
   const broad = across(70);
   assert.ok(broad > Math.atan(35 / 60), `${broad.toFixed(2)} off the middle of something seventy metres wide`);
+});
+
+test('nobody is close up in the view, on foot, among things or thrown into the air, whichever way the owner turns', () => {
+  const dt = 1 / 30;
+  for (const size of [0.05, 1, 20]) {
+    const venue: Venue = {
+      ground: (x, z) => size * YARD.ground(x / size, z / size, 0),
+      solids: YARD.solids!.map((s) => ({ ...s, x: s.x * size, z: s.z * size, top: s.top * size, half: s.half && ([s.half[0] * size, s.half[1] * size] as const), radius: s.radius && s.radius * size })),
+    };
+    let since = 0;
+    outing(
+      venue,
+      20,
+      (time) => ({ ...wander(time), yaw: 2.4 * Math.sin(time * 0.5), pitch: 0.5 * Math.sin(time * 0.8) }),
+      ({ time, owner, squad, body }) => {
+        if (time > 9 && time < 9 + dt) body.launch(0, 24 * size, -6 * size);
+        const near = squad.friends.filter((friend) => friend.present > 0.1).map((friend) => inView(owner, friend));
+        since = near.some(({ far, off }) => far < LENS.near && off < LENS.wide) ? since + dt : 0;
+        assert.ok(since < 0.35, `size ${size}, ${time.toFixed(2)} s: ${near.map(({ far, off }) => `${far.toFixed(1)} at ${off.toFixed(2)}`)}`);
+      },
+      { size, dt },
+    );
+  }
+});
+
+test('with a wall behind them they slip out of the view to one side', () => {
+  const dt = 1 / 30;
+  for (const [away, right] of [
+    [2.6, -1],
+    [2.6, 1],
+    [2.3, -1],
+    [2, 1],
+  ]) {
+    let since = 0;
+    outing(
+      { ground: () => 0, solids: [{ x: away + 0.3, z: 0, half: [0.3, 60], top: 4 }] },
+      8,
+      // Sidling along it with their eyes on it, a little one way and then the other.
+      (time) => ({ right: time % 3 < 2 ? right : 0, yaw: -Math.PI / 2 + 0.35 * Math.sin(time * 1.3) }),
+      ({ time, owner, squad }) => {
+        const near = squad.friends.filter((friend) => friend.present > 0.1).map((friend) => inView(owner, friend));
+        since = near.some(({ far, off }) => far < LENS.near && off < LENS.wide) ? since + dt : 0;
+        assert.ok(since < 0.35, `${away} m off, ${time.toFixed(2)} s: ${near.map(({ far, off }) => `${far.toFixed(1)} at ${off.toFixed(2)}`)}`);
+      },
+      { dt },
+    );
+  }
+});
+
+test('on something too small to step back on they slip out of the view to one side as well', () => {
+  const dt = 1 / 30;
+  let since = 0;
+  outing(
+    { ground: () => -Infinity, solids: [{ x: 0, z: 0, half: [2.1, 2.1], top: 0, bottom: -0.7 }] },
+    16,
+    (time) => ({ yaw: time * 0.9 }),
+    ({ time, owner, squad }) => {
+      const near = squad.friends.filter((friend) => friend.present > 0.1).map((friend) => inView(owner, friend));
+      since = near.some(({ far, off }) => far < LENS.near && off < LENS.wide) ? since + dt : 0;
+      assert.ok(since < 0.35, `${time.toFixed(2)} s: ${near.map(({ far, off }) => `${far.toFixed(1)} at ${off.toFixed(2)}`)}`);
+    },
+    { dt },
+  );
+});
+
+test('on the way to a seat they go round the view, all of them there the whole way', () => {
+  const { squad, owner, place, focus, time } = outing({ ground: () => 0 }, 2, () => ({}));
+  const seats = squad.friends.map((_, i) => ({ at: new THREE.Vector3((i - 1.5) * -1.5, 3, -14), yaw: 0, settled: 0, pose: 'sit' as const }));
+  const was = squad.friends.map(({ at }) => at.clone());
+  for (let settled = 0; settled <= 1; settled += 0.02) {
+    for (const seat of seats) seat.settled = settled;
+    squad.follow(cueAt(time), owner, place, { focus: (_, out) => out.copy(focus) }, seats);
+    for (const [i, friend] of squad.friends.entries()) {
+      assert.equal(friend.present, 1);
+      if (settled < 0.5) assert.ok(Math.abs(friend.at.x) > 1, `${i} crosses the view at ${friend.at.toArray()}, ${settled.toFixed(2)} of the way`);
+      assert.ok(friend.at.distanceTo(was[i]) < 1.2, `${i} jumps at ${settled.toFixed(2)}`);
+      was[i].copy(friend.at);
+    }
+  }
+  for (const [i, { at }] of squad.friends.entries()) assert.ok(at.distanceTo(seats[i].at) < 0.6, `${i} never got there`);
 });
 
 test('they jump when the owner jumps, one after another, and land again', () => {

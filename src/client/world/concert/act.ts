@@ -25,8 +25,11 @@ export type Handle = {
   apart?: number;
   /** How far a wheel is turned, in radians, clockwise. */
   roll?: number;
-  /** For 'hold': a rope or a post for each hand, instead of one rail across. */
-  upright?: boolean;
+  /**
+   * For 'hold': a rope or a post for each hand, instead of one rail across. When it leans, the way up it. With `apart`
+   * under 0.15 it is a single rope, one hand over the other.
+   */
+  upright?: boolean | THREE.Vector3;
   /** A click works the thing itself, a stamp or a lever, so the hands go with it and do not reach out. */
   works?: boolean;
 };
@@ -57,15 +60,15 @@ export type Host = {
   /** Set while the show is rehearsed and a draw may leave things out. A picture painted once and kept has to be painted again after it. */
   readonly rehearsing?: boolean;
   /**
-   * Links the shaders of a picture in the background, by painting it once with nothing drawn. Without it the first real
-   * painting stops the page until they are linked. `await host.warm(() => paint(renderer).dispose())`, then paint.
+   * Paints a picture while a place is built, without holding up the office for its shaders or for the card. `run` is
+   * called twice, the first time with nothing drawn, so it has to do the same thing both times and put back what it moved.
    */
-  warm(paint: () => void): Promise<void>;
-  /** Waits for the card to finish what it was given to paint, with the office's frames in between. For between two big pictures. */
-  settle(): Promise<void>;
+  picture(run: () => void): Promise<void>;
+  /** Only links the shaders of a picture, by painting it with nothing drawn: `await host.warm(() => paint(renderer).dispose())`. For one that is painted later on, or can be painted only once. */
+  warm(run: () => void): Promise<void>;
 };
 /** What a show is given to be built with. The rest of `Host` is the director's own. */
-export type Given = Omit<Host, 'rehearsing' | 'warm' | 'settle'>;
+export type Given = Omit<Host, 'rehearsing' | 'picture' | 'warm'>;
 
 /** How the finished frame is graded. Acts may change it per frame. */
 export type Look = {

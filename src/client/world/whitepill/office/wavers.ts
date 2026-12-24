@@ -96,7 +96,7 @@ export class Wavers {
   }
 
   end() {
-    for (let i = this.n; i < this.troupe.count; i++) this.troupe.hide(i);
+    this.mesh.count = this.n;
     this.troupe.commit();
   }
 

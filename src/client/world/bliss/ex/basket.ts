@@ -1,9 +1,7 @@
 import * as THREE from 'three';
 import { drawDrafts, PAGES, STOCK } from './drafts';
 import { breathe } from '../../concert/turns';
-
-/** A wire waste basket, in metres of its own: whoever uses it puts it where it belongs, at its size. */
-const BASKET = { rim: 11, floor: -30, radius: 27, base: 20 } as const;
+import { BASKET, inTheShade, type Shade, WEAVE } from './wire';
 
 const dice = (seed: number) => {
   let state = seed;
@@ -118,8 +116,8 @@ function sheet(seed: number) {
   return finish(geometry, new Float32Array(crease), new Float32Array(uv), 0);
 }
 
-/** Half full of paper, but for a floor left `clear` in it, no higher there than `floor`. */
-export async function buildBasket(clear: readonly { x: number; z: number; radius: number }[], floor: number) {
+/** Half full of paper, none of it higher than `under` has it for something of its size: that is where feet go. */
+export async function buildBasket(under: (x: number, z: number, size: number) => number, shade: Shade) {
   const group = new THREE.Group();
   const tall = BASKET.rim - BASKET.floor;
   const wire = new THREE.Mesh(
@@ -130,9 +128,9 @@ export async function buildBasket(clear: readonly { x: number; z: number; radius
       vertexShader: 'varying vec2 vUv; varying vec3 vN, vW; void main() { vUv = uv; vN = normal; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
       fragmentShader: /* glsl */ `
       varying vec2 vUv; varying vec3 vN, vW;
+      ${WEAVE}
       void main() {
-        vec2 q = vec2(vUv.x * 84.0, vUv.y * 21.0);
-        vec2 d = vec2(q.x + q.y, q.x - q.y);
+        vec2 d = strands(vUv);
         vec2 f = abs(fract(d) - 0.5);
         vec2 aa = fwidth(d);
         vec2 near = 0.5 - f;
@@ -151,8 +149,8 @@ export async function buildBasket(clear: readonly { x: number; z: number; radius
     }),
   );
   const steel = new THREE.MeshPhysicalMaterial({ color: '#d9e6f8', metalness: 0.9, roughness: 0.22 });
-  const lip = new THREE.Mesh(new THREE.TorusGeometry(BASKET.radius, 0.75, 18, 144).rotateX(Math.PI / 2).translate(0, BASKET.rim, 0), steel);
-  const collar = new THREE.Mesh(new THREE.TorusGeometry(BASKET.radius - 0.9, 0.3, 10, 144).rotateX(Math.PI / 2).translate(0, BASKET.rim - 4.6, 0), steel);
+  const lip = new THREE.Mesh(new THREE.TorusGeometry(BASKET.radius, BASKET.lip, 18, 144).rotateX(Math.PI / 2).translate(0, BASKET.rim, 0), steel);
+  const collar = new THREE.Mesh(new THREE.TorusGeometry(BASKET.radius - 0.9, 0.3, 10, 144).rotateX(Math.PI / 2).translate(0, BASKET.rim - BASKET.collar, 0), steel);
   group.add(wire, lip, collar);
 
   const paper = new THREE.MeshStandardMaterial({ color: '#f4f0ea', roughness: 0.95, flatShading: true, side: THREE.DoubleSide, emissive: '#3a62c8', emissiveIntensity: 0.05 });
@@ -175,6 +173,7 @@ export async function buildBasket(clear: readonly { x: number; z: number; radius
     );
   };
   paper.customProgramCacheKey = () => 'bliss-paper';
+  inTheShade(paper, shade);
   // `release` can't see a texture that only the compiled shader holds.
   paper.addEventListener('dispose', () => print.uPrint.value.dispose());
   const random = dice(31);
@@ -193,7 +192,6 @@ export async function buildBasket(clear: readonly { x: number; z: number; radius
     });
   // A hollow in the middle to land in, banked up at the walls.
   const bed = (r: number) => -17 + 11 * (r / BASKET.radius) ** 2;
-  const open = (at: THREE.Vector3, size: number) => clear.some(({ x, z, radius }) => Math.hypot(at.x - x, at.z - z) < radius + size);
   const small: THREE.Matrix4[] = [];
   const big: THREE.Matrix4[] = [];
   for (let n = 0; n < 138; n++) {
@@ -204,7 +202,7 @@ export async function buildBasket(clear: readonly { x: number; z: number; radius
     q.setFromEuler(new THREE.Euler(random() * 6.28, random() * 6.28, random() * 6.28));
     // The nearest are looked at from arm's length.
     const near = r < 12;
-    if (open(at, size)) at.y = Math.min(at.y, floor - size);
+    at.y = Math.min(at.y, under(at.x, at.z, size) - size);
     (near ? big : small).push(new THREE.Matrix4().compose(at, q, new THREE.Vector3(size, size, size)));
   }
   await breathe();
@@ -222,7 +220,7 @@ export async function buildBasket(clear: readonly { x: number; z: number; radius
     const size = 2.3 + 1.3 * random();
     q.setFromEuler(new THREE.Euler(-Math.PI / 2 + 0.95 * random(), random() * 6.28, 0.7 * (random() - 0.5), 'YXZ'));
     const at = new THREE.Vector3(Math.cos(a) * r, bed(r) + 3.6, Math.sin(a) * r);
-    if (open(at, size)) at.y = Math.min(at.y, floor - 0.2);
+    at.y = Math.min(at.y, under(at.x, at.z, size) - 0.2);
     return new THREE.Matrix4().compose(at, q, new THREE.Vector3(size, size, size));
   });
   heap([flat, sheet(47)], pages);

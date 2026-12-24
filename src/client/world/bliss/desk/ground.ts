@@ -16,12 +16,16 @@ export function flatAt(x: number, z: number): number {
 
 /** The screwed-up paper in the bin: a hollow in the middle to land in, banked up at the wire. */
 export const BED = { scale: BIN.radius / 27, y: BIN.floor + 8.44, reach: 5.1 } as const;
+/** Where feet go in there: from the foot of the two keys to the paper piled up at the other side, and never so near any of it that it is all they can see. */
+export const PEN_IN = { x: BIN.x + 1.6, z: BIN.z, radius: 3.6 } as const;
 export function paperAt(x: number, z: number): number {
   const [dx, dz] = [x - BIN.x, z - BIN.z];
   const r = Math.hypot(dx, dz) / BIN.radius;
   return BED.y + BED.scale * (-14.2 + 11 * r * r) + 0.16 * Math.sin(dx * 1.7 + 1) * Math.sin(dz * 1.9);
 }
 export const BOTTOM = new THREE.Vector3(BIN.x, paperAt(BIN.x, BIN.z), BIN.z);
+/** One page too big to kick, stuck between the two keys: whoever walks straight at them stops where they can see them both. */
+export const STUCK: Solid = { x: BIN.x - 2.35, z: BIN.z - 0.13, half: [0.5, 0.75], top: BOTTOM.y + 2.4, footing: 'soft' };
 
 /** The top of the monitor as it was moulded, in its own metres: level along the front, falling away behind and round at the sides. 0 is past the edge. */
 const ACROSS = [0, 1.2, 1.8, 2.2, 2.5, 2.75, 2.95] as const;
@@ -77,4 +81,27 @@ export function topAt(x: number, z: number): number {
   let y = Math.max(flatAt(x, z), lidAt(x, z));
   for (const { x: sx, z: sz, half, radius, top } of SOLIDS) if (half ? Math.abs(x - sx) < half[0] && Math.abs(z - sz) < half[1] : Math.hypot(x - sx, z - sz) < radius!) y = Math.max(y, top);
   return y;
+}
+
+/** Four places along the two edges that meet at each corner of the desk, clear of whatever stands there. */
+const CORNERS = [-1, 1].flatMap((sx) =>
+  [-1, 1].map((sz) => {
+    const edge = (at: (along: number) => [x: number, z: number]) => {
+      const free: THREE.Vector3[] = [];
+      for (let along = 4.8; free.length < 2; along += 1.4) {
+        const [x, z] = at(along);
+        const y = topAt(x, z);
+        if (y < 0.8) free.push(new THREE.Vector3(x, y, z));
+      }
+      return free;
+    };
+    const [long, short] = [edge((along) => [sx * (DESK.half[0] - along), sz * (DESK.half[1] - 1)]), edge((along) => [sx * (DESK.half[0] - 1), sz * (DESK.half[1] - along)])];
+    return { sx, sz, places: [long[0], short[0], long[1], short[1]] };
+  }),
+);
+/** How far somebody has backed into a corner, 0 to 1, and where there is room for whoever came along: behind them there is no desk. */
+export function cornered({ x, y, z }: THREE.Vector3): { into: number; places: readonly THREE.Vector3[] } {
+  const { places } = CORNERS.find(({ sx, sz }) => sx === (x < 0 ? -1 : 1) && sz === (z < 0 ? -1 : 1))!;
+  const out = Math.max(DESK.half[0] - Math.abs(x), DESK.half[1] - Math.abs(z));
+  return { into: y > 3 ? 0 : THREE.MathUtils.smoothstep(3.4 - out, 0, 1.2), places };
 }

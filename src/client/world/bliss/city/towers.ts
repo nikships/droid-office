@@ -140,17 +140,18 @@ vec3 lampOf(float h) { return h < 0.72 ? vec3(1.0, 0.7, 0.31) : h < 0.9 ? vec3(1
 // Somebody in the room, facing out over a laptop. 'q' has its feet at the floor under the desk.
 void somebody(inout vec3 c, vec2 q, float px, vec4 dice, float beat, vec3 lamp) {
   vec3 own = candy(dice.y);
-  float nod = 0.035 * pow(0.5 + 0.5 * cos(6.28318 * (beat + dice.z * 0.2)), 2.0);
+  float nod = 0.5 + 0.5 * cos(6.28318 * (beat + dice.z * 0.2));
+  nod *= 0.035 * nod;
   vec2 h = q - vec2(0.05 * sin(beat * 1.5708 + dice.x * 6.0), 1.62 - nod);
   float light = 0.62 + 0.5 * clamp(h.y * 1.4 + 0.5, 0.0, 1.0);
   c = mix(c, own * 0.6 * light * lamp, cover(slab2(q - vec2(0.0, 1.08), vec2(0.3, 0.3), 0.14), px));
   c = mix(c, vec3(0.05, 0.07, 0.12), cover(slab2(q - vec2(0.0, 1.34 - nod), vec2(0.09, 0.08), 0.02), px));
-  for (int s = -1; s <= 1; s += 2) c = mix(c, own * 0.5 * light * lamp, cover(slab2(q - vec2(float(s) * 0.38, 1.02), vec2(0.075, 0.24), 0.07), px));
+  c = mix(c, own * 0.5 * light * lamp, cover(slab2(vec2(abs(q.x) - 0.38, q.y - 1.02), vec2(0.075, 0.24), 0.07), px));
   c = mix(c, vec3(0.62, 0.7, 0.8) * light, cover(slab2(h - vec2(0.0, -0.01), vec2(0.4, 0.075), 0.06), px));
   c = mix(c, own * light * lamp, cover(slab2(h, vec2(0.35, 0.215), 0.13), px));
   c = mix(c, vec3(0.018, 0.03, 0.07) + vec3(0.02, 0.05, 0.1) * smoothstep(-0.2, 0.1, -h.y), cover(slab2(h - vec2(0.0, -0.02), vec2(0.27, 0.15), 0.09), px));
   float lid = smoothstep(0.0, 0.05, abs(mod(beat * 0.46 + dice.x * 9.0, 5.0) - 2.0));
-  for (int s = -1; s <= 1; s += 2) c = mix(c, vec3(1.1, 1.6, 2.0), cover(slab2(h - vec2(float(s) * 0.115, -0.01), vec2(0.042, 0.055 * lid + 0.006), 0.04), px));
+  c = mix(c, vec3(1.1, 1.6, 2.0), cover(slab2(vec2(abs(h.x) - 0.115, h.y + 0.01), vec2(0.042, 0.055 * lid + 0.006), 0.04), px));
   c = mix(c, vec3(0.3, 0.35, 0.45), cover(slab2(h - vec2(0.0, 0.25), vec2(0.014, 0.05), 0.01), px));
   c = mix(c, own * 2.0 + 0.4, cover(length(h - vec2(0.0, 0.325)) - 0.045, px));
 }
@@ -202,8 +203,10 @@ vec3 room(vec3 at, vec3 ray, vec2 size, vec4 dice, vec4 more, float beat, float 
   }
   float place = size.x * (0.36 + 0.28 * more.x);
   vec2 q = (at + r * (1.7 - at.z)).xy - vec2(place, 0.0);
-  if (dice.x > 0.16) somebody(c, q, px, dice, beat, lamp);
+  // Only where there is any of them to see over the desk, because this costs more than the rest of the tower.
+  if (dice.x > 0.16 && abs(q.x) < 0.47 + px && abs(q.y - 1.38) < 0.62 + px) somebody(c, q, px, dice, beat, lamp);
   q = (at + r * (1.25 - at.z)).xy - vec2(place, 0.0);
+  if (q.y > 1.25 + px || abs(q.x) > 1.15 + px) return c;
   vec3 wood = mix(vec3(0.62, 0.4, 0.2), vec3(0.85, 0.88, 0.92), step(0.5, more.y)) * lamp;
   c = mix(c, wood * 0.42, cover(slab2(q - vec2(0.0, 0.42), vec2(1.0, 0.42), 0.02), px));
   c = mix(c, wood * 0.95, cover(slab2(q - vec2(0.0, 0.85), vec2(1.08, 0.045), 0.02), px));
@@ -229,11 +232,13 @@ varying vec2 vCell;
 varying vec3 vAt, vN;
 flat varying vec4 vAbout;
 flat varying vec2 vHours;
-uniform float uBeat, uDusk, uTown, uStars, uHole;
+uniform float uBeat, uDusk, uTown, uStars, uHole, uWake;
 uniform vec3 uAir, uHigh, uFirst;
 ${ROOM_GLSL}
 // 1 while it is lit, a quick fall on its beat, and a last ember in the filament.
 float lit(float off) { float since = uBeat - off; return since < 0.0 ? 1.0 : 0.16 * exp(-since * 3.0) + 0.84 * exp(-since * 26.0); }
+// Seconds since a window came on, when the evening is only starting: from the far end of the avenue in towards the park.
+float woken(float dice) { return uWake - 1.15 * (1.0 - min(1.0, length(vAt.xz - vec2(0.0, -62.0)) / 420.0)) - 0.42 * dice; }
 void main() {
   vec3 n = normalize(vN);
   vec3 ray = vAt - cameraPosition;
@@ -252,7 +257,7 @@ void main() {
   float ownOff = mix(vHours.x, vHours.y, floor(fromTop * 8.0) / 8.0);
   vec3 c = stone * (sky * (0.35 + 0.5 * open1) + vec3(1.0, 0.72, 0.42) * uDusk * west * 0.55);
   // Light thrown out by the windows beside it.
-  c += stone * vec3(1.0, 0.72, 0.38) * 0.3 * uTown * lit(ownOff) * (1.0 - abs(n.y)) * (face == 1 ? 1.0 : 0.6);
+  c += stone * vec3(1.0, 0.72, 0.38) * 0.3 * uTown * lit(ownOff) * smoothstep(0.0, 0.4, woken(0.0)) * (1.0 - abs(n.y)) * (face == 1 ? 1.0 : 0.6);
   if (face != 1) {
     vec2 cell = floor(vCell);
     vec2 in1 = vCell - cell;
@@ -275,13 +280,17 @@ void main() {
     if (lobby) off = 11.0 + floor(own * 7.0) * 0.5;
     bool first = distance(vAt, uFirst) < 3.4 && abs(uFirst.y - (storey + 0.5) * ${STOREY.toFixed(1)}) < 1.0 && abs(vAt.x - uFirst.x) < ${(BAY / 2).toFixed(2)};
     // The room behind this one is modelled.
+    #ifdef HOLE
     if (first && uHole > 0.5 && glass > 0.5) discard;
+    #endif
     if (first) off = ${FIRST_OUT.toFixed(1)};
     // Next door has gone home, so there is one light to look at.
     bool next = n.z > 0.5 && storey == floor(uFirst.y / ${STOREY.toFixed(1)}) && abs(vAt.x + (0.5 - in1.x) * ${BAY.toFixed(1)} - uFirst.x) < ${(BAY * 1.5).toFixed(1)} && abs(vAt.z - uFirst.z) < 1.0;
     float home = first || lobby ? 1.0 : next ? 0.0 : step(0.11, dice.x);
-    float on = lit(off) * home;
-    float mean = lit(mix(vHours.x, vHours.y, floor(order * steps) / steps)) * 0.89;
+    float woke = woken(dice.z);
+    // A lamp jumps up brighter than it stays.
+    float on = lit(off) * home * step(0.0, woke) * (1.0 + 1.1 * exp(-max(0.0, woke) * 7.0));
+    float mean = lit(mix(vHours.x, vHours.y, floor(order * steps) / steps)) * 0.89 * smoothstep(0.0, 0.42, woken(0.0));
     vec4 more = vec4(hash1(vec3(cell + 3.0, tower)), hash1(vec3(cell + 5.0, tower)), hash1(vec3(cell + 7.0, tower)), hash1(vec3(cell + 11.0, tower)));
     if (first) { dice = vec4(0.5, 0.55, 0.1, 0.1); more = vec4(0.42, 0.1, 0.86, 0.9); }
     vec3 lamp = lampOf(dice.w);
@@ -313,12 +322,16 @@ void main() {
   gl_FragColor = vec4(c, 1.0);
 }`;
 
+/**
+ * `uWake`, when given, is how many seconds ago the city started to put its lights on. Left out, they are all on.
+ * `uHole` cuts the first window out for a place that has modelled the room behind it.
+ */
 export function buildSkyline(uniforms: Record<string, THREE.IUniform>): Skyline {
   const all = towers();
   const hero = all.find((tower) => tower.hero)!;
   const { x, z, w, d } = hero.tiers[0];
   const first = new THREE.Vector3(x - w / 2 + (HERO.bay + 0.5) * BAY, (HERO.storey + 0.5) * STOREY, z + d / 2);
-  const material = new THREE.ShaderMaterial({ uniforms: { ...uniforms, uFirst: { value: first } }, vertexShader, fragmentShader });
+  const material = new THREE.ShaderMaterial({ defines: 'uHole' in uniforms ? { HOLE: 1 } : {}, uniforms: { uWake: { value: 1e3 }, ...uniforms, uFirst: { value: first } }, vertexShader, fragmentShader });
   // Nearest first, so the ones behind are hidden before they are shaded.
   const mesh = new THREE.Mesh(raise([...all].sort((a, b) => b.tiers[0].z - a.tiers[0].z)), material);
   mesh.frustumCulled = false;

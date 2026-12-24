@@ -6,9 +6,16 @@ import { breathe } from '../../concert/turns';
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 /** The seat's top. */
 export const SEAT = 0.36;
-export const LAPTOPS = [new THREE.Vector3(-0.5, 0.535, -0.42), new THREE.Vector3(0.52, 0.535, -0.5)] as const;
+const LAPTOPS = [new THREE.Vector3(-0.5, 0.535, -0.42), new THREE.Vector3(0.52, 0.535, -0.5)] as const;
 /** Where the water tank stands: behind them, on the slope, which its legs go down to. */
 const TANK = { x: -1.4, z: 3 } as const;
+/** Along the edge of what it stands on, for whoever wants to sit up there and see: where, and which way their legs dangle. */
+export const LEDGE = [
+  [-0.55, -1.6, Math.PI],
+  [0.6, -1.6, Math.PI],
+  [-1.6, 0.25, -Math.PI / 2],
+  [1.6, -0.5, Math.PI / 2],
+].map(([x, z, faces]) => ({ at: v(TANK.x + x, 2.89, TANK.z + z), faces }));
 
 function furniture() {
   const { add, done } = workshop();

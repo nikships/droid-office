@@ -6,29 +6,43 @@ import type { Patch } from './money';
 export type Stand = { x: number; z: number; yaw: number };
 
 /** How near the card may land to whoever is looking, in metres. */
-export const NEAREST = 3.6;
-const AWAY = [5, 4.2, 6, 7.5, 9.5, 12] as const;
+export const NEAREST = 5;
+const AWAY = [6, 5.4, 7, 8.5, 10, 12] as const;
 const TURNS = 36;
 
 const inside = (x: number, z: number, box: { minX: number; maxX: number; minZ: number; maxZ: number }, room: number) => x > box.minX - room && x < box.maxX + room && z > box.minZ - room && z < box.maxZ + room;
 const stairs = { minX: STAIRS.fromX, maxX: STAIRS.toX, minZ: STAIRS.minZ, maxZ: STAIRS.maxZ };
 
+/** How much of a person's width somebody at `star` takes out of what is `wide` across and `away` metres off, from 0 to 1. */
+export function covered(from: { x: number; z: number }, way: number, away: number, wide: number, star: { x: number; z: number }): number {
+  const [dx, dz] = [star.x - from.x, star.z - from.z];
+  const along = -dx * Math.sin(way) - dz * Math.cos(way);
+  if (along < 0.3 || along > away + 1) return 0;
+  const off = Math.abs(dx * Math.cos(way) - dz * Math.sin(way));
+  const body = 0.7;
+  return Math.min(1, Math.max(0, (wide / 2) * Math.min(1, along / away) + body - off) / (body * 2));
+}
+
+/** What there is on the floor to land on, or to be hidden by, for something this tall. */
+export const inTheWay = (solids: readonly Solid[], tall: number) => solids.filter((solid) => solid.top > 0.12 && (solid.bottom ?? 0) < tall && solid.top < 90);
+
 /**
- * Where something `wide` metres across and `tall` can come down through the ceiling and be seen by somebody at `from`:
+ * Where something `wide` metres across can come down through the ceiling and be seen by somebody at `from`:
  * as near the middle of their view as there is a clear piece of floor, and turned to face them. It never lands under
- * the loft or in a wall, and lands on furniture only if there is nowhere else.
+ * the loft or in a wall, and lands on furniture only if there is nowhere else. `star` is somebody standing in the room
+ * who would hide the middle of it, so it comes down to one side of them. `near` is what `inTheWay` left. A long search, so ask once.
  */
-export function landing(solids: readonly Solid[], from: Stand, wide: number, tall: number): Stand {
+export function landing(near: readonly Solid[], from: Stand, wide: number, star?: { x: number; z: number }): Stand {
   let best: Stand = { x: 0, z: 0, yaw: 0 };
   let least = Infinity;
-  const near = solids.filter((solid) => solid.top > 0.12 && (solid.bottom ?? 0) < tall && solid.top < 90);
   for (const away of AWAY)
     for (let i = 0; i < TURNS; i++) {
       const turn = ((i + 1) >> 1) * (i % 2 ? 1 : -1) * ((Math.PI * 2) / TURNS);
       const way = from.yaw + turn;
       const x = from.x - Math.sin(way) * away;
       const z = from.z - Math.cos(way) * away;
-      let cost = Math.abs(turn) * 1.1 + Math.abs(away - 5) * 0.12;
+      let cost = Math.abs(turn) * 1.1 + Math.abs(away - 6) * 0.12;
+      if (star) cost += 1.6 * covered(from, way, away, wide, star);
       if (cost >= least) continue;
       let fits = true;
       // Across the line of sight, along its own width.

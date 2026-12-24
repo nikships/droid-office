@@ -42,7 +42,7 @@ export const host = {
   workers,
   sound: nothing,
   warm: async () => {},
-  settle: async () => {},
+  picture: async (run: () => void) => run(),
 } as unknown as Host;
 
 /** Somebody standing in a place with nothing drawn: their body, the place's idea of them, and a frame of living there. */

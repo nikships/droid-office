@@ -8,9 +8,9 @@ import { buildHung, SINK } from '../desk/copies';
 import { costar, ELBOW, faceAt, LEAN, PERCH, pulled, struck, taken, THROWN, tread } from '../desk/costar';
 import { buildLitter } from '../desk/litter';
 import { boxed, haulFrom, told } from '../desk/drag';
-import { BED, BOTTOM, flatAt, lidAt, MARK, paperAt, SCREEN, SOLIDS } from '../desk/ground';
+import { BED, BOTTOM, cornered, flatAt, lidAt, MARK, paperAt, PEN_IN, SCREEN, SOLIDS, STALL, STUCK } from '../desk/ground';
 import { BIN, BOARD, capAt, CAPS, KEY_SINK, KEY_TOP, LAMP, MONITOR, SPACE, toOffice, TURNED } from '../desk/place';
-import { amid, ASLEEP, bucked, gait, GONE, headFor, lobbed, onMouse, reins, RIDEABLE, ridden, rider, swept } from '../desk/ride';
+import { amid, ASLEEP, gait, GONE, headFor, onMouse, reins, RIDEABLE, ridden, rider, skier, swept, trodden, TURNS } from '../desk/ride';
 import { buildPane, type Held, paneAt, SENT } from '../desk/pane';
 import { openRoom } from '../desk/room';
 import { openStage, WELCOME } from '../desk/stage';
@@ -22,8 +22,9 @@ import { buildBasket } from '../ex/basket';
 import { buildKey } from '../ex/keys';
 import { buildNight } from '../ex/night';
 import { buildRocket } from '../ex/rocket';
-import { buildRoof } from '../ex/roof';
+import { buildRoof, LEDGE } from '../ex/roof';
 import { buildSmoke } from '../ex/smoke';
+import { inTheShade, shadeOf } from '../ex/wire';
 import { ALONE, buildGrab, hanging } from '../office/arrow';
 import { HEADED } from '../office/lift';
 import { type Cue, cueAt, ramp } from '../score';
@@ -36,7 +37,8 @@ const toDesk = toOffice.clone().invert();
 const THROWS = CAPS.filter(({ row }) => row === 0).map((_, i) => 8 + i * 1.15);
 /** What a jump off the space bar is worth against one off the desk, more each time it is made without a rest. */
 const BOUNCES = [1.8, 2.2, 2.6] as const;
-const DIVE = 11.5;
+/** Seconds the arrow keeps hold of whoever it has set down, so that they stand where they were put and do not skid on over the keys. */
+const SET_DOWN = 0.12;
 /** Off beyond the rocket from whoever it was near, over the walls and under nothing. */
 const HEART = { at: v(0, 17, -24), size: 8.5 } as const;
 /** The box round the two of them. */
@@ -57,14 +59,23 @@ export const desktop: MakeAct = async (kit) => {
   const rocket = buildRocket();
   await breathe();
   const smoke = buildSmoke(night, { pad: v(0, 0, 0), heart: HEART.at, size: HEART.size, facing: v(0, -0.5, 1).normalize() });
-  // Nothing lies on the two keys, nor between them and whoever is dropped there.
-  const basket = await buildBasket([{ x: 0, z: 0, radius: 3.5 }, ...THROWN.map(({ at, half }) => ({ x: (at.x - BIN.x) / BED.scale, z: (at.z - BIN.z) / BED.scale, radius: half[0] / BED.scale }))], (BOTTOM.y - BED.y) / BED.scale);
+  const shade = shadeOf(v(BIN.x, BED.y, BIN.z), BED.scale);
+  // Nothing lies on the two keys, and nothing is more than ankle deep where feet go.
+  const basket = await buildBasket((x, z, size) => {
+    const [wx, wz] = [BIN.x + x * BED.scale, BIN.z + z * BED.scale];
+    const round = size * BED.scale;
+    let top = Infinity;
+    if (Math.hypot(wx - PEN_IN.x, wz - PEN_IN.z) < PEN_IN.radius + round + 0.35) top = paperAt(wx, wz) + 0.22;
+    for (const { at, half } of THROWN) if (Math.abs(wx - at.x) < half[0] + round && Math.abs(wz - at.z) < half[1] + round) top = Math.min(top, BOTTOM.y);
+    return (top - BED.y) / BED.scale;
+  }, shade);
   await breathe();
   const litter = buildLitter(basket);
   const grab = buildGrab(kit);
   await breathe();
   const pane = buildPane();
   const keys = [buildKey('Ctrl', 19), buildKey('Z', 13)];
+  for (const skin of keys.flatMap(({ skins }) => skins)) inTheShade(skin, shade);
   const scene = new THREE.Scene();
 
   const sun = new THREE.DirectionalLight('#fff3dc', 2.4);
@@ -79,7 +90,7 @@ export const desktop: MakeAct = async (kit) => {
   // A light costs every pixel whether it is on or not, so the lamp, the rocket and the bin take turns with one, and the mouse and the laptops with another.
   const lit = new THREE.PointLight('#ffce8a', 0, 70, 1.4);
   const BULB = v(LAMP.x - 2.25 * LAMP.scale, 5.2 * LAMP.scale, LAMP.z + 1.1 * LAMP.scale);
-  const DEPTHS = v(BIN.x - 1, 5, BIN.z + 9);
+  const DEPTHS = v(BIN.x + 3, BIN.rim + 3.2, BIN.z + 12);
   const small = roof.glow;
   const screen = new THREE.PointLight('#7db8ff', 0, 40, 1.2);
   screen.position.set(MONITOR.x, 6.4, MONITOR.z + 7.5);
@@ -113,9 +124,7 @@ export const desktop: MakeAct = async (kit) => {
   const downs = new Float32Array(CAPS.length);
   const lights = new Float32Array(CAPS.length);
   const landing = v(0, 0, 0);
-  /** Whether Space was down a frame ago: a ride is left by pressing it, not by still holding it. */
-  let asked = false;
-  const bed = v(0, 0, 0);
+  const [bed, p] = [v(0, 0, 0), v(0, 0, 0)];
   /** Whoever dances opposite them at the end. */
   const partner = v(MARK.x, MARK.y + 1, MARK.z - 2.5);
 
@@ -148,7 +157,6 @@ export const desktop: MakeAct = async (kit) => {
     }
   }
 
-  const fence = { x: BIN.x, z: BIN.z, radius: BED.reach };
   /** The top of the monitor has a kerb while there is something to see from it: feet stop there and a jump goes over. */
   const kerb = { x: SCREEN.x, z: SCREEN.z - 0.5, radius: SCREEN.half![0] - 0.75 };
   const standing: Solid = { x: 0, z: 0, radius: 0, top: 6.6 };
@@ -193,14 +201,18 @@ export const desktop: MakeAct = async (kit) => {
       const { time } = cue;
       if (time >= SENT.off) return out.copy(paneAt(time, owner, held).at);
       if (time >= T.home || time < T.wakes) return out.copy(partner);
-      if (time >= T.binned && time < T.undo) return out.lerpVectors(THROWN[0].at, THROWN[1].at, 0.5);
+      if (time >= T.binned && time < T.undo) return out.copy(BOTH_KEYS);
       // All of the way there, and all of the way back out of it.
-      if (time >= T.back) return out.set(BIN.x, BIN.rim, BIN.z);
+      if (time >= T.back) {
+        return out.lerpVectors(BOTH_KEYS, MOUTH, time < T.binned ? 1 : ramp(owner.at.y, BOTTOM.y + 1.5, BIN.rim + 4));
+      }
       if (time < T.roof) {
         headFor(owner);
         const now = gait(time, cue.soft);
-        // Over the headliner's shoulder for whoever rides it, and the mouse itself for whoever it is coming for.
-        return rider(owner, tale(cue, owner)) ? onMouse(now, 0, 0.35, 5, out) : onMouse(now, 0, 0.3, 0.4, out);
+        if (!rider(owner, tale(cue, owner))) return onMouse(now, 0, 0.3, 0.4, out);
+        // Out one way and back the other, and to be looked at from it, what is skiing behind and then what is over the
+        // headliner's shoulder: both are down the same end of the desk, so nobody has to turn right round after it.
+        return time < TURNS ? out.set(now.at.x + 8, now.at.y + 0.6, now.at.z) : onMouse(now, 0, 0.35, 5, out);
       }
       if (time < T.touch - 1.2) return out.copy(pair);
       padFor(owner, landing);
@@ -221,7 +233,7 @@ export const desktop: MakeAct = async (kit) => {
       for (const i of [0, 1]) down[i] = Math.max(struck(i, story.time), stood === i && owner.grounded ? 0.3 : 0);
       venue.ground = deep ? inThere : onDesk;
       venue.footing = deep && stood < 0 ? 'soft' : 'floor';
-      venue.bounds = deep && !story.undoing ? fence : undefined;
+      venue.bounds = deep && !story.undoing ? PEN_IN : undefined;
       const { at } = owner;
       const watching = !story.undone && story.t > T.roof && story.t < T.drags && upstairs(at) && at.y < lidAt(at.x, at.z) + 0.5;
       if (watching) venue.bounds = kerb;
@@ -237,7 +249,7 @@ export const desktop: MakeAct = async (kit) => {
         Object.assign(standing, { x: landing.x, z: landing.z, radius: 1.25 * ramp(story.t, T.touch - 0.4, T.touch), top: landing.y + 6.6 });
       }
       const abed = (story.undone || story.t < T.wakes) && !amid(ASLEEP, at);
-      venue.solids = deep ? NOTHING : landed ? visited : abed ? asleep : SOLIDS;
+      venue.solids = deep ? (story.undoing ? NOTHING : STICKING) : landed ? visited : abed ? asleep : SOLIDS;
       return venue;
     },
     play(cue, owner) {
@@ -269,8 +281,7 @@ export const desktop: MakeAct = async (kit) => {
         // They last stood in the bin. The next place is hung level with that, and has to be level with the desk.
         body.safe.copy(stand(owner, story, spot)).y = 0;
         if (dropped(owner, story) && !cue.soft) {
-          lobbed(at, stand(owner, story, spot), 3.4, away);
-          body.launch(away.x, away.y, away.z);
+          body.lob(stand(owner, story, spot), 0.32);
           return;
         }
       }
@@ -311,23 +322,27 @@ export const desktop: MakeAct = async (kit) => {
       }
       if (time > T.draws && time < T.drags && once(owner, 'boxed', time)) host.sound('click', 0.8);
 
+      if (time < T.lands + SET_DOWN && at.distanceTo(MARK) < 1) {
+        if (once(owner, 'set', time)) {
+          host.sound('land', 1);
+          body.shake(0.3);
+        }
+        body.hold(MARK);
+        return;
+      }
+
       const mounted = rider(owner, story);
       if (mounted && time >= T.roof) {
         // It stops dead, and they do not.
         deeds.note('dismount', time, at);
-        bucked(at, away);
-        body.launch(away.x, away.y, away.z);
+        body.lob(STALL, 0.7);
         body.shake(0.5);
-        host.sound('launch', 0.7);
         return;
       }
-      const asks = body.wish.jump && !asked;
-      asked = body.wish.jump;
-      if (mounted && asks && time - mounted.time > 0.5) {
+      if (mounted && body.wish.hop && time - mounted.time > 0.5) {
         deeds.note('dismount', time, at);
         const run = owner.velocity;
         body.launch(run.x * 0.7, 9, run.z * 0.7);
-        host.sound('launch', 0.6);
         return;
       }
       if (mounted) {
@@ -372,7 +387,6 @@ export const desktop: MakeAct = async (kit) => {
           // The top row is springs.
           const up = THROWS[key];
           body.launch(run.x * 0.6 + (MONITOR.x - at.x) * 0.12, up, up > 17 ? -3.1 : run.z * 0.4);
-          host.sound('launch', up / 22);
         }
       } else if (key < 0 && on >= 0) {
         deeds.note('lift', time, at);
@@ -380,12 +394,11 @@ export const desktop: MakeAct = async (kit) => {
         if (on === SPACE && jump && time - jump.time < 0.1) host.sound('bounce', 1);
       }
       if (key === SPACE) {
-        // The dive goes straight back up. After that it gives less every time, until it is asked: a jump they are holding goes first.
-        const dives = time < T.lands + 0.1 && once(owner, 'dived', time);
-        const up = dives ? DIVE : landed && time - landed.time > 0.02 && time - landed.time < 0.08 ? 0.7 * landed.strength : 0;
+        // It gives less every time, until it is asked: a jump they are holding goes first.
+        const up = landed && time - landed.time > 0.02 && time - landed.time < 0.08 ? 0.7 * landed.strength : 0;
         if (up > 2) {
           const { x, z } = owner.velocity;
-          body.launch(dives ? 0 : x * 0.7, up, dives ? 0 : z * 0.7);
+          body.launch(x * 0.7, up, z * 0.7);
           host.sound('bounce', Math.min(1, up / 8));
         }
       }
@@ -424,41 +437,71 @@ export const desktop: MakeAct = async (kit) => {
       headFor(owner);
       const story = tale(cue, owner);
       const { t } = story;
-      if (story.undone || t < T.rides) return null;
       const spots: (Spot | null)[] = [];
-      if (t > T.drags - 0.1) {
+      const { into, places } = cornered(owner.at);
+      const along = () => (into > 0 ? places.map((at) => ({ at, yaw: bearing(at, owner.at), settled: into })) : null);
+      if (story.undone || t < T.rides) return along();
+      const above = upstairs(was(owner, Math.min(t, T.back), spot));
+      const flies = above ? T.back : T.drags - 0.1;
+      if (t > flies) {
         // Whatever has hold of the owner has hold of them too, one behind the other, there and back.
         const lands = ramp(t, T.binned, T.binned + 0.35);
+        const haul = haulFrom(taken(owner));
         for (let i = 0; i < 4; i++) {
           const late = Math.max(T.drags - 0.1, t - 0.06 - 0.15 * (i + 1));
-          const at = (late < T.drags ? was(owner, late, v(0, 0, 0)) : haulFrom(taken(owner)).at(Math.min(late, T.binned), v(0, 0, 0))).clone();
+          const at = (late < T.drags ? was(owner, Math.min(t, late), v(0, 0, 0)) : haul.at(Math.min(late, T.binned), v(0, 0, 0))).clone();
           const round = [2.5, 3.9, 0.6, 5.6][i];
+          haul.along(t, away);
           bed.set(BIN.x + Math.sin(round) * 3.3, 0, BIN.z + Math.cos(round) * 3.3).setY(0);
           bed.y = paperAt(bed.x, bed.z);
-          at.x += 1.3 * Math.sin(round);
-          at.z += 1.3 * Math.cos(round);
+          // Behind them, by turns on either side, where they are not in the way of what there is to see.
+          const [side, back] = [i % 2 ? 1.25 : -1.25, 1.1 + 0.5 * i];
+          at.x += -away.z * side - away.x * back;
+          at.z += away.x * side - away.z * back;
+          if (above && t < T.drags) {
+            // Off the tank as it folds up, and round the back of whoever is about to have a box drawn in front of them.
+            const k = ramp(t, T.back + 0.05 * i, T.drags - 0.25 + 0.05 * i);
+            const wide = Math.sin(Math.PI * k);
+            roof.group.localToWorld(p.copy(LEDGE[i].at));
+            at.lerp(p, 1 - k).y += 2.2 * wide;
+            at.x += 2.5 * wide;
+            at.z -= 4 * wide;
+          }
           at.lerp(bed, lands);
-          spots.push({ at, yaw: lands > 0.5 ? bearing(at, owner.at) : bearing(at, haulFrom(taken(owner)).at(T.drops, spot)), settled: ramp(t, T.drags - 0.1, T.drags + 0.25), pose: lands > 0.9 ? 'stand' : 'fly' });
+          spots.push({
+            at,
+            yaw: lands > 0.5 ? bearing(at, owner.at) : bearing(at, haul.at(T.drops, spot)),
+            settled: above ? 1 : ramp(t, T.drags - 0.1, T.drags + 0.25),
+            pose: lands > 0.9 ? 'stand' : 'fly',
+          });
         }
         return spots;
       }
       if (rider(owner, story)) {
-        // Two of them hang on behind. The others run after it.
-        const now = gait(t, cue.soft);
-        for (const [side, back] of [
-          [0.34, -1.3],
-          [-0.3, -1.55],
-        ])
-          spots.push({ at: onMouse(now, side, 0.4, back, v(0, 0, 0)), yaw: now.yaw + Math.PI, settled: ramp(t, T.rides + 0.2, T.rides + 0.7), pose: 'hold' });
+        // They have the end of its tail, and are pulled along behind on their feet.
+        for (let i = 0; i < 4; i++) {
+          const at = v(0, 0, 0);
+          spots.push({ yaw: skier(i, t, cue.soft, at) + Math.PI, at, settled: ramp(t, T.rides + 0.15 + 0.08 * i, T.rides + 0.6 + 0.08 * i), pose: 'hold' });
+        }
         return spots;
       }
-      return null;
+      if (t > T.roof && above) {
+        // There is hardly room for two on top of the monitor. They sit along the edge of the water tank and watch from there.
+        for (const [i, { at, faces }] of LEDGE.entries()) {
+          const climbs = T.roof + 0.25 + 0.12 * i;
+          spots.push({ at: roof.group.localToWorld(at.clone()), yaw: roof.group.rotation.y + faces + Math.PI, settled: ramp(t, climbs, climbs + 0.6), pose: 'sit' });
+        }
+        return spots;
+      }
+      return along();
     },
     gate({ time }, owner, _, gate) {
       paneAt(time, owner, held);
       gate.at.copy(held.at);
       gate.half.copy(held.half);
       gate.normal.set(Math.sin(held.yaw), 0, Math.cos(held.yaw));
+      // It has two sides till it is in front of them: whoever is behind the screen it comes off has not been through it.
+      if (time < SENT.near && gate.normal.dot(eye.copy(owner.eye).sub(held.at)) < 0) gate.normal.negate();
       gate.glow.set('#bfe0ff').multiplyScalar(0.8);
       gate.width = 0.05;
       if (time < SENT.off) gate.half.setScalar(0);
@@ -498,8 +541,8 @@ export const desktop: MakeAct = async (kit) => {
       sun.color.setRGB(mix(0.5, 1, day), mix(0.68, 0.93, day), mix(1, 0.8, day));
       // They arrive in the light of the office, and the sun comes up on them as they leave the space bar.
       const risen = undone ? 1 : ramp(t, T.lands, T.lands + 0.55);
-      sun.intensity = mix(0.85, mix(ARRIVING.sun, 2.5, risen), day);
-      sky.intensity = mix(0.3, mix(ARRIVING.sky, 1.1, risen), day);
+      sun.intensity = mix(0.85, mix(ARRIVING.sun, 2.15, risen), day);
+      sky.intensity = mix(0.3, mix(ARRIVING.sky, 0.95, risen), day);
       lit.color.set('#ffce8a');
       lit.decay = 1.4;
       lit.position.copy(BULB);
@@ -561,18 +604,36 @@ export const desktop: MakeAct = async (kit) => {
           slack.y = Math.max(KEY_TOP + 0.2, slack.y - 0.35);
           stage.tail.through([nose, slack, tail0, tail1, v(3.2, KEY_TOP + 0.4, 2.7), v(2.2, KEY_TOP + 0.15, 1.2), v(4.2, KEY_TOP + 0.15, -0.6), v(5.2, 0.2, -3.4), v(3.6, 0.15, -9), v(1, 0.15, -10.6)]);
         } else if (t < T.roof) {
-          const back = (far: number, up: number, side: number) => {
-            onMouse(now, side, 0, -0.9, spot);
-            const [s, c] = [Math.sin(now.yaw), Math.cos(now.yaw)];
-            const [x, z] = [spot.x - s * far + 0.5 * Math.sin(t * 11 - far) * Math.min(1, far * 0.2) * c, spot.z - c * far];
-            return v(x, Math.max(0.16, now.at.y * Math.exp(-far * 0.22) + up, (Math.abs(x - BOARD.x) < 9.6 && Math.abs(z - BOARD.z) < 4.4 ? KEY_TOP : 0) + 0.15), z);
+          const back = (far: number, up: number) => {
+            const at = v(0, 0, 0);
+            trodden(t, far, 0.5 * Math.sin(t * 11 - far) * Math.min(1, far * 0.2), at);
+            at.y += up;
+            return at;
           };
           const held: THREE.Vector3[] = [];
           if (rider(owner, story)) {
             const { at: mid, yaw } = reins(owner.at, now);
             for (const side of [-0.19, 0.19]) held.push(v(mid.x + Math.cos(yaw) * side, mid.y, mid.z - Math.sin(yaw) * side));
           }
-          stage.tail.through([nose, onMouse(now, 0.05, 0.42, 1.0, v(0, 0, 0)), tail0, tail1, ...held, onMouse(now, 0.62, 0.3, -0.5, v(0, 0, 0)), back(1.4, 1.1, 0.4), back(4, 0.4, 0.3), back(7.5, 0.2, 0.1), back(12, 0.1, 0)]);
+          const towed: THREE.Vector3[] = [];
+          if (held.length)
+            for (let i = 0; i < owner.friends.length; i++) {
+              const at = v(0, 0, 0);
+              const yaw = skier(i, t, soft, at);
+              towed.push(at.add(p.set(Math.sin(yaw) * 0.42, 1.0, Math.cos(yaw) * 0.42)));
+            }
+          stage.tail.through(
+            [
+              nose,
+              onMouse(now, 0.05, 0.42, 1.0, v(0, 0, 0)),
+              tail0,
+              tail1,
+              ...held,
+              onMouse(now, 0.62, 0.3, -0.5, v(0, 0, 0)),
+              ...(towed.length ? [...towed, back(TAIL - 1.5, 0.3), back(TAIL, 0.15)] : [back(4.4, 1), back(7, 0.4), back(10.5, 0.2), back(TAIL, 0.1)]),
+            ],
+            held.length ? [owner.eye, ...towed] : undefined,
+          );
         } else {
           // Over the back of the desk after it, to the plug it never came out of.
           const low = Math.max(nose.y, -9);
@@ -608,7 +669,7 @@ export const desktop: MakeAct = async (kit) => {
         });
         lit.color.set('#ffd9b0');
         lit.position.copy(landing).y += Math.max(1.4, height);
-        lit.intensity = thrust * (160 + 3 * Math.min(height, 40) ** 1.7) * (soft ? 0.5 : undoing ? 0.3 : 1);
+        lit.intensity = thrust * (160 + 3 * Math.min(height, 40) ** 1.7) * (undoing ? 0.1 : soft ? 0.5 : 1);
       }
       plume.visible = !undone && t > T.touch - 0.12 && t < T.drags + 1;
       if (plume.visible) {
@@ -657,10 +718,11 @@ export const desktop: MakeAct = async (kit) => {
           at,
           size: 1,
           room: BOTH,
+          front: 3.5,
           toward: pulled(owner, t),
           drawn: boxed(t),
           held: ramp(t, T.drawn, T.drags + 0.1),
-          tow: { much: ramp(t, T.drags, T.drags + 0.3), to: MOUTH },
+          tow: { much: ramp(t, T.drawn - 0.1, T.drags + 0.2), to: MOUTH },
           away: 14 * (1 - ramp(t, T.back - 0.1, T.draws)) ** 2,
           light: 1 - ramp(loose, 0, 0.12),
           gone: 14 * loose ** 1.3,
@@ -671,19 +733,22 @@ export const desktop: MakeAct = async (kit) => {
       const deep = !undone && t > T.back;
       basket.group.visible = true;
       litter.show(cue, owner, story);
+      shade.uCast.value = deep ? ramp(t, T.back, T.draws) : 0;
       if (deep) {
         lit.color.set('#ffdcae');
-        lit.position.copy(DEPTHS);
+        // It swings, and the shadow of the wire goes to and fro over everything in there.
+        lit.position.copy(DEPTHS).x += (soft ? 0.5 : 1.6) * Math.sin((t - T.binned) * 2.1);
+        shade.uLamp.value.copy(lit.position);
         // Off to one side of the way in, and with a long reach, or it would burn whoever goes past it.
         lit.decay = 1;
-        lit.intensity = 62 * ramp(t, T.back, T.draws);
+        lit.intensity = 80 * ramp(t, T.back, T.draws);
       }
       for (const [i, { group: key, plastic }] of keys.entries()) {
         const since = time - (i ? T.z : T.control);
         key.visible = !undone;
         key.position.copy(THROWN[i].at).y -= 8.4 * THROWN_KEY - 0.1 + 0.3 * down[i];
         const waiting = ramp(t, T.binned, T.binned + 0.3) * 0.35 * (0.5 + 0.5 * Math.sin(told0.beat * Math.PI * 2));
-        plastic.emissiveIntensity = deep ? 0.05 + waiting + (since > 0 ? 1.4 * Math.exp(-3 * since) : 0) : 0.03;
+        plastic.emissiveIntensity = deep ? 0.05 + waiting + (since > 0 ? 0.7 * Math.exp(-3 * since) : 0) : 0.03;
       }
       grade.split = 0;
     },
@@ -699,9 +764,16 @@ export const desktop: MakeAct = async (kit) => {
   };
 };
 const NOTHING: readonly Solid[] = [];
+const STICKING: readonly Solid[] = [STUCK];
+/** Over the two of them, about as high as whoever jumps on them. */
+const BOTH_KEYS = v(0, 0, 0)
+  .lerpVectors(THROWN[0].at, THROWN[1].at, 0.5)
+  .setY(BOTTOM.y + 1.7);
 /** The middle of the bin's rim. */
 const MOUTH = v(BIN.x, BIN.rim, BIN.z);
 /** What the sun, the sky and the room give in the frame that has to look like the office. */
 const ARRIVING = { sun: 0.12, sky: 0.2, air: 0.6 } as const;
+/** How far behind the mouse the end of its tail comes along. */
+const TAIL = 15;
 const WARM = new THREE.Color(1.5, 1.1, 0.75);
 const NIGHT = new THREE.Color('#24469c');

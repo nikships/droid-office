@@ -22,6 +22,7 @@ const tones = Object.fromEntries(
 
 export const MAX_CLEARINGS = 14;
 export const MAX_ROAD = 10;
+export const MAX_LAMPS = 3;
 export type AirUniforms = ReturnType<typeof airUniforms>;
 export function airUniforms(noise: THREE.Texture, land: THREE.Texture, data: THREE.Texture) {
   return {
@@ -38,6 +39,7 @@ export function airUniforms(noise: THREE.Texture, land: THREE.Texture, data: THR
     keyDir: { value: new THREE.Vector3(0, 1, 0) },
     lineLevel: { value: 1 },
     night: { value: 0 },
+    moon: { value: 1 },
     clock: { value: 0 },
     wind: { value: 0.4 },
     haze: { value: 1 },
@@ -55,6 +57,14 @@ export function airUniforms(noise: THREE.Texture, land: THREE.Texture, data: THR
     mownMap: { value: null as THREE.Texture | null },
     mownRect: { value: new THREE.Vector4(0, 0, 1, 1) },
     mownReveal: { value: 0 },
+    /** The point a drawing is read from, and the yaw it faces. */
+    drawnFrom: { value: new THREE.Vector4(0, 0, 0, 0) },
+    /** In radians: half its width, the height of its middle, half its height. Then how much of it is there. */
+    drawnSize: { value: new THREE.Vector4(1, 0, 1, 0) },
+    /** Where each lamp is and how far it reaches. */
+    lamps: { value: Array.from({ length: MAX_LAMPS }, () => new THREE.Vector4(0, 0, 0, 1)) },
+    lampTint: { value: Array.from({ length: MAX_LAMPS }, () => new THREE.Color(0, 0, 0)) },
+    lampsOn: { value: 0 },
     shadowOn: { value: 0 },
     shadowMap: { value: null as THREE.Texture | null },
     shadowMatrix: { value: new THREE.Matrix4() },
@@ -65,7 +75,7 @@ export function airUniforms(noise: THREE.Texture, land: THREE.Texture, data: THR
 
 const [from, to] = [new THREE.Color(), new THREE.Color()];
 /** Blend night, then dawn or dusk at 0.35, then noon or golden hour at 1. */
-export function setAir(u: AirUniforms, day: number, gold: number) {
+export function setAir(u: AirUniforms, day: number, gold: number, moon = 1) {
   const rise = smooth(0, 0.35, day);
   const high = smooth(0.35, 1, day);
   const blend = (key: 'haze' | 'blaze' | 'pane' | 'key' | 'shade' | 'axis', out: THREE.Color) => {
@@ -83,6 +93,8 @@ export function setAir(u: AirUniforms, day: number, gold: number) {
   blend('key', u.keyColor.value).multiplyScalar(level(0));
   blend('shade', u.shadeColor.value).multiplyScalar(level(1));
   blend('axis', u.axisColor.value).multiplyScalar(level(2));
+  for (const part of [u.hazeColor, u.blazeColor, u.paneColor, u.keyColor, u.shadeColor, u.axisColor]) part.value.multiplyScalar(moon);
+  u.moon.value = moon;
   u.lineLevel.value = level(3);
   u.night.value = 1 - smooth(0.05, 0.42, day);
   const low = gold * (1 - 0.25 * high) + (1 - high) * 0.5 * (1 - gold);
@@ -94,12 +106,16 @@ export function setAir(u: AirUniforms, day: number, gold: number) {
 export const AIR_GLSL = /* glsl */ `
 #define MAX_CLEARINGS ${MAX_CLEARINGS}
 #define MAX_ROAD ${MAX_ROAD}
+#define MAX_LAMPS ${MAX_LAMPS}
 uniform sampler2D noiseMap, landMap, dataMap, mownMap;
 uniform vec3 hazeColor, blazeColor, paneColor, keyColor, shadeColor, axisColor, keyDir, landEye;
-uniform float lineLevel, night, clock, wind, haze, cloudiness, pathHalf, mownReveal;
+uniform float lineLevel, moon, night, clock, wind, haze, cloudiness, pathHalf, mownReveal;
 uniform vec3 clearings[MAX_CLEARINGS];
 uniform vec2 road[MAX_ROAD], roadSize;
-uniform vec4 ripple, mownRect, lake, furrow;
+uniform vec4 ripple, mownRect, lake, furrow, drawnFrom, drawnSize;
+uniform vec4 lamps[MAX_LAMPS];
+uniform vec3 lampTint[MAX_LAMPS];
+uniform float lampsOn;
 ${SURVEY_GLSL}
 ${HEAVE_GLSL}
 // Air is thin enough to see the land overhead and thick enough to say how far away it is.
@@ -148,6 +164,29 @@ float mownAt(vec2 p) {
   if (any(lessThan(q, vec2(0.0))) || any(greaterThan(q, vec2(1.0)))) return 0.0;
   vec2 cut = textureLod(mownMap, vec2(q.x, 1.0 - q.y), 0.0).rg;
   return smoothstep(0.35, 0.65, cut.r) * smoothstep(0.0, 0.03, mownReveal * 1.04 - cut.g);
+}
+// The same for a drawing laid over the land so that it is upright from one point in the air, whatever slope each part of it is on. y is the dark round it.
+vec2 drawnAt(vec3 p) {
+  if (drawnSize.w <= 0.0) return vec2(0.0);
+  vec3 d = p - drawnFrom.xyz;
+  float c = cos(drawnFrom.w), s = sin(drawnFrom.w);
+  vec2 q = vec2(atan(d.x * c - d.z * s, -d.x * s - d.z * c) / drawnSize.x, (atan(d.y, length(d.xz)) - drawnSize.y) / drawnSize.z);
+  if (any(greaterThan(abs(q), vec2(1.0)))) return vec2(0.0);
+  return smoothstep(0.35, 0.65, textureLod(mownMap, q * 0.5 + 0.5, 0.0).rg) * drawnSize.w;
+}
+// What the lamps throw on something at p that faces n. Crops let half of it through.
+vec3 lampsAt(vec3 p, vec3 n, float through) {
+  vec3 sum = vec3(0.0);
+  if (lampsOn < 0.5) return sum;
+  for (int i = 0; i < MAX_LAMPS; i++) {
+    vec3 to = lamps[i].xyz - p;
+    float d = length(to);
+    float k = d / lamps[i].w;
+    if (k >= 1.0) continue;
+    float fall = (1.0 - k * k) * (1.0 - k * k) / (0.25 + k * k * 14.0);
+    sum += lampTint[i] * fall * mix(max(dot(n, to / d), 0.0), 0.75, through);
+  }
+  return sum;
 }
 // Metres outside the road alone, and outside everything that is paved, which takes in the clearings. Negative on it.
 float laneAt(vec2 p) {

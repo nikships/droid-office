@@ -19,6 +19,9 @@ export type Copy = {
   night?: number;
   /** Turns the place inside the globe about its axis, in radians, so that neighbours do not show the same view. */
   turn?: number;
+  /** Turns the head on top of the move, in radians: `yaw` to its own left, `pitch` up. */
+  yaw?: number;
+  pitch?: number;
 };
 export type Copies = {
   mesh: THREE.InstancedMesh;
@@ -103,6 +106,8 @@ export async function buildCopies(count: number, moves: readonly Move[]): Promis
   // Row of the bank, its neighbour's share, night, and the turn of the place in the globe.
   const state = new THREE.InstancedBufferAttribute(new Float32Array(count * 4), 4).setUsage(THREE.DynamicDrawUsage);
   geometry.setAttribute('copyState', state);
+  const gaze = new THREE.InstancedBufferAttribute(new Float32Array(count * 2), 2).setUsage(THREE.DynamicDrawUsage);
+  geometry.setAttribute('copyGaze', gaze);
   const sky = skyUniforms();
   const head = order.findIndex((bone) => bone.name === 'head');
   const uniforms = { ...sky, grain: { value: cast.finish.grain }, bones: { value: bones }, candyDeep: { value: new THREE.Color('#ff7410') }, thin: { value: 0.3 }, room: { value: 1 } };
@@ -114,6 +119,7 @@ export async function buildCopies(count: number, moves: readonly Move[]): Promis
         REST[0],
         /* glsl */ `#include <common>
         attribute vec4 boneIndex, boneWeight, copyState;
+        attribute vec2 copyGaze;
         attribute float kind;
         uniform sampler2D bones;
         flat varying float vKind;
@@ -122,6 +128,16 @@ export async function buildCopies(count: number, moves: readonly Move[]): Promis
         mat4 copyBone(int b, int row) {
           vec4 x = texelFetch(bones, ivec2(b * 3, row), 0), y = texelFetch(bones, ivec2(b * 3 + 1, row), 0), z = texelFetch(bones, ivec2(b * 3 + 2, row), 0);
           return mat4(x.x, y.x, z.x, 0.0, x.y, y.y, z.y, 0.0, x.z, y.z, z.z, 0.0, x.w, y.w, z.w, 1.0);
+        }
+        // Turns the head about the top of the neck.
+        mat4 copyNod(int row) {
+          vec3 neck = (copyBone(${head}, row) * vec4(${rest[head]
+            .toArray()
+            .map((n) => n.toFixed(4))
+            .join(', ')}, 1.0)).xyz;
+          float cy = cos(copyGaze.x), sy = sin(copyGaze.x), cp = cos(copyGaze.y), sp = sin(copyGaze.y);
+          mat3 about = mat3(cy, 0.0, -sy, 0.0, 1.0, 0.0, sy, 0.0, cy) * mat3(1.0, 0.0, 0.0, 0.0, cp, -sp, 0.0, sp, cp);
+          return mat4(vec4(about[0], 0.0), vec4(about[1], 0.0), vec4(about[2], 0.0), vec4(neck - about * neck, 1.0));
         }
         mat4 copyPose(int row) {
           mat4 m = copyBone(int(boneIndex.x), row) * boneWeight.x;
@@ -137,6 +153,8 @@ export async function buildCopies(count: number, moves: readonly Move[]): Promis
         int row = int(copyState.x);
         int next = row - row % ${FRAMES} + (row + 1) % ${FRAMES};
         mat4 posed = copyPose(row) * (1.0 - copyState.y) + copyPose(next) * copyState.y;
+        float skullShare = dot(vec3(equal(ivec3(boneIndex.xyz), ivec3(${head}))), boneWeight.xyz);
+        if (skullShare > 0.0) posed = (copyNod(row) * skullShare + mat4(1.0) * (1.0 - skullShare)) * posed;
         vec3 objectNormal = mat3(posed) * normal;`,
       )
       .replace(
@@ -148,7 +166,7 @@ export async function buildCopies(count: number, moves: readonly Move[]): Promis
         vNight = copyState.z;
         vGlobe = (position - vec3(0.0, ${GLOBE.at.y}, 0.0)) / ${GLOBE.radius};
         if (kind == 3.0) {
-          mat4 skull = modelMatrix * instanceMatrix * copyBone(${head}, row);
+          mat4 skull = modelMatrix * instanceMatrix * copyNod(row) * copyBone(${head}, row);
           vGlobeEye = ((inverse(skull) * vec4(cameraPosition, 1.0)).xyz - vec3(0.0, ${GLOBE.at.y}, 0.0)) / ${GLOBE.radius};
           float c = cos(copyState.w), s = sin(copyState.w);
           vGlobe.xz = mat2(c, -s, s, c) * vGlobe.xz;
@@ -201,19 +219,20 @@ export async function buildCopies(count: number, moves: readonly Move[]): Promis
 
   return {
     mesh,
-    set(i, { matrix: place, move, beat, tint, night = 0, turn = 0 }) {
+    set(i, { matrix: place, move, beat, tint, night = 0, turn = 0, yaw = 0, pitch = 0 }) {
       const m = moves.indexOf(move);
       if (m < 0) throw new Error(`These copies were not built with "${move}"`);
       const f = ((((beat - from) % LOOP) + LOOP) % LOOP) * PER_BEAT;
       const row = Math.min(FRAMES - 1, Math.floor(f));
       mesh.setMatrixAt(i, place);
       state.setXYZW(i, m * FRAMES + row, f - row, night, turn);
+      gaze.setXY(i, yaw, pitch);
       if (tint) mesh.setColorAt(i, tint);
       else mesh.instanceColor!.setXYZ(i, 1, 1, 1);
     },
     commit(shown, clock, room = 1) {
       mesh.count = Math.min(count, shown);
-      state.needsUpdate = mesh.instanceMatrix.needsUpdate = mesh.instanceColor!.needsUpdate = true;
+      state.needsUpdate = gaze.needsUpdate = mesh.instanceMatrix.needsUpdate = mesh.instanceColor!.needsUpdate = true;
       sky.clock.value = clock;
       sky.sun.value = 0.7;
       uniforms.room.value = room;

@@ -68,15 +68,38 @@ What a place can do with it:
 - Ground that rises lifts the owner, and throws them when it stops: a bouncing floor needs only an honest `ground()`. Give the crowd and the props the same function so everyone goes up together.
 - A solid with `moves` carries whoever stands on it, one with `turns` takes them round (their eyes stay theirs), and one with `bounce` (0 to 1, the share of the speed it gives back) throws them back up, or back off its side: an awning, a drum, a bumper. Holding jump goes higher. `bounce` on the venue is the ground's own.
 - `slick` (0 to 1), on the venue or on a solid, is how slippery it is. On slick ground a slope takes them down it, they go onto their heels, and a lip at the end throws them off. Only `ground()` slopes: a solid's top is level.
-- `hold` takes them in over about half a second when the ride starts somewhere else than where they are (also from the last place's ride into yours), and then has them exactly. More than 24 of their sizes away it is a cut. `hold` with `grip` below 1 leaves slack, so a ride can be fought a little. Let go of a ride and its speed is kept.
+- `hold` takes them in over about half a second when the ride starts somewhere else than where they are (also from the last place's ride into yours), and then has them exactly. More than 16 of their sizes away it is a cut. `hold` with `grip` below 1 leaves slack, so a ride can be fought a little. Let go of a ride and its speed is kept.
 - Give `fly` and `fall` both `bounds` or `keep`, and `between`.
 - Never drop somebody onto nothing. Whoever walks out of the set meets a soft fence, scenery with a reason, or a way back that is fun.
 
+`body.launch(x, y, z)` throws them at a speed. **`body.lob(to, high)` throws them so that they come down at a point**, `high` metres over the higher end on the way, at any size, gravity and in reduced motion: use it on foot instead of working out a speed. Either one is heard, noted as the deed `launch` and cheered by the friends in the same frame, so don't play the `launch` sound yourself.
+
 `body.cues` and the deeds of the same names say what it did this frame: `step`, `jump`, `land`, `launch`, `bounce`, `bump`. Their sounds play by themselves.
+
+### Rides
+
+`rides.ts` has the things people expect to be able to jump on. `--show yard --act rides` has one of each, and its few lines in `tools/concert/yard.ts` are the example to copy. Where somebody is on one follows from the deed of getting on and the clock, so `update`, `grip` and `prompt` may ask as well as `play`, and a seek shows the same thing.
+
+- **A line**: `new Line(points, closed)` runs smoothly through some points. `at(metres, out)`, `way(metres, out)` and `nearest(point)` say where it is, and `curve` is the same line for a `TubeGeometry`.
+- **A rail to grind and a wire to zip along**: a `Rail` is `{ line, kind, how: 'grind' | 'zip', speed, way, reach }`. `ride(rail, cue, owner)` in `play` does all of it: whoever jumps onto it or up at it is taken along, comes to `speed` whatever they arrived with, hops off with Space, and keeps the speed at the end. It returns `'on'`, `'riding'` or `'off'` for the sound and the sparks. `riding(rail, owner, time)` says how far along they are, and `holding(rail, owner, cue)` is the `grip`. The hands on a zip are 0.56 of their sizes in front of the owner and level with the wire, so draw the bar at `holding(…).at`.
+- **A rope to swing on**: a `Rope` is `{ top, length, kind, reach }`, with `swing` in `play`, `swinging` for drawing it (`hands`, and `up` along the rope) and `clinging` for `grip`. W pulls, once each way at the bottom of the swing, and Space lets go with a little more speed than they had.
+- **A pad**: `{ at, radius, to, high, kind }` and `pad(…)` in `play` throws whoever stands on it to `to`, on the next kick, or at once while the drums are out. `sprung` is how far to draw it out.
+- **A slide**: `trough(line, wide, deep, beside)` is a `ground` for the venue. With `slick: 1` it takes people down by itself and its sides turn them round the bends. Bends want to be wide and `deep` about half of `wide`, or they fly out. Where a slide passes over itself, give each turn a trough of its own.
+
+Give every ride a `kind` of its own: it is the name of its deeds, with `-off` for getting off and `-pull` on a rope. Nobody is taken by a ride while their feet are on the ground, so put a rail where a jump reaches it.
+
+### Throws
+
+A click that `press` doesn't take throws something, and **it goes through whatever is in the middle of the view**, up to 40 of the owner's sizes away. It comes off solids and the ground on the way, up to three times, more off a solid with `bounce`, and bursts on a beat: the next one, or the first after it gets to what it was aimed at. The throw, each knock and the burst are heard by themselves.
+
+- Only the venue is in the way. Something that should be hit has to be one of its `solids`, also where the owner never gets to: the towers they fly between, a headliner's shins. Far away it costs next to nothing.
+- All of its way is settled as it leaves the hand, against the place as it is then, and kept with the deed. `inFlight(owner.deeds, cue)` lists what is in the air or bursting, and `whereabouts(thrown, after, out)` says where one is so many seconds after `thrown.at`, in sizes of whoever threw it: multiply by `thrown.size` for metres.
+- **To have the place answer**, look at `thrown.hits`, each with `after`, `at`, and `on`, the solid it came off, or at `thrown.burst`, the second it goes off. Everything in it is known beforehand, so a lamp can swing round to where a pill is about to burst. `whitepill/pyro/answer.ts` is the example.
+- A new thing to throw is built with `buildThrowable`. Its shaders work in sizes: `flight(i, t)`, `facing(p, off)` and `seen(p)` take care of bounces, of the owner's size and of being seen from far off.
 
 ### Hands
 
-The owner's own hands are the nearest thing in every picture. They follow the body without being asked: low and loose on foot, out like wings when flying, spread and swimming in a long fall, up to meet the ground before a hard landing and thrown down by it. Speed flutters the fingers. A click reaches out when `press` takes it and throws when it doesn't, and what is thrown leaves the hand a tenth of a second later, from the left hand when two throws come close together.
+The owner's own hands are the nearest thing in every picture. They follow the body without being asked: low and loose on foot, loose and treading the air when flying slowly, out flat like wings with the wind on them, spread and swimming in a long fall, up to meet the ground before a hard landing and thrown down by it. Speed flutters the fingers. A click reaches out when `press` takes it and throws when it doesn't, and what is thrown leaves the hand a tenth of a second later, from the left hand when two throws come close together.
 
 **On foot they rest at the bottom of the picture and come up for a reason**: the drums, a jump, a fast run, the air going by, or something to press. That last one is `prompt`: while it returns words, the right hand is up and ready, so return them only when a click would do something from here.
 
@@ -87,12 +110,12 @@ Arms have elbows, and no pose covers more than about 12% of the picture, at 16:1
 | Grip | For |
 | --- | --- |
 | `hang` | Both hands on something overhead: a bar, a rope, a glider. |
-| `hold` | A rail, a lap bar, reins, the edge of a basket. With `upright`, the two ropes of a swing. |
+| `hold` | A rail, a lap bar, reins, the edge of a basket. With `upright`, the two ropes of a swing, or a single one. |
 | `steer` | A wheel or handlebars. |
 | `push` | Flat hands on something heavy. |
 | `fly`, `fall`, `free` | What the body does by itself. Ask for one only to overrule it. |
 
-Return the name alone and the hands go to a good place in front of the eyes, which is enough when the thing is out of sight. **When the thing can be seen, return a `Handle`**, `{ grip, at, yaw, apart, roll, upright, works }`, and they are on it: `at` is midway between the hands (the hub of a wheel) in the place's own metres, `yaw` the way somebody faces who has hold of it, `apart` the gap between the hands in the owner's sizes, `roll` how far a wheel is turned, `upright` that there is a rope or a post for each hand instead of one rail, `works` that a click moves the thing itself (a stamp, a lever), so the hands go down with it and do not reach out. They stay there while the owner looks around, and let go past 0.7 of the owner's sizes from the eyes, so put the thing within reach: a bar 0.6 above the eyes and 0.4 ahead, a rail 0.35 below them and 0.45 ahead. Return null, or stop returning it, and they come away by themselves. Every change is blended.
+Return the name alone and the hands go to a good place in front of the eyes, which is enough when the thing is out of sight. **When the thing can be seen, return a `Handle`**, `{ grip, at, yaw, apart, roll, upright, works }`, and they are on it: `at` is midway between the hands (the hub of a wheel) in the place's own metres, `yaw` the way somebody faces who has hold of it, `apart` the gap between the hands in the owner's sizes, `roll` how far a wheel is turned, `upright` that there is a rope or a post for each hand instead of one rail (the way up it, as a vector, when it leans, and with `apart` 0 both hands are on the same one), `works` that a click moves the thing itself (a stamp, a lever), so the hands go down with it and do not reach out. They stay there while the owner looks around, and let go past 0.7 of the owner's sizes from the eyes, so put the thing within reach: a bar 0.32 above the eyes and 0.56 ahead, where they can see their hands on it, a rail 0.35 below them and 0.45 ahead. Return null, or stop returning it, and they come away by themselves. Every change is blended.
 
 `look.hands` is the light on them, from the side of `focus`. Set it to what the place is lit with, or they look pasted on.
 
@@ -119,10 +142,10 @@ A place adds the rest with `host.sound(kind, strength)`, `strength` from 0 to 1.
 
 Up to four of the owner's real workers come along, by colour and name (strangers when the office is empty). The director places and draws them in every place, through every seam, so **a place gets them for nothing** as long as its `venue` is honest: they stand on `ground`, walk round `solids`, stay inside `bounds` and `keep`, and grow and shrink with `size`.
 
-They run at the owner's shoulders, a different moment late each, and gather round when the owner stops. Nobody stands between the owner and `focus`: each friend keeps to their own side of it, 20° or more from the line to it (up to 38° where `wide` says it is big), and whoever gets in the way steps aside within half a second. Put `focus` on what matters right now, or they will stand in front of it. They jump when the owner jumps, cheer when they are launched, feel a landing in their knees, copy an emote, wave when they are looked at, point at `focus` now and then and dance while the drums are in. Where there is no room beside the owner (a wall, a ledge, a bridge) they follow in single file in the owner's own steps, and whoever has nowhere to stand waits out of sight. While the owner flies, falls or rides they fly in formation.
+They run at the owner's shoulders, a different moment late each, and gather round when the owner stops. **Nobody is within 2.5 of the owner's sizes and 25° of where the owner looks**, on foot, in the air or just arrived, and nobody fades to manage it: they stand further off, find room further round the owner in a tight place, and back away when the owner turns to them close up. Nobody stands between the owner and `focus` either: each friend keeps to their own side of it, 26° or more from the line to it (up to 38° where `wide` says it is big). Put `focus` on what matters right now, or they will stand in front of it. They jump when the owner jumps, cheer when they are launched, feel a landing in their knees, copy an emote, wave when they are looked at, point at `focus` now and then and dance while the drums are in. Where there is no room beside the owner (a wall, a ledge, a bridge) they follow in single file in the owner's own steps, and whoever has nowhere to stand waits out of sight. While the owner flies, falls or rides they fly in formation.
 
 - `owner.friends` says where they are right now, for a place that wants to answer them too: a tile that lights under them, a crowd that makes room.
-- Return spots from `squad(cue, owner)` to seat them on a ride or stand them on a stage: `{ at, yaw, size, pose, settled }` each, in order, `null` for whoever still runs along. Ramp `settled` from 0 to 1 and they climb in by themselves. `pose` is `stand`, `sit`, `hang`, `hold` or `fly`. Return `'away'` while nobody can come.
+- Return spots from `squad(cue, owner)` to seat them on a ride or stand them on a stage: `{ at, yaw, size, pose, settled }` each, in order, `null` for whoever still runs along. Ramp `settled` from 0 to 1 and they climb in by themselves, round the view and not through it. Whoever sits, hangs or holds on stays exactly where you say, so **keep those seats out of the owner's view yourself**; whoever stands or flies still backs out of it. `check` says who is in the way for longer than a third of a second. `pose` is `stand`, `sit`, `hang`, `hold` or `fly`. Return `'away'` while nobody can come.
 - A fence (`bounds`) tighter than 3.8 m holds only the owner. If friends must stay in as well, say so with solids, ground or `keep`.
 - They are lit by `look.hands`, from the direction of `focus`. If they look wrong in a place, the owner's hands do too: fix it there.
 - A show dresses them with `squad` in its `Production`: `tint` changes a worker's colour, `trim` replaces the office orange.
@@ -173,7 +196,7 @@ Places set in it go through `concert/office/`: `set.ts` borrows the room and its
 - `check` sets thirteen kinds of owner loose, from one who stands still to six who run about at random, and fails when anyone falls out, is teleported, moves absurdly or makes the place throw an error. Run it over every second of a place and the seams either side.
 - `bench` for frame time, draw calls and triangles.
 - `play` prints a URL to walk through it yourself.
-- `--show yard` is a place no show has: plain ground with one of everything the engine offers, to try it out and to copy from (`tools/concert/yard.ts`). Its acts are `yard`, `tiny` and `giant` (the same at 0.02 and 50 times the size) and `crush`, the middle of a crowd.
+- `--show yard` is a place no show has: plain ground with one of everything the engine offers, to try it out and to copy from (`tools/concert/yard.ts`). Its acts are `yard`, `rides` (one of each, a bar apart), `tiny` and `giant` (the yard at 0.02 and 50 times the size) and `crush`, the middle of a crowd.
 - `--grip hang` puts the owner's hands in a grip in any place.
 - `--act help,windows` loads two neighbours and shows the seam. `--soft` is reduced motion. `--bot "W@0-2,Space@1,Click@2"` plays exact keys.
 

@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { LOFT, WALL_HEIGHT } from '../../../../shared/layout';
-import { breathe } from '../../concert/turns';
 import { type Kit, release } from '../act';
 import { HEAVEN } from '../office/clouds';
 import { clearDesk, ownDesk } from '../office/desk';
@@ -27,7 +26,7 @@ const AXES: readonly (readonly [number, number, number])[] = [
 /** The owner's own loft, as it stands round their desk, photographed from the live office while the show is built. */
 async function photograph(kit: Kit, { set, show, night, dome }: Morning) {
   const own = ownDesk(set);
-  const { renderer, remaster, office, warm } = kit.host;
+  const { renderer, remaster, office, picture } = kit.host;
   const film = new THREE.WebGLRenderTarget(FACE, FACE, { type: THREE.HalfFloatType, samples: 4 });
   const cube = () => new THREE.WebGLCubeRenderTarget(FACE, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false });
   const plates = [cube(), cube()] as const;
@@ -84,9 +83,7 @@ async function photograph(kit: Kit, { set, show, night, dome }: Morning) {
         quad.render(renderer);
         renderer.setRenderTarget(null);
       };
-      await warm(expose);
-      expose();
-      await breathe();
+      await picture(expose);
     }
   film.dispose();
   print.dispose();

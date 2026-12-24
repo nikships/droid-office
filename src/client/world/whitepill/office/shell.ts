@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { FLOOR, WALL_HEIGHT } from '../../../../shared/layout';
+import type { Host } from '../../concert/act';
 import type { OfficeSet } from '../../concert/office/set';
+import { breathe } from '../../concert/turns';
 
 const DEPTH = FLOOR.maxZ - FLOOR.minZ;
 const WIDTH = FLOOR.maxX - FLOOR.minX;
@@ -128,15 +130,20 @@ export class GiftBox {
   private readonly sky: { map: { value: THREE.CubeTexture }; bright: { value: number } };
   private readonly shade = { light: { value: new THREE.Color(1, 1, 1) }, sun: { value: new THREE.Vector3(-0.55, 0.75, 0.35).normalize() } };
 
-  /** Takes the picture on one flap. The caller has the room lit and dressed as it should look in it. */
-  readonly pictures: ((renderer: THREE.WebGLRenderer, scene: THREE.Scene) => void)[] = [];
-
-  /** `solid` is what goes with the walls, and `beyond` what is out there, seen from the middle of the floor. */
-  constructor(
+  private constructor(
     private readonly solid: readonly THREE.Object3D[],
     beyond: THREE.CubeTexture,
   ) {
     this.sky = { map: { value: beyond }, bright: { value: 1 } };
+  }
+
+  /**
+   * `dressed` does some work with the room lit and dressed as it should look in the pictures, and puts it back: the
+   * owner is still in there, and sees a frame of it between one wall and the next. `solid` is what goes with the walls,
+   * and `beyond` what is out there, seen from the middle of the floor.
+   */
+  static async make({ renderer, picture }: Host, set: OfficeSet, solid: readonly THREE.Object3D[], beyond: THREE.CubeTexture, dressed: (work: () => void) => void): Promise<GiftBox> {
+    const box = new GiftBox(solid, beyond);
     const { min, max } = { min: FLOOR.minX, max: FLOOR.maxX };
     const middle = { x: (min + max) / 2, z: (FLOOR.minZ + FLOOR.maxZ) / 2 };
     const hinges: Record<Side, { at: [number, number, number]; yaw: number }> = {
@@ -146,6 +153,7 @@ export class GiftBox {
       south: { at: [middle.x, 0, FLOOR.maxZ], yaw: Math.PI },
       ceiling: { at: [middle.x, WALL_HEIGHT, FLOOR.minZ], yaw: 0 },
     };
+    const camera = new THREE.OrthographicCamera();
     for (const side of Object.keys(SIZE) as Side[]) {
       const [w, h] = SIZE[side];
       const target = new THREE.WebGLRenderTarget(Math.round(1700 * Math.min(1, w / 30)), Math.round((1700 * Math.min(1, w / 30) * h) / w), {
@@ -155,9 +163,8 @@ export class GiftBox {
         anisotropy: 8,
         samples: 4,
       });
-      this.targets.push(target);
+      box.targets.push(target);
       const reach = side === 'ceiling' ? 2.2 : 0.85;
-      const camera = new THREE.OrthographicCamera();
       Object.assign(camera, { left: -w / 2, right: w / 2, top: h / 2, bottom: -h / 2, near: 0.01, far: reach + 0.6 });
       const { at, yaw } = hinges[side];
       if (side === 'ceiling') {
@@ -171,12 +178,15 @@ export class GiftBox {
       }
       camera.updateProjectionMatrix();
       camera.updateMatrixWorld();
-      this.pictures.push((renderer, scene) => {
-        const before = renderer.getRenderTarget();
-        renderer.setRenderTarget(target);
-        renderer.render(scene, camera);
-        renderer.setRenderTarget(before);
-      });
+      const run = () =>
+        dressed(() => {
+          const before = renderer.getRenderTarget();
+          renderer.setRenderTarget(target);
+          renderer.render(set.scene, camera);
+          renderer.setRenderTarget(before);
+        });
+      await picture(run);
+      await breathe();
 
       const hinge = new THREE.Group();
       hinge.position.set(...at);
@@ -184,7 +194,7 @@ export class GiftBox {
       const panel = new THREE.Mesh(
         new THREE.BoxGeometry(w, h, 0.3).translate(0, h / 2, -0.15),
         new THREE.ShaderMaterial({
-          uniforms: { map: { value: target.texture }, size: { value: new THREE.Vector2(w, h) }, ...this.shade },
+          uniforms: { map: { value: target.texture }, size: { value: new THREE.Vector2(w, h) }, ...box.shade },
           vertexShader: 'varying vec2 vUv; varying vec3 vN, vW, vP; void main() { vUv = uv; vN = normal; vP = position; vW = mat3(modelMatrix) * normal; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
           fragmentShader: PAPER,
         }),
@@ -195,7 +205,7 @@ export class GiftBox {
         const ribbon = new THREE.Mesh(
           bow(),
           new THREE.ShaderMaterial({
-            uniforms: this.shade,
+            uniforms: box.shade,
             side: THREE.DoubleSide,
             vertexShader: 'varying vec3 vW; void main() { vW = mat3(modelMatrix) * normal; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
             fragmentShader:
@@ -205,14 +215,14 @@ export class GiftBox {
         ribbon.position.set(0, 0.3, h / 2);
         hinge.add(ribbon);
       }
-      this.group.add(hinge);
-      this.flaps.push({ side, hinge, from: { ceiling: 0, west: 0.2, north: 0.3, south: 0.3, east: 0.3 }[side], way: new THREE.Vector3(-1, 0, 0) });
+      box.group.add(hinge);
+      box.flaps.push({ side, hinge, from: { ceiling: 0, west: 0.2, north: 0.3, south: 0.3, east: 0.3 }[side], way: new THREE.Vector3(-1, 0, 0) });
     }
 
     const dome = new THREE.Mesh(
       new THREE.SphereGeometry(300, 48, 24),
       new THREE.ShaderMaterial({
-        uniforms: this.sky,
+        uniforms: box.sky,
         side: THREE.BackSide,
         depthWrite: false,
         vertexShader: 'varying vec3 p; void main() { p = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -226,7 +236,8 @@ export class GiftBox {
     );
     dome.renderOrder = -10;
     dome.frustumCulled = false;
-    this.group.add(dome);
+    box.group.add(dome);
+    return box;
   }
 
   /** `open` 0 shut to 1 fallen away. Shut, the real room is showing. `bright` is how dazzled the owner still is. */
