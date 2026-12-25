@@ -43,11 +43,11 @@ The rules of a place, and the engine, are in [concerts.md](concerts.md). Bars co
 
 ## Rules for an act
 
-1. An act is a `MakeAct` in `src/client/world/whitepill/acts/`. The director (`show.ts`) owns the order, wipes, bloom and film grade.
+1. An act is a `MakeAct` in `src/client/world/whitepill/acts/`. `show.ts` has the running order; the engine both concerts share is `src/client/world/concert/` ([concerts.md](concerts.md)).
 2. `update(cue, owner)` is a **pure function of the cue and the owner**. The owner can seek anywhere, so no accumulated velocity, no `Math.random()` per frame, no `dt`. Simulate in closed form or in a shader from `cue.time`; seed randomness at build time.
 3. Time visuals with `sung('line start', 'word', occurrence)`, `timeOfBar`, `cue.kick`, `cue.clap` and `cue.voice`, never with typed-in seconds.
-4. The owner controls the camera. Place each reveal in the world and land it on the bar line. Keep it readable at 16:10, 4:3 and 21:9.
-5. `cue.soft` is reduced motion: hold the camera, drop flashes, spins and shake, keep the story. Even in the full show nothing flashes the whole frame more than three times a second.
+4. The owner has the view and the feet. Place each reveal in the world, where whoever looks the other way finds it too, and land it on the bar line. Keep it readable at 16:10, 4:3 and 21:9.
+5. No second of the show flashes a quarter of the picture more than three times.
 6. The performance budget is in [concerts.md](concerts.md#rules). Instance everything repeated.
 7. Build everything up front and release it in `dispose()`. Nothing may be created or compiled during playback.
 8. Lyric typography belongs to the screen overlay (`ui/`). Words appear inside the world only when they are an object there: a sign, a card, a carved number, mown wheat.
@@ -55,7 +55,7 @@ The rules of a place, and the engine, are in [concerts.md](concerts.md). Bars co
 
 ## Interaction
 
-The default is the director's cut. Moving the pointer leans the shot. **V** steps into the crowd, where the owner walks (WASD), jumps in the act's gravity and looks around freely. A click throws a white pill that bursts on the next beat. **Space** pauses, **← →** seek, **Esc** returns to the lounge.
+The owner is in the show in their own body from the first note to the last: they walk, run, jump, fly, dance and look around as in the office, in the gravity and at the size of the place. Moving, prompts, hints, words and the pause menu work as [concerts.md](concerts.md) says, the same in both concerts. What is this show's own is the click: it uses what is in front of the owner, or throws a white pill that bursts on the next beat.
 
 ## Previewing
 
