@@ -108,7 +108,7 @@ export function levelAt({ level, since, from, discs, discCount, shoves, gone, sh
     const way = shoves[i];
     const [dx, dz] = [x - way.x, z - way.y];
     const along = clamp(dx * way.z + dz * way.w, 0, gone[i]);
-    const inside = wide(along) - Math.hypot(dx - way.z * along, dz - way.w * along);
+    const inside = wide(along) - lags(along, gone[i]) - Math.hypot(dx - way.z * along, dz - way.w * along);
     one = Math.max(one, inside + 1.5);
     two = Math.max(two, inside);
   }
@@ -117,6 +117,8 @@ export function levelAt({ level, since, from, discs, discCount, shoves, gone, sh
 /** Nothing is brought to life early: the last step is the ring's alone. */
 const most = (level: number) => (level > WHOLE - 1.5 ? WHOLE : WHOLE - 1);
 const wide = (along: number) => 1.1 + 0.15 * along;
+/** At the feet of whoever shoves, the ground takes a moment, or it would be gone from under them in a frame. */
+const lags = (along: number, gone: number) => 2.6 * (1 - clamp(gone / 42, 0, 1)) * Math.exp(-along / 3);
 /** The ring's share of a level at a point, for a shader. */
 export const RING_GLSL = /* glsl */ `
 uniform float ringSince;
@@ -138,7 +140,7 @@ vec2 insideAt(vec2 p) {
   for (int i = 0; i < shoveCount; i++) {
     vec2 off = p - shoves[i].xy;
     float along = clamp(dot(off, shoves[i].zw), 0.0, gone[i]);
-    float inside = 1.1 + 0.15 * along - distance(off, shoves[i].zw * along);
+    float inside = 1.1 + 0.15 * along - 2.6 * (1.0 - clamp(gone[i] / 42.0, 0.0, 1.0)) * exp(-along / 3.0) - distance(off, shoves[i].zw * along);
     most = max(most, vec2(inside + 1.5, inside));
   }
   return most;

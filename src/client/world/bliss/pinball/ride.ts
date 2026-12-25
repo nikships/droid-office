@@ -4,6 +4,7 @@ import type { Deed, Owner } from '../../concert/owner';
 import { footprint } from '../../concert/owner';
 import { LENS, type Solid, type Venue } from '../../concert/venue';
 import { BEAT } from '../saver/way';
+import { standing } from './piles';
 import { AHEAD, ASIDE, BALL, clear, DRAIN, FLIP, FORK, LAUNCH, rolled, room, type Branch } from './path';
 
 const { clamp, smoothstep } = THREE.MathUtils;
@@ -99,7 +100,7 @@ export function ride(startOf: (beat: number) => number) {
       settle(beat, owner);
       drift.set(0, 0, 0);
       if (beat < LAUNCH) {
-        return Object.assign(venue, { mode: 'walk', bounds: { x: 0, z: 0, radius: 6.7 }, solids: beat < 6.9 ? DESK : undefined, keep: undefined, lens: LENS, pace: 1, ground: () => 0 });
+        return Object.assign(venue, { mode: 'walk', bounds: { x: 0, z: 0, radius: 6.7 }, solids: beat < 6.9 ? [...DESK, ...standing(beat)] : undefined, keep: undefined, lens: LENS, pace: 1, ground: () => 0 });
       }
       lay();
       gap.copy(owner.at).sub(on);

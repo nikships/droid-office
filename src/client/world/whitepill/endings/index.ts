@@ -1,7 +1,8 @@
 import * as THREE from 'three';
+import { makeAfloat } from './afloat';
 import { buildGlobes } from './globes';
 import { makeSea } from './sea';
-import { type LandingPose, makeLanding } from './ship';
+import { DECK, type LandingPose, makeLanding } from './ship';
 import { makeSpray } from './spray';
 import { treeInTurns, type TreePose } from './tree';
 import { breathe, inTurns } from '../../concert/turns';
@@ -43,7 +44,7 @@ void main() {
   return { points, uniforms };
 }
 
-export type EndingsPose = { tree: TreePose; landing: LandingPose; beacon: { at: THREE.Vector3; power: number; wide: number }; dawn: number; late: number; press: number };
+export type EndingsPose = { tree: TreePose; landing: LandingPose; beacon: { at: THREE.Vector3; power: number; wide: number }; shine: number; dawn: number; late: number; press: number };
 
 /** The sea of endings: the tree, the ship that waits under it at 0, 0, and the balls of glass. Add `group` to a scene. */
 export async function buildEndings() {
@@ -56,7 +57,8 @@ export async function buildEndings() {
   const spray = makeSpray();
   /** What is not worth drawing twice. */
   const dry: THREE.Object3D[] = [spray.mesh];
-  const sea = makeSea((on) => {
+  const afloat = makeAfloat();
+  const sea = makeSea(landing.stands, (on) => {
     tree.thin(on);
     globes.mirrored(on);
     for (const item of dry) item.layers.set(on ? 1 : 0);
@@ -64,7 +66,7 @@ export async function buildEndings() {
   });
   const beacon = makeBeacon();
   const group = new THREE.Group();
-  group.add(sea.group, tree.group, landing.group, globes.group, spray.mesh, beacon.points);
+  group.add(sea.group, tree.group, landing.group, globes.group, spray.mesh, afloat.points, beacon.points);
   return {
     group,
     tree,
@@ -75,13 +77,17 @@ export async function buildEndings() {
     update(pose: EndingsPose) {
       tree.update(pose.tree);
       landing.update(pose.landing);
-      const { uTime, uDawn, uFire, uLate, uPress } = sea.uniforms;
+      const { uTime, uDawn, uFire, uHaze, uLate, uLight, uPress } = sea.uniforms;
       const { height, burn, drift, time } = pose.landing;
       uTime.value = time;
       uDawn.value = pose.dawn;
       uLate.value = pose.late;
       uPress.value = pose.press;
       uFire.value.set(drift[0], drift[1], 0, burn * Math.exp(-height / 60));
+      const { at } = pose.beacon;
+      uLight.value.set(at.x, Math.max(DECK.height + 4.2, at.y), at.z, pose.shine);
+      uHaze.value = pose.shine * Math.exp(-height / 160);
+      afloat.update(time, pose.tree.back?.radius ?? 0);
       spray.update(time, burn);
       beacon.points.position.copy(pose.beacon.at);
       beacon.uniforms.uPower.value = pose.beacon.power;
@@ -89,7 +95,7 @@ export async function buildEndings() {
       beacon.points.visible = pose.beacon.power > 0.002;
     },
     dispose() {
-      for (const part of [tree, sea, landing, globes, spray, beacon.points.geometry, beacon.points.material]) part.dispose();
+      for (const part of [tree, sea, landing, globes, spray, afloat, beacon.points.geometry, beacon.points.material]) part.dispose();
       group.clear();
     },
   };
