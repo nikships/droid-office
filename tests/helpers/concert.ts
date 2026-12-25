@@ -41,6 +41,8 @@ export const host = {
   camera: new THREE.PerspectiveCamera(40, 1.6),
   workers,
   sound: nothing,
+  warm: async () => {},
+  picture: async (run: () => void) => run(),
 } as unknown as Host;
 
 /** Somebody standing in a place with nothing drawn: their body, the place's idea of them, and a frame of living there. */

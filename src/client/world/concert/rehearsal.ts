@@ -1,11 +1,21 @@
 import * as THREE from 'three';
-import { breathe, SLICE } from './turns';
+import { breathe, patiently, SLICE } from './turns';
 
-type Job = { object: THREE.Object3D; material: THREE.Material; scene: THREE.Object3D; camera: THREE.Camera; screen: boolean; shadows: boolean; key: string };
+/** The lights of a scene at one moment, and a scene to link a shader by that has them. `key` tells it from any other that takes another shader. */
+type Mix = { key: string; lit: THREE.Scene };
+type Job = { object: THREE.Object3D; material: THREE.Material; look: Look; version: number; geometry: THREE.BufferGeometry; scene: THREE.Object3D; mix: Mix; camera: THREE.Camera; screen: boolean; shadows: boolean };
+/**
+ * What is different about a material from one draw to the next. Places share the performers and hang other reflections on
+ * them, and all shadows share one material that puts on whatever the object wears.
+ */
+type Look = Partial<Pick<THREE.MeshDepthMaterial & THREE.MeshStandardMaterial, 'side' | 'envMap' | 'map' | 'alphaMap' | 'alphaTest' | 'displacementMap'>>;
+type Seen = WeakMap<THREE.Object3D, Map<THREE.Material, Set<string>>>;
 type Program = { isReady(): boolean; getUniforms(): unknown; getAttributes(): unknown };
 
 /** Runs in a row that get nowhere before a pose is simply drawn. Something in it is made afresh every time. */
 const STUCK = 3;
+/** The most of a picture that is sent to the card in one go, in texels. */
+const BAND = 1 << 19;
 
 /** Resolves once the card has done everything it was asked to. Drawing only queues work. */
 export async function drained(gl: WebGL2RenderingContext, signal?: AbortSignal) {
@@ -22,76 +32,233 @@ export async function drained(gl: WebGL2RenderingContext, signal?: AbortSignal) 
   }
 }
 
-const castersIn = (scene: THREE.Object3D) => {
-  const lights: THREE.Object3D[] = [];
-  scene.traverseVisible((item) => void ((item as THREE.Light).isLight && item.castShadow && lights.push(item)));
+const EMPTY = new THREE.Scene();
+/** Has three count a scene as one with shadows, and adds nothing to its lights. */
+const CASTER = Object.assign(new THREE.AmbientLight(0, 0), { castShadow: true });
+
+const lightsIn = (scene: THREE.Object3D): THREE.Light[] => {
+  const lights: THREE.Light[] = [];
+  // The same light may cast a shadow later on, or none, before the shader is linked.
+  scene.traverseVisible((item) => void ((item as THREE.Light).isLight && lights.push(Object.create(item, { castShadow: { value: item.castShadow } }) as THREE.Light)));
   return lights;
 };
+const names = (lights: readonly THREE.Light[]) => lights.map((light) => `${light.type}${light.castShadow}${!!(light as THREE.SpotLight).map}`).join();
+const lit = (scene: THREE.Scene, lights: readonly THREE.Light[]) =>
+  Object.create(scene, { fog: { value: scene.fog }, environment: { value: scene.environment }, traverseVisible: { value: (visit: (item: THREE.Object3D) => void) => lights.forEach(visit) } }) as THREE.Scene;
 
-/** Whatever changes the shader of a material without the material or the object changing. */
-function lighting(scene: THREE.Object3D, shadows: boolean, screen: boolean): string {
-  let key = `${shadows}${screen}${(scene as THREE.Scene).fog?.name ?? ''}${(scene as THREE.Scene).environment?.uuid ?? ''}`;
-  scene.traverseVisible((item) => {
-    if ((item as THREE.Light).isLight) key += `${item.type}${item.castShadow}`;
+/**
+ * Whatever changes the shader of a material without the material or the object changing. A picture is often painted in a
+ * scene that is taken apart again before its shaders have linked, so this keeps the lights as they are now.
+ */
+function mixOf(scene: THREE.Scene, lights: readonly THREE.Light[], shadows: boolean, screen: boolean): Mix {
+  const { fog, environment } = scene;
+  return { key: `${shadows}${screen}${fog ? ((fog as THREE.FogExp2).isFogExp2 ? 'thick' : 'fog') : ''}${environment?.uuid ?? ''}${names(lights)}`, lit: lit(scene, lights) };
+}
+/** The same for its shadows. Three draws those before it has counted the lights of a frame, so by the count of the frame before, and without the fog. */
+const shadeOf = (lights: readonly THREE.Light[]): Mix => ({ key: `shade${names(lights)}`, lit: lit(EMPTY, [CASTER, ...lights]) });
+
+/** Whatever changes how the card is set up for a draw, once its shader is there. */
+const setup = (job: Job) => {
+  const { transparent, blending, depthTest, depthWrite, colorWrite } = job.material;
+  return [shader(job), job.geometry.id, transparent, blending, depthTest, depthWrite, colorWrite].join();
+};
+/** Everything that decides which shader a draw takes, for one object in one material. */
+const shader = ({ object, mix, version, look: { side, envMap, map, alphaMap, alphaTest, displacementMap } }: Job) =>
+  [mix.key, version, !!(object as THREE.InstancedMesh).instanceColor, side, envMap?.mapping, map?.channel, alphaMap?.channel, !!alphaTest, !!displacementMap].join();
+const lookOf = (material: THREE.Material, shade: boolean): Look => {
+  const { side, envMap, map, alphaMap, alphaTest, displacementMap } = material as THREE.MeshDepthMaterial & THREE.MeshStandardMaterial;
+  return shade ? { side, map, alphaMap, alphaTest, displacementMap } : envMap === undefined ? { side } : { side, envMap };
+};
+/** Three raises the version of anything see-through with two sides every time it draws it, and nothing about it is new. */
+const versionOf = ({ version, transparent, forceSinglePass }: THREE.Material) => (transparent && !forceSinglePass ? 0 : version);
+
+function has(list: Seen, { object, material }: Job, what: string) {
+  return list.get(object)?.get(material)?.has(what) ?? false;
+}
+function note(list: Seen, { object, material }: Job, what: string) {
+  const worn = list.get(object) ?? new Map<THREE.Material, Set<string>>();
+  list.set(object, worn.set(material, (worn.get(material) ?? new Set()).add(what)));
+}
+
+/**
+ * Has everything in a scene drawn but what is `spared`, without changing its light, and returns what puts it back. The
+ * owner can look anywhere, so all of it counts as in view, and if `bare`, what is hidden is shown.
+ */
+function lay(scene: THREE.Object3D, spared: WeakSet<THREE.Object3D>, bare: boolean): () => void {
+  const lights = new Set<THREE.Object3D>();
+  if (bare) scene.traverseVisible((item) => void ((item as THREE.Light).isLight && lights.add(item)));
+  const turned: THREE.Object3D[] = [];
+  const culled: THREE.Object3D[] = [];
+  scene.traverse((item) => {
+    if (spared.has(item)) return;
+    if (item.frustumCulled) culled.push(item);
+    item.frustumCulled = false;
+    if (!bare || item.visible === ((item as THREE.Light).isLight ? lights.has(item) : true)) return;
+    item.visible = !item.visible;
+    turned.push(item);
   });
-  return key;
+  return () => {
+    for (const item of culled) item.frustumCulled = true;
+    for (const item of turned) item.visible = !item.visible;
+  };
 }
 
 /**
  * Draws a show before it opens without holding up the office. The first draw of anything links its shader and uploads
- * what it shows, and the page stops for both. Here nothing is drawn until its shader has linked in the background, and
- * no run draws for longer than a slice.
+ * what it shows, and the page stops for both. Here nothing is drawn until its shader has linked in the background, no
+ * run draws for longer than a slice, and one triangle of each thing is enough.
  */
-export function rehearsal(renderer: THREE.WebGLRenderer, signal?: AbortSignal) {
+/** `around` is a scene that is there already, with things in it that no place is going to show. */
+export function rehearsal(renderer: THREE.WebGLRenderer, around?: THREE.Scene, signal?: AbortSignal) {
   const gl = renderer.getContext() as WebGL2RenderingContext;
   const met = new WeakSet<Program>();
-  const linked = new WeakMap<THREE.Object3D, Map<THREE.Material, string>>();
+  const linked: Seen = new WeakMap();
+  const practised: Seen = new WeakMap();
+  /** The lights a scene was last drawn with, by how many scenes deep that was: three keeps a count for each. */
+  const before = new WeakMap<THREE.Object3D, THREE.Light[][]>();
+  /** Every way each scene has been lit, and everything in it that casts a shadow. */
+  const cast = new Map<THREE.Object3D, { shades: Map<string, Mix>; jobs: Map<string, Job> }>();
+  /** Thrown away by whoever painted with them, and linked again by `warm`. */
   const held = new Set<THREE.Material>();
-  /** The scenes that had shadows when they were last posed. */
-  const shaded = new WeakSet<THREE.Object3D>();
+  /** What has been shown in each light, even if it was hidden: things wait out of sight for the owner to do something. */
+  let shown = new WeakMap<THREE.Object3D, Set<string>>();
+  const spared = new WeakSet<THREE.Object3D>();
+  /** Pictures three will not send yet: nothing has been painted on them. */
+  const empty = new WeakSet<THREE.Texture>();
   const scratch = new THREE.WebGLRenderTarget(1, 1);
   let queue: Job[] = [];
   let behind: Promise<void> = Promise.resolve();
 
-  /** Runs something that draws. `may` decides each draw, and what it turns down is left out of the picture. */
-  function hooked(run: () => void, may: (job: Omit<Job, 'key'>, key: string) => boolean) {
+  const known = (scene: THREE.Object3D) => {
+    if (!cast.has(scene)) cast.set(scene, { shades: new Map(), jobs: new Map() });
+    return cast.get(scene)!;
+  };
+
+  // Whatever poses the office first comes after a frame of its own.
+  if (around) {
+    around.traverse((item) => void spared.add(item));
+    const shade = shadeOf(lightsIn(around));
+    known(around).shades.set(shade.key, shade);
+  }
+
+  /** What is hidden in a scene and has not been drawn in this light yet. */
+  function waiting(scene: THREE.Object3D, key: string): THREE.Object3D[] {
+    const found: THREE.Object3D[] = [];
+    const visit = (item: THREE.Object3D, hidden: boolean) => {
+      const away = hidden || !item.visible;
+      if (away && 'material' in item && !spared.has(item) && !shown.get(item)?.has(key)) found.push(item);
+      for (const child of item.children) visit(child, away);
+    };
+    visit(scene, false);
+    return found;
+  }
+
+  /**
+   * Runs something that draws, and says how it was lit. `may` decides each draw, and what it turns down is left out of the
+   * picture. `sparing` draws a triangle of the rest, and `bared` collects what was hidden and is drawn all the same.
+   */
+  function hooked(run: () => void, may: (job: Job) => boolean, sparing = false, bared?: Map<THREE.Object3D, Set<string>>): string {
     const { render, renderBufferDirect } = renderer;
-    const nest: { scene: THREE.Object3D; key: string }[] = [];
-    let blank = false;
+    const { drawElements, drawArrays, drawElementsInstanced, drawArraysInstanced } = gl;
+    if (sparing)
+      Object.assign(gl, {
+        drawElements: (mode, count, type, offset) => drawElements.call(gl, mode, Math.min(3, count), type, offset),
+        drawArrays: (mode, first, count) => drawArrays.call(gl, mode, first, Math.min(3, count)),
+        drawElementsInstanced: (mode, count, type, offset, many) => drawElementsInstanced.call(gl, mode, Math.min(3, count), type, offset, Math.min(1, many)),
+        drawArraysInstanced: (mode, first, count, many) => drawArraysInstanced.call(gl, mode, first, Math.min(3, count), Math.min(1, many)),
+      } satisfies Partial<WebGL2RenderingContext>);
+    const nest: { scene: THREE.Object3D; mix: Mix; shade: Mix }[] = [];
+    const mixes = new Set<string>();
     renderer.render = (scene, camera) => {
-      nest.push({ scene, key: lighting(scene, renderer.shadowMap.enabled, renderer.getRenderTarget() === null) });
-      const casters = renderer.shadowMap.enabled && !shaded.has(scene) ? castersIn(scene) : [];
+      const lights = lightsIn(scene);
+      const mix = mixOf(scene as THREE.Scene, lights, renderer.shadowMap.enabled, renderer.getRenderTarget() === null);
+      mixes.add(mix.key);
+      const counts = before.get(scene) ?? [];
+      const { shades } = known(scene);
+      const [shade, next] = [shadeOf(counts[nest.length] ?? []), shadeOf(lights)];
+      for (const each of [shade, next]) if (!shades.has(each.key)) shades.set(each.key, each);
+      counts[nest.length] = lights;
+      before.set(scene, counts);
+      nest.push({ scene, mix, shade });
+      const hidden = bared ? waiting(scene, mix.key) : [];
+      const back = bared && lay(scene, spared, hidden.length > 0);
       try {
-        // Shadows are drawn by the count of shadows in the frame before, so the first of them take a shader that none do after.
-        if (casters.length) {
-          blank = true;
-          for (const light of casters) light.castShadow = false;
-          render.call(renderer, scene, camera);
-          for (const light of casters) light.castShadow = true;
-          blank = false;
-        }
         render.call(renderer, scene, camera);
+        for (const item of hidden) bared!.set(item, (bared!.get(item) ?? new Set()).add(mix.key));
       } finally {
         nest.pop();
+        back?.();
       }
     };
     renderer.renderBufferDirect = (camera, scene, geometry, material, object, group) => {
-      if (blank) return;
-      const { scene: around, key } = nest[nest.length - 1];
-      const job = { object, material, scene: around, camera, screen: renderer.getRenderTarget() === null, shadows: renderer.shadowMap.enabled };
-      if (may(job, key)) renderBufferDirect.call(renderer, camera, scene, geometry, material, object, group);
+      const inside = nest[nest.length - 1];
+      const job = {
+        object,
+        material,
+        look: lookOf(material, !scene),
+        version: versionOf(material),
+        geometry,
+        scene: inside.scene,
+        mix: scene ? inside.mix : inside.shade,
+        camera,
+        screen: renderer.getRenderTarget() === null,
+        shadows: renderer.shadowMap.enabled,
+      };
+      if (!scene) known(inside.scene).jobs.set(`${object.id} ${material.id} ${shader({ ...job, mix: inside.mix })}`, job);
+      if (may(job)) renderBufferDirect.call(renderer, camera, scene, geometry, material, object, group);
     };
     try {
       run();
     } finally {
       renderer.render = render;
       renderer.renderBufferDirect = renderBufferDirect;
+      if (sparing) Object.assign(gl, { drawElements, drawArrays, drawElementsInstanced, drawArraysInstanced });
     }
+    return [...mixes].join();
   }
 
-  const ready = ({ object, material }: Pick<Job, 'object' | 'material'>, key: string) => linked.get(object)?.get(material) === key;
-  function ask(job: Omit<Job, 'key'>, key: string) {
-    if (!queue.some((other) => other.object === job.object && other.material === job.material)) queue.push({ ...job, key });
+  function ask(job: Job) {
+    if (!queue.some((other) => other.object === job.object && other.material === job.material && shader(other) === shader(job))) queue.push(job);
+  }
+
+  const isNew = (item: THREE.Texture) => !item.isRenderTargetTexture && item.version > 0 && (renderer.properties.get(item) as { __version?: number }).__version === undefined;
+  /** Every picture a material shows that has never been on the card. */
+  function pictures(material: THREE.Material): THREE.Texture[] {
+    const { uniforms = {} } = renderer.properties.get(material) as { uniforms?: Record<string, THREE.IUniform> };
+    const shown = [...Object.values(material), ...Object.values(uniforms).map(({ value }) => value)].flat() as (THREE.Texture | null | undefined)[];
+    return shown.filter((item): item is THREE.Texture => !!item?.isTexture && !empty.has(item) && isNew(item));
+  }
+  /** Sends a picture to the card. A big one goes in bands, with the office's frames in between. */
+  async function upload(texture: THREE.Texture) {
+    const { image, generateMipmaps, source } = texture;
+    const { width, height, depth, data } = image as { width: number; height: number; depth: number; data?: Uint8Array<ArrayBuffer> };
+    const layered = texture instanceof THREE.DataArrayTexture && !!data;
+    const large = typeof ImageBitmap !== 'undefined' && image instanceof ImageBitmap && width * height > BAND && Math.max(width, height) <= renderer.capabilities.maxTextureSize;
+    if (!layered && !large) {
+      renderer.initTexture(texture);
+      return breathe(signal);
+    }
+    const whole = layered ? new THREE.Data3DTexture(data, width, height, depth) : new THREE.Texture(image as ImageBitmap);
+    const end = layered ? depth : height;
+    const step = Math.max(1, Math.floor(BAND / (layered ? width * height : width)));
+    source.dataReady = false;
+    renderer.initTexture(texture);
+    source.dataReady = true;
+    let from = 0;
+    try {
+      while (from < end) {
+        const until = Math.min(end, from + step);
+        // Three gives a texture another place on the card when this changes, but only looks when the version does.
+        texture.generateMipmaps = generateMipmaps && until === end;
+        const start = layered ? new THREE.Vector3(0, 0, from) : new THREE.Vector3(0, from, 0);
+        renderer.copyTextureToTexture(whole, texture, new THREE.Box3(start, layered ? new THREE.Vector3(width, height, until) : new THREE.Vector3(width, until, 1)), start);
+        from = until;
+        await breathe(signal);
+      }
+    } finally {
+      texture.generateMipmaps = generateMipmaps;
+      if (from < end) texture.needsUpdate = true;
+    }
   }
 
   /** Links everything that was asked for, a slice at a time, and waits for the driver to finish. */
@@ -100,7 +267,7 @@ export function rehearsal(renderer: THREE.WebGLRenderer, signal?: AbortSignal) {
     queue = [];
     let at = 0;
     while (at < jobs.length) {
-      const { scene, camera, screen, shadows } = jobs[at];
+      const { mix, camera, screen, shadows } = jobs[at];
       const target = renderer.getRenderTarget();
       const shadowed = renderer.shadowMap.enabled;
       const until = performance.now() + SLICE;
@@ -108,16 +275,19 @@ export function rehearsal(renderer: THREE.WebGLRenderer, signal?: AbortSignal) {
         traverseVisible: () => undefined,
         traverse(visit: (object: THREE.Object3D) => void) {
           do {
-            const { object, material } = jobs[at++];
+            const { object, material, look } = jobs[at++];
             // A shadow is drawn with another material than the object wears.
+            const now = lookOf(material, mix.key.startsWith('shade'));
+            Object.assign(material, look);
             visit(Object.create(object, { material: { value: material } }) as THREE.Object3D);
-          } while (at < jobs.length && jobs[at].scene === scene && jobs[at].screen === screen && jobs[at].shadows === shadows && performance.now() < until);
+            Object.assign(material, now);
+          } while (at < jobs.length && jobs[at].mix.lit === mix.lit && jobs[at].screen === screen && jobs[at].shadows === shadows && performance.now() < until);
         },
       };
       renderer.setRenderTarget(screen ? null : scratch);
       renderer.shadowMap.enabled = shadows;
       try {
-        renderer.compile(batch as unknown as THREE.Scene, camera, scene as THREE.Scene);
+        renderer.compile(batch as unknown as THREE.Scene, camera, mix.lit);
       } finally {
         renderer.shadowMap.enabled = shadowed;
         renderer.setRenderTarget(target);
@@ -138,63 +308,104 @@ export function rehearsal(renderer: THREE.WebGLRenderer, signal?: AbortSignal) {
       met.add(program);
       await breathe(signal);
     }
-    for (const { object, material, key } of jobs) {
-      if (!linked.has(object)) linked.set(object, new Map());
-      linked.get(object)!.set(material, key);
-    }
+    for (const { material } of jobs)
+      for (const texture of pictures(material)) {
+        await upload(texture);
+        if (isNew(texture)) empty.add(texture);
+      }
+    for (const job of jobs) note(linked, job, shader(job));
   }
 
-  async function draw(run: () => void) {
-    const drawn = new Map<THREE.Object3D, Set<THREE.Material>>();
-    const scenes = new Set<THREE.Object3D>();
+  async function draw(run: () => void): Promise<{ mix: string; drew: boolean }> {
+    let drew = false;
+    const bared = new Map<THREE.Object3D, Set<string>>();
     for (let stuck = 0; stuck < STUCK; ) {
-      const until = performance.now() + SLICE;
-      const fresh: Job[] = [];
+      // Some places take a slice only to be posed, so the time for drawing starts with the first draw.
+      let until = Infinity;
+      let drawn = 0;
       let missed = false;
-      hooked(run, (job, key) => {
-        if (drawn.get(job.object)?.has(job.material)) return false;
-        scenes.add(job.scene);
-        const linkable = ready(job, key);
-        if (!linkable) ask(job, key);
-        if (!linkable || (fresh.length && performance.now() > until)) return !(missed = true);
-        fresh.push({ ...job, key });
-        held.delete(job.material);
-        return true;
+      let mix = '';
+      await patiently(() => {
+        mix = hooked(
+          run,
+          (job) => {
+            const { scene, material } = job;
+            const how = setup(job);
+            const fresh = pictures(material).length > 0;
+            if (!fresh && has(practised, job, how)) return false;
+            const linkable = !fresh && has(linked, job, shader(job));
+            if (!linkable) {
+              ask(job);
+              // The next run comes after this one, and its shadows go by the lights of this one.
+              if (job.mix.key.startsWith('shade')) ask({ ...job, mix: shadeOf(before.get(scene)![0] ?? []) });
+            }
+            if (!linkable || performance.now() > until) return !(missed = true);
+            if (!drawn++) until = performance.now() + SLICE / 2;
+            note(practised, job, how);
+            // Whatever a place wears is not the picture's any more, to throw away.
+            held.delete(material);
+            return true;
+          },
+          true,
+          bared,
+        );
       });
+      drew ||= drawn > 0;
       if (!missed) {
-        for (const scene of scenes) shaded[castersIn(scene).length ? 'add' : 'delete'](scene);
-        return;
+        for (const [item, keys] of bared) shown.set(item, new Set([...(shown.get(item) ?? []), ...keys]));
+        return { mix, drew };
       }
-      for (const { object, material } of fresh) {
-        if (!drawn.has(object)) drawn.set(object, new Set());
-        drawn.get(object)!.add(material);
-      }
-      stuck = fresh.length ? 0 : stuck + 1;
+      stuck = drawn ? 0 : stuck + 1;
       await link();
       await breathe(signal);
     }
-    run();
+    return { mix: hooked(run, () => true, true), drew: true };
   }
 
   return {
-    /** Draws one pose, in as many runs as it takes, and never gets more than a pose ahead of the card: a pile of them would hold up the office's own frames. */
-    async pose(run: () => void) {
-      await draw(run);
+    /**
+     * Draws one pose, in as many runs as it takes, and says how it was lit. It never gets more than a pose ahead of the
+     * card: a pile of them would hold up the office's own frames.
+     */
+    async pose(run: () => void): Promise<string> {
+      const { mix, drew } = await draw(run);
+      if (!drew) return mix;
       const last = behind;
       behind = drained(gl, signal);
       behind.catch(() => undefined);
       await last;
+      return mix;
     },
+    /** Has everything that is hidden shown once more. */
+    again() {
+      shown = new WeakMap();
+    },
+    /** Links every shadow for whatever the light was the frame before it. The owner can jump into the middle of the song. */
+    async shadows() {
+      for (const { shades, jobs } of cast.values()) {
+        for (const mix of shades.values()) for (const job of jobs.values()) if (!has(linked, job, shader({ ...job, mix }))) queue.push({ ...job, mix });
+        jobs.clear();
+      }
+      await link();
+    },
+    /** Poses a place once more and paints for real whatever it keeps, which is anything but its own scene. */
+    keep: (scene: THREE.Scene, run: () => void) => void hooked(run, (job) => job.scene !== scene),
     /**
-     * Links the shaders of pictures that are painted while the show is built, by painting them once with nothing drawn.
-     * They stay linked until the rehearsal is over, so the real painting finds them, and after it if a pose has worn them too.
+     * Links the shaders of a picture that is painted while the show is built, by painting it once with nothing drawn.
+     * They stay linked until the rehearsal is over, so the real painting finds them.
      */
-    async paints(run: () => void) {
-      hooked(run, (job, key) => {
-        held.add(job.material);
-        ask(job, key);
+    async warm(run: () => void) {
+      const brushes = new Set<THREE.Material>();
+      const spent = ({ target }: { target: THREE.Material }) => void held.add(target);
+      hooked(run, (job) => {
+        if (!brushes.has(job.material)) {
+          brushes.add(job.material);
+          job.material.addEventListener('dispose', spent);
+        }
+        ask(job);
         return false;
       });
+      for (const material of brushes) material.removeEventListener('dispose', spent);
       await link();
     },
     dispose() {

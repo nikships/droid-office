@@ -196,18 +196,28 @@ Places set in it go through `concert/office/`: `set.ts` borrows the room and its
 
 ## Rules
 
-1. Build everything up front. Nothing is created, compiled or uploaded during playback.
+1. Build everything up front. Nothing is created, compiled or uploaded during playback. `links` has to say 0.
 2. The budget is 120 fps on the owner's M5 Pro MacBook Pro at its full 3456×2234 (`bench --size 1728x1117 --dpr 2`), with nothing else running: from the worst spot and direction the owner can find, a median under 6 ms and 95% of frames under 8.3 ms. A `ring`, `level` or `door` seam draws two places in one frame and has the same budget. Design a place to meet it at native resolution; MetalFX scaling (`desktop/presenter.md`) is there to keep its worst moments smooth. There is no limit on triangles or draw calls. Pixels cost more than geometry here: with 1.4 million triangles on screen, about two thirds of the frame went on filling the picture. When a place is slow, `bench` it at `--dpr 0.1` as well. If that is fast, cut overdraw, see-through layers and heavy materials. If it is still slow, cut geometry, draw calls or work in JavaScript.
 3. Shared parts (headliner, crowd, hill, colony) are posed inside `update`, never once in `make`; `reset` clears them between places. Look at a place with its neighbours loaded before calling it done.
 4. Words appear in the world only when they are an object there. Lyrics are the HUD's.
 5. Everything is original. No logos, products, artwork or real people.
+
+## Building around a working office
+
+The owner goes on working while a show is built, so nothing may hold the page for longer than a frame.
+
+- `make` is async. Put `await breathe()` (`turns.ts`) between the parts of a builder, and between the rows of a big loop: it gives the office a frame if a slice has gone by, and costs nothing if not. A loop that somebody may also need at once is a generator: `inTurns(work)` or `atOnce(work)`. Something slow that a place only finds out it needs while it is drawn goes through `soon(work)`.
+- Never pause between `set.begin()` and `set.end()`. The office would draw the changed room.
+- Paint a picture that is kept with `await host.picture(run)`. It links the shaders in the background, paints, and waits for the card. `run` is called twice, so it puts back what it moved. `host.warm(run)` only links.
+- `rehearsal.ts` then draws every place before the song starts, all the way through and twice, one triangle of each thing. It finds changes of light by itself, however short, and shows whatever is hidden once in each light, so a place does not have to help. What it cannot find is something made, or given another shader, only when the owner does something: make it in `make` and hide it.
 
 ## Previewing
 
 `node tools/concert/stage.mjs` walks a made-up owner through a show without an office. The header of that file lists the commands. The ones that matter:
 
 - `sheet` to see a walk through the place, `round` to see every way the owner can look, `clip` for an MP4 with the song.
-- `check` sets thirteen kinds of owner loose, from one who stands still to six who run about at random (`--roamers 40` for more: run it on your own place alone, from the second it starts, or they all come in the same way), and fails when anyone falls out, is teleported, moves absurdly or makes the place throw an error. Run it over every second of a place and the seams either side.
+- `check` sets thirteen kinds of owner loose, from one who stands still to six who run about at random (`--roamers 40` for more: run it on your own place alone, from the second it starts, or they all come in the same way), and fails when anyone falls out, is teleported, moves absurdly or makes the place throw an error. It checks the whole show by default. Use `--from` and `--to` to check just one place and the seams either side.
+- `links` draws every frame, then jumps to every place, and lists each shader that was only linked then. Each is a dropped frame.
 - `bench` for frame time, draw calls and triangles.
 - `play` prints a URL to walk through it yourself.
 - `--show yard` is a place no show has: plain ground with one of everything the engine offers, to try it out and to copy from (`tools/concert/yard.ts`). Its acts are `yard`, `rides` (one of each, a bar apart), `tiny` and `giant` (the yard at 0.02 and 50 times the size) and `crush`, the middle of a crowd.

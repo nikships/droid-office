@@ -15,10 +15,10 @@ const CLOSE = 0.75;
 const SURFACES = 0.42;
 
 /** The tree of every bad ending, and the one branch of it that turns to gold under their boots and has to be ridden to the end. */
-export const timeline: MakeAct = (kit) => {
+export const timeline: MakeAct = async (kit) => {
   const { soft, host } = kit;
   const scene = new THREE.Scene();
-  const tree = buildTree(soft);
+  const tree = await buildTree(soft);
   const sparks = buildSparks(soft);
   const env = reflections(host.renderer, { sky: '#160c1c', horizon: '#5a1c10', ground: '#c2410c', key: '#ffc070', strength: 0.5 });
   scene.environment = env.texture;

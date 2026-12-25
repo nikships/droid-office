@@ -104,7 +104,7 @@ export type Colony = {
 
 export async function buildColony(soft: boolean): Promise<Colony> {
   const group = new THREE.Group();
-  const survey = paintSurvey(8);
+  const survey = await paintSurvey(8);
   const noise = await noiseTexture();
   const clouds = await cloudTexture();
   const u = airUniforms(noise, survey.color, survey.data);

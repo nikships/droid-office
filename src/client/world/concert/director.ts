@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import type { EmoteId } from '../../../shared/emotes';
 import type { HandsOn } from '../hand-grips';
-import { look, type Act, type Grip, type FilmedAct, type Host, type MakeAct } from './act';
+import { look, type Act, type Grip, type FilmedAct, type Given, type Host, type MakeAct } from './act';
 import { Body, STILL, type Input } from './body';
 import { adapt } from './filmed';
 import { lobby } from './lobby';
+import { readyDroid } from './crowd/droid';
 import { bearing, newOwner, watch, type Owner } from './owner';
 import { Post } from './post';
 import { drained, rehearsal } from './rehearsal';
@@ -52,8 +53,8 @@ export type Production<K> = {
   squad?: Casting & { trim?: THREE.ColorRepresentation };
   /** Puts what the acts share back as it was built. Runs before every act poses, so none inherits another's state. */
   reset?(kit: K): void;
-  /** Hands `paint` whatever the acts will paint off screen while they are built, so its shaders link without stopping the office. */
-  paints?(kit: K, paint: (run: () => void) => Promise<void>): Promise<void>;
+  /** Warms up what several acts paint off screen while they are built. An act warms up its own. */
+  paints?(kit: K): Promise<void>;
 };
 export type Show = Awaited<ReturnType<typeof direct>>;
 type Place<K> = {
@@ -87,21 +88,32 @@ const HOMEWARD = 1.5;
 const CROSSES = 0.45;
 /** Seconds in which the eyes settle from however tall the owner is in the office to how tall they are in a show. */
 const SETTLES = 0.8;
+/** Seconds between two poses of a rehearsal, the first time through and the second, and between the two it stops looking for a change of light in. */
+const STRIDES = [0.2, 0.5];
+const BLINK = 1 / 60;
 
 /** Builds every place, rehearses the whole show off screen, and then runs it: `step` moves the owner, `draw` shows them where they are. */
-export async function direct<K>(production: Production<K>, given: Host, clock: { currentTime: number }, options: ShowOptions) {
+export async function direct<K>(production: Production<K>, given: Given, clock: { currentTime: number }, options: ShowOptions) {
   const { order, end } = production;
   const { cueAt, timeOfBar, timeOfBeat } = production.score;
   const { soft, signal } = options;
   const { renderer, remaster } = given;
-  const practice = rehearsal(renderer, signal);
-  const host = { ...given, rehearsing: true, picture: practice.pose };
+  const practice = rehearsal(renderer, given.office?.scene, signal);
+  const settle = () => drained(renderer.getContext() as WebGL2RenderingContext, signal);
+  const picture = async (run: () => void) => {
+    await practice.warm(run);
+    run();
+    await settle();
+  };
+  const host = { ...given, rehearsing: true, picture, warm: practice.warm };
   const slots = order.filter((slot) => !options.only || options.only.includes(slot.id));
-  const steps = slots.length * 2 + 1;
+  const steps = slots.length * 3 + 1;
   let done = 0;
   const told = async () => {
     options.onProgress?.(++done, steps);
     await breathe(signal);
+    // What a place paints while it is built must not pile up on the card, where the office's own frames wait behind it.
+    await settle();
   };
   const post = new Post(remaster.settings.msaa);
   const throwable = production.throwable(soft);
@@ -111,6 +123,7 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
   const gate = newGate();
   const hands = new THREE.Color();
   const places: Place<K>[] = [];
+  await readyDroid();
   const kit = await production.kit(host, soft);
   const squad = new Squad(company(host.workers, production.squad), production.score, soft);
   const figures = buildFigures(squad.friends, squad.bones, production.squad?.trim ?? '#ee6018');
@@ -216,45 +229,61 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
 
   try {
     await told();
-    await practice.paints(() => {
+    await host.warm(() => {
       const studio = new THREE.PMREMGenerator(renderer);
       studio.fromScene(new THREE.Scene(), 0.02).dispose();
       studio.dispose();
     });
-    await production.paints?.(kit, practice.paints);
+    await production.paints?.(kit);
     for (const slot of slots) {
       const made = (await slot.make(kit)) as Act | FilmedAct;
       places.push({ slot, act: adapt(made), owner: newOwner(body), film: 'camera' in made });
       await told();
     }
-    // Compile and upload every place before the clock starts. Each is posed twice a bar and drawn from where the owner
-    // comes in, looking at what there is to see, so nothing first appears, and stalls, in the middle of one.
+    // Compile and upload every place before the clock starts. Each is posed all the way through and drawn from where the
+    // owner comes in, looking at what there is to see, so nothing first appears, and stalls, in the middle of one.
+    // They share a cast, and each leaves it a little different. The second time round finds everything as the show will.
     camera.aspect = 1.6;
     post.plates[0].size(64, 40);
-    for (const place of places) {
+    for (const [i, place] of [...places, ...places].entries()) {
       const { act, slot } = place;
-      const until = order[order.indexOf(slot) + 1]?.from ?? end;
-      const pose = (bar: number) => {
-        const cue = cueAt(timeOfBar(bar), soft);
+      const stride = STRIDES[i < places.length ? 0 : 1];
+      if (i === places.length) practice.again();
+      const after = order[order.indexOf(slot) + 1];
+      const pose = (time: number) => {
+        const cue = cueAt(time, soft);
         appear(place, cue);
         body.see(camera);
         clip(place, cue, camera);
-        // The owner can look anywhere, so everything there is has to be on the card before they do.
-        const culled: THREE.Object3D[] = [];
-        if (act.scene !== host.office?.scene)
-          act.scene.traverse((item) => {
-            if (item.frustumCulled) culled.push(item);
-            item.frustumCulled = false;
-          });
         shoot(place, cue, 0, camera);
-        for (const item of culled) item.frustumCulled = true;
       };
-      for (let bar = slot.from + 0.02; bar < until + 0.5; bar += 0.5) {
-        await practice.pose(() => pose(bar));
+      const practise = async (time: number) => {
+        const mix = await practice.pose(() => pose(time));
         await breathe(signal);
+        return mix;
+      };
+      /** Lights can change twice between two poses, and what is lit in between takes other shaders. */
+      const between = async (from: number, mix: string, to: number, next: string): Promise<void> => {
+        if (mix === next || to - from < BLINK) return;
+        const middle = (from + to) / 2;
+        const found = await practise(middle);
+        await between(from, mix, middle, found);
+        await between(middle, found, to, next);
+      };
+      // It shows through the seams at both ends as well.
+      const starts = Math.max(opens, timeOfBar(slot.from) - (timeOfBeat(slot.lead) - timeOfBeat(0)));
+      const ends = after ? timeOfBar(after.from) + timeOfBeat(after.tail) - timeOfBeat(0) : timeOfBar(end);
+      let last = starts;
+      let mix = await practise(starts);
+      while (last < ends) {
+        const time = Math.min(ends, last + stride);
+        const found = await practise(time);
+        await between(last, mix, time, found);
+        [last, mix] = [time, found];
       }
+      await practice.shadows();
       host.rehearsing = false;
-      pose(slot.from + 0.02);
+      practice.keep(act.scene, () => pose(timeOfBar(slot.from + 0.02)));
       host.rehearsing = true;
       await told();
     }
@@ -277,12 +306,13 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
     for (const plate of [0, 1] as const) {
       post.plates[plate].size(width, height);
       shoot(places[0], first, plate, camera, true);
+      await settle();
     }
     post.compose(look(), null, null, 0, 1);
     renderer.setRenderTarget(null);
     await renderer.compileAsync(post.scene, post.camera);
     // Drawing only queues work, and the song must not start with a second of it still ahead of the first frame.
-    await drained(renderer.getContext() as WebGL2RenderingContext, signal);
+    await settle();
   } catch (error) {
     dispose();
     throw error;

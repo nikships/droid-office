@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { drawDrafts, PAGES, STOCK } from './drafts';
+import { breathe } from '../../concert/turns';
 import { BASKET, inTheShade, type Shade, WEAVE } from './wire';
 
 const dice = (seed: number) => {
@@ -116,7 +117,7 @@ function sheet(seed: number) {
 }
 
 /** Half full of paper, none of it higher than `under` has it for something of its size: that is where feet go. */
-export function buildBasket(under: (x: number, z: number, size: number) => number, shade: Shade) {
+export async function buildBasket(under: (x: number, z: number, size: number) => number, shade: Shade) {
   const group = new THREE.Group();
   const tall = BASKET.rim - BASKET.floor;
   const wire = new THREE.Mesh(
@@ -204,9 +205,15 @@ export function buildBasket(under: (x: number, z: number, size: number) => numbe
     at.y = Math.min(at.y, under(at.x, at.z, size) - size);
     (near ? big : small).push(new THREE.Matrix4().compose(at, q, new THREE.Vector3(size, size, size)));
   }
-  const [round, flat] = [ball(3, 13), sheet(11)];
+  await breathe();
+  const round = ball(3, 13);
+  await breathe();
+  const flat = sheet(11);
+  await breathe();
   heap([round, ball(17, 13)], big);
+  await breathe();
   heap([ball(5, 6), ball(29, 6), ball(71, 6)], small);
+  await breathe();
   const pages = Array.from({ length: 15 }, (_, n) => {
     const r = 6.5 + 13 * Math.sqrt(random());
     const a = n * 2.399963 + 0.4;

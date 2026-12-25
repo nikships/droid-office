@@ -195,6 +195,6 @@ export async function vista(host: Host, colony: Colony, soft: boolean): Promise<
     camera.update(host.renderer, scene);
     colony.group.removeFromParent();
   };
-  await (host.picture ? host.picture(run) : run());
+  await host.picture(run);
   return picture;
 }

@@ -10,6 +10,7 @@ import { START, T } from './arc';
 import { bankAt } from './bank';
 import { DUSK_GLSL } from './dusk';
 import { type Hung, SEAT } from './ropes';
+import { breathe } from '../../concert/turns';
 
 /** The drawings are made small and stood up big. */
 const BIG = 1.6;
@@ -53,14 +54,17 @@ vec3 around(vec3 p, vec3 d) {
 vec3 finish(vec3 c, vec3 place, float facing, float mirrored) { return c * mix(0.4, 1.3, smoothstep(0.1, 0.8, facing)) + vec3(0.05, 0.04, 0.07); }`;
 
 /** The wire's ideas of happy, drawn round the owner on top of the cloud, and then the one that works. */
-export function buildTries(sky: { tDusk: THREE.IUniform }) {
+export async function buildTries(sky: { tDusk: THREE.IUniform }) {
   const silver = buildSilver(AROUND, sky);
+  await breathe();
   const shapes = happiness();
+  await breathe();
   const think = train(shapes.line, [
     { to: shapes.trophy, start: T.trophy - 0.62, land: T.trophy - 0.06, from: 0.5, spread: 0.5 },
     { to: shapes.house, start: T.house - 0.36, land: T.house, from: 0.45, spread: 0.4, spring: 0.04 },
     { to: shapes.chart, start: T.chart - 0.12, land: T.chart + 0.12, from: 0.4, spread: 0.4, spring: 0.04 },
   ]);
+  await breathe();
   const heightAt = floor();
   const feet = new THREE.Vector3();
   const right = new THREE.Vector3();

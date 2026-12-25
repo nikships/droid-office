@@ -185,7 +185,7 @@ export class GiftBox {
           renderer.render(set.scene, camera);
           renderer.setRenderTarget(before);
         });
-      await (picture ? picture(run) : run());
+      await picture(run);
       await breathe();
 
       const hinge = new THREE.Group();

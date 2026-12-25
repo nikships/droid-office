@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import type { Host } from '../concert/act';
+import type { Given } from '../concert/act';
+import { readyGround } from '../concert/crowd/ground';
 import { direct, type Production, type ShowOptions, type Slot } from '../concert/director';
-import { atOnce } from '../concert/turns';
+import { breathe, atOnce } from '../concert/turns';
 import { readyGrain } from '../whitepill/monuments/materials';
 import { PALETTE, type Kit } from './act';
 import { accept } from './acts/accept';
@@ -53,7 +54,13 @@ const PRODUCTION: Production<Kit> = {
   squad: { tint: unorange, trim: PALETTE.silver },
   async kit(host, soft) {
     const hill = await buildHill(soft);
-    const [performer, double, ex] = await Promise.all([buildPerformer(soft), buildPerformer(soft), buildEx(soft)]);
+    await readyGround(hill.heightAt);
+    const performer = await buildPerformer(soft);
+    await breathe();
+    const double = await buildPerformer(soft);
+    await breathe();
+    const ex = await buildEx(soft);
+    await breathe();
     const kit: Kit = { host, soft, hill, performer, double, ex, crowd: buildCrowd(host.workers, hill.heightAt, soft) };
     return {
       ...kit,
@@ -62,9 +69,10 @@ const PRODUCTION: Production<Kit> = {
       },
     };
   },
-  async paints({ host: { renderer }, hill, soft }, paint) {
+  async paints({ host, hill, soft }) {
+    const { renderer } = host;
     await readyGrain();
-    await paint(() => {
+    await host.warm(() => {
       // An atlas marches itself once only, so the hill's own can't be the one that practises.
       const atlas = cloudAtlas();
       atOnce(atlas.make(renderer));
@@ -75,7 +83,7 @@ const PRODUCTION: Production<Kit> = {
       buildSpring(renderer, new THREE.Texture()).dispose();
     });
     await hill.bake(renderer);
-    await paint(() => hill.reflections(renderer, cueAt(0, soft), { hour: 1 }, new THREE.Vector3(0, 12, 0)).dispose());
+    await host.warm(() => hill.reflections(renderer, cueAt(0, soft), { hour: 1 }, new THREE.Vector3(0, 12, 0)).dispose());
   },
   reset({ performer, double, ex, hill, crowd }) {
     for (const { group } of [performer, double, ex, hill, crowd]) {
@@ -88,4 +96,4 @@ const PRODUCTION: Production<Kit> = {
   },
 };
 
-export const prepareShow = (host: Host, clock: { currentTime: number }, options: ShowOptions) => direct(PRODUCTION, host, clock, options);
+export const prepareShow = (host: Given, clock: { currentTime: number }, options: ShowOptions) => direct(PRODUCTION, host, clock, options);

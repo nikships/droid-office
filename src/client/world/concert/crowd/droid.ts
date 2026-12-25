@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { getWorkerMats, getWorkerModel, WORKER_PIVOTS as PIVOT, type WorkerModel } from '../../character/worker-model';
 import { propScene } from '../../props';
 import type { WorkerPart } from '../../worker-parts';
+import { atOnce, inTurns } from '../turns';
 
 /** Which joint moves a vertex. The pose shader switches on these. */
 export const BONE = { body: 0, rotor: 1, head: 2, armL: 3, armR: 4, foreL: 5, foreR: 6, thighL: 7, thighR: 8, shinL: 9, shinR: 10, footL: 11, footR: 12, eye: 13, chair: 14 } as const;
@@ -249,19 +250,15 @@ function assemble(chunks: readonly Chunk[]): THREE.BufferGeometry {
   return geometry;
 }
 
-/** The office droid with nothing left out, or its silhouette while the model is still loading. */
-export function droidWhole(): THREE.BufferGeometry {
-  const model = getWorkerModel();
-  return assemble(model ? chunksOf(model) : slabs(SLABS, LIMBS, false));
-}
-
-/** The office droid at five levels of detail, posed by joint id in the vertex shader. */
-export function droidLods(): THREE.BufferGeometry[] {
-  const model = getWorkerModel();
+/** The levels of a model, which every place with a crowd wants and which take a while to thin out. Nobody draws these: they get copies. */
+const thinned = new WeakMap<WorkerModel, THREE.BufferGeometry[]>();
+function* thin(model: WorkerModel): Generator<void, THREE.BufferGeometry[]> {
+  const known = thinned.get(model);
+  if (known) return known;
   const far = assemble(slabs(SLABS, LIMBS, false));
   const speck = assemble(slabs(SPECK, SPECK_LIMBS, true));
-  if (!model) return [far.clone(), far.clone(), far.clone(), far, speck];
   const full = chunksOf(model);
+  yield;
   const size = (chunk: Chunk) => {
     const box = new THREE.Box3().setFromArray(chunk.corners);
     return box.getSize(new THREE.Vector3()).length();
@@ -274,7 +271,32 @@ export function droidLods(): THREE.BufferGeometry[] {
   // Faces are what the stage sees, so eyes never go through the grid.
   const coarse = (cell: number, least: number, eyes: readonly Chunk[]) =>
     assemble([...full.filter((chunk) => chunk.bone !== BONE.eye && chunk.bone !== BONE.rotor && size(chunk) > least).flatMap((chunk) => coarsen(chunk, fine(chunk, cell)) ?? []), ...eyes]);
-  return [assemble(full), coarse(0.031, 0.08, [...full.filter((chunk) => chunk.bone === BONE.eye), ...emblem()]), coarse(0.085, 0.17, discs()), far, speck];
+  const whole = assemble(full);
+  yield;
+  const near = coarse(0.031, 0.08, [...full.filter((chunk) => chunk.bone === BONE.eye), ...emblem()]);
+  yield;
+  const levels = [whole, near, coarse(0.085, 0.17, discs()), far, speck];
+  thinned.set(model, levels);
+  return levels;
+}
+/** Takes the droid apart between the office's frames, so that the first place with a crowd need not. */
+export async function readyDroid() {
+  const model = getWorkerModel();
+  if (model) await inTurns(thin(model));
+}
+
+/** The office droid with nothing left out, or its silhouette while the model is still loading. */
+export function droidWhole(): THREE.BufferGeometry {
+  const model = getWorkerModel();
+  return model ? atOnce(thin(model))[0].clone() : assemble(slabs(SLABS, LIMBS, false));
+}
+
+/** The office droid at five levels of detail, posed by joint id in the vertex shader. */
+export function droidLods(): THREE.BufferGeometry[] {
+  const model = getWorkerModel();
+  if (model) return atOnce(thin(model)).map((level) => level.clone());
+  const far = assemble(slabs(SLABS, LIMBS, false));
+  return [far.clone(), far.clone(), far.clone(), far, assemble(slabs(SPECK, SPECK_LIMBS, true))];
 }
 
 /** The office's task chair under a seated droid, or null while the model is still loading. It turns with its droid but bends with none of it. */
