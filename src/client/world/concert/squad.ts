@@ -1,13 +1,12 @@
 import * as THREE from 'three';
 import type { Act, Host, Spot } from './act';
-import { bearing, footprint, lately, since, wrap, type Footprint, type Friend, type Owner } from './owner';
+import { bearing, footprint, type Footprint, type Friend, lately, type Owner, PARTY, since, wrap } from './owner';
 import { ramp, type Cue, type Score } from './score';
 import type { Figure } from './squad/figures';
 import { BONES, bones, CLING, hold, pin, ROWS, Stance, type Mood } from './squad/moves';
 import { RADIUS, STEP } from '../../player';
 import { clear, distance, overhead, under, type Solid, type Venue } from './venue';
 
-const MOST = 4;
 const STRANGERS = ['#4aa8e8', '#7fd05a', '#e35bd8', '#f2c230'];
 /** How tall a droid is, against the owner's size. */
 const TALL = 1.42;
@@ -67,6 +66,8 @@ const TRIES = [
   [1.3, 0.45],
   [2, 0.45],
 ] as const;
+/** What a place knows about whoever comes along. */
+type Company = Pick<Act, 'focus' | 'wide' | 'joins'>;
 /** What they are fastened to stays where it is, whoever looks at them. */
 const FASTENED: ReadonlySet<Spot['pose']> = new Set(['sit', 'floor', 'hang', 'hold', 'cling']);
 const { lerp, clamp } = THREE.MathUtils;
@@ -107,7 +108,7 @@ export type Casting = {
 
 /** Who comes along: up to four of the owner's workers, or strangers when there are none. */
 export function company(workers: Host['workers'], { tint = (color) => color }: Casting = {}): Friend[] {
-  const chosen: { name: string | null; color: string }[] = workers.length ? workers.slice(0, MOST) : STRANGERS.map((color) => ({ name: null, color }));
+  const chosen: { name: string | null; color: string }[] = workers.length ? workers.slice(0, PARTY) : STRANGERS.map((color) => ({ name: null, color }));
   return chosen.map(({ name, color }) => ({ name, color: tint(color), at: new THREE.Vector3(), yaw: 0, size: 1, present: 0, solid: 1 }));
 }
 
@@ -148,7 +149,7 @@ export class Squad {
   }
 
   /** Where everyone is and what they are doing at this instant. `spots` are places a set has for them. */
-  follow(cue: Cue, owner: Owner, venue: Venue, act: Pick<Act, 'focus' | 'wide'>, spots: readonly (Spot | null)[] | 'away' | null = null) {
+  follow(cue: Cue, owner: Owner, venue: Venue, act: Company, spots: readonly (Spot | null)[] | 'away' | null = null) {
     const last = owner.trail.steps.at(-1);
     if (spots === 'away' || !last) {
       for (const [i, friend] of this.friends.entries()) {
@@ -181,7 +182,7 @@ export class Squad {
   }
 
   /** What there is to see at a moment. It may be something else than a moment later. */
-  private sight(time: number, owner: Owner, act: Pick<Act, 'focus' | 'wide'>, soft: boolean) {
+  private sight(time: number, owner: Owner, act: Company, soft: boolean) {
     for (let n = 0; n < this.looked; n++) if (this.sights[n].time === time) return this.sights[n];
     const sight = (this.sights[this.looked++] ??= { time, at: new THREE.Vector3(), wide: 0 });
     const cue = this.score.cueAt(time, soft);
@@ -191,7 +192,7 @@ export class Squad {
     return sight;
   }
 
-  private one(i: number, cue: Cue, owner: Owner, venue: Venue, act: Pick<Act, 'focus' | 'wide'>, spot: Spot | null, last: Footprint, groove: number) {
+  private one(i: number, cue: Cue, owner: Owner, venue: Venue, act: Company, spot: Spot | null, last: Footprint, groove: number) {
     const friend = this.friends[i];
     const dice = this.dice[i];
     const { trail } = owner;
@@ -295,7 +296,11 @@ export class Squad {
         venue.keep?.(at);
       };
       settle();
-      if (this.slip(friend)) settle();
+      if (this.slip(friend)) {
+        settle();
+        // Beside the end of a wall there may now be room to step back.
+        if (this.stepBack(friend, side, 1, venue)) settle();
+      }
       rest();
       const off = () => aloft < 0.5 && Math.abs(floor - level) > 1.2 * size;
       if (off()) {
@@ -370,7 +375,7 @@ export class Squad {
     const lid = Math.abs((((cue.time + dice * 17) % (4.2 + 2 * dice)) + 4.2 + 2 * dice) % (4.2 + 2 * dice));
     const blink = ramp(Math.abs(lid - 0.12), 0, 0.1);
     // They spring up out of the ground rather than appear.
-    const risen = friend.present;
+    const risen = (friend.present *= act.joins?.(cue, i) ?? 1);
     bones(this.stance, at, friend.yaw, friend.size * risen, blink, -cue.beat * 0.8 - dice * 6, this.bones, i);
     if (spot?.pose === 'cling' && settled > 0) at.add(pin(this.bones, i, spot.at, settled, pointed));
     const figure = this.figures[i];

@@ -88,7 +88,7 @@ function atlas() {
 
 /**
  * The hill is drawn live under the same clouds as the roof. A panel's `typed` is how many words are lit on the last page, and how far it has switched
- * off on the others: 0 on, 1 a line, 2 a dot, 3 gone.
+ * off on the others: 0 on, 1 a line, 2 a dot, 3 gone. Once it is gone, `gain` is how much of the black glass is left.
  */
 export const pages = (maps: CloudMaps) =>
   new THREE.ShaderMaterial({
@@ -112,6 +112,7 @@ export const pages = (maps: CloudMaps) =>
       varying vec2 vUv;
       varying vec4 vState;
       varying float vRatio;
+      varying vec3 vEye;
       vec3 hill(vec2 p, float wide) {
         float edge = 0.003 + 0.022 * soft;
         float far = horizon + 0.05 * sin(p.x * wide * 1.5 + 0.6) - 0.02;
@@ -142,6 +143,7 @@ export const pages = (maps: CloudMaps) =>
         float page = floor(vState.x + 0.5), age = vState.y;
         if (page < 0.0 || age < 0.0) discard;
         float off = page == 2.0 ? max(-vState.z, 0.0) : vState.z;
+        if (off >= 3.0 && fract(52.9829 * fract(dot(gl_FragCoord.xy, vec2(0.06711, 0.00584)))) >= vState.w) discard;
         vec2 p = vUv - 0.5;
         // The picture is squeezed to a line, the line to a dot, and the dot goes out.
         float flat_ = clamp(off, 0.0, 1.0), narrow = clamp(off - 1.0, 0.0, 1.0), gone = clamp(off - 2.0, 0.0, 1.0);
@@ -166,11 +168,12 @@ export const pages = (maps: CloudMaps) =>
         float squeeze = flat_ * (1.0 + 5.0 * narrow) * (1.0 - gone);
         ink = mix(ink, vec3(0.75, 0.88, 1.0), flat_) * inside.x * inside.y * (1.0 + squeeze * 2.2) * (1.0 - gone);
         ink += vec3(0.4, 0.62, 1.0) * exp(-length(p * vec2(vRatio, 1.0)) * mix(9.0, 26.0, narrow)) * flat_ * (1.0 - gone) * 0.55;
-        if (page == 2.0) {
-          // Black glass still has the window in it.
-          vec2 g = vec2(p.x * vRatio + p.y * 0.35 + 0.42, p.y - 0.06);
-          vec2 pane = smoothstep(vec2(0.3, 0.34), vec2(0.12, 0.16), abs(g)) * vec2(smoothstep(0.004, 0.03, abs(g.x)), 1.0);
-          ink += dawn * (0.018 + 0.04 * (0.5 - p.y) + 0.2 * pane.x * pane.y);
+        if (page == 2.0 || gone > 0.0) {
+          // Black glass has the windows of the room in it, and they move as somebody walks past.
+          vec2 g = -vEye.xy / max(vEye.z, 0.05) + vec2(0.0, -0.06);
+          g.x = (fract(g.x / 1.5 + 0.7) - 0.5) * 1.5;
+          vec2 pane = smoothstep(vec2(0.42, 0.24), vec2(0.36, 0.18), abs(g)) * vec2(smoothstep(0.008, 0.022, abs(g.x)), 1.0);
+          ink += dawn * (0.018 + 0.04 * (0.5 - p.y) + 0.2 * pane.x * pane.y) * (page == 2.0 ? 1.0 : gone);
         }
         gl_FragColor = vec4(ink * power * vState.w, 1.0);
       }`,

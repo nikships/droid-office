@@ -374,7 +374,7 @@ const world = createWorldInteraction({
   },
   showJukebox,
   renderWake,
-  emoted: (id) => concert.show?.emote(id),
+  emoted: (id) => concert.emoted(id),
 });
 readCarrying = () => world.carrying;
 const { emoteWheel, emoteKey, hangingKey, reach, putBack } = world;
@@ -412,7 +412,10 @@ const concert = createConcert({
   setAudio: (audio) => sound.setConcert(audio),
   sound: (kind, strength, footing) => sound.concertCue(kind, strength, footing),
   wind: (rush, from) => sound.concertWind(rush, from),
-  keepsake: (id) => (id === 'whitepill' ? leavePill : leaveGrass)(office.jukebox.group),
+  announce: (marquee) => office.jukebox.announce(marquee),
+  doorCue: (cue) => sound.doorCue(cue),
+  behindDoors: (ready, beat) => sound.behindDoors(ready, beat),
+  keepsake: (id) => (id === 'whitepill' ? leavePill(office.jukebox.group) : leaveGrass(office.bossLaptopAnchor)),
   renderWake,
   changed: syncJukebox,
   waiting: () => waitingInOrder(store.workers.values()).filter((w) => w.status === 'needs_input'),

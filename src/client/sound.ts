@@ -8,6 +8,7 @@ import type { WandCue } from './world/wand-motion';
 import type { AlertKind, Buffers, JukeboxPlay, Listener, Pos, SynthKit, Typist } from './sound/types';
 import { biquad, createPanner, makeBuffers, place, rms } from './sound/utils';
 import { concertSounds, type ConcertSounds } from './sound/concert-sfx';
+import { type DoorCue, type DoorSounds, doorSounds } from './sound/doors-sfx';
 import { playAlertTone, playBonk, playGong, playHandCue, playHatch, playPaper, playRung, playThunder, scheduleTyping } from './sound/room-sfx';
 import { playDoze, playFizzle, playGunCue, playGunshot, playHit, playImpact, playSidearmCharge, playSpellHit, playThud, playWandCue, playWandZap } from './sound/sidearm-sfx';
 import { applyJukeboxPlayback, jukeboxBeat, type JukeboxSlots, MUSIC_REF, MUSIC_ROLLOFF, seekJukeboxStream, updateJukeboxSpatial, updateStreamAttenuation } from './sound/jukebox';
@@ -33,6 +34,7 @@ export class OfficeSound {
   private musicMuted = false;
   private concert: HTMLAudioElement | null = null;
   private onStage?: ConcertSounds;
+  private atDoors?: DoorSounds;
   private music?: JukeboxSlots;
   onMusicError?: (text: string) => void;
   readonly played: Record<string, number> = {};
@@ -248,6 +250,19 @@ export class OfficeSound {
   /** The air going past them, every frame of a show. */
   concertWind(rush: number, from: number) {
     this.stage()?.blow(rush, from);
+  }
+  private doors(): DoorSounds | undefined {
+    const kit = this.synth();
+    if (kit) this.atDoors ??= doorSounds(kit);
+    return this.atDoors;
+  }
+  /** Around a show, and not in it: the ticket, the lights, the count and the way home. */
+  doorCue(cue: DoorCue) {
+    this.doors()?.play(cue);
+  }
+  /** The band as it is heard through the doors while a show is built, 0 to 1 of the way there. `beat` is one of theirs in seconds. */
+  behindDoors(ready: number | null, beat: number) {
+    this.doors()?.behind(ready, beat);
   }
   beat(): number {
     return jukeboxBeat(this.musicSlots());

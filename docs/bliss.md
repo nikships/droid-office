@@ -115,7 +115,7 @@ Shared parts live beside the acts in `src/client/world/bliss/`: `performer.ts`, 
 - **Loading.** The same picture downloads the way pictures did in 2001, in ever finer passes from the top.
 - **Captions.** `ui/bliss-lyrics.ts`. The helper's lines are in a balloon. "Close" lines open like windows and shut to a line, "touch the grass" grows, "Bliss is a real place" drifts in and stays.
 - **A click** throws a window at whatever is in the middle of the view. It leaves copies of itself in the air, comes off walls and floors, and closes on a beat (`throw.ts`).
-- **Afterwards** a tuft of grass is growing on the jukebox (`keepsake.ts`).
+- **Afterwards** the blade of grass is still there, between the keys of the owner's laptop, for the rest of the session (`keepsake.ts`).
 
 ## Previewing
 

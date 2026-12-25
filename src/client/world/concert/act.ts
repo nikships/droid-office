@@ -163,6 +163,8 @@ export type Act = {
    * still runs along, or 'away' while nobody can come. Left out, they find their own way on the ground of `venue`.
    */
   squad?(cue: Cue, owner: Owner): readonly (Spot | null)[] | 'away' | null;
+  /** How much of the friend with this number has turned up: 0 not yet, 1 all of them. They spring up out of the ground. Left out, everybody is here. */
+  joins?(cue: Cue, friend: number): number;
   /** The instant they are at, for a place that stops the clock: they stop with it, in the middle of a step. Left out, now. */
   instant?(cue: Cue): Cue;
   /**

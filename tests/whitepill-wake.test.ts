@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Solid } from '../src/client/world/concert/venue';
-import { covered, inTheWay, landing, NEAREST } from '../src/client/world/whitepill/office/places';
+import { covered, inTheWay, landing, NEAREST, onBoard, onDeck } from '../src/client/world/whitepill/office/places';
 import { cardSolids, leaning, pushed, TOPPLES } from '../src/client/world/whitepill/office/topple';
 import { DESK_SIZE, DESKS, FLOOR, LOFT, STAIRS } from '../src/shared/layout';
 
@@ -13,6 +13,13 @@ const solids: Solid[] = [
   { x: 13, z: 0, half: [0.8, 0.8], top: 0.46 },
 ];
 const near = inTheWay(solids, TALL);
+
+test('the floating deck extends under the wall without carrying the street below it', () => {
+  assert.ok(onDeck(FLOOR.maxX + 0.01, 2.38));
+  assert.ok(!onDeck(FLOOR.maxX + 0.4, 2.38));
+  assert.ok(!onBoard({ x: 0, z: 0, top: -3.6, half: [25, 25] }));
+  assert.ok(onBoard({ x: 0, z: 0, top: 0.8, half: [1, 1] }));
+});
 
 test('the card finds the owner wherever they stand and whichever way they face', () => {
   let ahead = 0;
