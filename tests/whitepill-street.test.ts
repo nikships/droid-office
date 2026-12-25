@@ -3,12 +3,26 @@ import { test } from 'node:test';
 import * as THREE from 'three';
 import { Body } from '../src/client/world/concert/body';
 import { newOwner, type Owner } from '../src/client/world/concert/owner';
+import { AT } from '../src/client/world/whitepill/clockout/times';
 import { FENCE, furnish, goalFor, LEVEL, Rubble, sites, STOPS, survey } from '../src/client/world/whitepill/street/plan';
-import { read, rubble, TIERS } from '../src/client/world/whitepill/street/shape';
+import { read, rubble, sideline, TIERS } from '../src/client/world/whitepill/street/shape';
 import { ON } from '../src/client/world/whitepill/street/times';
 
 const END = STOPS.at(-1)!.word;
 const { sin, cos, hypot, abs } = Math;
+
+test('a clock number can roll past the old sideline without pinching the owner there', () => {
+  assert.equal(sideline(AT.nine), FENCE.x);
+  for (const [time, x] of [
+    [68.917, -31.575],
+    [68.933, -31.905],
+    [68.95, -32.235],
+  ]) {
+    const side = sideline(time);
+    assert.ok(side >= abs(x) + 1.7 + 0.32);
+    assert.ok(side < LEVEL);
+  }
+});
 
 /** Somebody who sets off from here at this pace, turns as they go, and is held at the fence as the street holds them. */
 function walk(from: { x: number; z: number; yaw: number }, pace: number, turning: number, each: (owner: Owner, time: number) => void) {
