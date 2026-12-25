@@ -228,8 +228,7 @@ export const city: MakeAct = async ({ host, performer, crowd, soft }) => {
       const half = Math.floor(b * 2);
       if (half !== Math.floor(was * 2) && half >= 6 && half < 26) host.sound('click', half % 2 ? 0.2 : 0.42);
       if (b >= 4 && was < 4) {
-        host.sound('thud', 1);
-        host.sound('splash', 1);
+        host.sound('surfaces', 1);
         body.shake(0.7);
       }
       for (const foot of [6, 7, 8])
@@ -239,8 +238,7 @@ export const city: MakeAct = async ({ host, performer, crowd, soft }) => {
         }
       if (now(T.hand)) host.sound('whoosh', 0.8);
       if (now(T.slap)) {
-        host.sound('thud', 1);
-        host.sound('splash', 0.8);
+        host.sound('slap', 1);
         body.shake(0.8);
       }
       if (time >= T.slap && time < T.flies && !taken(owner)) {

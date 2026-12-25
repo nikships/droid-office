@@ -295,7 +295,7 @@ export const shutdown: MakeAct = async (kit) => {
       venue.drift = wayIn.drift(time, owner);
       return venue;
     },
-    play(cue, owner) {
+    play(cue, owner, dt) {
       const { body, deeds, velocity } = owner;
       const { wish } = body;
       if (!deeds.last('in')) {
@@ -308,6 +308,7 @@ export const shutdown: MakeAct = async (kit) => {
       if (wish.hop || wish.way.lengthSq() > 0.01) {
         if (!alone) deeds.note('walks', cue.time, owner.at);
       } else if (alone && cue.time < T.computer && owner.grounded && rested(owner, cue.time) && wayFrom(owner.at, cue.time)) deeds.note('rests', cue.time, owner.at);
+      if (cue.time >= LAST && cue.time - dt < LAST) host.sound('goodnight', 1);
       switches.play(cue, owner, host);
     },
     press(cue, owner) {

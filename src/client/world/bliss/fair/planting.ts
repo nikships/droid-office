@@ -130,12 +130,12 @@ export function buildPlanting(scene: THREE.Scene, performer: Performer, ex: Ex) 
         if (cue.time < time || cue.time > time + 0.3 || owner.deeds.last(kind)) continue;
         owner.deeds.note(kind, cue.time, landing(owner));
         owner.body.shake(strong);
-        host.sound('thud', 0.6 + strong);
+        const stomps = kind.startsWith('stomp');
+        host.sound(stomps ? 'stomp' : 'planted', stomps ? 1 : 0.4 + 0.75 * strong);
         // Only off the grass: nobody is shaken off a stair, a cloud or a net.
         const { x, y, z } = owner.at;
-        if (!kind.startsWith('stomp') || !owner.grounded || owner.body.riding || y > land(x, z) + 0.8) continue;
+        if (!stomps || !owner.grounded || owner.body.riding || y > land(x, z) + 0.8) continue;
         owner.body.launch(owner.velocity.x, THROWN[Number(kind.slice(6))], owner.velocity.z);
-        host.sound('launch', 0.5);
       }
     },
     update(cue: Cue, owner: Owner) {

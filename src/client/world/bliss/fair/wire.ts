@@ -135,7 +135,7 @@ export function buildWire(rise: Rise) {
       if (body.riding || !up(SEAT, cue.time) || since(deeds.last('swing-off'), cue) < 1.4) return false;
       if (Math.hypot(at.x - seat.x, at.z - seat.z) > 0.75 * size || at.y > seat.y + 0.5) return false;
       deeds.note('swing', cue.time, at);
-      host.sound('squeak', 0.5);
+      host.sound('creak', 1);
       body.hold(seat.setY(seat.y - SOLES));
       return true;
     },
