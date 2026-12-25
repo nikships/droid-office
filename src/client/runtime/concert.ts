@@ -373,7 +373,9 @@ export function createConcert(host: ConcertHost) {
     const heard = audio.currentTime;
     if (heard === 0) return 0;
     const next = clock.currentTime + dt * audio.playbackRate;
-    clock.currentTime = Math.abs(heard - next) > ADRIFT ? heard : next + (heard - next) * (1 - Math.exp(-3 * dt));
+    const off = heard - next;
+    // A song that has only just started is late by a few frames, and everything that is on the beat with it.
+    clock.currentTime = Math.abs(off) > ADRIFT ? heard : next + off * (1 - Math.exp(-(3 + 200 * Math.abs(off)) * dt));
     return audio.paused ? 0 : dt;
   }
 

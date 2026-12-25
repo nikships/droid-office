@@ -73,6 +73,8 @@ export function concertSounds(office: SynthKit) {
   let foot = 1;
   let climbed = 0;
   let wind: ReturnType<typeof gale> | null = null;
+  /** The wind has been let down. Letting it down again, gently, would undo a hush. */
+  let calm = true;
   let baker: Worker | null = null;
 
   const free = (now: number) => voices.reduce((best, voice) => (best.ends <= now || best.ends <= voice.ends ? best : voice));
@@ -87,6 +89,7 @@ export function concertSounds(office: SynthKit) {
       voice.ends = now + HUSH;
     }
     wind?.hush();
+    calm = true;
     last.clear();
   }
 
@@ -161,6 +164,9 @@ export function concertSounds(office: SynthKit) {
     },
     /** Air going past the ears, 0 to 1. `from` is -1 when it comes from the left and 1 from the right. Call it every frame. */
     blow(rush: number, from = 0) {
+      const still = rush < 0.001;
+      if (still && calm) return;
+      calm = still;
       wind?.blow(rush, from);
     },
     /** How much is between them and all of it: 0 open air, 1 under water or behind thick glass. */
