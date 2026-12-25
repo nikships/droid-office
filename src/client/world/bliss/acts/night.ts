@@ -230,7 +230,8 @@ export const night: MakeAct = async (kit) => {
       machine.top = MACHINE.high + up;
       const solids = dark ? [] : [...walls, ...(time < SINKS[0] ? asleep : []), machine, ...(time > T.lift && time < SINKS[0] ? furnished(owner) : [])];
       return Object.assign<Venue, Venue>(venue, {
-        ground: time < T.lift + 0.08 ? rootsAt : () => 0,
+        // Whoever stands on a cable is let down as it goes up without them.
+        ground: time < T.lift ? rootsAt : (x, z) => rootsAt(x, z) * (1 - ramp(time, T.lift, T.lift + 0.3)),
         solids,
         gravity: dark ? 0.62 : 1,
         lens: mix(60, 68, ramp(time, T.glow, T.mine)),
