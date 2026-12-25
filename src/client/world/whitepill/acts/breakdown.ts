@@ -422,7 +422,18 @@ export const breakdown: MakeAct = async (kit) => {
     const { sides, curl, up } = balloon(time);
     const asked = pulled(time, pulls(owner));
     const burn = Math.max(envelope(time, W.work - 0.04, W.work + 0.06, W.over, W.end + 0.6) * (0.55 + 0.25 * Math.sin(time * 23) * Math.sin(time * 37) ** 2), 1.5 * asked, 0.35 * ramp(time, W.work, W.work + 0.1));
-    own.update(anchor.x, anchor.z, anchor.yaw, { ground: 0, floor, sides, curl, up, burn, cord: cordEnd(anchor, owner.at, asked, at), time, sung: SUNG.map((word) => ramp(time, word - 0.03, word + 0.05)) });
+    own.update(anchor.x, anchor.z, anchor.yaw, {
+      ground: 0,
+      floor,
+      sides,
+      curl,
+      up,
+      burn,
+      cord: cordEnd(anchor, owner.at, asked, at),
+      rig: ramp(time, W.work - 0.2, W.work),
+      time,
+      sung: SUNG.map((word) => ramp(time, word - 0.03, word + 0.05)),
+    });
     flame.position.set(anchor.x, floor + 3.1, anchor.z);
     flame.intensity = 26 * burn * up;
     if (up > 0.02) {
