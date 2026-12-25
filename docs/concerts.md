@@ -264,6 +264,7 @@ The owner goes on working while a show is built, so nothing may hold the page fo
 - Never pause between `set.begin()` and `set.end()`. The office would draw the changed room.
 - Paint a picture that is kept with `await host.picture(run)`. It links the shaders in the background, paints, and waits for the card. `run` is called twice, so it puts back what it moved. `host.warm(run)` only links.
 - `rehearsal.ts` then draws every place before the song starts, all the way through and twice, one triangle of each thing. Even an empty batch gets one instance, and a mirror and a multisampled plate each get their own draw: linking alone does not warm a Metal pipeline. It finds changes of light by itself, however short, and shows whatever is hidden once in each light, so a place does not have to help. What it cannot find is something made, or given another shader, only when the owner does something: make it in `make` and hide it.
+- Just before playback the director draws both full-size plates. The opening act may set `preview` to a song time and yaw for the first plate. WHITEPILL faces into the room when the card drops, so both the card and the sky through the torn roof are still warm. The second plate still rehearses the first beat.
 
 ## Previewing
 

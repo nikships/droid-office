@@ -371,16 +371,21 @@ async function assemble<K>(production: Production<K>, given: Given, clock: { cur
     host.rehearsing = false;
     // The rehearsal was postage-stamp sized. Allocate the real plates now, not on the first beat.
     const { width, height } = remaster.sizes().render;
-    building = slots[0].id;
-    rehearsing = timeOfBar(slots[0].from);
-    const first = cueAt(rehearsing, soft);
+    const first = cueAt(timeOfBar(slots[0].from), soft);
+    const opening = places[0];
+    building = opening.slot.id;
     camera.aspect = host.camera.aspect;
-    appear(places[0], first);
-    body.see(camera);
-    clip(places[0], first, camera);
     for (const plate of [0, 1] as const) {
+      const preview = plate === 0 && opening.act.preview;
+      const cue = preview ? cueAt(preview.time, soft) : first;
+      rehearsing = cue.time;
+      if (plate === 0 || opening.act.preview) {
+        appear(opening, cue, preview ? { ...opening.act.spawn(cue), yaw: preview.yaw } : undefined);
+        body.see(camera);
+        clip(opening, cue, camera);
+      }
       post.plates[plate].size(width, height);
-      shoot(places[0], first, plate, camera, true);
+      shoot(opening, cue, plate, camera, true);
       await settle();
     }
     post.compose(look(), null, null, 0, 1);
