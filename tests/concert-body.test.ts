@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { Body, STILL, type Input } from '../src/client/world/concert/body.js';
 import { air, heard } from '../src/client/world/concert/heard.js';
 import { bearing, footprint, newOwner, Trail, watch } from '../src/client/world/concert/owner.js';
-import { link } from '../src/client/world/concert/seam.js';
+import { link, lower } from '../src/client/world/concert/seam.js';
 import type { Venue } from '../src/client/world/concert/venue.js';
 
 const DT = 1 / 60;
@@ -592,6 +592,23 @@ test('a seam puts the owner on their mark with their eyes on the focus, at the n
   assert.ok(Math.abs(body.size - 0.1) < 1e-9);
   body.shift(back, -turn, 1 / scale);
   assert.ok(body.pos.distanceTo(new THREE.Vector3(3, 0, 8)) < 1e-6 && Math.abs(body.yaw - 0.7) < 1e-6);
+});
+
+test('a floor opening under a falling owner meets their feet and stays down when they jump', () => {
+  const body = new Body();
+  const owner = newOwner(body);
+  body.place(new THREE.Vector3(2, 11, -4), 0.5);
+  watch(owner, body);
+  const at = new THREE.Vector3(-3, 2, 7);
+  const crossing = link(owner, { at }, new THREE.Vector3(), 0.2, body.safe.y, 1);
+  crossing.floor = at.y;
+  for (const feet of [11, 9, 4, 0, 0.5]) {
+    lower(crossing, feet);
+    const here = body.pos.clone().setY(feet);
+    const there = here.clone().applyMatrix4(crossing.to);
+    assert.ok(Math.abs(there.y - at.y - (feet === 0.5 ? 0.1 : 0)) < 1e-6);
+    assert.ok(there.applyMatrix4(crossing.back).distanceTo(here) < 1e-6);
+  }
 });
 
 test('the way they came can be walked back, also from the far side of a seam', () => {
