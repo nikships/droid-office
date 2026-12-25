@@ -22,7 +22,7 @@ const BALLS = [
 ] as const;
 const FLOCK = 16;
 /** Darts with somebody on them. */
-export const RIDDEN = 4;
+const RIDDEN = 4;
 
 /** The folds and corners of a thing as thin rods, for the pen that drew it. Their paint is less than nothing, which the shader takes for ink. */
 function penned(geometry: THREE.BufferGeometry, angle: number, wide: number) {
