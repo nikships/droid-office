@@ -8,7 +8,7 @@ import { BLOCKS, type Course, DOUBLINGS, LIGHT, LIGHTS, loaded, STOP } from './c
 const { lerp } = THREE.MathUtils;
 
 /** The bar lies along the brow, this many metres from one block to the next. */
-const APART = 2.05;
+const APART = 3.45;
 const ALONG = { x: 4, z: -5 };
 const GOLD = new THREE.Color('#ffc23a');
 const CREAM = new THREE.Color('#fff3cf');
@@ -43,7 +43,7 @@ void main() { gl_FragColor = vec4(vec3(1.0, 0.76, 0.3) * 0.55 * pow(abs(dot(vN, 
   ball.renderOrder = 3;
   group.add(track, blocks, shafts, ball);
 
-  const middle = new THREE.Vector3(ALONG.x, heightAt(ALONG.x, ALONG.z) + 3.4, ALONG.z);
+  const middle = new THREE.Vector3(ALONG.x, heightAt(ALONG.x, ALONG.z) + 4.4, ALONG.z);
   const matrix = new THREE.Matrix4();
   const at = new THREE.Vector3();
   const from = new THREE.Vector3();
@@ -61,8 +61,8 @@ void main() { gl_FragColor = vec4(vec3(1.0, 0.76, 0.3) * 0.55 * pow(abs(dot(vN, 
     group,
     /** Where the sun is on its way up, for whoever wants to look. */
     middle,
-    /** `toSun` is the way to the real one. */
-    update(time: number, beat: number, course: Course, owner: Owner, toSun: THREE.Vector3) {
+    /** `toSun` is the way to the real one, `shines` what the hill gets from it. */
+    update(time: number, beat: number, course: Course, owner: Owner, toSun: THREE.Vector3, shines: THREE.Vector4) {
       const done = loaded(time, owner);
       const born = time - LIGHT;
       // All of them rush together on the bar line, and go up as one.
@@ -75,7 +75,7 @@ void main() { gl_FragColor = vec4(vec3(1.0, 0.76, 0.3) * 0.55 * pow(abs(dot(vN, 
         const pop = full > 0 && full < 1 ? Math.sin(full * Math.PI) * 0.45 : 0;
         const pulse = 0.07 * Math.exp(-(((beat % 1) * BEAT) / 0.12)) * full;
         turn.identity();
-        size.set(1.72, 2.5, 1.2).multiplyScalar(1 + pop + pulse);
+        size.set(2.95, 5.6, 1.9).multiplyScalar(1 + pop + pulse);
         track.setMatrixAt(i, seen && gather < 1 ? matrix.compose(at, turn, from.copy(size).multiplyScalar(0.96 * (1 - gather))) : hidden);
         at.lerp(middle, gather);
         size.multiplyScalar(full * (1 - 0.7 * gather));
@@ -88,6 +88,10 @@ void main() { gl_FragColor = vec4(vec3(1.0, 0.76, 0.3) * 0.55 * pow(abs(dot(vN, 
             .multiplyScalar(1.5 + 3 * pop + 3 * gather),
         );
       }
+      slot(0, at);
+      const lit = at.x - APART / 2;
+      const beaten = Math.exp(-(((beat % 1) * BEAT) / 0.16));
+      shines.set(lerp(lit, middle.x - 3, gather), lerp(lit + done * APART, middle.x + 3, gather), middle.z, seen * (1.5 + 0.7 * beaten + 13 * gather) * (1 - rise));
       LIGHTS.forEach(({ x, z }, i) => {
         const taken = owner.deeds.log.find(({ kind, what }) => kind === 'light' && what === `${i}`);
         const age = taken ? time - taken.time : 0;
@@ -118,7 +122,7 @@ void main() { gl_FragColor = vec4(vec3(1.0, 0.76, 0.3) * 0.55 * pow(abs(dot(vN, 
       at.copy(toSun).multiplyScalar(1500).add(owner.eye);
       ball.position.copy(middle).lerp(at, rise ** 2.2);
       const far = ball.position.distanceTo(owner.eye);
-      ball.scale.setScalar(lerp(3.4 * ramp(born, 0.12, 0.34), far * 0.03, rise));
+      ball.scale.setScalar(lerp(5.5 * ramp(born, 0.12, 0.34), far * 0.03, rise));
       ball.material.color.copy(CREAM).multiplyScalar(lerp(7, 3, rise));
       blocks.visible = time < STOP;
     },

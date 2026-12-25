@@ -122,6 +122,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
   const beyond = camera.clone();
   const gate = newGate();
   const hands = new THREE.Color();
+  let handsOf: THREE.Material | null = null;
   const places: Place<K>[] = [];
   await readyDroid();
   const kit = await production.kit(host, soft);
@@ -440,8 +441,11 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     body,
     /** The owner's eyes, in the metres of the place they are in. */
     camera,
-    /** Light on their hands. */
+    /** Light on their hands, and what those are made of if it is not the usual. */
     hands,
+    get handsOf() {
+      return handsOf;
+    },
     /** What they are doing, for `Hands`. */
     doing: doing as Readonly<HandsOn>,
     dispose,
@@ -614,6 +618,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       if (to) shoot(to, now, 1, ahead, deep, over(to));
       hands.copy(from.act.look.hands);
       if (to) hands.lerp(to.act.look.hands, progress);
+      ({ handsOf } = (to && progress > 0.5 ? to : from).act.look);
       post.compose(from.act.look, to?.act.look ?? null, to && joined && { seam: seam!, progress, gate, camera: eyes, next: ahead, scale: joined.scale }, now.time, remaster.settings.exposure);
       const paused = remaster.gi.paused;
       remaster.gi.paused = true;

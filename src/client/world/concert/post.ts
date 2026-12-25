@@ -61,7 +61,7 @@ uniform vec3 eye, across, upward, forward;
 uniform vec2 clipFrom, clipTo;
 uniform float scaleTo;
 uniform vec3 gateAt, gateNormal, gateGlow;
-uniform float gateRadius, gateWidth, pixel;
+uniform float gateRadius, gateWidth, gateFill, gateShut, pixel;
 uniform vec2 gateHalf;
 ${grade}
 uniform Grade from, to;
@@ -173,9 +173,14 @@ vec3 hull() {
   if (within) return c;
   float f = 0.04 + 0.96 * pow(rim, 4.0);
   c *= mix(vec3(1.0), mix(vec3(1.0), vec3(0.78, 0.90, 0.92), rim * rim) * (1.0 - 0.7 * f), clear_);
+  // Porcelain up to where the floor is, with a gilded line where the glass sits in it.
+  float full = front.y / gateRadius - gateFill, thin = in_ * pixel / gateRadius;
+  vec3 white = vec3(1.0, 0.98, 0.94) * lit * (0.30 + 0.34 * max(n.y + 0.55, 0.0) + 0.22 * max(dot(n, -d), 0.0));
+  c = mix(white, c, smoothstep(-thin, thin, full));
+  c = mix(c, vec3(1.0, 0.72, 0.36) * lit * (0.35 + 0.9 * pow(max(dot(n, -d), 0.0), 3.0)), gateFill > -1.0 ? smoothstep(0.016 + thin, 0.016, abs(full)) : 0.0);
   c += clear_ * lit * (f * 0.55 + shines(reflect(d, n)) * (0.16 + f) + lip(front, in_ * pixel / gateRadius) * (0.10 + 0.5 * f));
   c += clear_ * lit * (0.5 + 0.5 * cos(vec3(0.0, 2.1, 4.2) + rim * 15.0)) * pow(rim, 3.0) * (1.0 - rim) * 0.5;
-  return b < in_ ? next : mix(next, c, cover);
+  return b < in_ ? next : mix(next, c, cover * (1.0 - gateShut));
 }
 void main() {
   vec3 c;
@@ -298,6 +303,8 @@ export class Post {
         gateGlow: { value: new THREE.Color() },
         gateRadius: { value: 0 },
         gateWidth: { value: 1 },
+        gateFill: { value: -1 },
+        gateShut: { value: 0 },
         pixel: { value: 0.001 },
         gateHalf: { value: new THREE.Vector2() },
         from: { value: gradeUniform() },
@@ -365,6 +372,8 @@ export class Post {
       u.gateRadius.value = gate.radius;
       u.gateWidth.value = gate.width;
       u.gateHalf.value.copy(gate.half);
+      u.gateFill.value = gate.fill;
+      u.gateShut.value = gate.shut;
       u.pixel.value = (2 * tall) / this.plates[0].color.height;
     }
     for (const [slot, look] of [

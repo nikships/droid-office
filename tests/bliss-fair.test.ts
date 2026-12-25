@@ -1,0 +1,117 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type * as THREE from 'three';
+import { STILL, type Input } from '../src/client/world/concert/body.js';
+import type { Owner } from '../src/client/world/concert/owner.js';
+import { host, visit, workers } from './helpers/concert.js';
+import { loadModelsFromDisk } from './helpers/models.js';
+
+loadModelsFromDisk();
+const { bliss } = await import('../src/client/world/bliss/acts/bliss.js');
+const { CLOVER, PERCH, T } = await import('../src/client/world/bliss/fair/way.js');
+const { cueAt } = await import('../src/client/world/bliss/score.js');
+const { buildCrowd } = await import('../src/client/world/bliss/crowd.js');
+const { buildEx } = await import('../src/client/world/bliss/ex.js');
+const { buildHill } = await import('../src/client/world/bliss/hill.js');
+const { buildPerformer } = await import('../src/client/world/bliss/performer.js');
+
+const RATE = 60;
+type Way = readonly [x: number, z: number];
+type Frame = { time: number; at: THREE.Vector3; grounded: boolean };
+
+async function festival() {
+  const hill = await buildHill(false);
+  const [performer, double, ex] = await Promise.all([buildPerformer(false), buildPerformer(false), buildEx(false)]);
+  const { act, owner, body, enter, live } = await visit(bliss, { host, soft: false, hill, performer, double, ex, crowd: buildCrowd(workers, hill.heightAt, false) }, false);
+  /** Somebody who runs to one place after another, and then does whatever `keys` says. */
+  return (from: number, seconds: number, ways: readonly Way[], keys: (time: number, owner: Owner) => Partial<Input> = () => ({}), press?: (time: number, owner: Owner) => boolean) => {
+    enter(cueAt(from));
+    const left = [...ways];
+    const frames: Frame[] = [];
+    for (let n = 1; n <= seconds * RATE; n++) {
+      const time = from + n / RATE;
+      const input: Input = { ...STILL, yaw: body.yaw };
+      const [next] = left;
+      // Thrown somewhere, they let it take them.
+      if (next && !owner.grounded && !input.jump) left.length = 0;
+      else if (next) {
+        const [x, z] = [next[0] - owner.at.x, next[1] - owner.at.z];
+        if (Math.hypot(x, z) < 0.35) left.shift();
+        Object.assign(input, { ahead: 1, run: true, yaw: Math.atan2(-x, -z) });
+      } else Object.assign(input, keys(time, owner));
+      live(cueAt(time), 1 / RATE, input);
+      if (press?.(time, owner)) act.press?.(cueAt(time), owner);
+      frames.push({ time, at: owner.at.clone(), grounded: owner.grounded });
+    }
+    const did = (kind: string) => owner.deeds.all(kind).map(({ time }) => time);
+    return { frames, did, arrived: !left.length };
+  };
+}
+const visiting = festival();
+
+const jump = (_: number, owner: Owner) => ({ jump: owner.grounded && !owner.body.wish.jump });
+
+test('the BLISS clover can be walked on to from the grass, and its leaves throw people into the pond and on to the net', async () => {
+  const go = await visiting;
+  const right = go(T.grass + 0.4, 5, [[CLOVER.x + 1.6, CLOVER.z + 1.6]]);
+  assert.equal(right.did('leaf-0').length, 1);
+  assert.ok(right.did('ripple').length >= 2, 'a skim is more than one splash');
+  const left = go(T.grass + 0.4, 5, [[CLOVER.x - 1.6, CLOVER.z + 1.6]]);
+  assert.equal(left.did('leaf-3').length, 1);
+  assert.ok(left.did('net').length >= 2, 'the net throws them up again');
+});
+
+test('the BLISS kites are a jump away, and each carries people up over the crest', async () => {
+  const go = await visiting;
+  for (const [i, way] of (
+    [
+      [-6, 69],
+      [12, 68],
+      [1, 50],
+    ] as const
+  ).entries()) {
+    // The last waits behind the clover, so they come round it.
+    const { frames, did } = go(T.kites + 1, 13, i === 2 ? [[8, 70], [9, 55], way] : [way], jump);
+    assert.equal(did(`kite-${i}`).length, 1, `kite ${i}`);
+    assert.equal(did(`kite-${i}-off`).length, 0, `kite ${i} dropped somebody`);
+    assert.ok(Math.max(...frames.map(({ at }) => at.y)) > 20, `kite ${i} stays low`);
+  }
+});
+
+test('the BLISS swing takes people as they walk on to it, and letting go lands them on the net', async () => {
+  const go = await visiting;
+  const { did, frames } = go(
+    T.grass + 0.4,
+    15,
+    [
+      [-14, 60],
+      [-14, 58],
+    ],
+    (time) => ({ jump: Math.abs(time - 156) < 0.1 }),
+  );
+  const [off] = did('swing-off');
+  assert.equal(did('swing').length, 1);
+  assert.ok(did('net')[0] - off < 1.6, 'straight on to it');
+  const last = frames.at(-1)!.at;
+  assert.ok(Math.hypot(last.x + 14, last.z - 43.5) < 1, 'and they stay on it');
+});
+
+test('the BLISS card stairs can be run up without a jump, and the slide at the top ends in the pond', async () => {
+  const go = await visiting;
+  const { did, frames } = go(T.grass + 1, 21, [
+    [-24, 45],
+    [-27, 37],
+    [-31, 28],
+    [-31, 19],
+    [-26.5, 10],
+    [-20, 5],
+    [PERCH.x, PERCH.z],
+    [-15, 5.5],
+  ]);
+  assert.equal(did('flume').length, 1);
+  assert.ok(did('flume')[0] < T.touch2, 'in time for the way down');
+  assert.equal(did('flume-off').length, 1);
+  assert.ok(did('ripple').length, 'they come off it over the water');
+  // Never thrown about on the way: no frame moves them further than the slide is fast.
+  for (let i = 1; i < frames.length; i++) assert.ok(frames[i].at.distanceTo(frames[i - 1].at) < 0.6, `${frames[i].time.toFixed(2)} s`);
+});

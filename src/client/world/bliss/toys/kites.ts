@@ -93,6 +93,15 @@ export function flyers(count: number, center: THREE.Vector3, spread: number, hei
   });
 }
 
+/** From the hand to the kite. Each climbs on its own gusts and leans the way it is sliding. */
+export function flown(kite: Kite, i: number, time: number, lively: number, out: number, to: THREE.Vector3): THREE.Vector3 {
+  const sway = Math.sin(time * 0.9 + i * 1.7) * 0.6 + Math.sin(time * 2.1 + i * 4.1) * 0.25;
+  const bearing = kite.bearing + 0.16 * sway * lively;
+  const lift = kite.lift + 0.09 * Math.sin(time * 1.3 + i * 2.3) * lively;
+  const reach = kite.line * (1 - (1 - out) ** 3);
+  return to.set(Math.cos(lift) * Math.cos(bearing) * reach, Math.sin(lift) * reach, Math.cos(lift) * Math.sin(bearing) * reach);
+}
+
 export function buildKites(kites: readonly Kite[], soft: boolean): Kites {
   const group = new THREE.Group();
   const clock = { value: 0 };
@@ -160,12 +169,9 @@ export function buildKites(kites: readonly Kite[], soft: boolean): Kites {
       kites.forEach((kite, i) => {
         const k = clamp01(out(i));
         const at = places[i];
-        // Each climbs on its own gusts and leans the way it is sliding.
-        const sway = Math.sin(t * 0.9 + i * 1.7) * 0.6 + Math.sin(t * 2.1 + i * 4.1) * 0.25;
-        const bearing = kite.bearing + 0.16 * sway * lively;
-        const lift = kite.lift + 0.09 * Math.sin(t * 1.3 + i * 2.3) * lively;
-        const reach = kite.line * (1 - (1 - k) ** 3);
-        at.set(Math.cos(lift) * Math.cos(bearing) * reach, Math.sin(lift) * reach, Math.cos(lift) * Math.sin(bearing) * reach).add(kite.hand);
+        const reach = flown(kite, i, t, lively, k, at).length();
+        const bearing = Math.atan2(at.z, at.x);
+        at.add(kite.hand);
         const open = kite.scale * pop(clamp01(k * 3));
         for (let l = 0; l < LINKS; l++)
           for (const end of [0, 1]) {

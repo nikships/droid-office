@@ -112,6 +112,8 @@ export function lightUniforms(noise: THREE.Texture, height: THREE.Texture) {
     kick: { value: new THREE.Vector4() },
     /** x, z, radius and height of a hill that has come up in the middle of all this. */
     mound: { value: new THREE.Vector4(0, 0, 1, 0) },
+    /** The same for a hollow that has been dug, and how deep. */
+    basin: { value: new THREE.Vector4(0, 0, 1, 0) },
     /** Something standing in the grass: x, z, how wide it is and how dark it is underneath. */
     stood: { value: new THREE.Vector4() },
     shadowOn: { value: 0 },
@@ -151,7 +153,7 @@ uniform int sprouting;
 uniform vec4 touchAt[${MAX_TOUCHES}];
 uniform vec4 touchWave[${MAX_TOUCHES}];
 uniform int touches;
-uniform vec4 stood, mist, kick, mound;
+uniform vec4 stood, mist, kick, mound, basin;
 const vec2 WIND = vec2(0.93, 0.37);
 ${INDOORS_GLSL}
 #ifdef IN_VERTEX
@@ -179,13 +181,14 @@ vec3 throughAir(vec3 c, vec3 world) {
   vec3 air = skyAt(vec3(dir.x, 0.035, dir.z)) * vec3(0.74, 0.88, 1.0);
   return mix(mist.rgb, c * keep + air * (1.0 - keep), exp(-mist.a * d));
 }
-/** x is how much higher the ground is for the mound, and yz the lean that adds. */
-vec3 moundAt(vec2 p) {
-  vec2 to = (p - mound.xy) / mound.z;
+vec3 swellAt(vec2 p, vec4 swell) {
+  vec2 to = (p - swell.xy) / swell.z;
   float k = 1.0 - dot(to, to);
-  if (mound.w <= 0.0 || k <= 0.0) return vec3(0.0);
-  return vec3(mound.w * k * k * k, mound.w * 6.0 * k * k * to / mound.z);
+  if (swell.w <= 0.0 || k <= 0.0) return vec3(0.0);
+  return vec3(swell.w * k * k * k, swell.w * 6.0 * k * k * to / swell.z);
 }
+/** x is how much higher the ground is for the mound and the basin, and yz the lean that adds. */
+vec3 moundAt(vec2 p) { return swellAt(p, mound) - swellAt(p, basin); }
 /** Rings of wind that leave whoever stamps the beat, one a kick, ragged at the front and gone before the next. */
 float kickAt(vec2 p) {
   if (kick.w <= 0.0) return 0.0;
