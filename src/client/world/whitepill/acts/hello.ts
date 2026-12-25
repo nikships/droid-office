@@ -6,14 +6,16 @@ import type { MakeAct } from '../act';
 import { waysOf } from '../pill/growing';
 import { before } from '../pill/nesting';
 import { PLACES } from '../pill/places';
+import { ramp } from '../score';
 import { CLOCK, DESK, openRooms, SAID, woken } from '../pill/rooms';
 
-/** Seconds between one terminal waking and the next, and how far off one has to be to sleep through a glance. */
-const EVERY = 0.24;
+/** Seconds between one terminal waking and the next, how much sooner the one after that comes, and how far off one has to be to sleep through a glance. */
+const EVERY = 0.3;
+const QUICKER = 0.88;
 const EARSHOT = 13;
 /** The rest of them come on together after this, from the owner outwards. */
-const ALL = SAID.world + 1.1;
-const WAVE = 0.06;
+const ALL = SAID.world + 0.5;
+const WAVE = 0.05;
 
 /** The office at 2:14. Every screen that wakes says hello to whoever is awake. */
 export const hello: MakeAct = async (kit) => {
@@ -57,7 +59,8 @@ export const hello: MakeAct = async (kit) => {
     // Left to look wherever they were looking, with the one light in the room right there. They may be falling from
     // whatever they last stood on, and it is their feet that belong on this floor.
     arrive: (_, { at, yaw }) => ({ at: before(DESK), from: { at: at.clone(), yaw } }),
-    focus: (_, out) => out.set(CLOCK.x, CLOCK.y + 0.13, CLOCK.z),
+    // From the hour up to the words either side of the pill.
+    focus: ({ time }, out) => out.set(CLOCK.x, CLOCK.y + 0.13 + 0.32 * ramp(time, SAID.awake - 0.3, SAID.hello), CLOCK.z),
     play(cue, owner, dt) {
       const { time } = cue;
       const { deeds } = owner;
@@ -72,10 +75,11 @@ export const hello: MakeAct = async (kit) => {
         for (const [i, { at }] of screens.list.entries()) if (ages[i] === Infinity && time > ALL + at.distanceTo(owner.eye) * WAVE) wake(owner, time, i, 0.25);
         return;
       }
-      const last = deeds.last('woke');
-      if (last && time - last.time < EVERY) return;
+      for (const i of rooms.pair) if (ages[i] === Infinity) wake(owner, time, i, 0.6);
+      const many = deeds.all('woke').length;
+      if (time - deeds.last('woke')!.time < EVERY * QUICKER ** many) return;
       const i = next(owner);
-      if (i !== null) wake(owner, time, i, 0.6);
+      if (i !== null) wake(owner, time, i, 0.55 * 0.94 ** many);
     },
     press(cue, owner) {
       if (cue.time < SAID.flip) return false;

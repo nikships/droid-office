@@ -10,28 +10,33 @@ import { breathe } from '../../concert/turns';
 import { type Kit, type Look, look, release, unculled } from '../act';
 import { castReady } from '../office/cast';
 import { walls } from '../office/shell';
-import { PAGE, pages } from '../office/screens';
+import { greeting, greetings, PAGE, pages } from '../office/screens';
 import { FlipClock } from '../office/wardrobe';
-import { type Cue, ramp, sung } from '../score';
+import { type Cue, ramp, sung, timeOfBar } from '../score';
 import { clamp01, mix } from '../stage/kit';
-import { grown, HELD, passed, type Room, SHUTS, type Stand as Resting, WALLS } from './nesting';
+import { headOf, workersAt } from './crew';
+import { Hails } from './hails';
+import { grown, HELD, passed, type Room, SHUTS, span, type Stand as Resting, WALLS } from './nesting';
 import { Holder, Porcelain } from './stand';
 import { You } from './you';
 
 const LINE = 'Two-fourteen';
+const HELLO = 'Hello, world';
 export const SAID = {
   two: sung(LINE, 'Two-fourteen'),
   /** The leaf falls on "-fourteen". */
   flip: sung(LINE, 'Two-fourteen') + 0.62,
   awake: sung(LINE, "I'm"),
-  hello: sung(LINE, 'Hello'),
-  world: sung(LINE, 'world'),
+  hello: sung(HELLO, 'Hello'),
+  world: sung(HELLO, 'world'),
 } as const;
 
 /** The middle of the pill, over the desk with the clock, and the way somebody faces who stands in front of it. */
 export const DESK: Resting = { size: 1, pill: new THREE.Vector3(-1.5, HELD.up, 3.22), yaw: Math.PI };
 export const FLOORED: Room = { size: 1, floor: { x: 0, z: 0, half: [FLOOR.maxX, FLOOR.maxZ] } };
-export const CLOCK = new THREE.Vector3(DESK.pill.x, DESK_SIZE.height, 3.5);
+/** It stands on the desk with the pill on top of it. */
+export const CLOCK = new THREE.Vector3(DESK.pill.x, DESK_SIZE.height, DESK.pill.z);
+const TALL = 0.259;
 
 /** The four times over that they are in this office, from the darkest to the morning. */
 export const HOURS = [
@@ -41,6 +46,9 @@ export const HOURS = [
   { room: 4, before: ['5', '52'], after: ['7', '30'], night: 0, dawn: 1, warm: 0.4 },
 ] as const;
 export type Hour = (typeof HOURS)[number];
+
+/** They begin to grow, and all that is to be said has been. */
+const SHUT = timeOfBar(span(0)[0]);
 
 const MOON = new THREE.Color(0.42, 0.6, 1);
 const LAMPLIGHT = new THREE.Color(1, 0.62, 0.3);
@@ -67,9 +75,13 @@ export class Rooms {
   private readonly sleepers: Shift;
   private readonly sitters: Shift;
   private readonly clocks: FlipClock[];
-  private readonly holder = new Holder();
+  private readonly holder = new Holder(HELD.up - DESK_SIZE.height - TALL);
   private readonly pill = new Porcelain();
   private readonly shine = flare('#fff4e0');
+  private readonly halo = flare('#ffd9a0');
+  private readonly hails: Hails;
+  /** The two screens behind the pill, left and right of it. One says hello and the other says to whom. */
+  readonly pair: readonly [number, number];
   private readonly you: You;
   private readonly shell: THREE.Object3D[];
   private readonly notes: THREE.Object3D[] = [];
@@ -83,13 +95,15 @@ export class Rooms {
   private readonly eyes = new THREE.Color();
   private readonly glow = new THREE.Color();
   private readonly to = new THREE.Vector3();
+  private readonly turned = new THREE.Euler();
   private readonly ages: number[] = [];
+  private readonly spoken: number[] = [];
 
   private constructor(
     readonly set: OfficeSet,
     kit: Kit,
     props: Awaited<ReturnType<typeof castReady>>,
-    parts: { ink: THREE.ShaderMaterial; screens: Screens; sleepers: Shift; sitters: Shift },
+    parts: { rows: THREE.Texture; ink: THREE.ShaderMaterial; screens: Screens; sleepers: Shift; sitters: Shift },
   ) {
     this.ink = parts.ink;
     this.screens = parts.screens;
@@ -109,6 +123,13 @@ export class Rooms {
       if ((node.userData.interact as { kind?: string } | undefined)?.kind === 'jukebox') node.traverse((part) => void (part instanceof THREE.Sprite && this.notes.push(part)));
     });
     this.shine.mesh.position.copy(GLASS);
+    this.halo.mesh.position.copy(DESK.pill);
+    const beside = (x: number) => {
+      const far = ({ at, desk }: Screen) => (desk < 0 ? Infinity : Math.hypot(at.x - DESK.pill.x - x, at.z - DESK.pill.z - 0.5));
+      return this.screens.list.reduce((best, screen, i, all) => (far(screen) < far(all[best]) ? i : best), 0);
+    };
+    this.pair = [beside(1.1), beside(-1.1)];
+    this.hails = new Hails(this.screens.list, this.says, DESK.pill, parts.rows);
     this.guests.add(
       this.screens.group,
       this.outside.group,
@@ -119,6 +140,8 @@ export class Rooms {
       this.holder.group,
       this.pill.mesh,
       this.shine.mesh,
+      this.halo.mesh,
+      this.hails.mesh,
       this.you.root,
     );
     this.seen = unculled(host, this.guests);
@@ -128,14 +151,15 @@ export class Rooms {
     const set = await borrowSet(kit);
     const props = await castReady();
     await breathe();
-    const ink = pages();
+    const rows = greetings();
+    const ink = pages(rows);
     const screens = new Screens(set, ink);
     await breathe();
     const sleepers = new Shift(set, slumped, kit.host.workers);
     await breathe();
     const sitters = new Shift(set, seated, kit.host.workers);
     await breathe();
-    return new Rooms(set, kit, props, { ink, screens, sleepers, sitters });
+    return new Rooms(set, kit, props, { rows, ink, screens, sleepers, sitters });
   }
 
   /**
@@ -177,7 +201,9 @@ export class Rooms {
     this.ink.uniforms.dawn.value = dawn;
     screens.show(t, 1, (screen, i) => {
       const age = t - ages[i];
-      return { page: age < 0 ? PAGE.off : PAGE.hello, age: Math.max(0, age), typed: clamp01((age - 0.12) / 0.7) * 13, gain: (screen.desk < 0 ? 1.1 : 1.3) * mix(1, 0.72, dawn) };
+      const which = this.pair.indexOf(i);
+      const typed = which < 0 || !first ? (age - 0.12) / 0.7 : which ? (t - SAID.world) / 0.4 : (t - SAID.hello) / 0.26;
+      return { page: age < 0 ? PAGE.off : PAGE.hello + this.says(i), age: Math.max(0, age), typed: clamp01(typed), gain: (screen.desk < 0 ? 1.1 : 1.3) * mix(1, 0.72, dawn) };
     });
 
     this.clocks.forEach((clock, i) => {
@@ -195,7 +221,15 @@ export class Rooms {
     this.pill.mesh.rotation.y = turn;
     // Until then somebody can look into it.
     this.pill.mesh.visible = first || bar > WALLS[room - 1] + SHUTS;
-    this.pill.show(first ? 0.42 * settled : mix(0.62, 0.95, dawn));
+    // All that is said in the room goes into the pill, until it is the brightest thing in it.
+    this.hails.mesh.visible = first && !left;
+    const { full, fresh } = this.hails.mesh.visible ? this.hails.show(t, this.said(ages), owner.eye, SHUT) : { full: first ? 1 : 0, fresh: 0 };
+    const bright = first ? full ** 0.8 : 0;
+    this.pill.show(first ? 0.42 * settled + 1.2 * bright + 0.05 * Math.min(4, fresh) : mix(0.62, 0.95, dawn));
+    this.halo.mesh.visible = first && bright > 0 && !left;
+    this.halo.uniforms.power.value = 0.9 * bright + 0.05 * Math.min(4, fresh);
+    this.halo.uniforms.size.value.setScalar(0.7 + 1.9 * bright);
+    this.halo.uniforms.streak.value = 0.25 * bright;
 
     const dim = 1 / mix(0.1, 0.8, Math.max(cosy, dawn));
     eyes.setRGB(1.35, 1.28, 1.1).multiplyScalar(dim);
@@ -219,6 +253,15 @@ export class Rooms {
         bob: first ? 0 : 0.01 * Math.max(0, kick - 0.4),
       };
     });
+
+    for (const [i, desk] of set.desks.entries()) {
+      for (const body of workersAt(desk)) {
+        const rise = first ? ramp(t - this.stirs(i, ages), 0.1, 0.8) : 1;
+        to.copy(owner.eye).lerp(DESK.pill, 1 - arrived);
+        const { yaw, pitch } = gazeAt(body.matrixWorld, to, 1.4);
+        lease.copy(headOf(body).rotation, this.turned.set(mix(0.42, pitch * 0.8, rise), mix(0.4 - (i % 3) * 0.4, yaw, rise), mix(0.16, 0, rise)));
+      }
+    }
 
     this.you.show(little, owner.eye, t);
 
@@ -251,10 +294,10 @@ export class Rooms {
     street.color.copy(LAMPLIGHT);
     street.power = 1.5 * settled * (1 - dawn);
     // The digits, on the desk in front of them and on whoever leans in.
-    dial.at.set(CLOCK.x, CLOCK.y + 0.24, CLOCK.z - 0.55);
-    dial.reach = 2.6;
+    dial.at.set(CLOCK.x, CLOCK.y + 0.24 + 0.5 * bright, CLOCK.z - 0.55);
+    dial.reach = 2.6 + 5 * bright;
     dial.color.set('#ffe2b8');
-    dial.power = (first ? 0.55 * settled : 0.4) * (1 - dawn);
+    dial.power = (first ? 0.55 * settled + 2.6 * bright : 0.4) * (1 - dawn);
     sky.at.set(-16.5, 2.6, -3);
     sky.reach = 34;
     sky.color.copy(dawn ? SUNRISE : LAMPLIGHT);
@@ -275,6 +318,18 @@ export class Rooms {
     const beside = Math.abs(x - DESK.pill.x) < 1.5 && z > 3 && z < 4;
     const by = this.screens.list.findIndex((screen) => screen.desk === desk);
     return Math.min(beside ? SAID.awake + 0.12 * (x > DESK.pill.x ? 1 : 0) : Infinity, (ages[by] ?? Infinity) + 0.18);
+  }
+  private says = (i: number) => {
+    const which = this.pair.indexOf(i);
+    return which < 0 ? greeting(i) : which;
+  };
+  /** When each of them has said it once. Those two wait for the song. */
+  private said(ages: readonly number[]) {
+    for (const [i, at] of ages.entries()) this.spoken[i] = at + 0.3;
+    const [hello, world] = this.pair;
+    this.spoken[hello] = Math.max(this.spoken[hello], SAID.hello + 0.35);
+    this.spoken[world] = Math.max(this.spoken[world], SAID.world + 0.45);
+    return this.spoken;
   }
   private shines = (screen: Screen, age: number) => ramp(age, 0, 0.5) * (screen.desk < 0 ? 1.1 : 1);
 
