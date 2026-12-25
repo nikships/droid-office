@@ -335,6 +335,7 @@ export const bridge: MakeAct = async (kit) => {
         time,
       },
       beacon,
+      shine: 0.4 * ramp(time, B.ships, B.burn - 0.3) * (1 - ramp(since, 0, 0.1)) + flight.burn + 0.55 * ramp(since, -0.05, 0.05) * Math.exp(-Math.max(0, since) * 1.7),
       dawn: 0.5 * ramp(time, B.saw, B.gather) + 1.5 * ramp(time, B.out, B.ships + 0.5) * (1 - ramp(time, B.press, B.legs)) + 0.7 * ramp(time, B.hatch, B.end),
       late: 1 - ramp(time, B.start + 0.2, B.gather),
       press: pressure(time),

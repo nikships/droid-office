@@ -7,9 +7,10 @@ import { look, PALETTE, release, type MakeAct } from '../act';
 import { heaveAt, type Heave } from '../colony/heave';
 import { buildAudience, WORDS } from '../night/audience';
 import { buildBlast } from '../night/blast';
+import { buildChoice, CLACK, OFFERED } from '../night/choice';
 import { measure } from '../night/palms';
 import { buildShells } from '../night/shells';
-import { height, LETTERS, T, topOf } from '../night/shot';
+import { height, LETTERS, T, topOf, TURNED } from '../night/shot';
 import { stroller } from '../night/stroll';
 import { buildTurn } from '../night/turn';
 import { buildWalk, HANDED, type Lamp } from '../night/walk';
@@ -53,7 +54,8 @@ export const chorus2: MakeAct = async (kit) => {
   const shells = buildShells(soft, kit.colony.noise);
   const lamp = new THREE.PointLight('#ffb765', 0, 14, 1.7);
   const page = buildTurn();
-  scene.add(page.group, shells.group, audience.points, blast.group, overhead.points, lamp);
+  const choice = buildChoice();
+  scene.add(page.group, shells.group, audience.points, blast.group, overhead.points, lamp, choice.group);
   await breathe();
   const palms = measure(kit.performer);
   const singer = kit.performer.group;
@@ -198,6 +200,7 @@ export const chorus2: MakeAct = async (kit) => {
     lamp.distance = 160;
     lamp.decay = 1;
     lamp.intensity = shells.group.visible ? 60 : 0;
+    choice.update(time, owner, yaw, pixels());
     blast.update(time, foot, height(time, soft), time < T.drop ? speed : 0.55 * speed * (caught(owner) ? 0 : 1), flash, pixels());
 
     const { x, y, z, scale } = stands(time, owner);
@@ -224,7 +227,7 @@ export const chorus2: MakeAct = async (kit) => {
     walk.group.visible = !out;
     if (out) sky(cue, owner);
     else {
-      audience.points.visible = blast.group.visible = shells.group.visible = false;
+      audience.points.visible = blast.group.visible = shells.group.visible = choice.group.visible = false;
       walk.update(cue, owner, pixels());
     }
     const { from, yaw, foot } = fired(owner);
@@ -246,7 +249,7 @@ export const chorus2: MakeAct = async (kit) => {
         : { x: owner.at.x, z: owner.at.z, radius: 0.5 + 15 * (time - clap), strength: 0.9 * Math.exp(-2.2 * (time - clap)) },
       heave,
       lamps: lights,
-      drawn: { mask: audience.mask, from, yaw, half: [WORDS.half, WORDS.middle, WORDS.up], reveal: out ? ramp(time, T.im - 0.1, T.pill) : 0 },
+      drawn: { mask: audience.mask, from, yaw, half: [WORDS.half, WORDS.middle, WORDS.up], reveal: out ? ramp(time, TURNED, T.pill) : 0 },
     });
     scene.environmentIntensity = 0.03 + 1.1 * moon;
     if (out) {
@@ -353,9 +356,17 @@ export const chorus2: MakeAct = async (kit) => {
         const { foot } = fired(owner);
         body.hold(to.set(at.x + way.x * 9 * dt, foot.y + height(time, soft), at.z + way.z * 9 * dt));
       }
-      if (now(T.im - 0.3)) deeds.note('turned', time, to.set(at.x, fired(owner).foot.y + topOf(soft), at.z), owner.ahead, owner.yaw);
-      if (now(T.drop)) host.sound('whoosh', 1);
-      if (LETTERS.some(now)) host.sound('mown', 1);
+      if (now(TURNED)) deeds.note('turned', time, to.set(at.x, fired(owner).foot.y + topOf(soft), at.z), owner.ahead, owner.yaw);
+      if (now(T.drop)) {
+        host.sound('whoosh', 1);
+        deeds.note('opened', time, owner.eye);
+      }
+      if (now(T.white) || now(T.pill)) host.sound('mown', 1);
+      if (OFFERED.some(now)) host.sound('pop', 1);
+      if (now(CLACK)) {
+        host.sound('kicked', 0.8);
+        body.shake(0.6);
+      }
       if (now(TURNS)) host.sound('rustle', 1);
       const shell = SHELLS.findIndex(now);
       if (shell >= 0) {
@@ -395,15 +406,24 @@ export const chorus2: MakeAct = async (kit) => {
       });
     },
     gate: (_cue, { eye, yaw }, progress, gate) => page.turn(eye, yaw, progress, gate),
-    press: (cue, owner) => walk.press(cue, owner),
-    prompt(cue, { deeds }) {
+    press(cue, owner) {
       const { time } = cue;
+      if (time < T.kick) return walk.press(cue, owner);
+      const took = choice.press(time, owner, fired(owner).yaw);
+      if (took) host.sound('chime', 1, took);
+      return !!took;
+    },
+    prompt(cue, owner) {
+      const { time } = cue;
+      const offer = choice.prompt(time, owner);
+      if (offer) return offer;
+      const { deeds } = owner;
       if (time > HANDED + 0.3 && time < T.outcome && !deeds.last('lift')) return 'Click to lift the light';
       if (time > T.start + 0.8 && time < T.wake && !deeds.last('step')) return 'W A S D to walk';
-      if (time > T.drop && time < T.love && !caught({ deeds } as Owner)) return 'W A S D to steer';
+      if (time > T.drop && time < T.love && !caught(owner)) return 'W A S D to steer';
       return time > T.still + 0.8 && time < T.lift + 1 ? 'Space to dance' : null;
     },
-    grip: (cue, owner): Handle | 'fly' | null => (cue.time > T.im && cue.time < T.drop ? 'fly' : walk.handle(cue.time, owner)),
+    grip: (cue, owner): Handle | 'fly' | null => choice.grip(cue.time, owner, fired(owner).yaw) ?? (cue.time > T.im && cue.time < T.drop ? 'fly' : walk.handle(cue.time, owner)),
     dispose() {
       scene.remove(kit.colony.group, singer, kit.crowd.group, kit.pyro.group);
       env.dispose();
