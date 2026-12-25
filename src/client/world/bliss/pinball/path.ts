@@ -143,7 +143,7 @@ export function room(beat: number): number {
   for (const hit of HITS) {
     const away = Math.abs(beat - hit.beat);
     // The flipper takes a rider sideways and up at once. Bring the lean in earlier and flatten it at contact.
-    const reach = hit.beat === FLIP ? 6 * (Math.hypot(away, 0.09) - 0.09) : 9 * away;
+    const reach = hit.beat === FLIP ? 6 * (Math.hypot(away, 0.09) - 0.09) : 7 * away;
     wide = Math.min(wide, 0.35 + reach);
   }
   return Math.min(wide, 0.35 + 6 * Math.max(0, beat - LAUNCH), 0.35 + 6 * Math.max(0, DRAIN - beat));
