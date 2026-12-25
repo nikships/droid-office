@@ -59,6 +59,7 @@ Both places stand on the same ground: metres from the middle of the park, north 
 - **How they move.** Straight down at 19 m/s, gaining 42 m/s every second (1.4 times that with Shift, half with Space). Their friends and the headliner fall with them at the same rate. The picture's middle is the canal at (−4, 0, −262), but they may be looking anywhere.
 - **What belongs to the swing** (`swing/`): the dusk sky, the cloud over the park with its side and canopy, the canal with its quays, lamps, railing and park gate, and the drops. `city` can borrow any of it; the cloud has to be gone before anybody lands in the park.
 - **The skyline.** `buildSkyline` takes `uWake`, seconds since its windows started coming on. Leave it out and they are all on.
+- **Round the park.** The trees and pairs of trainers share their models in short arcs along the kerb. Each arc's bounds include the leaves swaying and the shoes dropping, so turning away only cuts out what is already out of sight.
 
 ### The way through `city`
 
