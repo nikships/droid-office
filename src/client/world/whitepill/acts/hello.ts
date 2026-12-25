@@ -14,6 +14,8 @@ const EARSHOT = 13;
 /** The rest of them come on together after this, from the owner outwards. */
 const ALL = SAID.world + 1.1;
 const WAVE = 0.06;
+/** Seconds after the clock has flipped until their ears are back. */
+const DEAF = 3;
 
 /** The office at 2:14. Every screen that wakes says hello to whoever is awake. */
 export const hello: MakeAct = async (kit) => {
@@ -62,6 +64,11 @@ export const hello: MakeAct = async (kit) => {
       const { time } = cue;
       const { deeds } = owner;
       parts.play(cue, owner, dt);
+      venue.muffled = 0.6 * (1 - THREE.MathUtils.smoothstep(time, SAID.flip, SAID.flip + DEAF));
+      if (time < SAID.flip && !deeds.last('rang')) {
+        deeds.note('rang', time, owner.eye);
+        host.sound('ringing', 1);
+      }
       if (time > SAID.flip + 0.15 && !deeds.last('struck')) {
         deeds.note('struck', time, CLOCK);
         host.sound('flipped', 1);

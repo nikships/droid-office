@@ -257,11 +257,11 @@ export class OfficeSound {
   }
   /** Something the owner just did inside a show. */
   concertCue(kind: Sound, strength?: number, footing?: Footing, from?: { pan: number; far: number }) {
-    this.stage()?.play(kind, strength, footing, from);
+    this.stage()?.play(kind, this.concert?.currentTime ?? 0, strength, footing, from);
   }
   /** The air going past them, every frame of a show. */
   concertWind(rush: number, from: number) {
-    this.stage()?.blow(rush, from);
+    this.stage()?.blow(rush, this.concert?.currentTime ?? 0, from);
   }
   private doors(): DoorSounds | undefined {
     const kit = this.synth();
