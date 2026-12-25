@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { Owner } from '../../../concert/owner';
 import { FINISHES, painted, type Model, type PaintBox } from '../../abundance/paint';
+import { dust } from '../../monuments/dust';
 import { flurry } from '../../monuments/flurry';
 import { ease } from '../../monuments/motion';
 import type { Cue } from '../../score';
@@ -9,8 +10,8 @@ import { clamp01, painted as canvas, pop, seeded, thud } from '../../stage/kit';
 import { buildBricks, type Brick, type Site } from '../bricks';
 import { about, facing, TAU, type People, type Person } from '../people';
 import { beside, boarded, kerb, wayOut } from '../ride/shape';
-import { ON } from '../times';
-import { ARCH, built, CASTLE, floorAt, lateOf, markAt, paving, risen, ROOFS, stacked, stands, TOP, type Tower } from './shape';
+import { CALLED, ON } from '../times';
+import { ARCH, built, CASTLE, floorAt, knocks, lateOf, markAt, paving, risen, ROOF, ROOFS, stacked, stands, TOP, type Tower } from './shape';
 
 const { sin, cos, PI, hypot, max, min, round, abs, exp } = Math;
 const CREAM = ['#fffaf0', '#f7ead2', '#fff2dc', '#efe0c4', '#f9e7cb', '#e9dcc6'];
@@ -124,6 +125,53 @@ export function buildFlags(box: PaintBox, most: number) {
   };
 }
 
+/** A flagstone: a worn edge round the top, and no underside, as there are over a thousand of them. */
+function flagstone(): THREE.BufferGeometry {
+  const [half, worn] = [CASTLE.flag / 2 - 0.0125, 0.06];
+  const position: number[] = [];
+  const normal: number[] = [];
+  const index: number[] = [0, 1, 2, 0, 2, 3];
+  const inner = half - worn;
+  for (const [x, z] of [
+    [-1, 1],
+    [1, 1],
+    [1, -1],
+    [-1, -1],
+  ]) {
+    position.push(x * inner, 0, z * inner);
+    normal.push(0, 1, 0);
+  }
+  for (let side = 0; side < 4; side++) {
+    const [sx, sz] = [
+      [0, 1],
+      [1, 0],
+      [0, -1],
+      [-1, 0],
+    ][side];
+    const first = position.length / 3;
+    for (const [out, y, up] of [
+      [inner, 0, 1],
+      [half, -worn, 0.15],
+      [half, -2, 0],
+      [half, -3.4, 0],
+    ])
+      for (const end of [-1, 1]) {
+        position.push(sx * out + sz * end * out, y, sz * out - sx * end * out);
+        normal.push(sx * (1 - up), up, sz * (1 - up));
+      }
+    for (let row = 0; row < 3; row++) {
+      const a = first + row * 2;
+      index.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
+  geometry.setIndex(index);
+  geometry.normalizeNormals();
+  return geometry;
+}
+
 /** Rows of round tiles, and a gold ball at the tip. One metre high and one across at the eaves. */
 function spire(color: string): THREE.BufferGeometry {
   const points: THREE.Vector2[] = [new THREE.Vector2(0.94, -0.03)];
@@ -161,7 +209,7 @@ export function buildCastle(box: PaintBox, model: Model, colors: readonly (reado
   const reach = Math.ceil(CASTLE.radius / CASTLE.flag);
   const flags: { i: number; j: number }[] = [];
   for (let i = -reach; i <= reach; i++) for (let j = -reach; j <= reach; j++) if (hypot(i, j) * CASTLE.flag < CASTLE.radius - 0.35) flags.push({ i, j });
-  const slab = painted(new RoundedBoxGeometry(CASTLE.flag - 0.025, 3.4, CASTLE.flag - 0.025, 2, 0.055).translate(0, -1.7, 0), FINISHES.Stone, 1);
+  const slab = painted(flagstone(), FINISHES.Stone, 1);
   const shades = slab.attributes.aShade;
   for (let v = 0; v < shades.count; v++) shades.setX(v, clamp01(1 + slab.attributes.position.getY(v) * 0.5) * 0.7 + 0.3);
   const lifts = new THREE.InstancedBufferAttribute(new Float32Array(flags.length), 1);
@@ -177,7 +225,7 @@ export function buildCastle(box: PaintBox, model: Model, colors: readonly (reado
   flags.forEach(({ i, j }, n) => {
     floor.setMatrixAt(n, m.makeTranslation(i * CASTLE.flag, 0, j * CASTLE.flag));
     const out = hypot(i, j) * CASTLE.flag;
-    const pattern = out > 19.4 && out < 20.7 ? '#d9725c' : out > 10 && out < 11.2 ? '#6fa6c2' : (i + j) % 2 ? '#ddceb0' : '#c9b48e';
+    const pattern = out > 19.4 && out < 20.7 ? '#d9725c' : out > 10 && out < 11.2 ? '#6fa6c2' : (i + j) % 2 ? '#ece0c8' : '#d8c6a2';
     floor.setColorAt(n, tint.set(pattern).multiplyScalar(0.93 + 0.09 * lateOf(j, i)));
   });
   group.add(floor);
@@ -207,11 +255,15 @@ export function buildCastle(box: PaintBox, model: Model, colors: readonly (reado
     mesh.frustumCulled = false;
     mesh.castShadow = mesh.receiveShadow = true;
   }
-  const paper = flurry(
-    { keep: (material) => (box.shared.add(material), material), sky: box.room.texture },
-    { shape: 'paper', count: 420, colors: ['#ffcf5c', '#ef5a45', '#fff6e4', '#59a9dc', '#7fcfae'], box: [15, 1, 15], size: 0.13, throw: [5, 9], fall: 1.7, over: 0.35, seed: 5 },
-  );
-  group.add(...solid, cloth.mesh, own, paper.mesh);
+  const quarry = { keep: <M extends THREE.Material>(material: M) => (box.shared.add(material), material), sky: box.room.texture };
+  // One under every tower, for its first stones and then for its roof, and two that take turns at the wall.
+  const puffs = Array.from({ length: ARCH_SITE + 1 }, (_, i) => {
+    const wide = i < 8 ? 6 : i === ARCH_SITE ? 8 : 3.4;
+    return dust(quarry, wide, i === ARCH_SITE ? 2 : wide, i < 8 ? 30 : 26, 40 + i, i < 8 ? 0.85 : 0.6, '#fff3da');
+  });
+  const shaken = [0, 1].map((i) => dust(quarry, CASTLE.radius * 2, CASTLE.radius * 2, 110, 60 + i, 0.8, '#fff3da'));
+  const paper = flurry(quarry, { shape: 'paper', count: 420, colors: ['#ffcf5c', '#ef5a45', '#fff6e4', '#59a9dc', '#7fcfae'], box: [15, 1, 15], size: 0.13, throw: [5, 9], fall: 1.7, over: 0.35, seed: 5 });
+  group.add(...solid, cloth.mesh, own, paper.mesh, ...[...puffs, ...shaken].map(({ mesh }) => mesh));
 
   /** The rest of the crew: who stands on the wall, and who runs about with stones. */
   const wall = Array.from({ length: 30 }, (_, i) => ({ angle: ((i + 0.5) / 30) * TAU + 0.05 * (random() - 0.5), late: random(), size: 1.1 + 0.2 * random(), coat: colors[i % colors.length] }));
@@ -222,7 +274,7 @@ export function buildCastle(box: PaintBox, model: Model, colors: readonly (reado
   const crew = Array.from({ length: 40 }, (_, i) => ({ stops: Array.from({ length: 5 }, spotFor), late: random(), size: 1.08 + 0.24 * random(), coat: colors[(i * 3 + 1) % colors.length] }));
   const who: Person = { x: 0, y: 0, z: 0, yaw: 0, coat: [1, 1, 1] };
   const GOLD = [1, 0.62, 0.14];
-  const spot = new THREE.Vector3();
+  const [spot, tip] = [new THREE.Vector3(), new THREE.Vector3()];
   const hidden = m.clone().makeScale(1e-6, 1e-6, 1e-6);
   const sites: (Site | null)[] = Array.from({ length: WALL_SITE + 1 }, () => null);
   sites[WALL_SITE] = { x: 0, z: 0, yaw: 0, since: 0, base: 0 };
@@ -237,10 +289,12 @@ export function buildCastle(box: PaintBox, model: Model, colors: readonly (reado
       const now = floorAt(owner, time, soft);
       const level = risen(time, soft);
       const leaves = boarded(owner);
-      const from = leaves ?? (time > ON.drive ? kerb(owner) : null);
+      const from = leaves ?? (time > CALLED ? kerb(owner) : null);
       const road = from ? (x: number, z: number) => beside(from, x, z) : null;
       const { towers, arch, keep } = built(owner, time);
 
+      // Its shadows are out of reach of the light that draws them.
+      bricks.mesh.castShadow = floor.castShadow = hypot(owner.at.x, owner.at.z) < 72;
       const away = time > ON.aboard + 1.5;
       if (!away) {
         for (const [n, { i, j }] of flags.entries()) lifts.setX(n, paving(now, i * CASTLE.flag, j * CASTLE.flag) - 0.1 * (1 - ease(time, ON.courses[0], 0.1)));
@@ -263,6 +317,18 @@ export function buildCastle(box: PaintBox, model: Model, colors: readonly (reado
 
       const counts = [0, 0, 0];
       let [hung, top] = [0, 0];
+      const hit = knocks(owner, time);
+      for (const { set } of puffs) set(-1);
+      for (const [i, { mesh, set }] of shaken.entries()) {
+        const beats = ON.courses.filter((_, n) => n % 2 === i);
+        set(time - (beats.findLast((at) => at <= time) ?? Infinity));
+        mesh.position.y = level;
+      }
+      if (arch) {
+        puffs[ARCH_SITE].set(time - arch.since);
+        puffs[ARCH_SITE].mesh.position.set(arch.x, level, arch.z);
+        puffs[ARCH_SITE].mesh.rotation.y = arch.yaw;
+      }
       for (const { tower, base, site } of heads) {
         const { x, z, radius, high, roof, roofColor } = tower;
         const since = time - tower.since - 0.74;
@@ -270,11 +336,24 @@ export function buildCastle(box: PaintBox, model: Model, colors: readonly (reado
         const y = base + high + COURSE + (1 - drop) * 14;
         const on = since > 0;
         const squash = 1 + 0.1 * exp(-6 * since) * sin(since * 22);
-        roofs[roofColor].setMatrixAt(counts[roofColor]++, on ? m.compose(p.set(x, y, z), q.identity(), s.set(radius * 1.22, roof * squash, radius * 1.22)) : hidden);
-        const tip = y + roof * squash;
-        balls.setMatrixAt(top, on ? m.compose(p.set(x, tip, z), q, s.setScalar(1)) : hidden);
-        poles.setMatrixAt(top, on ? m.compose(p.set(x, tip, z), q, s.setScalar(1)) : hidden);
-        cloth.set(top, x, tip + 2.05, z, -0.5 + 0.2 * sin(time * 0.7 + top), on ? 1.15 * pop(clamp01((since - 0.35) * 3)) + 1e-4 : 1e-4);
+        // Hit it, and its hat flies off, goes round once and comes down where it was.
+        const knock = on ? hit.findLast((one) => one.x === x && one.z === z) : undefined;
+        const flown = knock ? clamp01((time - knock.time) / ROOF.off) : 1;
+        const off = 4 * flown * (1 - flown);
+        const settles = knock && flown === 1 ? time - knock.time - ROOF.off : 9;
+        q.setFromEuler(e.set(0.5 * off, TAU * flown, 0.3 * off, 'YXZ'));
+        const tall = roof * squash * (1 - 0.16 * exp(-7 * settles) * cos(settles * 24));
+        p.set(x, y + 3.4 * off, z);
+        roofs[roofColor].setMatrixAt(counts[roofColor]++, on ? m.compose(p, q, s.set(radius * 1.22, tall, radius * 1.22)) : hidden);
+        tip.set(0, tall, 0).applyQuaternion(q).add(p);
+        balls.setMatrixAt(top, on ? m.compose(tip, q, s.setScalar(1)) : hidden);
+        poles.setMatrixAt(top, on ? m.compose(tip, q, s.setScalar(1)) : hidden);
+        const puff = puffs[site];
+        const crowned = time - tower.since > ROOF.lands;
+        puff.set(settles < 3 ? settles : time - tower.since - (crowned ? ROOF.lands : 0));
+        puff.mesh.position.set(x, crowned ? y : base, z);
+        tip.y += 2.05;
+        cloth.set(top, tip.x, tip.y, tip.z, -0.5 + 0.2 * sin(time * 0.7 + top), on ? 1.15 * pop(clamp01((since - 0.35) * 3)) + 1e-4 : 1e-4);
         top++;
         if (site >= 8) continue;
         const pointing = facing(x, z, { x: 0, z: 0 });
@@ -296,7 +375,8 @@ export function buildCastle(box: PaintBox, model: Model, colors: readonly (reado
         const at = ON.courses[0] + 0.3 + 0.5 * clamp01(0.5 + 0.5 * lateOf(i, 7));
         const k = clamp01((time - at) / 0.35);
         // Down goes the bit of wall that the road starts from.
-        const gate = from && abs(about(PI - angle - exit)) < 0.2 ? ease(time, ON.drive, 0.35) : 0;
+        const [mx, mz] = [sin(angle) * (CASTLE.radius - 0.55), cos(angle) * (CASTLE.radius - 0.55)];
+        const gate = from && (abs(about(PI - angle - exit)) < 0.2 || hypot(mx - from.x, mz - from.z) < 5) ? ease(time, ON.drive, 0.35) : 0;
         const y = level - 0.12 + (1 - thud(k * 1.5)) * 8 - gate * 2.2;
         m.compose(p.set(sin(angle) * (CASTLE.radius - 0.55), y, cos(angle) * (CASTLE.radius - 0.55)), q.setFromAxisAngle(up, angle), s.setScalar(k > 0 ? 1 : 1e-6));
         merlons.setMatrixAt(i, m);
@@ -344,7 +424,7 @@ export function buildCastle(box: PaintBox, model: Model, colors: readonly (reado
           const gap = road(spot.x, spot.z);
           if (gap < 4) {
             const side = spot.x >= from!.x ? 1 : -1;
-            spot.x += side * (4 - gap) * ease(time, ON.drive - 0.2, 0.5);
+            spot.x += side * (4 - gap) * ease(time, CALLED, 0.5);
           }
         }
         return spot;
@@ -352,8 +432,8 @@ export function buildCastle(box: PaintBox, model: Model, colors: readonly (reado
 
       for (const { angle, late, size, coat } of wall) {
         const [x, z] = [sin(angle) * (CASTLE.radius - 2.1), cos(angle) * (CASTLE.radius - 2.1)];
-        if (road && road(x, z) < 3.6) continue;
-        const up = ease(time, ON.courses[0] + 0.3 + late * 0.4, 0.3);
+        const ducks = road && road(x, z) < 3.6 ? ease(time, CALLED, 0.4) : 0;
+        const up = ease(time, ON.courses[0] + 0.3 + late * 0.4, 0.3) * (1 - ducks);
         if (up <= 0 || hypot(x - ox, z - oz) < 2.4) continue;
         const throwing = (((beat + late * 0.4) % 1) + 1) % 1;
         const works = 1 - ease(time, ON.crown - 0.2, 0.3);

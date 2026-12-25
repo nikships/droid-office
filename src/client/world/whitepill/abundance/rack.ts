@@ -15,8 +15,10 @@ export type RackShow = {
   proud?: number;
   /** One eye shut at whoever is looking, 0 to 1. */
   wink?: number;
-  /** The free hand up at a cord over its shoulder, 0 to 1, and down with it, 1 to 2. */
-  tug?: number;
+  /** Both hands up in front, 0 to 1. */
+  clap?: number;
+  /** And together, 0 to 1. */
+  meet?: number;
 };
 
 /** Four pairs of eyes on one strip of porcelain: at work, straining, delighted, and one of them shut. */
@@ -189,11 +191,16 @@ export async function buildRack(box: PaintBox) {
       // The other hand straightens the tie.
       arms.L.rotation.set(mix(-0.2 - 0.3 * walking * step, -0.62, smooth(proud, 0, 0.35)), 0, mix(-0.12, 0.05, proud));
       arms.foreL.rotation.set(mix(-0.35, -1.72, smooth(proud, 0, 0.35)), 0, mix(0, 0.72, smooth(proud, 0, 0.35)));
-      const up = clamp01(show.tug ?? 0);
+      const up = clamp01(show.clap ?? 0);
       if (up > 0) {
-        const pulled = clamp01((show.tug ?? 0) - 1);
-        arms.L.rotation.set(mix(arms.L.rotation.x, mix(-2.85, -2.3, pulled), up), 0, mix(arms.L.rotation.z, -0.18, up));
-        arms.foreL.rotation.set(mix(arms.foreL.rotation.x, mix(-0.1, -1.1, pulled), up), 0, mix(arms.foreL.rotation.z, 0, up));
+        const meet = clamp01(show.meet ?? 0);
+        for (const [side, arm, fore] of [
+          [1, arms.L, arms.foreL],
+          [-1, arms.R, arms.foreR],
+        ] as const) {
+          arm.rotation.set(mix(arm.rotation.x, -1.45, up), mix(arm.rotation.y, 0, up), mix(arm.rotation.z, side * mix(-0.5, 0.3, meet), up));
+          fore.rotation.set(mix(fore.rotation.x, -0.6, up), 0, mix(fore.rotation.z, side * mix(0, 0.6, meet), up));
+        }
       }
       grip.rotation.set(mix(1.45, 2.3, reach) * (1 - wave) + 3.0 * wave, 0, 0);
       model.node('Tie').rotation.set(0.05 * walking * step + 0.06 * proud, 0, 0.1 * walking * step + 0.04 * sin(cue.beat * PI * 2) * smooth(proud, 0, 0.3) * (1 - smooth(proud, 0.3, 0.6)));
@@ -207,7 +214,7 @@ export async function buildRack(box: PaintBox) {
       const ding = punch > 0.5 ? exp(-(punch - 0.5) * 9) : 0;
       clock.rotation.z = 0.022 * sin(punch * 90) * ding;
       clock.position.y = -0.02 * down;
-      spark.intensity = 26 * ding * (cue.soft ? 0.3 : 1);
+      spark.intensity = 12 * ding * (cue.soft ? 0.3 : 1);
     },
     dispose: () => undefined,
   };

@@ -7,7 +7,7 @@
 //   node tools/concert/stage.mjs clip  --act verse1 --from 30 --to 40 [--fps 30]   MP4 with the song
 //   node tools/concert/stage.mjs trace --act verse1 --from 30 --to 61 --count 20   where the owner is, without drawing
 //   node tools/concert/stage.mjs bench --act verse1 --from 30 --to 61 --size 1440x900 --dpr 2
-//   node tools/concert/stage.mjs check --act verse1 --from 30 --to 61              thirteen kinds of owner at once: nobody falls out, jumps or breaks it
+//   node tools/concert/stage.mjs check --act verse1 --from 30 --to 61 [--roamers 40]  thirteen kinds of owner at once, or more: nobody falls out, jumps or breaks it
 //   node tools/concert/stage.mjs links --show bliss --from 0 --to 175              every shader linked in the middle of it, where a frame is dropped
 //   node tools/concert/stage.mjs play  --act verse1 --t 30                         a URL to walk through it yourself
 //
@@ -78,7 +78,7 @@ try {
     console.log(file);
   };
   const from = Number(opts.from ?? 0);
-  const to = Number(opts.to ?? from + 10);
+  const to = Number(opts.to ?? (command === 'check' ? await page.evaluate(() => window.stage.duration) : from + 10));
   const times = String(opts.times ?? from)
     .split(',')
     .map(Number);
@@ -87,7 +87,7 @@ try {
   if (['sheet', 'round', 'clip'].includes(command)) mkdirSync(frames, { recursive: true });
   if (command === 'bench') console.log(JSON.stringify(await page.evaluate(([a, b, n]) => window.stage.bench(a, b, n), [from, to, Number(opts.frames ?? 90)])), JSON.stringify(await page.evaluate(() => window.stage.stats())));
   else if (command === 'check') {
-    const found = await page.evaluate(([a, b]) => window.stage.check(a, b), [from, to]);
+    const found = await page.evaluate(([a, b, n]) => window.stage.check(a, b, n), [from, to, Number(opts.roamers ?? 6)]);
     for (const { bot, time, what } of found) console.log(`${time}s  ${bot}  ${what}`);
     console.log(found.length ? `${found.length} problems` : 'nobody fell out, jumped or broke it');
     code = found.length ? 1 : 0;

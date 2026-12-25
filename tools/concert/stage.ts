@@ -46,6 +46,8 @@ const STEP = 1 / 60;
 
 /** Seconds a friend may be close up in the view, while the owner turns round or walks up to them. */
 const IN_THE_WAY = 0.35;
+/** Owner sizes a second that come and go within one frame before it counts as a jump. */
+const SPIKE = 20;
 
 type Stats = { calls: number; triangles: number; textures: number; geometries: number; programs: number | undefined };
 declare global {
@@ -66,7 +68,7 @@ declare global {
       stats(): Stats | object;
       bench(from: number, to: number, frames?: number): Promise<object>;
       /** Lets every kind of owner loose between two times and lists what went wrong. */
-      check(from: number, to: number): Promise<{ bot: string; time: number; what: string }[]>;
+      check(from: number, to: number, roamers?: number): Promise<{ bot: string; time: number; what: string }[]>;
       /** Draws every frame between two times, and lists the shaders that were only linked then. Each is a dropped frame. */
       links(from: number, to: number): Promise<{ time: number; place: string; what: string }[]>;
       show?: Show;
@@ -96,7 +98,9 @@ window.stage = {
   const soft = q.has('soft');
   const show = await prepareShow({ renderer, remaster, office: null, camera, workers: names.map((name, i) => ({ name, color: colors[i] })), sound: () => undefined }, clock, { soft, only });
   const { body } = show;
-  let mind: Bot = bot(q.get('bot') ?? 'follow', Number(q.get('seed') ?? 1));
+  /** Which bot, by name and number, so that every seek can start it over and what `check` finds can be played again. */
+  let who: [name: string, seed?: number] = [q.get('bot') ?? 'follow', Number(q.get('seed') ?? 1)];
+  let mind: Bot = bot(...who);
   let yaw = 0;
   let pitch = 0;
   const grip = q.get('grip') as Grip | null;
@@ -160,6 +164,7 @@ window.stage = {
     const slot = RUNNING_ORDER.findLast(({ from }) => timeOfBar(from) <= time + 1e-3) ?? RUNNING_ORDER[0];
     clock.currentTime = Math.max(0, lead ? Math.max(time - lead, Math.min(time, timeOfBar(slot.from) - 1.5)) : time);
     show.appear();
+    mind = bot(...who);
     yaw = pitch = 0;
     live(0);
     play(time);
@@ -194,7 +199,7 @@ window.stage = {
   Object.assign(window.stage, {
     show,
     duration: DURATION,
-    bot: (name: string, seed?: number) => void (mind = bot(name, seed)),
+    bot: (name: string, seed?: number) => void ((who = [name, seed]), (mind = bot(name, seed))),
     seek,
     play,
     draw,
@@ -207,6 +212,10 @@ window.stage = {
       speed: +body.velocity.length().toFixed(1),
       prompt: show.prompt,
       arms: arms(),
+      friends: show.here.owner.friends
+        .filter(({ present, solid }) => present * solid > 0.1)
+        .map((friend) => ({ name: friend.name, ...inView(show.here.owner, friend) }))
+        .map(({ name, far, off }) => `${name} ${far.toFixed(1)} ${THREE.MathUtils.radToDeg(off).toFixed()}°`),
     }),
     stats: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, textures: renderer.info.memory.textures, geometries: renderer.info.memory.geometries, programs: renderer.info.programs?.length }),
     // Reading a pixel back waits for the GPU, so this is whole-frame cost and not just submission.
@@ -267,7 +276,7 @@ window.stage = {
       }
       return found;
     },
-    async check(from: number, to: number) {
+    async check(from: number, to: number, roamers = 6) {
       const found: { bot: string; time: number; what: string }[] = [];
       const eye = new THREE.Vector3();
       const was = new THREE.Vector3();
@@ -279,10 +288,10 @@ window.stage = {
         ['S@0-999', 1],
         ['A@0-999,Space@0-999', 1],
         ['D@0-999,Shift@0-999', 1],
-        ...[1, 2, 3, 4, 5, 6].map((seed): [string, number] => ['roam', seed]),
+        ...Array.from({ length: roamers }, (_, i): [string, number] => ['roam', i + 1]),
       ];
       for (const [name, seed] of everyone) {
-        mind = bot(name, seed);
+        who = [name, seed];
         const told = new Set<string>();
         const say = (what: string) => {
           const kind = what.replace(/[-\d.,]+/g, '');
@@ -296,19 +305,30 @@ window.stage = {
           body.eye(was);
           let { rescues, cuts } = body;
           let blocked = 0;
+          /** The last two speeds, while they were in the same place and on no ride that cut to them. */
+          const pace = [new THREE.Vector3(), new THREE.Vector3()];
+          let steady = 0;
           for (let n = 0; clock.currentTime < to - 1e-3; n++) {
             play(Math.min(to, clock.currentTime + STEP));
             const { act, owner } = show.here;
             body.eye(eye);
             if (![...eye.toArray(), ...body.velocity.toArray(), body.yaw].every(Number.isFinite)) say(`${act.id}: the owner is nowhere`);
             if (body.rescues > rescues) say(`${act.id}: fell out of the world near ${owner.at.toArray().map((v) => v.toFixed(1))}`);
+            const rescued = rescues;
             rescues = body.rescues;
             if (n > 0 && body.cuts > cuts) say(`${act.id}: cut ${eye.distanceTo(was).toFixed()} m away onto its ride`);
+            steady = n > 0 && show.here === place && body.cuts === cuts && body.rescues === rescued ? steady + 1 : 0;
+            // There and gone again in one frame is no launch: something put them somewhere else.
+            const [first, second] = pace;
+            if (steady > 2 && Math.min(second.distanceTo(first), second.distanceTo(body.velocity)) > SPIKE * body.size && first.distanceTo(body.velocity) < 0.6 * second.distanceTo(first))
+              say(`${act.id}: jumped ${(second.distanceTo(first) * STEP).toFixed(2)} m aside in a frame, near ${owner.at.toArray().map((v) => v.toFixed(1))}`);
+            first.copy(second);
+            second.copy(body.velocity);
             cuts = body.cuts;
             // A seek puts them down by a ride, and the first frame puts them on it.
             if (n > 0 && show.here === place && eye.distanceTo(was) > body.velocity.length() * STEP * 1.6 + 0.12 * body.size) say(`${act.id}: the view jumped ${eye.distanceTo(was).toFixed(2)} m in a frame`);
             if (body.velocity.length() > 90 * body.size) say(`${act.id}: moving at ${body.velocity.length().toFixed()} m/s, ${body.velocity.toArray().map((v) => v.toFixed())}, to ${owner.at.toArray().map((v) => v.toFixed(2))}`);
-            const close = owner.friends.map((friend) => ({ friend, ...inView(owner, friend) })).filter(({ friend, far, off }) => friend.present > 0.1 && far < LENS.near && off < LENS.wide);
+            const close = owner.friends.map((friend) => ({ friend, ...inView(owner, friend) })).filter(({ friend, far, off }) => friend.present > 0.1 && friend.solid > 0.5 && far < LENS.near && off < LENS.wide);
             blocked = close.length ? blocked + STEP : 0;
             if (blocked > IN_THE_WAY) say(`${act.id}: ${close[0].friend.name} is in the view, ${close[0].far.toFixed(1)} away and ${THREE.MathUtils.radToDeg(close[0].off).toFixed()}° off`);
             place = show.here;

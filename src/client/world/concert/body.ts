@@ -52,6 +52,8 @@ const DASH = 16;
 /** Metres a second a falling body settles at, and how fast it can slip sideways. */
 const TERMINAL = 38;
 const SLIP = 13;
+/** Sizes a second. Ground that sinks no faster than this takes the feet down with it, and faster than this it is gone. */
+const GIVES = 28;
 /** How far under the last ground a body counts as fallen out of the world. */
 const LOST = 24;
 /** The most the ground can come up in one frame and still be ground, in owner sizes. */
@@ -445,7 +447,7 @@ export class Body {
       } else if (here > this.pos.y - 1e-4 * size) {
         this.lift = speed;
         this.pos.y = here;
-      } else if (speed < 0 && this.under - here <= STEP * size && this.pos.y - here <= (STEP + 0.05) * size) {
+      } else if (speed < 0 && this.under - here <= Math.max(STEP, GIVES * dt) * size && this.pos.y - here <= (Math.max(STEP, GIVES * dt) + 0.05) * size) {
         // Ground that gives way takes the eyes down with it. Only stairs are smoothed.
         this.pos.y += here - this.under;
         this.lift = 0;
@@ -548,6 +550,8 @@ export class Body {
   private jump(venue: Venue): boolean {
     const { size, wall } = this;
     const up = JUMP_V * size * (venue.jump ?? 1);
+    // Whatever has hold of the feet keeps them, or a held key would let go of ground that sinks.
+    if (this.grounded && up <= 0) return false;
     const late = this.slipped && this.air < LATE && this.asked < LATE;
     if (this.grounded ? this.pressing || this.asked < EARLY : late) {
       const lifted = Math.max(0, Math.min(this.lift, 12 * size)) * 0.6;
@@ -641,6 +645,7 @@ export class Body {
       else if (free(x, nz)) nx = x;
       else [nx, nz] = [x, z];
     }
+    if (!this.grounded) this.duck(nx, nz, venue);
     const out = clear(venue, nx, nz, this.pos.y, HEIGHT * size, size);
     if (out.on) this.touched = out.on;
     if (!out.touched || free(out.x, out.z)) {
@@ -656,6 +661,18 @@ export class Body {
     // A slope is followed as it is; a stair is climbed smoothly.
     if (up > 0.06 * size) this.smooth -= up;
     this.pos.y = this.foot.y;
+  }
+
+  /** In the air, whatever they are a little way into with their head sends them down, unless it is nearer to go out at its side. */
+  private duck(x: number, z: number, venue: Venue) {
+    const { pos, size } = this;
+    const lid = overhead(venue, x, z, pos.y + (HEIGHT - 0.4) * size, size) - (HEIGHT + 1e-3) * size;
+    const deep = pos.y - lid;
+    if (deep <= 0) return;
+    const out = clear(venue, x, z, pos.y, HEIGHT * size, size);
+    if (Math.hypot(out.x - x, out.z - z) <= deep || under(venue, x, z, pos.y, size, this.foot).y > lid) return;
+    pos.y = lid;
+    this.rise = Math.min(this.rise, 0);
   }
 
   private fly(dt: number, input: Input, venue: Venue, wanted: number) {
@@ -704,7 +721,11 @@ export class Body {
       this.carried.addScaledVector(drift, dt);
     }
     const { x, z } = this.pos;
-    const out = clear(venue, x, z, this.pos.y, HEIGHT * size, size);
+    // At this speed they are well below a roof one frame after being above it, and still came down on it, not into its side.
+    under(venue, x, z, Math.max(this.pos.y, this.before.y), size, this.foot);
+    const roof = this.foot.on ? this.foot.y : -Infinity;
+    if (roof < this.pos.y) this.duck(x, z, venue);
+    const out = clear(venue, x, z, Math.max(this.pos.y, roof), HEIGHT * size, size);
     this.pos.x = out.x;
     this.pos.z = out.z;
     const skimming = this.grounded;
@@ -734,9 +755,14 @@ export class Body {
     const z = bounds.z + (dz / away) * to;
     // Never up against a wall and into it: there they simply stop.
     under(venue, x, z, this.pos.y, this.size, this.foot, Infinity);
-    const stopped = this.grounded && this.foot.y > this.pos.y + STEP * this.size;
+    const up = this.grounded ? this.foot.y - this.pos.y : 0;
+    const stopped = up > STEP * this.size;
     this.pos.x = stopped ? this.before.x : x;
     this.pos.z = stopped ? this.before.z : z;
+    // A stair they are led up or down is a stair, not ground that moved under them.
+    if (stopped || Math.abs(up) <= 0.06 * this.size || up < -STEP * this.size) return;
+    this.smooth -= up;
+    this.pos.y = this.under = this.foot.y;
   }
 
   private sway(dt: number, input: Input, venue: Venue) {

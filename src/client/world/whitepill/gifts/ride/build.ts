@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Owner } from '../../../concert/owner';
 import { buildCar } from '../../abundance/car';
@@ -9,7 +10,7 @@ import { clamp01, pop } from '../../stage/kit';
 import { TAU, type People, type Person } from '../people';
 import { ON } from '../times';
 import { CAR } from './car';
-import { boarded, carAt, frame, GAP, kerb, ROAD, roadAt, speedAt, travel } from './shape';
+import { boarded, carAt, frame, GAP, kerb, kerbside, ROAD, roadAt, speedAt, travel } from './shape';
 
 const { sin, cos, PI, max, min, floor, exp } = Math;
 /** Metres of road between one plank of it and the next. */
@@ -38,6 +39,81 @@ export const GUARDS = [
 function plank(): THREE.BufferGeometry {
   const parts = [painted(new THREE.BoxGeometry(ROAD.half * 2 - 0.3, 0.14, PLANK - 0.07), ['#ee9026', 0.4, 0.3, 0.07, 0.5], 1), painted(new THREE.BoxGeometry(0.34, 0.1, PLANK - 0.07).translate(0, 0.08, 0), ['#fff1c4', 0.3, 0, 0.6, 0], 1)];
   for (const side of [-1, 1]) parts.push(painted(new THREE.BoxGeometry(0.16, 0.3, PLANK).translate(side * (ROAD.half - 0.08), 0.06, 0), ['#ffd68a', 0.3, 0, 0.7, 0], 1));
+  const all = mergeGeometries(parts)!;
+  for (const part of parts) part.dispose();
+  return all;
+}
+
+/** The part of the car's side that is a door, in its own metres: from here on out, up, back and forward. */
+const DOOR = { out: 0.55, up: 0.38, back: -0.6, front: 0.34, hinge: 0.8 };
+/** Lacquer that is only there inside the doorways, or only outside them, with a gap to see the door by. */
+function sawn(box: PaintBox, door: boolean): THREE.Material {
+  const material = box.paint({ key: door ? 'gift-door' : 'gift-doorway', declare: '', bend: '', uniforms: {} }, true);
+  const paint = material.onBeforeCompile;
+  material.onBeforeCompile = (shader, renderer) => {
+    paint.call(material, shader, renderer);
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <clipping_planes_fragment>',
+      `#include <clipping_planes_fragment>
+      {
+        vec3 at = vGrainAt / 0.62;
+        float in_ = min(min(abs(at.x) - ${DOOR.out.toFixed(2)}, at.y - ${DOOR.up.toFixed(2)}), min(at.z - ${DOOR.back.toFixed(2)}, ${DOOR.front.toFixed(2)} - at.z));
+        if (${door ? 'in_ < 0.005' : 'in_ > -0.005'}) discard;
+      }`,
+    );
+  };
+  material.side = THREE.DoubleSide;
+  return material;
+}
+/** The triangles of the body that a door on one side can be made of. */
+function doorOf(body: THREE.BufferGeometry, side: number): THREE.BufferGeometry {
+  const { position } = body.attributes;
+  const index: number[] = [];
+  const all = body.index!;
+  for (let i = 0; i < all.count; i += 3) {
+    const corners = [all.getX(i), all.getX(i + 1), all.getX(i + 2)];
+    const x = corners.map((v) => position.getX(v) * side);
+    const y = corners.map((v) => position.getY(v));
+    const z = corners.map((v) => position.getZ(v));
+    if (max(...x) > DOOR.out && max(...y) > DOOR.up && max(...z) > DOOR.back && min(...z) < DOOR.front) index.push(...corners);
+  }
+  const door = new THREE.BufferGeometry();
+  for (const [name, attribute] of Object.entries(body.attributes)) door.setAttribute(name, attribute);
+  door.setIndex(index);
+  return door;
+}
+
+/** The roof, folded down behind the back seat and strapped: they stand up in this car. */
+function softTop(): THREE.BufferGeometry {
+  const parts = [painted(new RoundedBoxGeometry(1.36, 0.06, 0.62, 2, 0.025).translate(0, 0.84, -1.3), FINISHES.Linen, 0.7)];
+  for (const [y, z, thick, color] of [
+    [0.86, -1.21, 0.09, '#dcc69d'],
+    [0.88, -1.36, 0.1, '#c9b083'],
+    [0.94, -1.27, 0.08, '#e2cda6'],
+  ] as const)
+    parts.push(
+      painted(
+        new THREE.CapsuleGeometry(thick, 1.1, 8, 20)
+          .rotateZ(PI / 2)
+          .scale(1, 0.72, 1.25)
+          .translate(0, y, z),
+        [color, 0.85, 0, 0, 0.3],
+        1,
+      ),
+    );
+  for (const x of [-0.42, 0.42]) {
+    parts.push(
+      painted(
+        new THREE.TorusGeometry(0.19, 0.016, 8, 32)
+          .rotateY(PI / 2)
+          .scale(1.6, 0.72, 1.12)
+          .translate(x, 0.89, -1.28),
+        FINISHES.Poppy,
+        1,
+      ),
+    );
+    parts.push(painted(new RoundedBoxGeometry(0.07, 0.02, 0.055, 2, 0.008).translate(x, 1.03, -1.27), FINISHES.Gold, 1));
+  }
   const all = mergeGeometries(parts)!;
   for (const part of parts) part.dispose();
   return all;
@@ -80,6 +156,33 @@ export async function buildRide(box: PaintBox, colors: readonly (readonly number
   const seat = new THREE.Group();
   seat.matrixAutoUpdate = false;
   seat.add(car.group);
+  // Whoever stands up in the back would have the headrests in their eyes.
+  const cabin = car.group.getObjectByName('Cabin')!.getObjectByName('Paint') as THREE.Mesh;
+  const { position, aPaint } = cabin.geometry.attributes;
+  const corners = [...cabin.geometry.index!.array];
+  // Cream on steel posts, over seats that have hardly any blue in them.
+  const headrest = (v: number) => position.getY(v) > 1.05 && position.getZ(v) < -0.93 && aPaint.getZ(v) > 0.3;
+  cabin.geometry.setIndex(corners.filter((_, i) => !headrest(corners[i - (i % 3)])));
+  const top = new THREE.Mesh(softTop(), box.paint());
+  top.castShadow = top.receiveShadow = true;
+  car.group.getObjectByName('Body')!.add(top);
+  // A door each side, sawn out of the body and hinged at the front.
+  const shell = car.group.getObjectByName('Body')!;
+  const skin = shell.getObjectByName('Paint') as THREE.Mesh;
+  skin.material = sawn(box, false);
+  const wood = sawn(box, true);
+  const doors = [-1, 1].map((side) => {
+    const door = new THREE.Group();
+    const leaf = new THREE.Mesh(doorOf(skin.geometry, side), wood);
+    leaf.castShadow = leaf.receiveShadow = true;
+    const card = painted(new RoundedBoxGeometry(0.03, 0.3, 0.78, 2, 0.012).translate(side * 0.7, 0.58, (DOOR.back + DOOR.front) / 2), FINISHES.Seat, 1);
+    const handle = painted(new THREE.CapsuleGeometry(0.018, 0.12, 6, 12).rotateX(PI / 2).translate(side * 0.67, 0.66, DOOR.back + 0.24), FINISHES.Gold, 1);
+    door.add(leaf, new THREE.Mesh(mergeGeometries([card, handle])!, box.paint()));
+    for (const part of door.children) part.position.set(-side * DOOR.hinge, 0, -DOOR.front);
+    door.position.set(side * DOOR.hinge, 0, DOOR.front);
+    shell.add(door);
+    return { door, side };
+  });
   const planks = new THREE.InstancedMesh(plank(), box.paint(), PLANKS);
   const guards = new THREE.InstancedMesh(car.guard, car.material, GUARDS.length);
   const hoops = new THREE.InstancedMesh(painted(new THREE.TorusGeometry(4.7, 0.09, 10, 72), ['#ffd36b', 0.25, 0.4, 0.9, 0]), box.paint(), HOOPS.length);
@@ -120,6 +223,9 @@ export async function buildRide(box: PaintBox, colors: readonly (readonly number
       const glove = ease(time, ON.deal - 0.25, 0.3) * (1 - ease(time, ON.teach + 0.1, 0.3));
       car.pose(1, cue, { roll: (u + 34 * (time - ON.drive)) / 0.42, steer: steer + 0.25 * sin(beat * PI * 0.5), glove, shake: sin((time - ON.deal) * 14) * glove });
       seat.visible = true;
+      // The one beside them opens as it stops, and shuts behind them.
+      const ajar = ease(time, ON.aboard - 0.42, 0.3) * (1 - ease(time, ON.aboard + 0.45, 0.22));
+      for (const { door, side } of doors) door.rotation.y = side === kerbside(owner) ? side * 1.25 * ajar : 0;
 
       // The planks fly up into their places ahead of them, and fall off again behind.
       const laid = min(ROAD.length + 6, time < ON.aboard - 0.2 ? 0 : (u + LAID) * ease(time, ON.aboard - 0.2, 1.3));

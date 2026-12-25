@@ -109,8 +109,8 @@ export function buildMaterials({ envMap, grain }: Finish) {
         // Fine ribs moulded into the inside of the plastic. They fade before they could shimmer.
         float pitch = vRest.y / 0.0135;
         float rib = 0.5 + 0.5 * cos(6.2831853 * pitch);
-        rib = mix(rib, 0.5, smoothstep(0.25, 0.6, fwidth(pitch)));
-        float body = mix(0.46, 0.98, pow(edge, 1.1)) + 0.11 * (rib - 0.5);
+        rib = mix(rib, 0.5, smoothstep(0.06, 0.2, fwidth(pitch)));
+        float body = mix(0.46, 0.98, pow(edge, 1.1)) + 0.06 * (rib - 0.5);
         // From far off the works would only grey the orange.
         body = mix(body, 0.98, smoothstep(0.006, 0.03, fwidth(vRest.y)));
         vec3 lit = totalDiffuse * (0.92 + 0.16 * rib) + candyDeep * glow * (0.7 + 1.6 * edge);
@@ -135,7 +135,7 @@ export function buildMaterials({ envMap, grain }: Finish) {
         '#include <opaque_fragment>',
         /* glsl */ `
         float pitch = vRest.y / 0.021;
-        float rib = smoothstep(0.35, 0.95, 0.5 + 0.5 * cos(6.2831853 * pitch)) * (1.0 - smoothstep(0.25, 0.6, fwidth(pitch)));
+        float rib = smoothstep(0.35, 0.95, 0.5 + 0.5 * cos(6.2831853 * pitch)) * (1.0 - smoothstep(0.06, 0.2, fwidth(pitch)));
         outgoingLight *= 0.78 + 0.5 * rib;
         outgoingLight += candyDeep * (0.05 * room + 0.9 * glow);
         #include <opaque_fragment>`,

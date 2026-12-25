@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
+import { DUSK_GLSL } from '../swing/dusk';
 import { seeded } from '../../concert/crowd/seating';
 
 /** Degrees either side of the galaxy's plane that the painting covers. */
@@ -102,9 +103,10 @@ export type Heavens = {
   dispose(): void;
 };
 
-/** `uTown` is the light pollution, `uStars` how clear the sky is, `uDusk` the last of the day. */
+/** `uTown` is the light pollution, `uStars` how clear the sky is, `uDusk` the last of the day: the painted one, if `tDusk` is given. */
 export function buildHeavens(renderer: THREE.WebGLRenderer, uniforms: Record<string, THREE.IUniform>): Heavens {
   const group = new THREE.Group();
+  const evening = 'tDusk' in uniforms;
   const target = new THREE.WebGLRenderTarget(4096, 1400, { depthBuffer: false, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, wrapS: THREE.RepeatWrapping, anisotropy: 8 });
   const brush = new FullScreenQuad(new THREE.ShaderMaterial({ vertexShader: quadVertex, fragmentShader: painting }));
   const before = renderer.getRenderTarget();
@@ -136,8 +138,10 @@ ${GALAXY_GLSL}
 uniform float uDusk, uTown, uStars, uTime;
 uniform vec3 uAir, uHigh;
 ${NOISE}
+${evening ? DUSK_GLSL : ''}
 void main() {
   vec3 d = normalize(vDir);
+  ${evening ? 'if (uDusk >= 1.0) { gl_FragColor = vec4(duskAt(d), 1.0); return; }' : ''}
   float up = max(d.y, 0.0);
   float low = exp(-up * 3.2);
   vec3 c = mix(uHigh, uAir, low);
@@ -149,11 +153,12 @@ void main() {
   float clear1 = uStars * smoothstep(-0.02, 0.3 + 0.5 * uTown, up + 0.18 * uStars);
   if (uStars > 0.0) {
     vec3 way = galaxyAt(d);
-    if (clear1 > 0.002) c += (way * 0.95 + (crowded(d, way, 430.0) + 0.6 * crowded(d.yzx, way, 260.0)) * 0.9) * clear1 * 1.15;
+    if (clear1 > 0.002) c += (way * 0.95 + crowded(d, way, 430.0) * 1.1) * clear1 * 1.15;
   }
   // Airglow.
   float glow = uStars * exp(-pow((up - 0.13) / 0.1, 2.0)) * 0.5;
-  if (glow > 0.002) c += vec3(0.05, 0.16, 0.13) * glow * (0.7 + 0.6 * noise3(vec3(d.xz * 5.0, uTime * 0.05)));
+  if (glow > 0.002) c += vec3(0.05, 0.16, 0.13) * glow * (1.0 + 0.3 * sin(d.x * 9.0 + uTime * 0.21) * sin(d.z * 7.0 - uTime * 0.16));
+  ${evening ? 'if (uDusk > 0.0) c = mix(c, duskAt(d), uDusk);' : ''}
   gl_FragColor = vec4(c, 1.0);
 }`,
     }),

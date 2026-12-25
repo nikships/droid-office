@@ -20,6 +20,36 @@ const TAG = { bg: 'rgba(10, 10, 10, .75)', color: '#ffffff', size: 30, border: '
 const READ = 2.1;
 const GONE = 1.5;
 
+/** How a droid and the owner's own legs are lit: by what falls on the owner's hands, from the side of the brightest thing about. */
+export const SHELL = /* glsl */ `
+uniform vec3 uLight, uFrom;
+varying vec3 vPaint, vGlow, vNormalW, vAt;
+varying float vGloss, vDeep, vSolid;
+// Every other dot, and then fewer: nothing has to be sorted, and nobody shows their own insides.
+float weave(vec2 at) { return fract(52.9829189 * fract(dot(floor(at), vec2(0.06711056, 0.00583715)))); }
+void main() {
+  if (vSolid < 0.999 && weave(gl_FragCoord.xy) >= vSolid) discard;
+  vec3 n = normalize(vNormalW), eye = normalize(cameraPosition - vAt), from = normalize(uFrom);
+  float facing = clamp(dot(n, eye), 0.0, 1.0);
+  float day = smoothstep(-0.35, 0.85, dot(n, from));
+  // Two soft steps, the way the office's own shading falls off.
+  day = mix(day, smoothstep(0.32, 0.46, day) * 0.62 + smoothstep(0.62, 0.78, day) * 0.38, 0.45);
+  float sky = 0.5 + 0.5 * n.y;
+  vec3 light = uLight * (mix(0.2, 0.46, sky) + 0.72 * day) * vDeep;
+  vec3 r = reflect(-eye, n);
+  // What a glazed shell shows of a room: a bright band above, a dark one at the horizon, a little floor.
+  float room = smoothstep(0.05, 0.75, r.y) + 0.16 * smoothstep(-0.05, -0.8, r.y);
+  float fresnel = 0.035 + 0.6 * pow(1.0 - facing, 4.0);
+  vec3 halfway = normalize(from + eye);
+  float glint = pow(max(dot(n, halfway), 0.0), mix(26.0, 150.0, vGloss)) * mix(0.12, 0.85, vGloss);
+  vec3 c = vPaint * light + uLight * vDeep * (room * fresnel * mix(0.35, 1.0, vGloss) + glint);
+  c += uLight * pow(1.0 - facing, 2.6) * 0.2 * (0.35 + 0.65 * sky) + vGlow;
+  gl_FragColor = vec4(c, 1.0);
+}`;
+
+/** Lies on the ground by darkening it, so that it is never lighter than a dark floor. */
+export const DARKENS = { transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.ZeroFactor, blendDst: THREE.SrcColorFactor } as const;
+
 /**
  * Draws the friends: one call for all of them, one for their shadows and one for each name in reach. They bring their
  * own light, taken from what falls on the owner's hands, because a place may be lit by nothing three.js knows about.
@@ -34,6 +64,7 @@ export function buildFigures(friends: readonly Friend[], bones: Float32Array, tr
     /** Where each shadow lies, and how dark it is. */
     uPrint: { value: friends.map(() => new THREE.Vector4()) },
     uWide: { value: friends.map(() => 1) },
+    uSolid: { value: friends.map(() => 1) },
     uTrim: { value: new THREE.Color(trim) },
     uLight: { value: new THREE.Color(1, 1, 1) },
     /** Towards the brightest thing about. */
@@ -51,11 +82,12 @@ export function buildFigures(friends: readonly Friend[], bones: Float32Array, tr
     vertexShader: /* glsl */ `
 uniform vec4 uBones[${count * BONES * ROWS}];
 uniform vec3 uSkin[${count}], uTrim;
-uniform float uKick;
+uniform float uKick, uSolid[${count}];
 attribute vec4 aPaint, aJoint;
 varying vec3 vPaint, vGlow, vNormalW, vAt;
-varying float vGloss, vDeep;
+varying float vGloss, vDeep, vSolid;
 void main() {
+  vSolid = uSolid[gl_InstanceID];
   int bone = (gl_InstanceID * ${BONES} + int(aJoint.x + 0.5)) * ${ROWS};
   vec4 a = uBones[bone], b = uBones[bone + 1], c = uBones[bone + 2];
   vec4 p = vec4(position, 1.0);
@@ -74,28 +106,7 @@ void main() {
   vAt = world.xyz;
   gl_Position = projectionMatrix * viewMatrix * world;
 }`,
-    fragmentShader: /* glsl */ `
-uniform vec3 uLight, uFrom;
-varying vec3 vPaint, vGlow, vNormalW, vAt;
-varying float vGloss, vDeep;
-void main() {
-  vec3 n = normalize(vNormalW), eye = normalize(cameraPosition - vAt), from = normalize(uFrom);
-  float facing = clamp(dot(n, eye), 0.0, 1.0);
-  float day = smoothstep(-0.35, 0.85, dot(n, from));
-  // Two soft steps, the way the office's own shading falls off.
-  day = mix(day, smoothstep(0.32, 0.46, day) * 0.62 + smoothstep(0.62, 0.78, day) * 0.38, 0.45);
-  float sky = 0.5 + 0.5 * n.y;
-  vec3 light = uLight * (mix(0.2, 0.46, sky) + 0.72 * day) * vDeep;
-  vec3 r = reflect(-eye, n);
-  // What a glazed shell shows of a room: a bright band above, a dark one at the horizon, a little floor.
-  float room = smoothstep(0.05, 0.75, r.y) + 0.16 * smoothstep(-0.05, -0.8, r.y);
-  float fresnel = 0.035 + 0.6 * pow(1.0 - facing, 4.0);
-  vec3 halfway = normalize(from + eye);
-  float glint = pow(max(dot(n, halfway), 0.0), mix(26.0, 150.0, vGloss)) * mix(0.12, 0.85, vGloss);
-  vec3 c = vPaint * light + uLight * vDeep * (room * fresnel * mix(0.35, 1.0, vGloss) + glint);
-  c += uLight * pow(1.0 - facing, 2.6) * 0.2 * (0.35 + 0.65 * sky) + vGlow;
-  gl_FragColor = vec4(c, 1.0);
-}`,
+    fragmentShader: SHELL,
   });
   const droids = new THREE.Mesh(body, shell);
   droids.frustumCulled = false;
@@ -106,9 +117,8 @@ void main() {
   print.setAttribute('position', quad.attributes.position);
   print.instanceCount = count;
   const shade = new THREE.ShaderMaterial({
+    ...DARKENS,
     uniforms,
-    transparent: true,
-    depthWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
@@ -124,7 +134,7 @@ void main() {
   gl_Position = vDark <= 0.0 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * modelViewMatrix * vec4(p, 1.0);
 }`,
     fragmentShader: /* glsl */ `varying vec2 vAt; varying float vDark;
-void main() { float d = 1.0 - dot(vAt, vAt); if (d <= 0.0) discard; gl_FragColor = vec4(0.02, 0.018, 0.03, d * d * vDark); }`,
+void main() { float d = 1.0 - dot(vAt, vAt); if (d <= 0.0) discard; gl_FragColor = vec4(1.0 - d * d * vDark * vec3(0.98, 0.98, 0.95), 1.0); }`,
   });
   const shadows = new THREE.Mesh(print, shade);
   shadows.frustumCulled = false;
@@ -149,9 +159,10 @@ void main() { float d = 1.0 - dot(vAt, vAt); if (d <= 0.0) discard; gl_FragColor
       uniforms.uFrom.value.copy(from).transformDirection(group.matrix);
       uniforms.uKick.value = kick;
       figures.forEach(({ friend, floor, crown }, i) => {
-        const { at, size, present } = friend;
+        const { at, size, present, solid } = friend;
+        uniforms.uSolid.value[i] = solid;
         const up = (at.y - floor) / size;
-        const dark = Number.isFinite(floor) ? (0.6 * present) / (1 + 2.2 * Math.max(0, up)) : 0;
+        const dark = Number.isFinite(floor) ? (0.6 * present * solid) / (1 + 2.2 * Math.max(0, up)) : 0;
         uniforms.uPrint.value[i].set(at.x, floor, at.z, dark < 0.02 ? 0 : dark);
         uniforms.uWide.value[i] = size * present * (0.95 + 0.3 * Math.min(4, Math.max(0, up)));
         const { tag, wide } = tags[i];
@@ -160,7 +171,7 @@ void main() { float d = 1.0 - dot(vAt, vAt); if (d <= 0.0) discard; gl_FragColor
         tag.position.set(at.x, crown + (0.03 + 0.12 * (1 - ramp(far, 1.8, 4.5))) * size, at.z);
         // A little smaller on the glass with every step away, and fainter: a name is for whoever is close.
         tag.scale.copy(wide).multiplyScalar(size * Math.min(0.62, 0.3 + far / 12));
-        const shown = ramp(far, GONE, READ) * (1 - 0.5 * ramp(far, 4, 9)) * present;
+        const shown = ramp(far, GONE, READ) * (1 - 0.5 * ramp(far, 4, 9)) * present * solid;
         tag.material.opacity = shown;
         tag.visible = shown > 0.01;
       });

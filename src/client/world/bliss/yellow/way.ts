@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import type { Owner } from '../../concert/owner';
+import type { Deed, Owner } from '../../concert/owner';
 import { ramp, sung, timeOfBar, timeOfBeat } from '../score';
 
-const { lerp, clamp, smootherstep } = THREE.MathUtils;
+const { lerp, clamp, smoothstep, smootherstep } = THREE.MathUtils;
 
 const NAME = sung('The first time', 'Yellowstone');
 export const T = {
@@ -14,7 +14,7 @@ export const T = {
   turn: timeOfBar(67),
   you: sung("I can't touch", 'You'),
   can: sung("I can't touch", 'can.'),
-  comes: timeOfBar(68.5),
+  comes: timeOfBar(68.6),
   end: timeOfBar(69),
 } as const;
 
@@ -23,9 +23,9 @@ export const SIZE = 0.24;
 export const MONITOR = { wide: 5.2 * SIZE, y: 3.15 * SIZE, z: -1.42 } as const;
 /** What the picture grows to, and how near it comes to the two of them. */
 export const SPRING = { wide: 13, y: 2.1, z: -0.35 } as const;
-export const DOOR = new THREE.Vector3(0.15, 0, 7.4);
-/** Where the soles of the owner's feet would be if the floor let them, sitting on the second cushion. */
-export const SEAT = new THREE.Vector3(0.4, -0.44, 0.72);
+export const DOOR = new THREE.Vector3(0.15, 0, 3.2);
+/** Where the soles of the owner's feet would be if the floor let them, sitting on the second cushion. A little behind its shoulder, so its face and the picture are in one look. */
+export const SEAT = new THREE.Vector3(0.12, -0.44, 0.85);
 export const CUSHION = 0.09;
 
 /** The picture's rectangle: how wide and high, and the middle of it. */
@@ -33,7 +33,7 @@ export type Frame = { wide: number; high: number; y: number; z: number };
 /** How far the picture has grown out of its monitor, 0 to 1. */
 export const grown = (time: number) => smootherstep(time, T.grows, T.cant - 0.1);
 /** How far it has come over the two of them, 0 to 1. */
-export const coming = (time: number, soft: boolean) => (soft ? 0 : clamp((time - T.comes) / (T.end - 0.2 - T.comes), 0, 1));
+export const coming = (time: number, soft: boolean) => (soft ? 0 : clamp((time - T.comes) / (T.end - 0.1 - T.comes), 0, 1));
 export function frame(time: number, eye: number, soft: boolean, out: Frame): Frame {
   const k = grown(time);
   out.wide = MONITOR.wide * (SPRING.wide / MONITOR.wide) ** k;
@@ -53,30 +53,33 @@ export function arrived(time: number) {
   return Math.floor(((whole + ramp(strip - whole, 0.1, 0.72)) / STRIPS) * 90) / 90;
 }
 
-/** It listens this far, and minds somebody who never comes at all. */
-const EARSHOT = 5;
-const ANYWAY = T.in + 3.4;
-export const hears = (time: number, owner: Owner) => !owner.deeds.last('heard') && time > T.in + 0.5 && (time > ANYWAY || Math.hypot(owner.at.x, owner.at.z) < EARSHOT);
+/** It hears somebody come in, once they can see that it does. */
+export const hears = (time: number, owner: Owner) => !owner.deeds.last('heard') && time > T.in + 1.1;
 /** Two hops to one side, for somebody to sit down next to it. */
 const HOPS = [0.75, 1.15] as const;
 export const PATS = [1.75, 2.05] as const;
 export function shuffled(since: number) {
-  let [x, y] = [0.1, 0];
+  let [x, y] = [0.06, 0];
   for (const hop of HOPS) {
     const k = clamp((since - hop) / 0.26, 0, 1);
-    x -= 0.21 * k * k * (3 - 2 * k);
+    x -= 0.24 * k * k * (3 - 2 * k);
     y += 0.035 * Math.sin(Math.PI * k);
   }
   return { x, y };
 }
 
-const DOWN = 0.95;
 const UP = 0.5;
-const LEAN = 0.52;
-/** Near enough to the cushion to sit down on it without being asked, and after getting up, far enough to mean it. */
-const NEAR = 0.95;
-const AWAY = 1.7;
-const CALLED = 3.2;
+const LEAN = 0.66;
+/** And away from its head, which is next to theirs. */
+const ASIDE = 0.2;
+/** The boards bring whoever is this near to the cushion, and after a while whoever is in the room at all. */
+const NEAR = 2.2;
+const AWAY = 6;
+const patience = (time: number) => lerp(NEAR, AWAY, ramp(time, T.in + 2.8, T.in + 4));
+/** After getting up they have to come back to it, from far enough off to mean it. */
+const BACK = 0.95;
+const GONE = 1.7;
+const LEAVING = 0.8;
 const gap = ({ at }: Owner) => Math.hypot(at.x - SEAT.x, at.z - SEAT.z);
 
 /** Whether they are sitting, or on their way down, or on their way back up. */
@@ -92,10 +95,17 @@ export function sits(time: number, owner: Owner, click = false) {
   const { deeds } = owner;
   const heard = deeds.last('heard');
   if (!heard || time < heard.time + HOPS[1] || time > T.comes || sitting(time, owner) !== 'no') return false;
-  if (click) return gap(owner) < CALLED;
+  const near = gap(owner);
+  if (click) return near < AWAY;
   const rose = deeds.last('rise');
-  return gap(owner) < NEAR && (!rose || owner.trail.steps.some((step) => step.time > rose.time && Math.hypot(step.at.x - SEAT.x, step.at.z - SEAT.z) > AWAY));
+  if (rose) return near < BACK && owner.trail.steps.some((step) => step.time > rose.time && Math.hypot(step.at.x - SEAT.x, step.at.z - SEAT.z) > GONE);
+  const leaves = (owner.velocity.x * (owner.at.x - SEAT.x) + owner.velocity.z * (owner.at.z - SEAT.z)) / Math.max(0.01, near) > LEAVING;
+  return near < patience(time) && !leaves;
 }
+/** Seconds from there to the cushion at a slow walk, and to being down on it. */
+const takes = ({ at }: Deed) => clamp(Math.hypot(at.x - SEAT.x, at.z - SEAT.z) * 0.5, 0.76, 2.6);
+const DOWN = 0.45;
+export const landed = (sat: Deed) => sat.time + takes(sat) + DOWN;
 
 /** Whether their hand is in the picture, and since when it has been in or out. */
 export function reaching(owner: Owner) {
@@ -106,17 +116,39 @@ export function reaching(owner: Owner) {
 export function reach(time: number, owner: Owner) {
   const { into, back } = reaching(owner);
   if (!into) return 0;
-  return smootherstep(time, into.time, into.time + 0.6) * (back ? 1 - smootherstep(time, back.time, back.time + 0.5) : 1);
+  return smootherstep(time, into.time, into.time + 0.5) * (back ? 1 - smootherstep(time, back.time, back.time + 0.6) : 1);
+}
+/** It goes in by itself, to be through the glass on "can", for somebody who hasn't tried, and comes out before the picture comes for them. */
+export const invited = (time: number, owner: Owner) => time > T.can - 0.3 && time < T.can + 0.5 && settled(time, owner) && !reaching(owner).into;
+export function comesOut(time: number, owner: Owner) {
+  const { into, back } = reaching(owner);
+  return !!into && !back && time > Math.max(T.can + 0.5, into.time + 0.55);
+}
+/** 1 just out of the water, and dry again in a few seconds. */
+export function wet(time: number, owner: Owner) {
+  const { back } = reaching(owner);
+  return back ? Math.exp(-(time - back.time) / 1.6) : 0;
+}
+const HELD = 0.46;
+/** Out of the water it comes up in front of them, and they get to look at it too. */
+export function held(owner: Owner, out: THREE.Vector3): THREE.Vector3 {
+  const { eye, ahead } = owner;
+  const c = Math.hypot(ahead.x, ahead.z) || 1;
+  return out
+    .copy(eye)
+    .addScaledVector(ahead, HELD)
+    .add({ x: (-0.09 * ahead.z) / c, y: -0.09, z: (0.09 * ahead.x) / c });
 }
 
 /** Where the cushion has their feet. Only for somebody who is on it. */
 export function seated(time: number, owner: Owner, out: THREE.Vector3): THREE.Vector3 {
   const sat = owner.deeds.last('sit')!;
-  const since = time - sat.time;
-  out.lerpVectors(sat.at, SEAT, smootherstep(since, 0, DOWN * 0.8));
-  out.y = lerp(sat.at.y, SEAT.y, smootherstep(since, 0.2, DOWN));
+  const [since, walk] = [time - sat.time, takes(sat)];
+  out.lerpVectors(sat.at, SEAT, smoothstep(since, 0, walk));
+  out.y = lerp(sat.at.y, SEAT.y, smootherstep(since, walk - 0.35, walk + DOWN));
   const lean = reach(time, owner);
   out.z -= LEAN * lean;
+  out.x += ASIDE * lean;
   out.y -= 0.05 * lean;
   const rose = owner.deeds.last('rise');
   if (rose && rose.id > sat.id) {
@@ -126,7 +158,7 @@ export function seated(time: number, owner: Owner, out: THREE.Vector3): THREE.Ve
   return out;
 }
 /** Down for long enough that a step means getting up again. */
-export const settled = (time: number, owner: Owner) => sitting(time, owner) === 'down' && time > owner.deeds.last('sit')!.time + DOWN + 0.35;
+export const settled = (time: number, owner: Owner) => sitting(time, owner) === 'down' && time > landed(owner.deeds.last('sit')!) + 0.2;
 
 const ARM = 0.62;
 /** Where a hand held out from the eyes the way they look meets the picture, if it is near enough to reach. */
@@ -142,3 +174,11 @@ export function meets(owner: Owner, z: number, lean: number, out: THREE.Vector3)
 }
 /** How much further they could lean in, on the cushion. */
 export const slack = (time: number, owner: Owner) => (settled(time, owner) ? LEAN * (1 - reach(time, owner)) : 0);
+
+/** Where the owner's friends sit: behind whoever is on the cushion, and beside and behind whoever has just come in. */
+export const FLOOR = [
+  [-1.35, 3.05],
+  [1.5, 3.1],
+  [-2.45, 3.75],
+  [2.5, 3.9],
+] as const;

@@ -4,7 +4,8 @@ import { CASTLE, markAt, TOP } from '../castle/shape';
 import { timeOfBeat } from '../../score';
 import { clamp01, mix } from '../../stage/kit';
 import { ease } from '../../monuments/motion';
-import { ON } from '../times';
+import { CALLED, ON } from '../times';
+import { CAR } from './car';
 
 const { sin, cos, PI, hypot, max, min, atan2 } = Math;
 const UP = new THREE.Vector3(0, 1, 0);
@@ -105,14 +106,14 @@ export function wayOut(from: From): number {
   return crossed.angle;
 }
 
-const ahead = 2.7;
-/** Where the car comes to a stop for them: in front of wherever they are, and inside the wall. */
+/** Which side of them it stops on: 1 is their right as they face down the road. The one with more castle. */
+export const kerbside = (owner: Owner) => (markAt(owner, CALLED).x > 0 ? -1 : 1);
+const INSIDE = CASTLE.radius - 3.4;
+/** Where the car comes to a stop for them: with its back seat beside wherever they are, and inside the wall. */
 export function kerb(owner: Owner): From {
-  const { way } = markAt(owner, ON.drive);
-  const [x, z] = [owner.at.x - sin(way) * ahead, owner.at.z - cos(way) * ahead];
-  const out = hypot(x, z);
-  const share = min(1, (CASTLE.radius - 3) / max(0.01, out));
-  return { x: x * share, z: z * share };
+  const x = THREE.MathUtils.clamp(owner.at.x + kerbside(owner) * 2.7, -INSIDE + 5, INSIDE - 5);
+  const most = Math.sqrt(INSIDE * INSIDE - x * x);
+  return { x, z: THREE.MathUtils.clamp(owner.at.z + CAR.seat, -most, most) };
 }
 /** Where the car stood, once they are in it, or null. */
 export function boarded(owner: Owner): From | null {
@@ -128,10 +129,11 @@ export function carAt(owner: Owner, time: number, floor: number): Pose {
   pose.u = travel(time);
   roadAt(pose.u, from, pose);
   if (time >= ON.aboard) return pose;
-  const k = clamp01((time - ON.drive + 0.55) / (ON.aboard - 0.12 - ON.drive + 0.55));
+  const k = clamp01((time - CALLED) / (ON.aboard - 0.12 - CALLED));
   const left = (1 - k) ** 2;
-  const spin = 2.4 * left;
-  pose.at.set(from.x + 34 * left * sin(0.5 + left), floor + 0, from.z + 40 * left);
+  const side = kerbside(owner);
+  const spin = 2.4 * left * side;
+  pose.at.set(from.x + 34 * side * left * sin(0.5 + left), floor + 0, from.z + 40 * left);
   // One long hop that clears the wall, and a short one.
   pose.at.y += k < 0.55 ? mix(-6, 0, k / 0.55) + 36 * (k / 0.55) * (1 - k / 0.55) : 5 * ((k - 0.55) / 0.3) * max(0, 1 - (k - 0.55) / 0.3);
   pose.ahead.set(-sin(spin), 0, -cos(spin));

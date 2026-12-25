@@ -1,11 +1,10 @@
 import * as THREE from 'three';
-import { glyphChunk } from './glyphs';
+import { glyphChunk, GLYPHS } from './glyphs';
 import { DARK, paperChunk } from './light';
 import { BIT, CELL, DAY, days, FOLDS, FORM, HALF, type Page, SIDE } from './page';
 
 /** Rows beyond the last that is worked out, each further from the one before, so that the paper goes on to the hills. */
 const APRON = 12;
-export const STAINS = 8;
 
 const placed = /* glsl */ `
 uniform sampler2D tPage; uniform vec3 uNow;
@@ -47,6 +46,14 @@ const forms = Object.entries(FORM)
   .map(([name, i]) => `#define ${name.toUpperCase()} ${i}`)
   .join('\n');
 
+/** The page they arrive on, from the bottom line up. It stops where they stand. */
+const LINES = ['LOVE YOU STILL', 'HERE', 'ARE', 'YOU', 'AND'];
+const text = {
+  // For each line, how long it is, and which of its letters is at the owner's left foot.
+  lengths: LINES.flatMap((line, i) => [line.length, i ? line.length / 2 : line.length]),
+  letters: LINES.flatMap((line) => Array.from({ length: 16 }, (_, i) => (line[i] && line[i] !== ' ' ? GLYPHS.indexOf(line[i]) : 99))),
+};
+
 /** What is printed on the sheet in each of its shapes, by where it was folded from. */
 const inkChunk = /* glsl */ `
 ${forms}
@@ -55,8 +62,9 @@ ${forms}
 #define SKYBLUE vec3(0.12, 0.42, 0.58)
 #define GOLD vec3(0.86, 0.43, 0.06)
 #define INK vec3(0.035, 0.03, 0.045)
+const float TEXT[10] = float[10](${text.lengths.map((n) => n.toFixed(1)).join(', ')});
+const int LETTERS[80] = int[80](${text.letters.join(', ')});
 uniform float uBeat, uEdges[8], uRun, uTick;
-uniform vec4 uStains[${STAINS}];
 float rule(float x, float wide, float soft) { return 1.0 - smoothstep(wide - soft, wide + soft, abs(x)); }
 float dice(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 void over(inout vec4 c, vec3 ink, float a) { c = vec4(mix(c.rgb, ink, a), max(c.a, a)); }
@@ -65,15 +73,38 @@ float word(int a, vec2 p) { float d = glyph(a, p); float w = max(fwidth(d), 0.00
 vec4 printed(int form, vec2 p, float soft) {
   vec4 c = vec4(1.0, 1.0, 1.0, 0.0);
   float r = length(p);
-  if (form == PLAIN || form == LINEN) {
-    float line = rule((fract(p.y / 2.6) - 0.5) * 2.6, 0.045, soft) * (1.0 - smoothstep(30.0, 90.0, r));
-    over(c, SKYBLUE, line * 0.7);
-    over(c, RED, rule(p.x + 9.0, 0.07, soft) * 0.8);
-    if (form == LINEN) {
-      // Gingham: two washes that are darker where they cross.
-      vec2 g = step(0.5, fract(p / 5.2));
-      over(c, mix(vec3(0.72, 0.22, 0.17), RED, g.x * g.y), (g.x + g.y) * 0.42);
+  if (form == PLAIN) {
+    // It can be read from both ends, like a playing card.
+    if (p.y < -4.8) p = vec2(0.0, -9.6) - p;
+    // Somebody small stands on the full stop at the end of the last line.
+    over(c, SKYBLUE, rule((fract((p.y + 1.6) / 9.0) - 0.5) * 9.0, 0.07, soft) * 0.75);
+    over(c, RED, rule(p.x + 46.0, 0.12, soft) * 0.85);
+    float row = floor((p.y + 5.2) / 9.0), at = (p.x + (p.y < 3.8 ? 1.6 : 0.0)) / 6.1 + TEXT[int(clamp(floor((p.y + 5.2) / 9.0), 0.0, 4.0)) * 2 + 1];
+    if (row >= 0.0 && row < 5.0) {
+      float n = floor(at);
+      vec2 q = vec2(fract(at), (p.y + 5.2 - row * 9.0) / 9.0 * 1.3 - 0.06);
+      if (n >= 0.0 && n < TEXT[int(row) * 2]) {
+        int which = LETTERS[int(row) * 16 + int(n)];
+        if (which < 90) over(c, INK, word(which, q) * 0.94);
+      }
     }
+    over(c, INK, 1.0 - smoothstep(1.15 - soft, 1.15 + soft, length(p - vec2(0.0, -0.4))));
+    // It has been through the post.
+    vec2 q = mat2(0.985, 0.17, -0.17, 0.985) * (p - vec2(29.0, 6.0));
+    float rim = max(abs(q.x) - 8.0 + 0.4 * step(0.5, fract(q.y / 1.5)), abs(q.y) - 9.6 + 0.4 * step(0.5, fract(q.x / 1.5)));
+    over(c, vec3(0.93, 0.87, 0.74), 1.0 - smoothstep(-soft, soft, rim));
+    over(c, SKYBLUE, 1.0 - smoothstep(-soft, soft, max(abs(q.x) - 6.6, abs(q.y) - 8.2)));
+    vec2 b = mat2(0.707, 0.707, -0.707, 0.707) * (q - vec2(0.0, 1.0));
+    float pill = length(vec2(b.x, max(0.0, abs(b.y) - 2.6))) - 2.3;
+    over(c, b.y > 0.0 ? RED : vec3(0.95, 0.9, 0.78), 1.0 - smoothstep(-soft, soft, pill));
+    over(c, vec3(0.95, 0.9, 0.78), max(word(34, (q + vec2(4.9, 6.4)) / 2.7 + 0.5), word(29, (q + vec2(3.1, 6.4)) / 2.7 + 0.5)));
+    vec2 mark = q - vec2(-9.0, 7.0);
+    float ring = length(mark);
+    over(c, INK, max(max(rule(ring - 5.6, 0.16, soft), rule(ring - 3.7, 0.1, soft)), step(5.6, ring) * step(mark.x, -1.0) * step(-18.0, mark.x) * step(abs(mark.y), 4.4) * rule((fract((mark.y + 0.5 * sin(mark.x * 1.1)) / 1.7) - 0.5) * 1.7, 0.12, soft)) * 0.6);
+  } else if (form == LINEN) {
+    // Gingham: two washes that are darker where they cross.
+    vec2 g = step(0.5, fract(p / 5.2));
+    over(c, mix(vec3(0.72, 0.22, 0.17), RED, g.x * g.y), (g.x + g.y) * 0.46);
   } else if (form == PLEATS) {
     float zag = 3.4 * abs(1.0 - 4.0 * abs(fract(p.x / 26.0 + 1.0) - 0.5));
     float leaf = (p.y + zag - 3.4) / 17.0;
@@ -128,19 +159,33 @@ vec4 printed(int form, vec2 p, float soft) {
       over(c, free ? vec3(0.96, 0.88, 0.72) : INK, word(which, vec2(q.x / 5.2 + 0.5, (q.y + 0.75) / 5.2 + 0.5)) * 0.94);
       over(c, INK, (1.0 - step(abs(p.x), ${(DAY.wide - 0.12).toFixed(2)})) * 0.7);
     }
+    // Down in the valley lies the rest of the year, a week to a row.
     if (abs(p.x) > ${(DAY.wide + 1).toFixed(1)}) {
-      vec2 g = abs(fract(p / 7.0) - 0.5) * 7.0;
-      over(c, SKYBLUE, max(rule(g.x - 3.5, 0.06, soft), rule(g.y - 3.5, 0.06, soft)) * 0.6);
+      vec2 cell = floor(p / 6.5), q = fract(p / 6.5);
+      float day = mod(cell.x + 98.0, 7.0), date = mod(day + 7.0 * (cell.y + 40.0), 31.0) + 1.0;
+      bool free = day > 4.5;
+      float edge = max(abs(q.x - 0.5), abs(q.y - 0.5));
+      over(c, free ? vec3(0.74, 0.12, 0.07) : dice(cell) > 0.72 ? vec3(0.86, 0.6, 0.24) : vec3(0.9, 0.83, 0.7), (free ? 0.9 : 0.5) * step(edge, 0.47));
+      float tens = floor(date / 10.0), ones = mod(date, 10.0);
+      vec2 b = (q - vec2(0.5, 0.47)) * 1.75;
+      vec3 number = free ? vec3(0.96, 0.88, 0.72) : BLUE;
+      if (tens > 0.5) { over(c, number, word(26 + int(tens), b + vec2(0.82, 0.5)) * 0.9); over(c, number, word(26 + int(ones), b + vec2(0.24, 0.5)) * 0.9); }
+      else over(c, number, word(26 + int(ones), b + 0.5) * 0.9);
+      over(c, INK, step(0.47, edge) * 0.65);
     }
   } else if (form == FIELD) {
-    // Fields, as seen from a balloon: a wash each, and furrows.
+    // Under the day there is another sheet, with the night on it.
+    float under = 1.0 - smoothstep(26.8 - soft, 26.8 + soft, r);
     vec2 cell = floor(p / 13.0 + 0.4 * sin(p.yx / 31.0));
-    float d = dice(cell);
+    float d = dice(cell), a = d * 6.28;
     vec3 tone = d < 0.25 ? vec3(0.79, 0.5, 0.16) : d < 0.45 ? vec3(0.62, 0.17, 0.1) : d < 0.7 ? vec3(0.2, 0.42, 0.42) : vec3(0.86, 0.74, 0.5);
-    float far = smoothstep(4.0, 12.0, r);
-    over(c, tone, far * 0.62);
-    float a = d * 6.28;
-    over(c, tone * 0.5, far * 0.3 * rule((fract(dot(p, vec2(cos(a), sin(a))) / 1.7) - 0.5) * 1.7, 0.12, soft * 1.5) * (1.0 - smoothstep(0.3, 1.0, soft)));
+    over(c, tone, 0.75);
+    over(c, tone * 0.5, 0.35 * rule((fract(dot(p, vec2(cos(a), sin(a))) / 1.7) - 0.5) * 1.7, 0.12, soft * 1.5) * (1.0 - smoothstep(0.3, 1.0, soft)));
+    vec2 q = p / 2.6, star = floor(q), off = fract(q) - 0.5;
+    float big = dice(star + 3.0);
+    over(c, vec3(0.012, 0.022, 0.075), under);
+    over(c, GOLD, under * step(0.6, big) * (1.0 - smoothstep(0.1 * big, 0.1 * big + soft, length(off + 0.3 * vec2(dice(star) - 0.5, dice(star + 9.0) - 0.5)))));
+    over(c, GOLD, under * max(rule(r - 26.0, 0.09, soft), max(rule(r - 13.0, 0.05, soft), rule(r - 19.5, 0.05, soft))) * 0.8);
   }
   return c;
 }`;
@@ -160,8 +205,6 @@ export function buildGround(page: Page, light: Record<string, THREE.IUniform>, l
     /** Current in the wires, and how bright. */
     uRun: { value: 0 },
     uTick: { value: 0 },
-    /** Pills of ink that burst on it: where, and how far it has soaked. */
-    uStains: { value: Array.from({ length: STAINS }, () => new THREE.Vector4(0, 0, 0, 0)) },
   };
   const mesh = new THREE.Mesh(
     geometry,
@@ -194,7 +237,7 @@ void main() {
   float shut = clamp(1.0 - 0.17 * max(0.0, wide / 8.0 - h), 0.32, 1.0);
   float soft = max(length(fwidth(p)) * 0.6, 0.012);
   float k = texture2D(tPage, ((p / ${HALF.toFixed(1)} * 0.5 + 0.5) * ${(SIDE - 1).toFixed(1)} + 0.5) / ${SIDE.toFixed(1)}).g;
-  vec3 base = vec3(0.9, 0.83, 0.7);
+  vec3 base = vec3(0.72, 0.635, 0.49);
   vec4 ink = printed(int(uForms.y + 0.5), p, soft);
   if (k < 1.0) {
     float bc = cos(uBefore.z), bs = sin(uBefore.z);
@@ -204,19 +247,16 @@ void main() {
     float turn = smoothstep(0.3, 0.7, k);
     ink = vec4(mix(was.a > 0.0 ? was.rgb : ink.rgb, ink.a > 0.0 ? ink.rgb : was.rgb, turn), mix(was.a, ink.a, turn));
   }
-  base = mix(base, ink.rgb, ink.a * 0.92);
-  for (int i = 0; i < ${STAINS}; i++) {
-    vec4 stain = uStains[i];
-    if (stain.w <= 0.0) continue;
-    vec2 d = vWorld.xz - stain.xy;
-    float a = atan(d.y, d.x), r = length(d);
-    float edge = stain.z * (1.0 + 0.16 * sin(a * 5.0 + stain.x) + 0.1 * sin(a * 11.0 + stain.y) + 0.3 * (texture2D(tFibre, d / 9.0).r - 0.3));
-    float wet = smoothstep(edge, edge - 0.25, r) * stain.w;
-    base = mix(base, stain.w > 1.0 ? BLUE : RED, min(1.0, wet) * (0.78 + 0.22 * smoothstep(edge - 0.6, edge - 0.1, r)));
-  }
-  base = mix(base, vec3(0.97, 0.92, 0.82), smoothstep(0.05, 0.4, crease) * 0.55);
+  // The mill's mark is thinner than the rest of the sheet. Over it somebody has pencilled how all this is to be folded, and put down a cup.
+  float mill = abs(length(fract(p / 46.0 + 0.5) * 46.0 - 23.0) - 8.0);
+  base *= 1.0 + 0.16 * (1.0 - smoothstep(0.5, 0.8, mill)) + 0.1 * step(0.94, fract(p.x / 3.1)) * smoothstep(0.4, 0.05, soft);
+  base = mix(base, ink.rgb, ink.a * 0.97);
+  base = mix(base, vec3(0.16, 0.15, 0.17), 0.62 * planned(p, 11.0, soft));
+  vec2 cup = p - vec2(-21.0, 24.0);
+  float ring = abs(length(cup) - 11.0 - 0.3 * sin(atan(cup.y, cup.x) * 3.0));
+  base = mix(base, base * vec3(0.55, 0.36, 0.2), (0.85 * smoothstep(0.75, 0.55, ring) * smoothstep(-0.6, 0.3, sin(atan(cup.y, cup.x) + 2.0)) + 0.2 * step(length(cup), 11.0)) * step(uForms.y, 5.5));
+  base = mix(base, vec3(0.88, 0.81, 0.67), smoothstep(0.05, 0.4, crease) * (uForms.y > 4.5 && uForms.y < 5.5 ? 0.12 : 0.4));
   base *= 1.0 - 0.35 * smoothstep(0.05, 0.5, -crease);
-  // The mill's own mark, thinner than the paper round it.
   vec3 view = normalize(cameraPosition - vWorld);
   vec3 lit = paper(vWorld, n, view, p, base, shut, 0.0);
   lit += ink.rgb * step(1.0, max(ink.r, ink.g)) * ink.a * 0.5;

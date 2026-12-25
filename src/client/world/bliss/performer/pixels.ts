@@ -77,7 +77,7 @@ export function buildPixels(body: THREE.Object3D) {
   const material = new THREE.MeshStandardMaterial({ roughness: 0.5 });
   // Each cube gives off a little of its own colour, as a pixel does, so the side away from the light is never black.
   material.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * 0.2;');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * 0.45;');
   };
   material.customProgramCacheKey = () => 'bliss-cubes';
   const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), material, MOST);
@@ -91,9 +91,12 @@ export function buildPixels(body: THREE.Object3D) {
   const taken = new Set<number>();
   return {
     mesh,
+    /** Gives the hands their size back. Runs before the pose, or everything on a hidden hand is measured at its wrist. */
+    whole() {
+      for (const { reach } of [hands.left, hands.right]) for (const bone of reach.keys()) bone.scale.setScalar(1);
+    },
     /** Runs after the pose is final. Hides the part of the hand that the cubes stand in for. */
     update(state: Pixels | undefined, clock: number) {
-      for (const { reach } of [hands.left, hands.right]) for (const bone of reach.keys()) bone.scale.setScalar(1);
       mesh.visible = !!state && state.amount > 0;
       if (!state || state.amount <= 0) return;
       const { points, reach } = hands[state.hand];

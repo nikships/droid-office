@@ -8,13 +8,16 @@ import { ROAD } from '../ride/shape';
 import { ON } from '../times';
 
 const { abs, min, max, exp, hypot, sin, cos, ceil, PI } = Math;
-export const GRAVITY = 18;
+const FALL = 18;
+/** On the bed they are pulled down harder than anywhere else, so that the same beats throw them higher. */
+export const BOUNCY = 1.36;
+export const GRAVITY = FALL * BOUNCY;
 
 /** The best bed in the world. `z` is its middle; its head is at the far end. */
 export const BED = { x: 0, z: -213, half: 27, top: 2.8, patch: 3.6, inside: 25.4 };
 
 /** Out of the top window of the school, round one bend and off the end over the foot of the bed. */
-export const SLIDE = { wide: 3.2, deep: 1.5 };
+export const SLIDE = { wide: 3.2, deep: 0.85 };
 export const slide = new Line(
   (
     [
@@ -50,9 +53,10 @@ export function slid(time: number): number {
 
 /** Seconds from landing on the mattress to being thrown off it again. */
 export const CONTACT = 0.3;
-const SINKS = 0.16;
+/** How much further than anybody else somebody goes who holds jump. */
+export const PUMP = 1.28;
 /** Metres a second at which the last throw leaves the mattress. */
-const LAST = 25.4;
+const LAST = 34;
 const { throws } = ON;
 /** How fast somebody has to leave at one moment to be back in time for another. */
 const until = (from: number, to: number) => (GRAVITY * (to - from - CONTACT)) / 2;
@@ -80,22 +84,27 @@ export function sinks(owner: Owner): Sink[] {
   const found = deeds
     .all('sink')
     .slice(-3)
-    .map(({ time, at, strength, what }) => ({ time, x: at.x, z: at.z, speed: strength, flop: what === 'flop', kick: kickAfter(time) }));
+    .map(({ time, at, strength, what }) => {
+      const kick = kickAfter(time);
+      return { time, x: at.x, z: at.z, speed: strength, flop: what === 'flop', kick: what === 'pump' ? { ...kick, speed: kick.speed * PUMP } : kick };
+    });
   known = { owner, count: deeds.log.length, id: last?.id ?? 0, sinks: found };
   return found;
 }
 
-/** How deep the mattress is under somebody it has caught, metres. It gives at the speed they had, waits for the kick, and comes back. */
-export function depth({ time, speed, flop, kick }: Sink, now: number): number {
+/** How far down it takes somebody: as far as it can and still have them back up by the throw. */
+const deepest = ({ time, speed, flop, kick }: Sink) => min(clamp01(speed / 15) * (flop ? 2.1 : 1.7) + 0.12, (kick.time - time) / (2 / max(1, speed) + 2 / kick.speed));
+/** How deep the mattress is under somebody it has caught, metres. It gives at the speed they had, and comes back up to the speed it throws them at, so nobody feels a knock. */
+export function depth(sink: Sink, now: number): number {
+  const { time, speed, kick } = sink;
   const age = now - time;
   if (age <= 0) return 0;
-  const most = clamp01(speed / 15) * (flop ? 2.1 : 1.5) + 0.12;
+  const most = deepest(sink);
   if (now < kick.time) {
-    const back = min((2 * most) / kick.speed, 0.6 * (kick.time - time));
+    const down = (2 * most) / max(1, speed);
+    const back = (2 * most) / kick.speed;
     const left = kick.time - now;
     if (left < back) return most * (1 - (1 - left / back) ** 2);
-    // It starts down at the speed they came with, so nobody feels a knock.
-    const down = min(max(SINKS, (2 * most) / max(1, speed)), kick.time - time - back);
     return age < down ? most * (1 - (1 - age / down) ** 2) : most;
   }
   const after = now - kick.time;
@@ -151,6 +160,8 @@ export const mattress = (owner: Owner, time: number): Mattress => ({ down: 0.5 *
 
 /** How a landing runs out over the bed. */
 export const WAVE = { speed: 15, width: 1.7, high: 0.055 };
+/** How wide a dent is, squared. Any narrower, and all somebody in it sees is quilt. */
+export const DENT = 8;
 /** The top of the bed under a point: puffed up in squares, down where somebody lands, and with a wave running out from it. */
 export function quilt({ down, sinks: list, time, at }: Mattress, x: number, z: number): number {
   const { patch, top } = BED;
@@ -162,7 +173,7 @@ export function quilt({ down, sinks: list, time, at }: Mattress, x: number, z: n
   let y = top + 0.2 * puff - down * theirs * exp(-2.2 * (u * u + v * v));
   for (const sink of list) {
     const away = hypot(x - sink.x, z - sink.z);
-    if (away < 9) y -= depth(sink, time) * exp((-away * away) / 5);
+    if (away < 9) y -= depth(sink, time) * exp((-away * away) / DENT);
     const age = time - sink.time;
     if (age > 0 && age < 2.6) y += WAVE.high * min(16, sink.speed) * (sink.flop ? 1.6 : 1) * exp(-1.3 * age - ((away - WAVE.speed * age) / WAVE.width) ** 2) * ease(away, 2, 3);
   }
@@ -186,9 +197,9 @@ export function keep(at: THREE.Vector3) {
 export function thrownOut(from: THREE.Vector3, time: number, out: THREE.Vector3): THREE.Vector3 {
   const whole = ON.slide - ON.eject;
   const t = min(whole, max(0, time - ON.eject));
-  const up = (WINDOW.y - from.y) / whole + (GRAVITY / 2) * whole;
+  const up = (WINDOW.y - from.y) / whole + (FALL / 2) * whole;
   out.lerpVectors(from, WINDOW, t / whole);
-  out.y = from.y + up * t - (GRAVITY / 2) * t * t;
+  out.y = from.y + up * t - (FALL / 2) * t * t;
   return out;
 }
 

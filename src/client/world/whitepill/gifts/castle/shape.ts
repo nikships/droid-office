@@ -1,10 +1,11 @@
 import type * as THREE from 'three';
 import type { Owner } from '../../../concert/owner';
 import { footprint } from '../../../concert/owner';
+import { inFlight } from '../../../concert/thrown';
 import type { Solid } from '../../../concert/venue';
 import { ease } from '../../monuments/motion';
 import { clamp01, seeded } from '../../stage/kit';
-import { ON } from '../times';
+import { CALLED, ON } from '../times';
 
 const { sin, cos, PI, hypot, min, floor } = Math;
 
@@ -123,12 +124,23 @@ export function built(owner: Owner, time: number): Keep {
 
 /** How much of a tower stands: whatever is in the way of the road goes back into the floor. */
 export function stands(at: { x: number; z: number; radius: number }, time: number, road: ((x: number, z: number) => number) | null): number {
-  if (!road || time < ON.drive) return 1;
-  return road(at.x, at.z) < at.radius + 2.4 ? 1 - ease(time, ON.drive, 0.7) : 1;
+  if (!road || time < CALLED) return 1;
+  // The road still moves with them until they are in the car, and by then nothing may be left halfway.
+  const between = 0.5 * (1 - ease(time, CALLED, ON.aboard - CALLED)) + 0.001;
+  return 1 - ease(time, CALLED, 0.6) * (1 - ease(road(at.x, at.z), at.radius + 2.4, between));
 }
 
 /** How high a tower or an arch has been stacked, over the floor. */
 export const stacked = (since: number, high: number, time: number) => high * clamp01((time - since) / 0.62);
+
+/** A roof comes down on its tower this long after the first course does, and is this long in the air whenever the owner hits its tower. */
+export const ROOF = { lands: 0.94, off: 0.92 };
+/** Every tower the owner has hit with something lately, and when. */
+export function knocks({ deeds }: Owner, time: number) {
+  const all: { x: number; z: number; time: number }[] = [];
+  for (const { at, hits } of inFlight(deeds, { time })) for (const { on, after } of hits) if (on?.radius && at + after <= time) all.push({ x: on.x, z: on.z, time: at + after });
+  return all;
+}
 
 const solids: Solid[] = [];
 /** Everything inside the wall that can be walked into, stood on or hit. */

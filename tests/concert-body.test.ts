@@ -71,6 +71,24 @@ test('a ceiling stops a jump, and one that slides in over somebody in the air do
   assert.ok(fastest < 6, `knocked down at ${fastest} m/s`);
 });
 
+test('something wide that sinks onto the head of somebody in the air takes them down with it, not out at its side', () => {
+  for (const size of SIZES)
+    for (const mode of ['walk', 'fly'] as const) {
+      const body = new Body();
+      body.place(new THREE.Vector3(0, mode === 'fly' ? size : 0, 0), 0, size);
+      const slab = (time: number): Venue => ({ ground: () => 0, mode, size, solids: [{ x: 0.5 * size, z: 0, half: [4.5 * size, 2.5 * size], bottom: (2.75 - 0.35 * time) * size, top: (3 - 0.35 * time) * size }] });
+      let [aside, met] = [0, false];
+      const was = body.pos.clone();
+      live(body, slab, 0.9, go({ jump: true }), () => {
+        aside = Math.max(aside, Math.hypot(body.pos.x - was.x, body.pos.z - was.z));
+        met ||= body.cues.some(({ kind }) => kind === 'bump');
+        was.copy(body.pos);
+      });
+      assert.ok(mode === 'fly' || met, `size ${size} never reached it`);
+      assert.ok(aside < 1e-3 * size, `size ${size} in ${mode} went ${(aside / size).toFixed(2)} sizes aside in a frame`);
+    }
+});
+
 test('they get going and stop with a little weight, and move the same at every size', () => {
   for (const size of SIZES) {
     const venue: Venue = { ground: () => 0, size };
@@ -184,6 +202,41 @@ test('an awning throws whoever lands on it back up, less each time, and further 
   assert.ok(body.grounded, 'it has to end');
   assert.ok(drop(true).tops[0] > tops[0] * 1.1);
   assert.ok(drop(false, true).tops[0] < tops[0] * 0.6);
+});
+
+test('a mattress takes their feet down at the speed they land with and up again, at any frame rate and with jump held', () => {
+  for (const dt of [1 / 30, 1 / 60, 1 / 120])
+    for (const jump of [false, true]) {
+      const body = new Body();
+      body.place(new THREE.Vector3(0, 9, 0));
+      body.grounded = false;
+      let landed = Number.NaN;
+      let speed = 0;
+      let lowest = 0;
+      for (let time = 0; time < 1.6; time += dt) {
+        const age = time - landed;
+        const k = age > 0 ? (age * speed) / 3.2 : 0;
+        if (k > 1.9) break;
+        const deep = 1.6 * (1 - (1 - k) ** 2);
+        body.step(dt, go({ jump }), { ground: () => -deep, jump: 0 });
+        const hit = body.cues.find(({ kind }) => kind === 'land');
+        if (hit && Number.isNaN(landed)) [landed, speed] = [time, hit.strength];
+        else if (landed > 0) assert.ok(body.grounded && Math.abs(body.pos.y + deep) < 1e-6, `${body.pos.y + deep} m over it, ${jump}, ${dt}`);
+        lowest = Math.min(lowest, body.pos.y);
+      }
+      assert.ok(speed > 15 && lowest < -1.5, `came down at ${speed} and sank ${lowest}`);
+    }
+});
+
+test('somebody falling fast comes down on a thin roof, wherever over it they are, and not out of its side', () => {
+  const roof: Venue = { ground: () => 0, mode: 'fall', gravity: 4, solids: [{ x: 0, z: 0, half: [3, 3], bottom: 4, top: 4.3 }] };
+  for (let from = 90; from < 92; from += 0.1) {
+    const body = new Body();
+    body.place(new THREE.Vector3(2, from, 0));
+    body.grounded = false;
+    while (!body.grounded) body.step(DT, go(), roof);
+    assert.deepEqual([body.pos.x, body.pos.y], [2, 4.3], `dropped from ${from}`);
+  }
 });
 
 test('a moving floor and a turning one take them along, and a jump off keeps the speed', () => {

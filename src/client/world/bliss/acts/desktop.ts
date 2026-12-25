@@ -47,6 +47,9 @@ const THROWN_KEY = 0.17;
 /** Seconds the calm way off the monitor takes. */
 const GLIDES = 1.15;
 
+/** Where the friends of somebody who stands still are, round from where that owner looks. */
+const FLANKS = [1.05, -1.05, 1.75, -1.75];
+
 export const desktop: MakeAct = async (kit) => {
   const { host, performer, ex } = kit;
   const stage = await openStage(kit);
@@ -441,6 +444,20 @@ export const desktop: MakeAct = async (kit) => {
       const spots: (Spot | null)[] = [];
       const { into, places } = cornered(owner.at);
       const along = () => (into > 0 ? places.map((at) => ({ at, yaw: bearing(at, owner.at), settled: into })) : null);
+      // What there is to see is behind some of them now. Whoever has not turned to it still sees past their friends.
+      const beside = into ? 0 : ramp(t, T.wakes - 0.3, T.wakes) * (1 - ramp(was(owner, T.wakes - 0.3, spot).distanceTo(was(owner, Math.min(t, T.rides), p)), 0.4, 1.4));
+      const flank = (i: number) => {
+        was(owner, Math.min(t, T.rides), spot);
+        const yaw = owner.yaw + FLANKS[i];
+        const [x, z] = [spot.x - Math.sin(yaw) * 2.7, spot.z - Math.cos(yaw) * 2.7];
+        const y = onDesk(x, z, spot.y);
+        return Math.abs(y - spot.y) < 2 ? v(x, y, z) : null;
+      };
+      if (!story.undone && beside > 0 && t < T.dark && !rider(owner, story))
+        return FLANKS.map((_, i) => {
+          const at = flank(i);
+          return at && { at, yaw: bearing(at, owner.at), settled: beside * (1 - ramp(t, T.rides + 0.4, T.rides + 1)) };
+        });
       if (story.undone || t < T.rides) return along();
       const above = upstairs(was(owner, Math.min(t, T.back), spot));
       const flies = above ? T.back : T.drags - 0.1;
@@ -482,7 +499,11 @@ export const desktop: MakeAct = async (kit) => {
         // They have the end of its tail, and are pulled along behind on their feet.
         for (let i = 0; i < 4; i++) {
           const at = v(0, 0, 0);
-          spots.push({ yaw: skier(i, t, cue.soft, at) + Math.PI, at, settled: ramp(t, T.rides + 0.15 + 0.08 * i, T.rides + 0.6 + 0.08 * i), pose: 'hold' });
+          const yaw = skier(i, t, cue.soft, at) + Math.PI;
+          const behind = ramp(t, T.rides + 0.15 + 0.08 * i, T.rides + 0.6 + 0.08 * i);
+          const from = beside > 0 && behind < 1 ? flank(i) : null;
+          if (from) at.lerp(from, 1 - behind);
+          spots.push({ yaw, at, settled: Math.max(behind, from ? beside : 0), pose: 'hold' });
         }
         return spots;
       }
