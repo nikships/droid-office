@@ -143,15 +143,17 @@ float streaks() {
 // They are only there for whoever has their face up against it, where a stripe is wider than the picture.
 vec4 sprinkle(float away) {
   float at = vAlong.y * 27.0 - vAlong.x / 26.0, lane = mod(floor(at), 27.0);
+  float w = max(fwidth(vAlong.x) + fwidth(at), 1e-3) * 0.5;
+  if (away > 9.0) return vec4(0.0);
   float r = fract(sin(lane * 57.3 + 1.0) * 4375.5), s = vAlong.x / 9.0 + r;
   float kind = fract(sin(lane * 12.7 + floor(s) * 78.2) * 4375.5);
   // In metres, from the line down its middle.
   vec2 q = vec2(max(abs(fract(s) - 0.5) * 9.0 - 1.5 - kind, 0.0), (fract(at) - 0.5) * 1.16);
-  float d = length(q) - 0.17, w = max(fwidth(vAlong.x) + fwidth(at), 1e-3) * 0.5;
+  float d = length(q) - 0.17;
   vec3 c = kind < 0.3 ? vec3(1.0, 0.1, 0.36) : kind < 0.55 ? vec3(0.03, 0.48, 1.0) : kind < 0.78 ? vec3(0.48, 0.86, 0.06) : vec3(1.0, 0.76, 0.1);
   // Lit from above, like everything else that is sweet.
   c = c * (0.78 + 0.4 * smoothstep(0.17, -0.12, q.y * sign(vN.y + 0.01))) + 0.5 * smoothstep(0.05, 0.02, abs(q.y + 0.07)) * step(q.x, 0.02);
-  return vec4(c, smoothstep(w, -w, d) * smoothstep(14.0, 7.0, away));
+  return vec4(c, smoothstep(w, -w, d) * smoothstep(9.0, 6.0, away));
 }`;
   const group = new THREE.Group();
   const sugar = solid(
