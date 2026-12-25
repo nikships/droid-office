@@ -33,7 +33,8 @@ async function festival() {
       const input: Input = { ...STILL, yaw: body.yaw };
       const [next] = left;
       // Thrown somewhere, they let it take them.
-      if (next && !owner.grounded && !input.jump) left.length = 0;
+      const stomped = T.stomps.some((at) => time > at && time < at + 1.5);
+      if (next && !owner.grounded && !input.jump && !stomped) left.length = 0;
       else if (next) {
         const [x, z] = [next[0] - owner.at.x, next[1] - owner.at.z];
         if (Math.hypot(x, z) < 0.35) left.shift();
@@ -148,4 +149,32 @@ test('the office comes to everybody on the BLISS hill, so that they cross on its
     [from, seconds, [], (time) => ({ ahead: 1, run: true, yaw: time * 1.7 })],
   ];
   for (const [i, wanderer] of wanderers.entries()) assert.ok(go(...wanderer).missed < 0.01, `wanderer ${i}`);
+});
+
+test('the BLISS clouds take people from the grass to the duck and on to the slide, whether they look at the next one or keep running at it', async () => {
+  const go = await visiting;
+  const steps = ['cloud-0', 'cloud-1', 'cloud-2', 'cloud-3', 'cloud-4', 'duck'];
+  const next = [
+    [-18.5, 72.5],
+    [-26.5, 66],
+    [-33, 57],
+    [-37.5, 47.5],
+    [-36, 35.5],
+    [PERCH.x, PERCH.z],
+  ];
+  for (const ahead of [0, 1]) {
+    const { did } = go(T.grass + 0.6, 14, [[-6.5, 76.5]], (time, owner) => {
+      const on = steps.findLastIndex((kind) => owner.deeds.last(kind));
+      // Thrown by one, they are already looking past where they will land.
+      const [x, z] = on < 0 ? [-10, 76.5] : next[Math.min(on + 1, next.length - 1)];
+      return { yaw: Math.atan2(owner.at.x - x, owner.at.z - z), ahead: on < 0 ? 1 : ahead, run: true, jump: on < 0 && time % 0.8 < 0.4 };
+    });
+    const times = steps.map((kind) => did(kind)[0]);
+    assert.ok(
+      times.every((time, i) => time > (times[i - 1] ?? 0)),
+      `${ahead ? 'running' : 'looking'}: ${times}`,
+    );
+    assert.equal(did('flume').length, 1, ahead ? 'running' : 'looking');
+    assert.ok(did('flume')[0] < T.touch2, 'in time to be back for the planting');
+  }
 });
