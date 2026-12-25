@@ -24,9 +24,13 @@ const { files, near, pitch, rows } = GRID;
 const WIDE = files.length * 2;
 const LONG = rows * 2 + 1;
 
-/** A waxed office floor that turns, on the bar, into a black mirror. It reflects whatever is really there. */
-export function polished(envMap: THREE.Texture) {
-  const mirror = new Reflector(new THREE.PlaneGeometry(900, 900), { textureWidth: 1280, textureHeight: 800, clipBias: 0.002, multisample: 0 });
+const MIRROR = [1280, 800] as const;
+/**
+ * A waxed office floor that turns, on the bar, into a black mirror. It reflects whatever is really there, but for `dull`,
+ * which nobody could make out in the wax.
+ */
+export function polished(envMap: THREE.Texture, dull: readonly THREE.Object3D[]) {
+  const mirror = new Reflector(new THREE.PlaneGeometry(900, 900), { textureWidth: MIRROR[0], textureHeight: MIRROR[1], clipBias: 0.002, multisample: 0 });
   mirror.rotateX(-Math.PI / 2);
   const plain = mirror.material as THREE.ShaderMaterial;
   const seen = mirror.getRenderTarget().texture;
@@ -42,6 +46,8 @@ export function polished(envMap: THREE.Texture) {
     tLamps: { value: lamps },
     /** 0 wax, 1 black glass. */
     uBlack: { value: 0 },
+    /** The share of its width and height that the mirror is drawn at. */
+    uShare: { value: 1 },
     /** Light from under the machine as it goes up. */
     uUnder: { value: 0 },
     /** A ring on every kick, from wherever the dance is. */
@@ -51,7 +57,7 @@ export function polished(envMap: THREE.Texture) {
   const material = patch(new THREE.MeshStandardMaterial({ color: '#1f2840', roughness: 0.42, envMap, envMapIntensity: 0.12 }), 'bliss-polished', uniforms, {
     head: 'varying vec3 vFloor;\nvarying vec4 vSeen;\nuniform mat4 uSeen;',
     vertex: { begin_vertex: 'vFloor = (modelMatrix * vec4(position, 1.0)).xyz;\nvSeen = uSeen * vec4(position, 1.0);' },
-    fragmentHead: /* glsl */ `varying vec3 vFloor;\nvarying vec4 vSeen;\nuniform sampler2D tSeen, tLamps;\nuniform float uBlack, uUnder;\nuniform vec4 uRing;\nfloat chance(float n) { return fract(sin(n * 127.1) * 43758.5); }`,
+    fragmentHead: /* glsl */ `varying vec3 vFloor;\nvarying vec4 vSeen;\nuniform sampler2D tSeen, tLamps;\nuniform float uBlack, uUnder, uShare;\nuniform vec4 uRing;\nfloat chance(float n) { return fract(sin(n * 127.1) * 43758.5); }`,
     fragment: {
       emissivemap_fragment: /* glsl */ `
         vec3 way = normalize(vFloor - cameraPosition);
@@ -67,8 +73,10 @@ export function polished(envMap: THREE.Texture) {
         float r = max(length(from), 0.1);
         float ring = (r - 0.6 - uRing.z * 5.0) * 3.2;
         uv += from / r * sin(ring * 2.4) * exp(-ring * ring * 0.35) * (1.0 - uRing.z) * uRing.w * 0.012;
-        float soft = mix(2.4, 0.0, uBlack);
-        vec3 mirrored = textureLod(tSeen, uv, soft).rgb;
+        float soft = max(0.0, mix(2.4, 0.0, uBlack) + log2(uShare));
+        // Past the edge of the part that is drawn there is something else.
+        vec2 texel = exp2(soft + 1.0) / vec2(${MIRROR[0]}.0, ${MIRROR[1]}.0);
+        vec3 mirrored = textureLod(tSeen, clamp(uv * uShare, texel, uShare - texel), soft).rgb;
         float shine = mix(0.06 + 0.6 * pow(level, 4.0), 0.34 + 0.52 * pow(level, 3.0), uBlack);
         vec3 glow = mirrored * shine * (1.0 - 0.6 * joint);
 
@@ -89,10 +97,29 @@ export function polished(envMap: THREE.Texture) {
     },
   });
   mirror.material = material;
+  const { viewport } = mirror.getRenderTarget();
+  const reflect = mirror.onBeforeRender;
+  mirror.onBeforeRender = function (...given) {
+    const [, scene] = given;
+    const out = uniforms.uBlack.value > 0 ? [] : dull.filter(({ visible }) => visible);
+    for (const each of out) each.visible = false;
+    // Everything is where the picture itself has just put it.
+    const { matrixWorldAutoUpdate } = scene;
+    scene.matrixWorldAutoUpdate = false;
+    reflect.apply(this, given);
+    scene.matrixWorldAutoUpdate = matrixWorldAutoUpdate;
+    for (const each of out) each.visible = true;
+  };
   mirror.receiveShadow = true;
   return {
     mesh: mirror,
     uniforms,
+    /** Wax blurs what it mirrors, so half as many pixels each way are enough until it turns to glass. */
+    show(black: number) {
+      uniforms.uBlack.value = black;
+      uniforms.uShare.value = black > 0 ? 1 : 0.5;
+      viewport.set(0, 0, MIRROR[0] * uniforms.uShare.value, MIRROR[1] * uniforms.uShare.value);
+    },
     /** How bright each lamp is, by its cell. */
     light(levels: readonly number[], cells: readonly number[]) {
       const data = lamps.image.data as unknown as Float32Array;

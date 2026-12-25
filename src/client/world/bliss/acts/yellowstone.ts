@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
-import type { Handle } from '../../concert/act';
-import type { Owner } from '../../concert/owner';
+import type { Handle, Spot } from '../../concert/act';
+import { bearing, type Owner } from '../../concert/owner';
 import type { Solid, Venue } from '../../concert/venue';
 import { look, release, type MakeAct } from '../act';
 import { loadParts } from '../desk/kit';
@@ -16,6 +16,7 @@ import {
   coming,
   CUSHION,
   DOOR,
+  FLOOR,
   frame,
   type Frame,
   grown,
@@ -137,6 +138,11 @@ export const yellowstone: MakeAct = async ({ host, performer, soft }) => {
   const cold = new THREE.Color();
   const handle: Handle = { grip: 'push', at: new THREE.Vector3(), yaw: 0, hand: 'right', works: true };
 
+  const friends = FLOOR.map(([x, z]): Spot => {
+    const at = new THREE.Vector3(x, 0, z);
+    return { at, yaw: bearing(at, spot.set(0, 0, SPRING.z)), pose: 'floor' };
+  });
+
   const its: Solid = { x: 0, z: 0, radius: 0.32, top: 1.1 };
   const front: Solid = { x: 0, z: 0, half: [12, 5], top: 9 };
   const venue: Venue = { ground: () => 0, solids: [its, front, ...FURNITURE], pace: 0.55, jump: 0.7, far: 60 };
@@ -245,7 +251,8 @@ export const yellowstone: MakeAct = async ({ host, performer, soft }) => {
       handle.yaw = back ? owner.yaw : 0;
       return handle;
     },
-    squad: () => 'away',
+    // Whoever turns round finds them there, in the light of the same picture.
+    squad: () => friends,
     update(cue, owner) {
       const { time } = cue;
       world.add(performer.group);
@@ -267,6 +274,7 @@ export const yellowstone: MakeAct = async ({ host, performer, soft }) => {
       // Once the last pixel is round the owner there is nothing else. Nearer than this the camera already sees past its face.
       const swallowed = over > 0 && pane.z > owner.eye.z - 0.14;
       steam.uniforms.amount.value = ramp(growth, 0.45, 1) * (1 - over);
+      room.moonlight(lerp(1, 0.4, load) * (1 - ramp(growth, 0.45, 0.9)));
       room.group.visible = performer.group.visible = lensing.visible = !swallowed;
       steam.mesh.visible = growth > 0.4 && !swallowed;
       monitor.visible = growth < 0.8;

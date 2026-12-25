@@ -57,10 +57,10 @@ export type Spot = {
   /** 0 still running along with the owner, 1 there. Ramp it, and they get in and out by themselves. 1 unless given. */
   settled?: number;
   /**
-   * 'stand' dances, 'hang' has both hands on something overhead, 'hold' on something in front. 'cling' has them on
+   * 'stand' dances, 'sit' is on something with their feet off the ground, 'floor' cross-legged on the ground, 'hang' has both hands on something overhead, 'hold' on something in front. 'cling' has them on
    * whatever is at `at`, with the rest streaming out behind like a flag.
    */
-  pose?: 'stand' | 'sit' | 'hang' | 'hold' | 'cling' | 'fly';
+  pose?: 'stand' | 'sit' | 'floor' | 'hang' | 'hold' | 'cling' | 'fly';
   /** For 'cling': how far their feet are thrown up above level, in radians. */
   tip?: number;
 };
