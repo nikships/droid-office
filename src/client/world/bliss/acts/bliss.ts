@@ -61,6 +61,12 @@ export const bliss: MakeAct = async ({ host, hill, performer, crowd, ex }) => {
   const wire = buildWire(rise);
   await breathe();
   const planting = buildPlanting(scene, performer, ex);
+  // A pause to paint must come before Three pushes its render list. Throwing from a mesh leaves the whole hill on that stack.
+  const before = scene.onBeforeRender;
+  scene.onBeforeRender = (...args) => {
+    cards.paint();
+    before.call(scene, ...args);
+  };
   const flight = buildFlight(rise, planting.head);
   await breathe();
   const volley = buildVolley(rise);

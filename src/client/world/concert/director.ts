@@ -181,7 +181,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     act.scene.add(group);
   }
 
-  function shoot(place: Place<K>, cue: Cue, plate: 0 | 1, through: THREE.PerspectiveCamera, deep = false, into: THREE.Matrix4 | null = null) {
+  function shoot(place: Place<K>, cue: Cue, plate: 0 | 1, through: THREE.PerspectiveCamera | null, deep = false, into: THREE.Matrix4 | null = null) {
     const { act, owner } = place;
     const { shadowMap } = renderer;
     const shadowed = shadowMap.enabled;
@@ -200,7 +200,8 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     try {
       // The office shades its walls with sky uniforms that every toon material shares.
       if (host.office && !live) host.office.sky.shading(false);
-      remaster.renderInto(post.plates[plate].color, act.scene, through, live);
+      // Even out of sight the act still sets the grade, the light on the hands and the names over friends.
+      if (through) remaster.renderInto(post.plates[plate].color, act.scene, through, live);
     } finally {
       shadowMap.enabled = shadowed;
       remaster.gi.paused = paused;
@@ -209,7 +210,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       act.drawn?.();
       host.office?.sky.shading(true);
     }
-    post.glow(renderer, plate, act.look);
+    if (through) post.glow(renderer, plate, act.look);
   }
 
   function clip({ act, owner }: Place<K>, cue: Cue, through: THREE.PerspectiveCamera) {
@@ -668,16 +669,17 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       // The owner's own plate supplies depth even outside the opening, for the names over friends.
       const through = to && joined && progress > 0 && progress < 1 ? opening(seam!, gate, eyes, part) : null;
       const other = through === (home === from ? 0 : 1) ? null : through;
-      if (other !== null) {
+      const unseen = other !== null && (part.x >= part.z || part.y >= part.w) ? other : null;
+      if (other !== null && unseen === null) {
         // The five levels of bloom reach outside the opening. Leave three texels per level down and two back up.
         const dx = 224 / width;
         const dy = 224 / height;
         part.set(Math.max(0, part.x - dx), Math.max(0, part.y - dy), Math.min(1, part.z + dx), Math.min(1, part.w + dy));
       }
-      post.plates[0].crop(renderer, other === 0 ? part : hull);
-      post.plates[1].crop(renderer, other === 1 ? part : null);
-      shoot(from, now, 0, eyes, deep, over(from));
-      if (to) shoot(to, now, 1, ahead, deep, over(to));
+      post.plates[0].crop(renderer, other === 0 && unseen === null ? part : hull);
+      post.plates[1].crop(renderer, other === 1 && unseen === null ? part : null);
+      shoot(from, now, 0, unseen === 0 ? null : eyes, deep, over(from));
+      if (to) shoot(to, now, 1, unseen === 1 ? null : ahead, deep, over(to));
       hands.copy(from.act.look.hands);
       if (to) hands.lerp(to.act.look.hands, progress);
       ({ handsOf } = (to && progress > 0.5 ? to : from).act.look);
