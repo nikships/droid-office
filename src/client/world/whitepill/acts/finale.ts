@@ -5,6 +5,7 @@ import { breathe } from '../../concert/turns';
 import { OFFICE_LENS, type Venue } from '../../concert/venue';
 import { look, release, type MakeAct } from '../act';
 import { buildAces } from '../flight/aces';
+import { buildAir } from '../flight/air';
 import { buildChart, chartAt, chartTop } from '../flight/chart';
 import { afloat, courseAt, course } from '../flight/current';
 import { buildFlock, CALLED, CALLS, type Called, PILLS, pillsCome } from '../flight/flock';
@@ -42,8 +43,9 @@ export const finale: MakeAct = async (kit) => {
   await breathe();
   const aces = buildAces(treasures.assets, host.workers);
   await breathe();
+  const air = buildAir(colony);
   const glimpse = await buildGlimpse(kit);
-  scene.add(flock.mesh, chart.mesh, rings.mesh, treasures.group, aces.group, glimpse.mesh);
+  scene.add(flock.mesh, chart.mesh, rings.mesh, treasures.group, aces.group, air.group, glimpse.mesh);
   const singer = performer.group;
   const grade = look({ bloom: 0.55, bloomThreshold: 1, vignette: 0.3 });
 
@@ -97,7 +99,7 @@ export const finale: MakeAct = async (kit) => {
     scene.fog = colony.fog;
     // The sun goes out along the line of it, and then there are thirty thousand small lights, and its eyes.
     const day = 1 - ramp(time, F.love + 0.15, F.still + 0.2);
-    colony.update(cue, { day: 0.86 * day, gold: 1, wind: 0.8, path: 0, clouds: 0.3 * day, haze: 0.5 * day, afloat: afloat(time, world) });
+    colony.update(cue, { day: 0.86 * day, gold: 1, wind: 0.8, path: 0, clouds: 0.3 * day, haze: 0.5 * day + 9 * air.inBank(time), afloat: afloat(time, world) });
     fly(time, owner);
     singer.position.copy(lead.at);
     singer.quaternion.copy(lead.turn);
@@ -149,6 +151,7 @@ export const finale: MakeAct = async (kit) => {
       bright: mix(0.06, 1, day),
       here: 1,
     });
+    air.update(cue, owner, low, landAt(time, owner.at.x, owner.at.z));
     glimpse.update(time, owner);
     scene.environmentIntensity = mix(0.05, 0.95, day);
     // By the time the eye is all there is, it is graded as the office is.
@@ -219,6 +222,19 @@ export const finale: MakeAct = async (kit) => {
           off.copy(velocity).setLength(Math.min(46, speed + 12));
           body.launch(off.x, off.y, off.z);
         }
+      }
+      const cloud = air.clouded(time, pos);
+      if (cloud !== null && !deeds.log.some(({ kind, what, time: when }) => kind === 'cloud' && what === String(cloud) && time - when < 3)) {
+        deeds.note('cloud', time, pos, undefined, 1, String(cloud));
+        host.sound('splash', 0.5);
+        host.sound('whoosh', 0.7);
+        body.shake(0.15);
+      }
+      for (const when of air.banks) if (time > when - 0.12 && time - dt <= when - 0.12) host.sound('whoosh', 1);
+      const skims = air.skims(pos, landAt(time, pos.x, pos.z));
+      if (skims > 0.15 && time - (deeds.last('skim')?.time ?? -9) > 0.14) {
+        deeds.note('skim', time, pos, undefined, skims);
+        host.sound('rustle', 0.25 + 0.6 * skims);
       }
       for (const which of ['red', 'blue'] as const) {
         if (deeds.log.some(({ kind, what }) => kind === 'break' && what === which)) continue;
@@ -312,9 +328,10 @@ export const finale: MakeAct = async (kit) => {
         else if (left) drift.addScaledVector(left.toward, left.strength * keeps);
         if (away > EASY) drift.addScaledVector(pos, (-DRAWS * (away - EASY) * (1 - keeps)) / away);
       }
+      if (!hold || gap > 1.3) air.lift(time, pos, drift);
       venue.bounce = hold?.springs;
       venue.footing = hold?.footing;
-      drift.y += 14 * clamp01(1 - (pos.y - land) / 9);
+      drift.y += 14 * clamp01(1 - (pos.y - land) / 4.5);
       // Whoever the curve comes up through goes up with it, and stands on it in the end.
       const top = chartTop(time, pos.x, pos.z);
       if (top > pos.y) drift.y += Math.min(48, 7 * (top - pos.y));

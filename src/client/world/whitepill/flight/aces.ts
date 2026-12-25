@@ -4,6 +4,7 @@ import type { Assets } from '../monuments/assets';
 import { type Pose, Troupe } from '../monuments/troupe';
 import { envelope, ramp, type Cue } from '../score';
 import { clamp01, mix } from '../stage/kit';
+import { riderAt } from './air';
 import { onCourse } from './current';
 import { F } from './when';
 
@@ -54,11 +55,24 @@ const greets = (beat: number, k: number, roll: number): Pose => {
   return { ...prone, body: [0, roll, 0], neck: [-0.95 + 0.4 * k, 0.3 * k, 0], armR: [-2.95 + 0.3 * k, 0, 0.12 + k * (0.95 + wag)], forearmR: [-0.1, 0, k * 0.5 * wag] };
 };
 
+/** How many ride the warm air up. */
+const RIDERS = 8;
+/** Sat back on nothing, arms wide. */
+const rides = (time: number, i: number): Pose => ({
+  neck: [-0.3, 0.3 * Math.sin(time * 2 + i), 0],
+  armL: [-0.4, 0, 1.75 + 0.3 * Math.sin(time * 6 + i)],
+  armR: [-0.4, 0, -1.75 - 0.3 * Math.sin(time * 6 + i + 1)],
+  thighL: [-1.2 + 0.35 * Math.sin(time * 7 + i), 0, 0],
+  thighR: [-1.2 - 0.35 * Math.sin(time * 7 + i), 0, 0],
+  shinL: [0.8, 0, 0],
+  shinR: [0.7, 0, 0],
+});
+
 type Visit = { n: number; k: number; side: 1 | -1; five: number };
 const visiting: Visit = { n: 0, k: 0, side: 1, five: -1 };
 
 export function buildAces({ droid, quarry }: Assets, workers: readonly { color: string }[]) {
-  const troupe = new Troupe(WINGS * EACH + 1, droid, quarry);
+  const troupe = new Troupe(WINGS * EACH + 1 + RIDERS, droid, quarry);
   const { mesh } = troupe;
   mesh.castShadow = mesh.receiveShadow = false;
   const own = workers.map(({ color }) => color);
@@ -215,6 +229,12 @@ void main() {
           const line = TRAILS.indexOf(member);
           if (line >= 0) lay(wing * TRAILS.length + line, wing, here * (member ? 0.7 : 1), (ago, out) => void place(time - ago, member, out), time);
         }
+      }
+      for (let i = 0; i < RIDERS; i++) {
+        const { k, turn } = riderAt(i, time, low, at);
+        const seat1 = WINGS * EACH + 1 + i;
+        if (k > 0.01) troupe.set(seat1, { x: at.x, y: at.y, z: at.z, turn, tilt: 0.15, size: SIZE * k, color: COATS[(i * 3 + 1) % COATS.length] }, rides(time, i));
+        else troupe.hide(seat1);
       }
       // Somebody alongside, with a hand up.
       const slot = WINGS * EACH;
