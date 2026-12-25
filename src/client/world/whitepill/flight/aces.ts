@@ -110,9 +110,10 @@ void main() {
   vec3 across = cross(aWay, eye);
   across /= max(length(across), 0.0001);
   float k = aLook.x;
-  float wide = max(0.05 + 0.34 * k, far * 0.0022) * aLook.z;
+  // Never thinner than a pixel, where it would break up into dots: it fades instead.
+  float wide = max((0.05 + 0.34 * k) * aLook.z, far * 0.0022);
   vTint = uTints[int(aLook.w + 0.5)];
-  vAt = vec2(aLook.y, (1.0 - k) * smoothstep(0.0, 0.08, k) * smoothstep(1.2, 4.0, far));
+  vAt = vec2(aLook.y, (1.0 - k) * smoothstep(0.0, 0.08, k) * smoothstep(1.2, 4.0, far) * min(1.0, aLook.z * 1.5));
   gl_Position = projectionMatrix * viewMatrix * vec4(position + across * aLook.y * wide, 1.0);
 }`,
       fragmentShader: /* glsl */ `
@@ -120,7 +121,7 @@ uniform float uKick;
 varying vec3 vTint;
 varying vec2 vAt;
 void main() {
-  float soft = 1.0 - vAt.x * vAt.x;
+  float soft = max(0.0, 1.0 - vAt.x * vAt.x);
   gl_FragColor = vec4(vTint * (1.05 + 0.5 * uKick) + 0.35 * soft * soft * vAt.y, soft * vAt.y * 0.95);
 }`,
     }),

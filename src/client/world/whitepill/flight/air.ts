@@ -98,7 +98,7 @@ varying vec2 vAt;
 varying float vShow, vFar, vPetal;
 ${fog}
 void main() {
-  float a = vShow * (vPetal > 0.5 ? smoothstep(1.0, 0.8, length(vAt * vec2(1.0 + 0.4 * vAt.y, 1.0))) : (1.0 - vAt.x * vAt.x) * (1.0 - pow(abs(vAt.y), 3.0)));
+  float a = vShow * (vPetal > 0.5 ? smoothstep(1.0, 0.8, length(vAt * vec2(1.0 + 0.4 * vAt.y, 1.0))) : max(0.0, 1.0 - vAt.x * vAt.x) * max(0.0, 1.0 - pow(abs(vAt.y), 3.0)));
   if (a < 0.02) discard;
   gl_FragColor = vec4(aired(vTone * (1.1 + 0.5 * uKick), vFar), min(1.0, a * 1.4));
 }`,
