@@ -116,7 +116,7 @@ export function createConcert(host: ConcertHost) {
     mine.beat = timeOfBeat(1) - timeOfBeat(0);
     // Nothing is heard of the rehearsal, whatever a place does in it.
     const sound: Given['sound'] = (kind, strength, at) => {
-      if (!live || live.leaving || live.audio.paused) return;
+      if (!live || (live.leaving ? !live.show.lingers : live.audio.paused)) return;
       const { body } = live.show;
       host.sound(kind, strength, body.footing, at && whence(body, at));
     };
@@ -283,7 +283,7 @@ export function createConcert(host: ConcertHost) {
     if (ended) host.keepsake(live.programme.id);
     hud.leave();
     front.leave(!inOffice(show));
-    show.exit(walked ? null : checked);
+    show.exit(walked ? null : checked, ended);
     host.renderWake();
   }
   function arrived() {
@@ -361,7 +361,7 @@ export function createConcert(host: ConcertHost) {
     if (leaving) {
       // It goes on until it has shrunk past their ears.
       audio.volume = leaving.volume * (1 - THREE.MathUtils.smoothstep(on.show.left, 0.18, 0.6));
-      if (!leaving.ended) clock.currentTime += dt;
+      if (!leaving.ended || on.show.lingers) clock.currentTime += dt;
       return dt;
     }
     const covered = modalOpen();
