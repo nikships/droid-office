@@ -186,7 +186,7 @@ export async function buildHops(rise: Rise, sun: THREE.DirectionalLight) {
     },
     prompt(cue: Cue, owner: Owner): string | null {
       const { at } = pads[0];
-      return here(0, cue.time) && cue.time < T.plant && owner.grounded && owner.at.y < top(0, cue.time) - 0.4 && Math.hypot(owner.at.x - at.x, owner.at.z - at.z) < 4.2 ? 'Jump on the cloud' : null;
+      return here(0, cue.time) && cue.time < T.plant && owner.grounded && owner.at.y < top(0, cue.time) - 0.4 && Math.hypot(owner.at.x - at.x, owner.at.z - at.z) < 4.2 ? 'Space to jump on the cloud' : null;
     },
     /** Flowers under every cloud somebody has hopped off, once its rain is down. */
     blooms: (owner: Owner, time: number): Bloom[] =>
