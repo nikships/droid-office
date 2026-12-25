@@ -4,7 +4,7 @@ import { ramp } from '../score';
 import { type Arc, PUMPED, T } from './arc';
 
 /** Letting go: how fast it throws them off the seat, and what brings them back to it. */
-const LEAP = { up: 8, gravity: 12.5 } as const;
+const LEAP = { up: 7, gravity: 10.9375 } as const;
 /** Seconds between letting go of the ropes and having them again. */
 export const AIRTIME = (2 * LEAP.up) / LEAP.gravity;
 /** Metres to the side somebody can lean the swing, how quickly it answers, and how soon it stops arguing. */
@@ -32,7 +32,7 @@ export function pumped(deeds: Deeds, time: number): number {
 }
 
 /** Metres above the ordinary ride. */
-export const lift = (deeds: Deeds, time: number, soft: boolean) => (soft ? 0.4 : 1) * PUMPED * pumped(deeds, time) * ramp(time, T.water + 0.25, T.silence + 0.6);
+export const lift = (deeds: Deeds, time: number, soft: boolean) => (soft ? 0.4 : 1) * PUMPED * pumped(deeds, time) * ramp(time, T.water, T.silence + 0.6);
 
 /** Metres to the side: the ropes swing after every shift of weight, a little too far, and settle. */
 export function sway(deeds: Deeds, time: number, soft: boolean): number {
