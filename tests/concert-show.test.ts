@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import * as THREE from 'three';
 import { loadModelsFromDisk } from './helpers/models.js';
@@ -45,6 +46,19 @@ for (const [name, { RUNNING_ORDER, cueAt, DURATION, timeOfBar }] of Object.entri
     assert.equal(new Set(titles).size, titles.length);
   });
 }
+
+test('a broken WHITEPILL prop download can be retried and the next places share the result', async (t) => {
+  const { loadProps } = await import('../src/client/world/whitepill/office/wardrobe.js');
+  const props = readFileSync(new URL('../src/client/world/whitepill/office/props.glb', import.meta.url));
+  let requests = 0;
+  t.mock.method(THREE.DefaultLoadingManager, 'resolveURL', () => `data:application/octet-stream;base64,${++requests === 1 ? 'AA==' : props.toString('base64')}`);
+  await assert.rejects(loadProps());
+  const [wake, clock] = await Promise.all([loadProps(), loadProps()]);
+  assert.ok(wake.Sock.getAttribute('position').count > 0);
+  assert.equal(clock, wake);
+  assert.equal(await loadProps(), wake);
+  assert.equal(requests, 2);
+});
 
 test('an act that is let go frees the shadow maps of its lamps', () => {
   const lamp = new THREE.SpotLight();

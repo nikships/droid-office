@@ -2,19 +2,19 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { SANS } from '../../../fonts';
 import { toonUnique } from '../../toon';
+import { sharedAsset } from '../asset';
 import url from './props.glb?url';
 
 type Props = Record<'Sock' | 'Basket' | 'Clock', THREE.BufferGeometry>;
-let loading: Promise<Props> | null = null;
 /** Modelled by tools/whitepill/office-props.py. */
-export const loadProps = (): Promise<Props> =>
-  (loading ??= new GLTFLoader().loadAsync(url).then(({ scene }) => {
-    const found: Partial<Props> = {};
-    scene.traverse((node) => {
-      if (node instanceof THREE.Mesh) found[node.name as keyof Props] = node.geometry;
-    });
-    return found as Props;
-  }));
+export const loadProps = sharedAsset(async () => {
+  const { scene } = await new GLTFLoader().loadAsync(url);
+  const found: Partial<Props> = {};
+  scene.traverse((node) => {
+    if (node instanceof THREE.Mesh) found[node.name as keyof Props] = node.geometry;
+  });
+  return found as Props;
+});
 
 const YARN = ['#e8452f', '#2f6fb8', '#f0a526', '#2c8f6b', '#8a4bb0', '#e86a92', '#1f9fb0'];
 
@@ -152,36 +152,4 @@ export class FlipClock {
       after.visible = turn >= 0.5;
     }
   }
-}
-
-/** The capsule the whole show is about. Lies on its side, 1 unit long. */
-export function whitePill() {
-  const geo = new THREE.CapsuleGeometry(0.21, 0.58, 12, 40).rotateZ(Math.PI / 2);
-  const mat = new THREE.ShaderMaterial({
-    uniforms: { glow: { value: 1 }, warm: { value: new THREE.Color('#fff1d8') } },
-    vertexShader: /* glsl */ `
-      varying vec3 vN, vV, vP;
-      void main() {
-        vP = position;
-        vec4 world = modelMatrix * vec4(position, 1.0);
-        vN = normalize(mat3(modelMatrix) * normal);
-        vV = cameraPosition - world.xyz;
-        gl_Position = projectionMatrix * viewMatrix * world;
-      }`,
-    fragmentShader: /* glsl */ `
-      uniform float glow;
-      uniform vec3 warm;
-      varying vec3 vN, vV, vP;
-      void main() {
-        vec3 n = normalize(vN), v = normalize(vV);
-        float rim = pow(1.0 - max(dot(n, v), 0.0), 2.5);
-        vec3 half1 = normalize(v + normalize(vec3(0.5, 1.0, 0.3)));
-        float shine = pow(max(dot(n, half1), 0.0), 90.0);
-        float seam = smoothstep(0.004, 0.009, abs(vP.x - 0.01));
-        vec3 c = mix(vec3(0.6, 0.57, 0.62), vec3(1.0, 0.985, 0.95), 0.5 + 0.5 * n.y);
-        c = c * mix(0.72, 1.0, seam) + warm * rim * 0.55 + shine * 1.6;
-        gl_FragColor = vec4(c * glow, 1.0);
-      }`,
-  });
-  return new THREE.Mesh(geo, mat);
 }
