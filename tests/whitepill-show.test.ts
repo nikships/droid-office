@@ -6,6 +6,8 @@ import { EYE_HEIGHT } from '../src/client/player.js';
 import { Body } from '../src/client/world/concert/body.js';
 import { newOwner } from '../src/client/world/concert/owner.js';
 import { depth, link, newGate, outside, type Link } from '../src/client/world/concert/seam.js';
+import { buildCranes } from '../src/client/world/whitepill/paper/cranes.js';
+import { paperLight } from '../src/client/world/whitepill/paper/light.js';
 import { before, grow, grown, HULL, passed, type Room, share, span, type Stand, WALLS, wayOut } from '../src/client/world/whitepill/pill/nesting.js';
 
 // Vite turns a model imported with ?url into its address. Node needs telling.
@@ -16,6 +18,19 @@ type Pose = { at: THREE.Vector3; size: number };
 type Way = ReturnType<typeof wayOut>;
 const { hemmed } = await import('../src/client/world/whitepill/acts/pill.js');
 const { LEADS } = await import('../src/client/world/whitepill/pill/growing.js');
+
+test('the paper light releases its shadow pass without taking the cranes with it', () => {
+  const light = paperLight();
+  const { mesh, caster } = buildCranes(light.uniforms);
+  light.casters.add(caster);
+  const spent: string[] = [];
+  caster.material.addEventListener('dispose', () => spent.push('shader'));
+  caster.addEventListener('dispose', () => spent.push('instances'));
+  mesh.geometry.addEventListener('dispose', () => spent.push('folds'));
+  mesh.material.addEventListener('dispose', () => spent.push('paper'));
+  light.dispose();
+  assert.deepEqual(spent.sort(), ['instances', 'shader']);
+});
 
 test('a swimmer in the white pill can leave neither through its wall nor through the pill in the middle', () => {
   for (let i = 0; i < 4000; i++) {

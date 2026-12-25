@@ -373,6 +373,7 @@ export const unfold: MakeAct = async (kit) => {
     dispose() {
       set.dispose();
       colony.group.removeFromParent();
+      pill.press.dispose();
       release(guests, new Set([colony.noise]));
       islands.dispose();
       crew.dispose();

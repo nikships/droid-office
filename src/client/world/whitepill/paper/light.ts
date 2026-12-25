@@ -57,6 +57,12 @@ export function paperLight() {
       renderer.setRenderTarget(before);
     },
     dispose() {
+      // The visible meshes own the geometry and textures, but shadow casters have their own shaders.
+      casters.traverse((node) => {
+        if (!(node instanceof THREE.Mesh)) return;
+        if (node instanceof THREE.InstancedMesh) node.dispose();
+        node.material.dispose();
+      });
       target.depthTexture?.dispose();
       target.dispose();
     },
