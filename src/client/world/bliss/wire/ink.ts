@@ -33,14 +33,16 @@ function walk(path: readonly THREE.Vector3[], step: number) {
 }
 
 /** Where a point of the line is right now: `run` is how far along its stroke, the stroke, and half its thickness. */
-const bentChunk = (count: number) => /* glsl */ `
+const bentChunk = (count: number, words: number) => /* glsl */ `
 attribute vec3 run;
-// How far the end has got, how far the start has been taken up again, and how high the thing it is written on stands.
+// How far the end has got, how far the start has been taken up again, and for writing how high the thing it is on has come.
 uniform vec3 uTips[${count}];
 // Over the last few metres before its end, the line they ride leans this far out of its way.
 uniform vec3 uCurious;
 // Whoever stands on it bends it this far out of its way, and how far along they are.
 uniform vec4 uRider;
+// The page has gone from under it, from a point outwards (x, z), so many seconds ago.
+uniform vec3 uGone;
 // Where it was struck, and how long ago. How hard.
 uniform vec4 uPlucks[${PLUCKS}];
 uniform float uForce[${PLUCKS}];
@@ -51,12 +53,15 @@ vec3 bent(vec3 p) {
     float under = (run.x - uRider.w) / 4.5;
     p += uCurious * near * near + uRider.xyz * exp(-under * under);
   }
+  // Writing stays with what it is written on.
+  if (i >= ${words}) return p + vec3(0.0, uTips[i].z, 0.0);
   for (int k = 0; k < ${PLUCKS}; k++) {
     if (uForce[k] <= 0.0) continue;
     float front = distance(p, uPlucks[k].xyz) - uPlucks[k].w * 46.0;
     p.y += uForce[k] * 0.5 * exp(-uPlucks[k].w * 2.6) * exp(-front * front * 0.05) * sin(front * 1.5) * step(run.z, 0.5);
   }
-  p.y += uTips[i].z;
+  float falls = max(0.0, uGone.z - distance(p.xz, uGone.xy) / 38.0);
+  p.y -= 9.0 * falls * falls;
   return p;
 }
 // Half a ball at either end.
@@ -139,10 +144,14 @@ export function buildInk(page: Page, strokes: readonly Stroke[]) {
     uTips: { value: strokes.map(() => new THREE.Vector3()) },
     uCurious: { value: new THREE.Vector3() },
     uRider: { value: new THREE.Vector4() },
+    uGone: { value: new THREE.Vector3(0, 0, -1) },
     uPlucks: { value: Array.from({ length: PLUCKS }, () => new THREE.Vector4()) },
     uForce: { value: new Array<number>(PLUCKS).fill(0) },
   };
-  const chunk = bentChunk(strokes.length);
+  const chunk = bentChunk(
+    strokes.length,
+    strokes.findIndex(({ on }) => on !== undefined),
+  );
   const cast = (mirror: 1 | -1) =>
     new THREE.Mesh(
       solid,

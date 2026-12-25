@@ -17,7 +17,10 @@ import { buildFigures } from './squad/figures';
 import { inFlight, RELEASE, toss, whereabouts, type Throwable } from './thrown';
 import { breathe } from './turns';
 
-/** `from` is the bar the owner's body arrives on. The seam into a place runs from `lead` beats before that bar to `tail` beats after it. */
+/**
+ * `from` is the bar the owner's body arrives on. The seam into a place runs from `lead` beats before that bar to `tail`
+ * beats after it. Without a `title` a place belongs to the last one that has one.
+ */
 export type Slot<K> = { id: string; title: string; from: number; make: MakeAct<K>; seam: Seam; lead: number; tail: number };
 
 export function billing(order: readonly Slot<never>[], cue: Cue): { on: number; next: number | null; progress: number } {
@@ -326,6 +329,8 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
 
   let where: Place<K> | null = null;
   let joined: Link | null = null;
+  /** The place that link leads into. One seam can begin in the very frame the last one ends. */
+  let joins: Place<K> | null = null;
   /** The owner has come in from the office, and the first place has not closed round them yet. */
   let entering = false;
   /** `held` is where they wait for the office to reach them, unless they are standing in it. */
@@ -414,6 +419,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     return (entering ? 0 : timeOfBar(to.slot.from)) - cue.time;
   }
   function join(from: Place<K>, to: Place<K>, cue: Cue): Link {
+    joins = to;
     to.owner.deeds.clear();
     // Until the two are joined it has never seen the owner, so it gets them as if they had just appeared.
     const here = { at: body.pos.clone(), yaw: body.yaw };
@@ -539,8 +545,8 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
         }
       }
       where = home;
-      if (!to) joined = null;
-      else {
+      if (joins !== to) joined = null;
+      if (to) {
         watch(from === home ? from.owner : to.owner, body);
         // Dropped into the middle of a seam, the place already left has to be joined on backwards.
         if (!joined && home === to) scene = { from: to, to: null, home: to, progress: 0, seam: 'cut' };

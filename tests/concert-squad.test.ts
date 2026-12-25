@@ -380,3 +380,24 @@ test('up to four of the owner’s own workers come, or strangers when there are 
   );
   assert.ok(company([]).length > 1 && company([]).every(({ name }) => name === null));
 });
+
+test('friends go up and down with the ground when a hill comes up under everybody', () => {
+  let high = 0;
+  const venue: Venue = { ground: (x, z) => high * Math.max(0, 1 - (x * x + z * z) / 3000) };
+  outing(
+    venue,
+    8,
+    (time) => {
+      const k = Math.min(1, Math.max(0, (time - 2) / 3));
+      high = 24 * k * k * (3 - 2 * k);
+      return {};
+    },
+    ({ time, squad }) => {
+      if (time < 1) return;
+      for (const [i, { at, present }] of squad.friends.entries()) {
+        assert.ok(present > 0.95, `${i} is gone at ${time.toFixed(2)} s`);
+        assert.ok(Math.abs(at.y - venue.ground(at.x, at.z, at.y)) < 0.3, `${i} is ${(at.y - venue.ground(at.x, at.z, at.y)).toFixed(2)} m off the ground at ${time.toFixed(2)} s`);
+      }
+    },
+  );
+});

@@ -5,9 +5,8 @@ import { seated, slumped } from '../../concert/office/droids';
 import { type Screen, Screens } from '../../concert/office/screens';
 import { borrowSet, type Lamp, type Mood, type OfficeSet, type Spot } from '../../concert/office/set';
 import { gazeAt, Shift } from '../../concert/office/shift';
-import type { Deed, Owner } from '../../concert/owner';
+import type { Owner } from '../../concert/owner';
 import { breathe } from '../../concert/turns';
-import { Person } from '../../character/person';
 import { type Kit, type Look, look, release, unculled } from '../act';
 import { castReady } from '../office/cast';
 import { walls } from '../office/shell';
@@ -16,7 +15,8 @@ import { FlipClock } from '../office/wardrobe';
 import { type Cue, ramp, sung } from '../score';
 import { clamp01, mix } from '../stage/kit';
 import { grown, HELD, passed, type Room, SHUTS, type Stand as Resting, WALLS } from './nesting';
-import { Holder, Porcelain, spun } from './stand';
+import { Holder, Porcelain } from './stand';
+import { You } from './you';
 
 const LINE = 'Two-fourteen';
 export const SAID = {
@@ -61,6 +61,7 @@ export function woken({ deeds }: Owner, screens: number, out: number[]): number[
 export class Rooms {
   readonly guests = new THREE.Group();
   readonly screens: Screens;
+  private readonly ink: THREE.ShaderMaterial;
   private readonly outside = new Outside();
   private readonly shafts = new Shafts();
   private readonly sleepers: Shift;
@@ -69,7 +70,7 @@ export class Rooms {
   private readonly holder = new Holder();
   private readonly pill = new Porcelain();
   private readonly shine = flare('#fff4e0');
-  private readonly you: Person;
+  private readonly you: You;
   private readonly shell: THREE.Object3D[];
   private readonly notes: THREE.Object3D[] = [];
   private readonly seen: () => void;
@@ -80,6 +81,7 @@ export class Rooms {
   private readonly air = new THREE.Color();
   private readonly tint = new THREE.Color();
   private readonly eyes = new THREE.Color();
+  private readonly glow = new THREE.Color();
   private readonly to = new THREE.Vector3();
   private readonly ages: number[] = [];
 
@@ -87,8 +89,9 @@ export class Rooms {
     readonly set: OfficeSet,
     kit: Kit,
     props: Awaited<ReturnType<typeof castReady>>,
-    parts: { screens: Screens; sleepers: Shift; sitters: Shift },
+    parts: { ink: THREE.ShaderMaterial; screens: Screens; sleepers: Shift; sitters: Shift },
   ) {
+    this.ink = parts.ink;
     this.screens = parts.screens;
     this.sleepers = parts.sleepers;
     this.sitters = parts.sitters;
@@ -100,8 +103,7 @@ export class Rooms {
     this.holder.group.position.copy(DESK.pill);
     this.pill.mesh.position.copy(DESK.pill);
     const { host } = kit;
-    this.you = new Person('', host.shirt ?? '#35c6e6', host.avatar ?? { skin: 1, hair: 1, style: 0 });
-    this.you.showLabel(false);
+    this.you = new You(host);
     this.shell = walls(set);
     set.room.traverse((node) => {
       if ((node.userData.interact as { kind?: string } | undefined)?.kind === 'jukebox') node.traverse((part) => void (part instanceof THREE.Sprite && this.notes.push(part)));
@@ -126,20 +128,21 @@ export class Rooms {
     const set = await borrowSet(kit);
     const props = await castReady();
     await breathe();
-    const screens = new Screens(set, pages());
+    const ink = pages();
+    const screens = new Screens(set, ink);
     await breathe();
     const sleepers = new Shift(set, slumped, kit.host.workers);
     await breathe();
     const sitters = new Shift(set, seated, kit.host.workers);
     await breathe();
-    return new Rooms(set, kit, props, { screens, sleepers, sitters });
+    return new Rooms(set, kit, props, { ink, screens, sleepers, sitters });
   }
 
   /**
    * The room at one of its hours. `little` is where the owner stood when they grew out of it, for whoever looks in from
-   * outside, and `turns` are the clicks that spun the pill on the stand.
+   * outside, and `turn` is how far the pill on the stand has been spun.
    */
-  show(n: number, { time: t, bar, kick }: Cue, owner: Owner, little: { at: THREE.Vector3; yaw: number } | null, turns: readonly Deed[]) {
+  show(n: number, { time: t, bar, kick }: Cue, owner: Owner, little: { at: THREE.Vector3; size: number } | null, turn: number) {
     const { set, screens, air, tint, eyes, to, spots, lamps, ages } = this;
     const { lease } = set;
     const { room, night, dawn, warm } = HOURS[n];
@@ -171,9 +174,10 @@ export class Rooms {
     this.outside.show({ night: 1.5 * settled, moon: 1, sun: dawn, height: mix(-0.07, 0.07, dawn) });
     this.shafts.show(t, Math.max(0, dawn - 0.4) * 2.6, 0.06);
 
+    this.ink.uniforms.dawn.value = dawn;
     screens.show(t, 1, (screen, i) => {
       const age = t - ages[i];
-      return { page: age < 0 ? PAGE.off : PAGE.hello, age: Math.max(0, age), typed: clamp01((age - 0.12) / 0.7) * 13, gain: (screen.desk < 0 ? 1.1 : 1.3) * mix(1, 0.8, dawn) };
+      return { page: age < 0 ? PAGE.off : PAGE.hello, age: Math.max(0, age), typed: clamp01((age - 0.12) / 0.7) * 13, gain: (screen.desk < 0 ? 1.1 : 1.3) * mix(1, 0.72, dawn) };
     });
 
     this.clocks.forEach((clock, i) => {
@@ -187,7 +191,6 @@ export class Rooms {
     const struck = first ? t - SAID.flip - 0.17 : Infinity;
     clock.group.rotation.x = struck > 0 && struck < 1 ? Math.exp(-9 * struck) * Math.sin(struck * 60 + 1) * 0.012 : 0;
 
-    const turn = spun(turns, t);
     this.holder.show(turn);
     this.pill.mesh.rotation.y = turn;
     // Until then somebody can look into it.
@@ -217,14 +220,7 @@ export class Rooms {
       };
     });
 
-    const { root } = this.you;
-    root.visible = !!little;
-    if (little) {
-      root.position.copy(little.at).setY(little.at.y + 0.05 * Math.abs(Math.sin(t * 9)));
-      root.rotation.y = Math.atan2(owner.eye.x - little.at.x, owner.eye.z - little.at.z);
-      this.you.armR.rotation.set(0, 0, 2.6 + 0.45 * Math.sin(t * 12));
-      this.you.armL.rotation.set(0, 0, -0.25);
-    }
+    this.you.show(little, owner.eye, t);
 
     // It starts to glow white from the inside, for whoever looks that way.
     const glow = first ? ramp(t, SAID.world - 0.4, SAID.world + 1.6) : 1;
@@ -232,6 +228,7 @@ export class Rooms {
     this.shine.uniforms.size.value.set(2.1, 1.9);
     this.shine.uniforms.streak.value = 0.15;
 
+    const dawnlight = this.glow.copy(SCREENLIGHT).lerp(WHITE, dawn);
     let used = 0;
     const lamp = (at: THREE.Vector3, toward: THREE.Vector3, reach: number, color: THREE.Color, power: number) => {
       if (used >= spots.length || power <= 0.001) return;
@@ -243,7 +240,7 @@ export class Rooms {
       s.power = power;
     };
     lamp(GLASS, to.set(-1, 0, 0), 7, WHITE, glow * mix(1.8, 0.6, dawn));
-    for (const [i, screen] of screens.list.entries()) lamp(screen.at, screen.facing, screen.desk < 0 ? 7 : 3.6, SCREENLIGHT, this.shines(screen, t - ages[i]) * mix(1.5, 0.4, dawn));
+    for (const [i, screen] of screens.list.entries()) lamp(screen.at, screen.facing, screen.desk < 0 ? 7 : 3.6, dawnlight, this.shines(screen, t - ages[i]) * mix(1.5, 0.4, dawn));
     const [moon, street, dial, sky] = lamps;
     moon.at.set(0.6, 2.3, 9.5);
     moon.reach = 17;

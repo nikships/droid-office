@@ -32,11 +32,11 @@ export const T = {
 } as const;
 
 /** Half the thickness of the line they ride, and of the ones it draws with. */
-export const THICK = { rail: 0.3, figure: 0.2, word: 0.17 } as const;
+export const THICK = { rail: 0.3, figure: 0.2, word: 0.27 } as const;
 export const DOOR = { z: -36, half: 2.4, high: 8.6 } as const;
 export const SUN = { at: new THREE.Vector3(9, 19, -150), r: 13 } as const;
 /** Each as big as a house. They stand on the page and go down by `travel` when somebody lands on one. */
-export const BUTTONS = { width: 8.4, long: 9.4, high: 4, apart: 9.8, z: -80, travel: 2 } as const;
+export const BUTTONS = { width: 12.4, long: 13, high: 6.4, apart: 14.2, z: -84, travel: 3 } as const;
 /** A box of paper round the desk, that folds up out of the page and falls open again. */
 export const ROOM = { half: 11, high: 14, front: 9 } as const;
 
@@ -76,8 +76,13 @@ export const rail = new Line([
   v(3.2, 11, -53.2),
   v(1.7, 12.8, -53.3),
   MARKS.top,
-  v(-2.7, 12, -53.5),
-  v(-3.5, 10.2, -53.5),
+  // On from the top it is a neck, with its head up in front of whoever stands there.
+  v(-2, 12.7, -53.9),
+  v(-2.9, 12.3, -54.9),
+  v(-3, 12.9, -56.3),
+  v(-2.2, 14.2, -57),
+  v(-1.3, 15, -56.9),
+  v(-0.9, 15.15, -56.2),
 ]);
 /** How far along the line each of those is. */
 export const S = Object.fromEntries(Object.entries(MARKS).map(([name, at]) => [name, rail.nearest(at)])) as Record<keyof typeof MARKS, number>;
@@ -113,8 +118,8 @@ const lead = through([
   [T.on + 0.4, 8],
   [T.climbs - 0.45, 9],
   [T.climbs + 0.06, 0.25],
-  [T.top - 0.25, 0.25],
-  [T.silence - 0.02, rail.length - S.top],
+  [T.top - 0.2, 0.25],
+  [T.silence + 0.05, rail.length - S.top],
 ]);
 const nears = through([
   [T.comes, 2],
@@ -232,18 +237,24 @@ const BLOOMS = [
   [-6.2, -54.5, 4.6],
   [13.5, -56, 8.8],
   [-14.5, -57, 7],
-  [-12, -66, 5.6],
-  [12.8, -68, 6.4],
-  [-17.5, -76, 9.5],
-  [18, -79, 8.4],
-  [-15, -93, 6.4],
-  [13, -97, 7.6],
+  [-17.5, -66, 6.6],
+  [18.5, -68, 7.4],
+  [-24, -78, 11.5],
+  [24.5, -82, 10.4],
+  [-17, -99, 8.4],
+  [16, -103, 9.6],
   [21, -45, 9.6],
   [-22, -43, 8],
+  // These two race whoever goes up the question mark, and open at the top of it.
+  [-9.6, -64, 16.5],
+  [9.2, -63, 15.2],
 ] as const;
 function flowers(): Stroke[] {
   return BLOOMS.flatMap(([x, z, high], i): Stroke[] => {
-    const from = T.out + 0.1 + Math.max(0, (-z - 38) / 62);
+    const races = high > 12;
+    const from = races ? T.climbs + 0.1 : T.out + 0.1 + Math.max(0, (-z - 38) / 62);
+    // A tall one takes as long as the climb does.
+    const grown = (seconds: number) => from + seconds * (races ? 2.5 : 1);
     const lean = (i % 3) * 0.35 - 0.35;
     const r = high * 0.15;
     const petals = 6;
@@ -254,16 +265,16 @@ function flowers(): Stroke[] {
       return v(head.x + Math.cos(a) * d, head.y + Math.sin(a) * d, z + 0.15 * r);
     });
     return [
-      { path: curve([v(x - 0.2, 0.05, z), v(x - lean * 0.6, high * 0.4, z), v(x + lean, high - r * 0.62, z)]), thick: 0.13, from, to: from + 0.3, paint: { color: '#2f9e2a', kind: 1 } },
+      { path: curve([v(x - 0.2, 0.05, z), v(x - lean * 0.6, high * 0.4, z), v(x + lean, high - r * 0.62, z)]), thick: races ? 0.26 : 0.13, from, to: grown(0.3), paint: { color: '#2f9e2a', kind: 1 } },
       {
         path: curve([v(x - lean * 0.6, high * 0.36, z), v(x + r, high * 0.44, z + 0.3), v(x + r * 2, high * 0.62, z + 0.4), v(x + r * 1.2, high * 0.52, z + 0.2), v(x - lean * 0.55, high * 0.38, z)]),
-        thick: 0.1,
-        from: from + 0.12,
-        to: from + 0.34,
+        thick: races ? 0.2 : 0.1,
+        from: grown(0.12),
+        to: grown(0.34),
         paint: { color: '#4fbf33', kind: 1 },
       },
-      { path: outline, thick: 0.17, from: from + 0.24, to: from + 0.55, paint: { color: PETALS[i % PETALS.length], kind: 1 } },
-      { path: round(head.x, head.y, z + 0.1 * r, r * 0.36, r * 0.36, 0, 360), thick: 0.17, from: from + 0.4, to: from + 0.55, paint: { color: '#ffc21a', kind: 1 } },
+      { path: outline, thick: races ? 0.34 : 0.17, from: grown(0.24), to: grown(0.55), paint: { color: PETALS[i % PETALS.length], kind: 1 } },
+      { path: round(head.x, head.y, z + 0.1 * r, r * 0.36, r * 0.36, 0, 360), thick: races ? 0.34 : 0.17, from: grown(0.4), to: grown(0.55), paint: { color: '#ffc21a', kind: 1 } },
     ];
   });
 }
@@ -276,10 +287,11 @@ function words(): Stroke[] {
   const long = (BUTTONS.long / 2.62) * 1.12;
   type Point = readonly [number, number];
   const on = (which: 0 | 1, x: number, y: number, size: number, from: number, to: number, points: readonly Point[]): Stroke => ({
-    path: curve(points.map(([u, w]) => v(sideOf(which) + (x + u * size) * k, BUTTONS.high + THICK.word * 0.8, BUTTONS.z - (y + w * size) * long))),
+    path: curve(points.map(([u, w]) => v(sideOf(which) + (x + u * size) * k, BUTTONS.high + THICK.word * 0.55, BUTTONS.z - (y + w * size) * long))),
     thick: THICK.word,
     from,
     to,
+    paint: { color: '#ffffff', kind: 1 },
     on: which,
   });
   const yes: Point[] = [
