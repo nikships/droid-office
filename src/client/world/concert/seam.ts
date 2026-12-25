@@ -15,24 +15,28 @@ export type Seam =
   /** A plane sweeps through; behind it is the next place. */
   | 'level'
   /** The next place is through a rectangle standing in this one. It comes to whoever does not go to it. */
-  | 'door';
+  | 'door'
+  /** This place is inside a pill of glass, and the next is all round it. It stays there to be looked into until the seam ends. */
+  | 'hull';
 
 /** The shape of a seam at one moment, in the metres of the place being left. */
 export type Gate = {
-  /** The middle of the ring or the door, or a point the plane goes through. */
+  /** The middle of the ring, the door or the hull, or a point the plane goes through. */
   at: THREE.Vector3;
-  /** The way the plane travels, or the way the door faces. Unit length. */
+  /** The way the plane travels, the way the door faces, or the way the hull lies. Unit length. */
   normal: THREE.Vector3;
-  /** Of the ring. */
+  /** Of the ring or the hull. */
   radius: number;
-  /** Half the width and height of the door. */
+  /** Half the width and height of the door. For the hull, `x` is half its straight part. */
   half: THREE.Vector2;
+  /** How far the hull has been spun about its middle, with everything in it, in radians. */
+  turn: number;
   /** Light along the edge, bright enough to bloom. */
   glow: THREE.Color;
   /** How far that light reaches, in metres. */
   width: number;
 };
-export const newGate = (): Gate => ({ at: new THREE.Vector3(), normal: new THREE.Vector3(0, 1, 0), radius: 0, half: new THREE.Vector2(1, 1), glow: new THREE.Color(1, 1, 1), width: 0.2 });
+export const newGate = (): Gate => ({ at: new THREE.Vector3(), normal: new THREE.Vector3(0, 1, 0), radius: 0, half: new THREE.Vector2(1, 1), turn: 0, glow: new THREE.Color(1, 1, 1), width: 0.2 });
 
 export type Spot = { at: THREE.Vector3; yaw: number };
 /** Where somebody comes into a place. */
@@ -82,6 +86,7 @@ export function shape(seam: Seam, progress: number, owner: Owner, { began }: Lin
   const c = Math.cos(began.yaw);
   out.glow.setRGB(1, 0.96, 0.88).multiplyScalar(2.4 * (1 - k * k));
   out.width = 0.12 * size * (1 + 6 * k);
+  out.turn = 0;
   out.half.set(1.3, 1.7).multiplyScalar(size * THREE.MathUtils.smoothstep(k, 0, 0.25));
   // Both reach everywhere there is before the seam ends, so nothing on the horizon is left to pop.
   out.radius = (size * 5 * k * k) / (1 - k);
@@ -93,5 +98,41 @@ export function shape(seam: Seam, progress: number, owner: Owner, { began }: Lin
     out.normal.set(s, 0, c);
     out.at.set(owner.at.x - s * away, began.at.y + out.half.y, owner.at.z - c * away);
   } else out.at.copy(began.at).y += 0.9 * size;
+  if (seam === 'hull') {
+    out.normal.set(1, 0, 0);
+    out.radius = size * 6;
+    out.half.set(size * 9, 0);
+  }
   return out;
+}
+
+const corner = new THREE.Vector3();
+const along = new THREE.Vector3();
+const side = new THREE.Vector3();
+/** Metres from a point to the skin of the hull, below 0 inside it. */
+export function outside({ at, normal, half, radius }: Pick<Gate, 'at' | 'normal' | 'half' | 'radius'>, point: THREE.Vector3): number {
+  const reach = THREE.MathUtils.clamp(corner.subVectors(point, at).dot(normal), -half.x, half.x);
+  return corner.addScaledVector(normal, -reach).length() - radius;
+}
+/** The part of the picture the hull can be in, as left, bottom, right and top from 0 to 1. All of it for an eye inside. */
+export function framed(gate: Gate, camera: THREE.PerspectiveCamera, out: THREE.Vector4): THREE.Vector4 {
+  out.set(0, 0, 1, 1);
+  if (outside(gate, side.setFromMatrixPosition(camera.matrixWorld)) <= 0) return out;
+  let [left, low, right, high] = [1, 1, -1, -1];
+  for (let i = 0; i < 8; i++) {
+    const long = (i & 1 ? 1 : -1) * (gate.half.x + gate.radius);
+    along.copy(gate.normal).multiplyScalar(long);
+    side.set(-gate.normal.z, 0, gate.normal.x).multiplyScalar((i & 2 ? 1 : -1) * gate.radius);
+    corner.copy(gate.at).add(along).add(side).y += (i & 4 ? 1 : -1) * gate.radius;
+    corner.applyMatrix4(camera.matrixWorldInverse);
+    if (corner.z > -camera.near) return out;
+    corner.applyMatrix4(camera.projectionMatrix);
+    left = Math.min(left, corner.x);
+    right = Math.max(right, corner.x);
+    low = Math.min(low, corner.y);
+    high = Math.max(high, corner.y);
+  }
+  // What is seen through glass is a little off from where it is.
+  const share = (v: number) => THREE.MathUtils.clamp(v * 0.5 + 0.5, 0, 1);
+  return out.set(share(left - 0.04), share(low - 0.04), share(right + 0.04), share(high + 0.04));
 }

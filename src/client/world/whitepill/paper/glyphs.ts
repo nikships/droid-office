@@ -73,9 +73,12 @@ export async function distances(ctx: CanvasRenderingContext2D): Promise<Float32A
 }
 
 /** Pack distances into a texture whose 0.5 is the outline. Rows are flipped so v points up. */
-export function distanceTexture(field: Float32Array, w: number, h: number, reach: number): THREE.DataTexture {
+export async function distanceTexture(field: Float32Array, w: number, h: number, reach: number): Promise<THREE.DataTexture> {
   const bytes = new Uint8Array(w * h);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) bytes[(h - 1 - y) * w + x] = Math.max(0, Math.min(255, 127.5 + (field[y * w + x] / reach) * 127.5));
+  for (let y = 0; y < h; y++) {
+    if (y % 32 === 0) await breathe();
+    for (let x = 0; x < w; x++) bytes[(h - 1 - y) * w + x] = Math.max(0, Math.min(255, 127.5 + (field[y * w + x] / reach) * 127.5));
+  }
   const texture = new THREE.DataTexture(bytes, w, h, THREE.RedFormat);
   texture.minFilter = THREE.LinearMipmapLinearFilter;
   texture.magFilter = THREE.LinearFilter;
@@ -126,7 +129,7 @@ export async function lettering(): Promise<Lettering> {
     ctx.fill(new Path2D(outline));
   }
   ctx.resetTransform();
-  const texture = distanceTexture(await distances(ctx), canvas.width, canvas.height, REACH);
+  const texture = await distanceTexture(await distances(ctx), canvas.width, canvas.height, REACH);
   return { texture, dispose: () => texture.dispose() };
 }
 

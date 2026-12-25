@@ -194,29 +194,31 @@ export class Page {
   /** Which fold is under way, or done. */
   index = 0;
   private readonly data = new Float32Array(SIDE * SIDE * 2);
-  private readonly baked: Record<FormName, Float32Array>;
+  private readonly baked = Object.fromEntries(NAMES.map((name) => [name, new Float32Array(SIDE * SIDE)])) as Record<FormName, Float32Array>;
   private readonly out = new Float32Array(SIDE * SIDE);
   private readonly print = footprint();
   private readonly point = new THREE.Vector3();
   private readonly thrown: Anchor = { x: 0, z: 0, yaw: 0 };
   private posed = '';
 
-  constructor() {
+  private constructor() {
     this.texture = new THREE.DataTexture(this.data, SIDE, SIDE, THREE.RGFormat, THREE.FloatType);
     this.texture.magFilter = this.texture.minFilter = THREE.LinearFilter;
-    this.baked = Object.fromEntries(
-      NAMES.map((name) => {
-        const heights = new Float32Array(SIDE * SIDE);
-        for (let j = 0; j < SIDE; j++)
-          for (let i = 0; i < SIDE; i++) {
-            const [u, v] = [i * CELL - HALF, j * CELL - HALF];
-            const edge = 1 - smooth(Math.max(Math.abs(u), Math.abs(v)), HALF - 14, HALF - 1);
-            heights[j * SIDE + i] = FORMS[name](u, v) * edge;
-          }
-        return [name, heights];
-      }),
-    ) as Record<FormName, Float32Array>;
-    for (let j = 0; j < SIDE; j++) for (let i = 0; i < SIDE; i++) this.out[j * SIDE + i] = Math.hypot(i * CELL - HALF, j * CELL - HALF);
+  }
+
+  /** A sheet with all its shapes worked out. */
+  static *make(): Generator<void, Page> {
+    const page = new Page();
+    for (let j = 0; j < SIDE; j++) {
+      for (let i = 0; i < SIDE; i++) {
+        const [u, v] = [i * CELL - HALF, j * CELL - HALF];
+        const edge = 1 - smooth(Math.max(Math.abs(u), Math.abs(v)), HALF - 14, HALF - 1);
+        for (const name of NAMES) page.baked[name][j * SIDE + i] = FORMS[name](u, v) * edge;
+        page.out[j * SIDE + i] = Math.hypot(u, v);
+      }
+      if (j % 8 === 0) yield;
+    }
+    return page;
   }
 
   /** Laid out from where they were, but for the two things that come to meet them: what they are thrown at, and what is folded up round them. */

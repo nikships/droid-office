@@ -32,13 +32,17 @@ export const STARS = (() => {
   }).filter(({ u, v }) => NEIGHBOURS.every((other) => Math.hypot(u - other.u, v - other.v) > 6));
 })();
 
-/** Seconds that a pull on the cord burns for, and metres that it lifts them. */
+/** Seconds that a pull on the cord burns for, metres that the first one lifts them, about, and the most that all of them do. */
 export const FLAME = 0.9;
 const LIFTS = 2.2;
+const MOST = 2.6;
 type Pulls = readonly Pick<Deed, 'time'>[];
 
-/** How high the floor of the owner's basket is over the ground it was folded on. */
-export const floorAt = (time: number, pulls: Pulls) => pulls.reduce((sum, pull) => sum + LIFTS * ramp(time, pull.time, pull.time + 1.3), 0.14 + risen(time - W.work - 0.15));
+/** How high the floor of the owner's basket is over the ground it was folded on. However often they pull, they stay among the others. */
+export function floorAt(time: number, pulls: Pulls) {
+  const asked = pulls.reduce((sum, pull) => sum + LIFTS * ramp(time, pull.time, pull.time + 1.3), 0);
+  return 0.14 + risen(time - W.work - 0.15) + MOST * (1 - Math.exp(-asked / MOST));
+}
 /** 0 to 1: how far down the cord is, and how hard the flame burns for it. */
 export const pulled = (time: number, pulls: Pulls) => pulls.reduce((most, pull) => Math.max(most, envelope(time, pull.time - 0.01, pull.time + 0.09, pull.time + 0.4, pull.time + FLAME)), 0);
 /** The end of the cord that works the burner, from the middle of the basket: right, up and back. It is loose, so it swings along to the right hand of whoever moves about. */

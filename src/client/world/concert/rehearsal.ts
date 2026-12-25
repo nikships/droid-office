@@ -112,6 +112,7 @@ function lay(scene: THREE.Object3D, spared: WeakSet<THREE.Object3D>, bare: boole
 export function rehearsal(renderer: THREE.WebGLRenderer, around?: THREE.Scene, signal?: AbortSignal) {
   const gl = renderer.getContext() as WebGL2RenderingContext;
   const met = new WeakSet<Program>();
+  const used = new WeakSet<Program>();
   const linked: Seen = new WeakMap();
   const practised: Seen = new WeakMap();
   /** The lights a scene was last drawn with, by how many scenes deep that was: three keeps a count for each. */
@@ -157,7 +158,7 @@ export function rehearsal(renderer: THREE.WebGLRenderer, around?: THREE.Scene, s
    * Runs something that draws, and says how it was lit. `may` decides each draw, and what it turns down is left out of the
    * picture. `sparing` draws a triangle of the rest, and `bared` collects what was hidden and is drawn all the same.
    */
-  function hooked(run: () => void, may: (job: Job) => boolean, sparing = false, bared?: Map<THREE.Object3D, Set<string>>): string {
+  function hooked(run: () => void, may: (job: Job) => boolean, sparing = false, bared?: Map<THREE.Object3D, Set<string>>, first?: () => void): string {
     const { render, renderBufferDirect } = renderer;
     const { drawElements, drawArrays, drawElementsInstanced, drawArraysInstanced } = gl;
     if (sparing)
@@ -205,7 +206,15 @@ export function rehearsal(renderer: THREE.WebGLRenderer, around?: THREE.Scene, s
         shadows: renderer.shadowMap.enabled,
       };
       if (!scene) known(inside.scene).jobs.set(`${object.id} ${material.id} ${shader({ ...job, mix: inside.mix })}`, job);
-      if (may(job)) renderBufferDirect.call(renderer, camera, scene, geometry, material, object, group);
+      if (!may(job)) return;
+      renderBufferDirect.call(renderer, camera, scene, geometry, material, object, group);
+      if (first) {
+        const { currentProgram } = renderer.properties.get(material) as { currentProgram?: Program };
+        if (currentProgram && !used.has(currentProgram)) {
+          used.add(currentProgram);
+          first();
+        }
+      }
     };
     try {
       run();
@@ -323,6 +332,7 @@ export function rehearsal(renderer: THREE.WebGLRenderer, around?: THREE.Scene, s
       // Some places take a slice only to be posed, so the time for drawing starts with the first draw.
       let until = Infinity;
       let drawn = 0;
+      let freshPrograms = 0;
       let missed = false;
       let mix = '';
       await patiently(() => {
@@ -339,7 +349,7 @@ export function rehearsal(renderer: THREE.WebGLRenderer, around?: THREE.Scene, s
               // The next run comes after this one, and its shadows go by the lights of this one.
               if (job.mix.key.startsWith('shade')) ask({ ...job, mix: shadeOf(before.get(scene)![0] ?? []) });
             }
-            if (!linkable || performance.now() > until) return !(missed = true);
+            if (!linkable || freshPrograms >= 2 || performance.now() > until) return !(missed = true);
             if (!drawn++) until = performance.now() + SLICE / 2;
             note(practised, job, how);
             // Whatever a place wears is not the picture's any more, to throw away.
@@ -348,6 +358,7 @@ export function rehearsal(renderer: THREE.WebGLRenderer, around?: THREE.Scene, s
           },
           true,
           bared,
+          () => freshPrograms++,
         );
       });
       drew ||= drawn > 0;
@@ -356,6 +367,9 @@ export function rehearsal(renderer: THREE.WebGLRenderer, around?: THREE.Scene, s
         return { mix, drew };
       }
       stuck = drawn ? 0 : stuck + 1;
+      // Metal builds its pipeline on the first draw, even after the shader links. A queue of first draws blocks presentation.
+      if (freshPrograms) await drained(gl, signal);
+      await breathe(signal);
       await link();
       await breathe(signal);
     }

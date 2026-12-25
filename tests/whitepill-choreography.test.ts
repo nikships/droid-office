@@ -14,6 +14,7 @@ const { makeKeepsakes } = await import('../src/client/world/whitepill/endings/ke
 const { grow } = await import('../src/client/world/whitepill/endings/tree.js');
 const { seeded } = await import('../src/client/world/whitepill/stage/kit.js');
 const { Lease } = await import('../src/client/world/concert/office/lease.js');
+const { atOnce } = await import('../src/client/world/concert/turns.js');
 const { Page } = await import('../src/client/world/whitepill/paper/page.js');
 const { poseAt } = await import('../src/client/world/whitepill/performer/moves.js');
 const { cueAt, timeOfBar } = await import('../src/client/world/whitepill/score.js');
@@ -21,7 +22,7 @@ const rail = await import('../src/client/world/whitepill/timeline/rail.js');
 const { Deeds, newOwner } = await import('../src/client/world/concert/owner.js');
 const { Body } = await import('../src/client/world/concert/body.js');
 
-const MOVES = ['idle', 'groove', 'point', 'spin', 'jump', 'float', 'present', 'reach', 'sleep', 'walk', 'kneel', 'crouch', 'stomp', 'conduct', 'hoist', 'carry', 'cup', 'raise'] as const;
+const MOVES = ['idle', 'groove', 'point', 'spin', 'jump', 'float', 'present', 'reach', 'sleep', 'walk', 'kneel', 'crouch', 'stomp', 'conduct', 'hoist', 'carry', 'cup', 'raise', 'offer'] as const;
 type Pose = ReturnType<typeof poseAt>;
 const LIMBS = [
   ['left', 'upper'],
@@ -81,7 +82,7 @@ test('holding a pill pinches the hand whatever the move', () => {
 test('the paper town folds the same way however a moment is come to, and never throws up whoever stands on it', () => {
   const body = new Body(false);
   const owner = newOwner(body);
-  const page = new Page();
+  const page = atOnce(Page.make());
   const [from, to] = [timeOfBar(82.9), timeOfBar(90)];
   const still = { yaw: 0.4, pitch: 0, size: 1, grounded: true };
   for (let time = from; time < to; time += 1 / 60) owner.trail.note({ time, at: new THREE.Vector3(3, 0, -2), ...still });

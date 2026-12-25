@@ -3,6 +3,7 @@ import type { Handle, Spot } from '../../concert/act';
 import { bearing, footprint, type Owner } from '../../concert/owner';
 import { inFlight, whereabouts } from '../../concert/thrown';
 import type { Solid, Venue } from '../../concert/venue';
+import { breathe, inTurns } from '../../concert/turns';
 import { look, release, type MakeAct } from '../act';
 import { berth, cordEnd, FLEET, floorAt, HEADLINER, NEIGHBOURS, pulled, STARS } from '../paper/aloft';
 import { BASKET, buildFleet, buildOwn, risen } from '../paper/balloons';
@@ -22,7 +23,7 @@ import { washi } from '../paper/washi';
 import { TICK, TICKS, W } from '../paper/when';
 import type { Move } from '../performer';
 import { beatAt, envelope, ramp, type Cue } from '../score';
-import { clamp01, mix, pop, reflections, seeded } from '../stage/kit';
+import { clamp01, mix, pop, reflected, seeded } from '../stage/kit';
 
 const TONES = {
   cream: new THREE.Color('#e9d9b8'),
@@ -139,15 +140,19 @@ export const breakdown: MakeAct = async (kit) => {
   const { host } = kit;
   const scene = new THREE.Scene();
   const letters = await lettering();
-  const page = new Page();
+  const page = await inTurns(Page.make());
   const light = paperLight();
-  const shared = { ...light.uniforms, tFibre: { value: washi() }, tGlyph: { value: letters.texture } };
+  const shared = { ...light.uniforms, tFibre: { value: await washi() }, tGlyph: { value: letters.texture } };
   const ground = buildGround(page, shared, letters.texture);
   const cards = buildCards(shared);
+  await breathe();
   const rotor = await buildRotor(shared);
+  await breathe();
   const protein = buildProtein(shared);
   const laundry = buildLaundry(shared);
+  await breathe();
   const props = buildProps(shared);
+  await breathe();
   const own = buildOwn(shared, page.texture, ground.uniforms.uNow);
   const fleet = buildFleet(shared);
   const cranes = buildCranes(shared);
@@ -163,7 +168,7 @@ export const breakdown: MakeAct = async (kit) => {
   );
   backdrop.renderOrder = -2;
   backdrop.frustumCulled = false;
-  const env = reflections(host.renderer, { sky: '#3c87a3', horizon: '#ffd2a0', ground: '#d8b98c', key: '#ffe2b8', strength: 0.9 });
+  const env = await reflected(host, { sky: '#3c87a3', horizon: '#ffd2a0', ground: '#d8b98c', key: '#ffe2b8', strength: 0.9 });
   scene.environment = env.texture;
   const sun = new THREE.DirectionalLight('#ffd9a6', 3);
   const flame = new THREE.PointLight('#ff9a45', 0, 14, 1.4);
@@ -335,14 +340,11 @@ export const breakdown: MakeAct = async (kit) => {
   /** Whoever jumps in front of the answer or throws something at it sets it off: when, and where on it from the middle of its foot. */
   function answered(time: number, owner: Owner) {
     const anchor = from('bits', owner);
-    const hits: { time: number; u: number; y: number; short: number }[] = owner.deeds
-      .all('jump')
-      .filter((deed) => deed.time > W.number && deed.time < W.week)
-      .map((deed) => ({ time: deed.time, u: 0, y: 0, short: 0 }));
+    const hits = owner.deeds.all('answer').map((deed) => ({ time: deed.time, u: 0, y: 0, short: 0 }));
     for (const { at: ink, since } of inks) {
       if (time - since < W.number + 0.15 || since > 5) continue;
       const { u, v } = toLocal(anchor, ink.x, ink.z, { u: 0, v: 0 });
-      if (v > 4 && v < SCREEN.away + 9 && Math.abs(u) < 18) hits.push({ time: time - since, u, y: ink.y, short: Math.max(0, SCREEN.away - v) });
+      if (v > 0 && v < SCREEN.away + 9 && Math.abs(u) < 18) hits.push({ time: time - since, u, y: ink.y, short: Math.max(0, SCREEN.away - v) });
     }
     return hits;
   }
@@ -635,6 +637,8 @@ export const breakdown: MakeAct = async (kit) => {
         body.hold(to.set(x, floorAt(time, []), z).lerp(caught.at, left).addScaledVector(caught.toward, speed));
       }
       if (inFlight(owner.deeds, cue).some(({ burst }) => now(burst))) host.sound('splash', 0.4);
+      // The keys have mostly thrown them into the air by themselves, so it is the asking that counts.
+      if (body.wish.hop && time > W.number + 0.15 && time < W.week) owner.deeds.note('answer', time, owner.at);
       if (answered(time, owner).some((hit) => now(hit.time))) host.sound('chime', 1);
       if (now(W.slam + 0.12)) host.sound('pop', 0.8);
       if (now(W.number + 0.1)) host.sound('press', 0.8);

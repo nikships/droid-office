@@ -111,12 +111,13 @@ function* shape() {
 }
 
 /** A tile of small billows, as a slope and a height, for whatever the mesh is too coarse to have. */
-function curls() {
+function* curls() {
   const SIZE = 256;
   const CELLS = 9;
   const high = new Float32Array(SIZE * SIZE);
   const wrap = (v: number, n: number) => ((v % n) + n) % n;
-  for (let j = 0; j < SIZE; j++)
+  for (let j = 0; j < SIZE; j++) {
+    yield;
     for (let i = 0; i < SIZE; i++)
       for (const [cells, share] of [
         [CELLS, 0.62],
@@ -133,6 +134,7 @@ function curls() {
           }
         high[j * SIZE + i] += share * Math.max(0, 1 - near);
       }
+  }
   const data = new Uint8Array(SIZE * SIZE * 4);
   for (let j = 0; j < SIZE; j++)
     for (let i = 0; i < SIZE; i++) {
@@ -170,7 +172,7 @@ float reached(vec3 p, float high) { return smoothstep(9.0, 27.0, p.y + 7.0 * (hi
 vec3 footlit(vec3 p, vec3 n) { return vec3(1.0, 0.52, 0.2) * (0.1 + 0.62 * max(0.0, -n.y) + 0.16 * max(0.0, -n.z)) * smoothstep(21.0, 0.0, p.y); }`;
 
 export async function buildBank() {
-  const texture = curls();
+  const texture = await inTurns(curls());
   const uniforms = {
     uSun: { value: SUNSET },
     uAir: { value: AIR.air },

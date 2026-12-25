@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Spot } from '../../concert/act';
 import type { Owner } from '../../concert/owner';
+import { breathe } from '../../concert/turns';
 import type { Venue } from '../../concert/venue';
 import { PaintBox } from '../abundance/paint';
 import { look, PALETTE, release, type MakeAct } from '../act';
@@ -10,7 +11,7 @@ import { buildCastle } from '../gifts/castle/build';
 import { buildRide } from '../gifts/ride/build';
 import { buildSchool } from '../gifts/school/build';
 import { buildStand } from '../gifts/stand/build';
-import { deskAt, flown, furniture, jolt, knobAt, lampAt, NOWHERE, onStand, PERCHES, SPOT, STAND, strayed, THROUGH, thrownFrom } from '../gifts/stand/shape';
+import { deskAt, flown, furniture, HIPS, jolt, knobAt, lampAt, NOWHERE, onStand, PERCHES, SPOT, STAND, strayed, THROUGH, thrownFrom } from '../gifts/stand/shape';
 import { buildPeople } from '../gifts/people';
 import { built, CASTLE, floorAt, knocks, masonry, paving, risen, ROOF, TOP } from '../gifts/castle/shape';
 import { beside, boarded, carAt, frame, kerb, roadAt, ROAD, travel } from '../gifts/ride/shape';
@@ -35,10 +36,15 @@ export const verse2: MakeAct = async (kit) => {
   const props = await box.model('abundance-castle');
   const coats = [...host.workers.map((w) => w.color), PALETTE.poppy, PALETTE.sky, PALETTE.wheat, PALETTE.mint, PALETTE.white].map((color) => new THREE.Color(color).toArray());
   const people = buildPeople(box, props, 340);
+  await breathe();
   const castle = buildCastle(box, props, coats, soft);
+  await breathe();
   const ride = await buildRide(box, coats, soft);
+  await breathe();
   const school = await buildSchool(box, props, coats);
-  const bedroom = buildBed(box, props, coats);
+  await breathe();
+  const bedroom = await buildBed(box, props, coats);
+  await breathe();
   const stand = await buildStand(box);
   scene.add(people.group, castle.group, ride.group, school.group, bedroom.group, stand.group);
 
@@ -318,7 +324,7 @@ export const verse2: MakeAct = async (kit) => {
       const bed = mattress(owner, time);
       return seats.map((seat, i) => {
         // The owner's way out of the car and down the slide, one after the other, and then beside them on the bed.
-        const theirs = time - 0.24 * (i + 1);
+        const theirs = time - 0.5 - 0.24 * i;
         const over = ease(theirs, ON.off, 0.5);
         const side = i % 2 ? 1 : -1;
         seat.at.set(owner.at.x + side * (4 + i * 0.4), 0, owner.at.z - 3.4 + i * 1.6);
@@ -330,7 +336,7 @@ export const verse2: MakeAct = async (kit) => {
         seat.pose = over < 0.5 ? 'sit' : 'stand';
         if (over < 1) {
           if (theirs < ON.slide) thrownOut(guard(i, ON.eject, owner, from), theirs, spot);
-          else slide.at(slid(theirs), spot);
+          else slide.at(slid(theirs), spot).y -= HIPS;
           seat.at.lerpVectors(spot, onward.copy(seat.at), over);
         }
         return seat;

@@ -332,12 +332,13 @@ void main() {
   for (const part of parts) part.dispose();
   const shut = { value: 0 };
   const rigged = { value: 1 };
+  const off = { value: new THREE.Vector3() };
   const basket = new THREE.Mesh(
     basketGeometry,
     new THREE.ShaderMaterial({
-      uniforms: { ...own, uShut: shut, uRig: rigged },
+      uniforms: { ...own, uShut: shut, uRig: rigged, uLoose: off },
       vertexShader: /* glsl */ `
-uniform float uShut, uRig; uniform vec3 uCord;
+uniform float uShut, uRig; uniform vec3 uCord, uLoose;
 attribute float part, hinge;
 varying vec3 vWorld, vFlat, vPlace; varying float vPart;
 void main() {
@@ -359,7 +360,7 @@ void main() {
     if (part > 5.5) p += uCord;
     else if (part > 4.5) p = mix(uCord + vec3(0.0, 0.06, 0.0), vec3(0.12, 2.82, -0.12), p.y) + vec3(p.x, 0.0, p.z);
     // The burner and its lines are let down over their heads, and never through them.
-    p = uRig > 0.0 ? p + vec3(0.0, 12.0 * (1.0 - uRig), 0.0) : vec3(0.0);
+    p = uRig > 0.0 ? p + vec3(0.0, 12.0 * (1.0 - uRig), 0.0) + uLoose : vec3(0.0);
   }
   vec4 world = modelMatrix * vec4(p, 1.0);
   vWorld = world.xyz; vFlat = mat3(modelMatrix) * n; vPlace = position; vPart = part;
@@ -419,15 +420,27 @@ void main() {
   return {
     group,
     caster,
-    /** `ground` is where the sheet lies, `floor` the bottom of the basket. `curl` closes it over them, `up` makes an envelope of it. */
+    /** `ground` is where the sheet lies, `floor` the bottom of the basket. `curl` closes it over them, `up` makes an envelope of it, and `loose` is how far that has got from its basket, with the burner under it, once somebody has let it go. */
     update(
       x: number,
       z: number,
       yaw: number,
-      { ground, floor, sides, curl, up, burn, cord, rig = 1, sung, time }: { ground: number; floor: number; sides: number; curl: number; up: number; burn: number; cord: THREE.Vector3; rig?: number; sung: readonly number[]; time: number },
+      {
+        ground,
+        floor,
+        sides,
+        curl,
+        up,
+        burn,
+        cord,
+        rig = 1,
+        sung,
+        time,
+        loose,
+      }: { ground: number; floor: number; sides: number; curl: number; up: number; burn: number; cord: THREE.Vector3; rig?: number; sung: readonly number[]; time: number; loose?: THREE.Vector3 },
     ) {
       group.visible = caster.visible = sides > 0;
-      own.uAt.value.set(x, ground + (floor - ground) * up, z, yaw);
+      own.uAt.value.set(x + (loose?.x ?? 0), ground + (floor - ground) * up + (loose?.y ?? 0), z + (loose?.z ?? 0), yaw);
       own.uCurl.value = curl;
       own.uUp.value = up;
       own.uBurn.value = burn;
@@ -437,9 +450,11 @@ void main() {
       mesh.visible = caster.visible = curl > 0;
       shut.value = sides;
       rigged.value = rig;
+      if (loose) off.value.copy(loose);
       basket.position.set(x, floor, z);
       basket.rotation.y = yaw;
       flame.position.set(x, floor + 3.05, z);
+      if (loose) flame.position.add(loose);
       flame.visible = burn > 0.01;
     },
   };
