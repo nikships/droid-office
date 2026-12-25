@@ -1,6 +1,6 @@
 import { blendTree, ease, mirror, mirrorArm, mix, reacher, sink, strike, swing, track, wrap, type ArmPose, type Pose, type V3 } from './pose';
 
-export type Move = 'idle' | 'groove' | 'point' | 'spin' | 'jump' | 'float' | 'present' | 'reach' | 'sleep' | 'walk' | 'kneel' | 'crouch' | 'stomp' | 'conduct' | 'hoist' | 'carry' | 'cup' | 'raise' | 'offer';
+export type Move = 'idle' | 'groove' | 'point' | 'spin' | 'jump' | 'float' | 'present' | 'reach' | 'sleep' | 'walk' | 'kneel' | 'crouch' | 'stomp' | 'conduct' | 'hoist' | 'carry' | 'cup' | 'raise' | 'offer' | 'soar' | 'skim';
 /** Metres a body with legs this long travels per beat of `walk` for its feet to stay put on the ground. */
 export const STRIDE = 0.75;
 
@@ -554,6 +554,48 @@ function offer(at: Beat): Pose {
   return p;
 }
 
+/** Flying, its head the way it goes and its chest to the ground: arms out as wings, legs trailing, a slow wave through all of it. */
+function soar({ time, beat, energy }: Beat): Pose {
+  const p = still();
+  const wave = (late: number) => Math.sin((Math.PI * beat) / 2 - late) * (0.4 + 0.6 * energy);
+  const bank = Math.sin(time * 0.7);
+  p.hips = [0, 0, 0.02 * wave(0.9)];
+  p.pelvis = [0.12 + 0.07 * wave(1.2), 0, 0.03 * bank];
+  p.spine = [-0.12 + 0.05 * wave(0.6), 0, 0];
+  p.chest = [-0.2 + 0.05 * wave(0), 0.04 * bank, 0.03 * bank];
+  p.neck = [-0.32, 0, 0];
+  p.head = [-0.42 + 0.05 * wave(0), 0.06 * bank, 0];
+  const wing = (s: number): ArmPose => ({
+    upper: [0.95, 0.2 + 0.09 * wave(0.4) + 0.05 * bank * s, -0.06],
+    fore: [0.97, -0.02 + 0.13 * wave(0.9), 0.05],
+    fingers: [0.96, -0.2 + 0.16 * wave(1.4), 0.02],
+    thumb: [0.15, 0.95, 0.2],
+    curl: 0.08,
+    point: 0.2,
+    pinch: 0,
+  });
+  p.left = wing(1);
+  p.right = mirrorArm(wing(-1));
+  p.legL = { ball: [0.08, 0.05 + 0.03 * wave(1.8), -0.08 - 0.05 * wave(1.8)], yaw: 0.08, heel: 1.2, knee: 0 };
+  p.legR = { ball: [-0.08, 0.11 + 0.03 * wave(2.2), -0.14 - 0.05 * wave(2.2)], yaw: -0.08, heel: 1.25, knee: 0 };
+  p.air = 1;
+  p.wide = 0.25;
+  p.joy = 0.35;
+  return p;
+}
+
+/** The same, with its right hand let down to trail in whatever it flies over. */
+function skim(at: Beat): Pose {
+  const { time } = at;
+  const p = soar(at);
+  const drag = Math.sin(time * 2.1);
+  p.spine[2] = -0.1;
+  p.chest[2] -= 0.14;
+  p.right = { upper: [-0.5, 0.16 + 0.03 * drag, 0.85], fore: [-0.2, 0.06 - 0.03 * drag, 0.97], fingers: [-0.05, -0.42 - 0.05 * drag, 0.9], thumb: [0.4, 0.85, 0.2], curl: 0.12, point: 0, pinch: 0 };
+  p.joy = 0.7;
+  return p;
+}
+
 /** Two open hands side by side, for somebody to stand in. Nothing below the neck moves, so that the floor they make keeps still. */
 function palms({ time, beat, energy }: Beat, wrist: V3, bow: number): Pose {
   const p = still();
@@ -570,7 +612,7 @@ function palms({ time, beat, energy }: Beat, wrist: V3, bow: number): Pose {
 const cup = (at: Beat) => palms(at, [0.05, 1.49, 0.47], 0.12);
 const raise = (at: Beat) => palms(at, [0.05, 1.735, 0.17], -0.2);
 
-export const MOVES: Record<Move, (at: Beat) => Pose> = { idle, groove, point, spin, jump, float, present, reach, sleep, walk, kneel, crouch, stomp, conduct, hoist, carry, cup, raise, offer };
+export const MOVES: Record<Move, (at: Beat) => Pose> = { idle, groove, point, spin, jump, float, present, reach, sleep, walk, kneel, crouch, stomp, conduct, hoist, carry, cup, raise, offer, soar, skim };
 
 export type Dance<M extends string = Move> = {
   move: M;
