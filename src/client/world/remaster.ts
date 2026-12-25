@@ -28,6 +28,7 @@ const GRADE = /* glsl */ `
 ${TONEMAP_GLSL}
 ${COMMON}
 uniform sampler2D tColor;
+uniform vec2 portion;
 uniform float exposure;
 uniform vec3 balance;
 uniform float contrast;
@@ -67,7 +68,7 @@ vec3 heat( float l ) {
 }
 
 void main() {
-  vec3 c = texture2D( tColor, vUv ).rgb;
+  vec3 c = texture2D( tColor, vUv * portion ).rgb;
   c *= exposure * balance;
   #if RM_IDENTITY_GRADE == 0
   // Contrast around middle grey, in log space, so highlights are treated the same in SDR and HDR.
@@ -300,6 +301,7 @@ export class ProbeGI {
 export class Remaster {
   private readonly layers = new MetalLayers();
   resolution = 1;
+  concert = false;
   private viewportHeight = 0;
   settings: RenderParams;
   readonly hdr: HdrPresenter;
@@ -313,6 +315,7 @@ export class Remaster {
   private lastTint = Number.NaN;
   private readonly grade = shader(GRADE, {
     tColor: { value: null },
+    portion: { value: new THREE.Vector2(1, 1) },
     exposure: { value: 1 },
     balance: { value: new THREE.Vector3(1, 1, 1) },
     contrast: { value: 1 },
@@ -346,7 +349,7 @@ export class Remaster {
   sizes(resolution = this.resolution): { render: { width: number; height: number }; output: { width: number; height: number } } {
     this.renderer.getDrawingBufferSize(this.outputSize);
     const outW = this.outputSize.x;
-    const outH = this.resolution === 1 ? this.outputSize.y : Math.round(this.viewportHeight * this.renderer.getPixelRatio());
+    const outH = this.resolution === 1 && !this.concert ? this.outputSize.y : Math.round(this.viewportHeight * this.renderer.getPixelRatio());
     const percent = Math.round(resolution * 100);
     const limit = this.renderer.capabilities.maxTextureSize;
     const out = this.sizesOut;
@@ -379,8 +382,9 @@ export class Remaster {
   private msaaSamples(): number {
     return this.settings.msaa;
   }
-  resized(resolution: number, height: number) {
+  resized(resolution: number, height: number, concert = false) {
     this.resolution = resolution;
+    this.concert = concert;
     this.viewportHeight = height;
     this.hdr.resized();
   }
@@ -392,12 +396,14 @@ export class Remaster {
     this.sceneRT = new THREE.WebGLRenderTarget(w, h, { ...hdr, depthBuffer: true, samples: this.msaaSamples(), resolveDepthBuffer: false, storeMultisampledDepthBuffer: false });
     this.graded = new THREE.WebGLRenderTarget(w, h, { ...hdr, depthBuffer: false });
   }
-  draw(scene: THREE.Scene, camera: THREE.Camera) {
+  draw(scene: THREE.Scene, camera: THREE.Camera, percent?: number) {
     const s = this.settings;
     const r = this.renderer;
     const { render, output } = this.sizes();
     this.ensure(render);
     const sceneRT = this.sceneRT!;
+    if (this.concert && percent !== undefined) this.sizes(percent / 100);
+    sceneRT.viewport.set(0, 0, render.width, render.height);
     const { sun, hemi, ambient } = this.lights;
     const sun0 = sun.intensity;
     const hemi0 = hemi.intensity;
@@ -420,12 +426,13 @@ export class Remaster {
         }
       }
       r.setRenderTarget(sceneRT);
-      if (this.resolution < 1) this.layers.drawScene(scene, camera, r, render.height, output.height);
+      if (this.resolution < 1 && percent === undefined) this.layers.drawScene(scene, camera, r, render.height, output.height);
       else r.render(scene, camera);
     } finally {
       void ((sun.intensity = sun0), (hemi.intensity = hemi0), (ambient.intensity = amb0), r.setRenderTarget(null));
     }
     const g = this.grade.uniforms;
+    g.portion.value.set(render.width / sceneRT.width, render.height / sceneRT.height);
     void ((g.tColor.value = sceneRT.texture), (g.exposure.value = s.exposure * (this.peak > 1 ? s.paperWhite : 1)), (r.toneMappingExposure = g.exposure.value));
     if (s.temperature !== this.lastTemp || s.tint !== this.lastTint) {
       void ((this.lastTemp = s.temperature), (this.lastTint = s.tint));
@@ -434,8 +441,9 @@ export class Remaster {
     }
     void ((g.contrast.value = s.contrast), (g.saturation.value = s.saturation), (g.vibrance.value = s.vibrance), (g.peak.value = this.peak), (g.view.value = VIEW_INDEX[s.debug]));
     const dither = this.hdr.active ? 0 : 1;
-    if (this.resolution < 1) r.setViewport(0, 0, render.width / r.getPixelRatio(), render.height / r.getPixelRatio());
-    const direct = s.sharpen === 0 && (this.resolution < 1 || (render.width === this.outputSize.x && render.height === this.outputSize.y));
+    const packed = this.concert || this.resolution < 1;
+    if (packed) r.setViewport(0, 0, render.width / r.getPixelRatio(), render.height / r.getPixelRatio());
+    const direct = s.sharpen === 0 && (packed || (render.width === this.outputSize.x && render.height === this.outputSize.y));
     void ((g.dither.value = direct ? dither : 0), this.blit(this.grade, direct ? null : this.graded));
     if (direct) return;
     const p = this.present.uniforms;
@@ -463,9 +471,31 @@ export class Remaster {
       this.layers.drawLabels(scene, camera, this.renderer, width, height);
     }
   }
+  concertForeground(percent: number) {
+    if (!this.concert && this.resolution === 1) return;
+    const r = this.renderer;
+    const ratio = r.getPixelRatio();
+    const { width, height } = this.sizesOut.output;
+    const y = (r.domElement.height - height) / ratio;
+    if (this.concert) {
+      // One spare row travels with the picture. Alpha survives both SDR and HDR colour conversion.
+      const alpha = r.getClearAlpha();
+      const code = ((percent - 59) * 6) / 255;
+      r.setScissorTest(true);
+      r.setScissor(0, y - 1, 2 / ratio, 1);
+      r.setClearAlpha(code);
+      r.clearColor();
+      r.setScissor(2 / ratio, y - 1, 2 / ratio, 1);
+      r.setClearAlpha(1 - code);
+      r.clearColor();
+      r.setClearAlpha(alpha);
+      r.setScissorTest(false);
+    }
+    r.setViewport(0, y, width / ratio, height / ratio);
+  }
   finishFrame() {
     const r = this.renderer;
-    if (this.resolution < 1) r.setViewport(0, 0, r.domElement.width / r.getPixelRatio(), r.domElement.height / r.getPixelRatio());
+    if (this.concert || this.resolution < 1) r.setViewport(0, 0, r.domElement.width / r.getPixelRatio(), r.domElement.height / r.getPixelRatio());
     this.hdr.present();
   }
   private disposeTargets() {

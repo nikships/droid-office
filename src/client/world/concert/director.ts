@@ -494,6 +494,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     /** The next stretch of the show with two places in every frame, and the seconds until it starts and ends. */
     get ahead(): { seam: Seam; starts: number; ends: number } | null {
       if (leaving) return { seam: scene.seam, starts: 0, ends: HOMEWARD - leaving.gone };
+      if (entering && office) return { seam: places[0].act.scene === office.act.scene ? 'mix' : 'ring', starts: -OPENS[0] - now.time, ends: OPENS[1] - now.time };
       for (const { from, seam, lead, tail } of order) {
         const beat = (from - 1) * 4;
         const ends = timeOfBeat(beat + tail) - now.time;
@@ -627,11 +628,11 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       hands.copy(from.act.look.hands);
       if (to) hands.lerp(to.act.look.hands, progress);
       ({ handsOf } = (to && progress > 0.5 ? to : from).act.look);
-      post.compose(from.act.look, to?.act.look ?? null, to && joined && { seam: seam!, progress, gate, camera: eyes, next: ahead, scale: joined.scale }, now.time, remaster.settings.exposure, 1 - width / render.width);
+      post.compose(from.act.look, to?.act.look ?? null, to && joined && { seam: seam!, progress, gate, camera: eyes, next: ahead, scale: joined.scale }, now.time, remaster.settings.exposure, remaster.concert ? 0 : 1 - width / render.width);
       const paused = remaster.gi.paused;
       remaster.gi.paused = true;
       try {
-        remaster.draw(post.scene, post.camera);
+        remaster.draw(post.scene, post.camera, percent);
       } finally {
         remaster.gi.paused = paused;
       }
