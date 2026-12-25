@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { leadOf } from '../../../sound/concert/kinds';
 import type { Spot } from '../../concert/act';
 import { bearing, footprint, lately, type Owner } from '../../concert/owner';
 import { look, release, type MakeAct } from '../act';
@@ -246,7 +247,11 @@ export const render: MakeAct = async ({ host, performer, crowd, hill }) => {
       if (time > DOUBLINGS[1] && time < DOUBLINGS[4] && !deeds.last('shove')) return 'Click to finish the ground ahead with both hands';
       return time > FOLD.close && time < FOLD.windows && !deeds.last('shut') ? 'Click to push the windows away' : null;
     },
-    play({ time }, owner) {
+    play({ time }, owner, dt) {
+      const now = (moment: number) => time >= moment && time - dt < moment;
+      for (const [i, moment] of DOUBLINGS.entries()) if (moment !== LIGHT && now(moment)) host.sound('pass', 0.6 + 0.05 * i);
+      if (now(LIGHT - leadOf('dazzle'))) host.sound('dazzle', 1);
+      if (now(STOP)) host.sound('rundown', 1);
       // Everything stops, their own feet and whatever jump they were in the middle of.
       if (time >= STOP) owner.body.hold(owner.trail.seen(STOP, stopped)?.at ?? owner.at);
       if (time >= LIFT.at && time < STOP - 0.5 && !owner.deeds.last('lift')) {

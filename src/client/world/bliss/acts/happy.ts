@@ -136,7 +136,7 @@ export const happy: MakeAct = async (kit) => {
   const slapping = (time: number) => time > BESIDE.from + 0.12 && time < BESIDE.until - 0.1;
   const slap = ({ deeds, eye, ahead, body }: Owner, time: number) => {
     deeds.note('five', time, spot.copy(eye).add(MEET), ahead);
-    host.sound('pop', 1);
+    host.sound('clap', 1);
     host.sound('chime', 0.9);
     body.shake(0.35);
   };
@@ -218,13 +218,13 @@ export const happy: MakeAct = async (kit) => {
         if (where !== null && (!last || Math.abs(Number(last.what) - where) > 0.0025 || time - last.time > 0.5)) {
           const force = Math.min(1.3, 0.4 + speed * 0.12);
           deeds.note('strum', time, at, owner.ahead, force, String(where));
-          host.sound('chime', Math.min(1, force * 0.7));
+          host.sound('strum', Math.min(1, force * 0.7));
         }
         return;
       }
       if (now(T.falls)) {
         deeds.note('falls', time, at);
-        host.sound('whoosh', 1);
+        host.sound('falls', 1);
       }
       if (!riding(time)) return;
       if (!seated(owner)) {
@@ -250,9 +250,9 @@ export const happy: MakeAct = async (kit) => {
         host.sound('chime', 0.8);
         body.shake(0.4);
       }
-      if (now(T.happy)) host.sound('whoosh', 1);
+      if (now(T.happy)) host.sound('plunge', 1);
       if (wet && now(wet.from)) {
-        host.sound('splash', 1);
+        host.sound('skimmed', 1);
         body.shake(0.5);
       }
       if (now(T.water + 0.35)) host.sound('whoosh', 0.7);
@@ -271,7 +271,7 @@ export const happy: MakeAct = async (kit) => {
       }
       if (time > T.silence - 0.1 && time < T.falls && wet) {
         deeds.note('ping', time, spot.copy(eye).addScaledVector(ahead, 2.2), ahead);
-        host.sound('chime', 0.6);
+        host.sound('ping', 1);
         return true;
       }
       if (time > OFFERS && time < BESIDE.until - 0.1 && !deeds.last('five')) {

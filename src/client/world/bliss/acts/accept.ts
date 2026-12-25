@@ -34,7 +34,7 @@ const SEAT = new THREE.Vector3(0, 0, 0);
 const ONTOP = new THREE.Vector3(-0.16, TOPS.y, TOPS.z - 0.1);
 const HIT: readonly (readonly [beat: number, sound: Sound, strength: number, jolt: number])[] = [
   ...HITS.map(({ beat, tower }): [number, Sound, number, number] => (tower === undefined ? [beat, beat === JACKPOT ? 'shatter' : 'bounce', 1, 0.7] : [beat, 'bounce', 0.8, 0.45])),
-  [JACKPOT, 'coin', 1, 0],
+  [JACKPOT, 'jackpot', 1, 0],
   [FLIP, 'launch', 1, 0],
 ];
 /** Where the owner's friends stand to watch: either side of the reader, and out of the light. */
@@ -133,10 +133,9 @@ export const accept: MakeAct = async (kit) => {
         owner.body.shove(0, STEP_IN.slide);
         host.sound('squeak', 0.5);
       }
-      if (passed(STAMPED.page)) host.sound('thud', 0.6);
+      if (passed(STAMPED.page)) host.sound('stamp', 1);
       if (passed(LAUNCH)) {
-        host.sound('launch', 1);
-        host.sound('thud', 1);
+        host.sound('blastoff', 1);
         owner.body.shake(1);
       }
       for (const [when, sound, strength, jolt] of HIT) {

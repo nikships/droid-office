@@ -242,7 +242,7 @@ export const windows: MakeAct = async (kit) => {
           // Whatever they were doing when the floor went, from here the fall itself is the one thing that pulls.
           body.launch(velocity.x, 0, velocity.z);
           deeds.note('fall', time, at);
-          host.sound('whoosh', 1);
+          host.sound('falls', 1);
         }
         if (time > B(0) && !soft) body.shake(0.12 + 0.1 * ramp(time, B(0), B(2)));
         const struck = fallers.hit(at, time, shutting(owner));
@@ -270,6 +270,7 @@ export const windows: MakeAct = async (kit) => {
         body.shake(0.9);
         host.sound('whoosh', 1);
       }
+      if (now(CUSHION.at)) host.sound('cushion', 1);
       if (owner.grounded && !landed(owner) && time > CUSHION.at + 0.1) {
         deeds.note('touchdown', time, at, owner.ahead);
         body.shake(1.3);
@@ -300,7 +301,7 @@ export const windows: MakeAct = async (kit) => {
       for (const { at: moment, hard } of STAMPS)
         if (now(moment)) {
           body.shake(hard);
-          host.sound('thud', Math.min(1, 0.5 + hard * 0.4));
+          host.sound('stomp', Math.min(1, 0.5 + hard * 0.4));
         }
       const land = deeds.last('land');
       // It was noted after the last frame's turn here.
@@ -310,6 +311,7 @@ export const windows: MakeAct = async (kit) => {
         host.sound('thud', hard);
         host.sound('rustle', 0.8 * hard);
       }
+      if (now(SHUT)) host.sound('slam', 1);
       if (now(SHUT) && !soft) {
         // All the air that was in there comes out over the grass.
         const force = 9 * clamp(1.4 - (at.z - last.z) / 60, 0, 1);
@@ -319,6 +321,7 @@ export const windows: MakeAct = async (kit) => {
         // Whoever has run in under him is blown out of the way before he is down.
         const { x, z } = bed.spots[i];
         const gap = Math.hypot(at.x - x, at.z - z);
+        if (now(when)) host.sound('stomp', 1, spot.set(x, hill.heightAt(x, z), z));
         if (now(when - 0.24) && gap < 7) body.shove(((at.x - x) / (gap || 1)) * 16, ((at.z - z) / (gap || 1) || 1) * 16);
         // It rolls through under them and throws them, and whoever jumps with it goes highest.
         const since = time - bed.reaches(i, at.x, at.z);
@@ -331,6 +334,7 @@ export const windows: MakeAct = async (kit) => {
         body.launch(velocity.x, up, velocity.z);
         body.shake(i === TOSS || well ? 0.7 : 0.35);
         host.sound(i === TOSS || well ? 'launch' : 'bounce', well ? 1 : 0.8);
+        if (well) host.sound('well', 1);
       });
       if (now(meadow.dropped)) host.sound('thud', 0.5);
       if (now(meadow.all)) {

@@ -363,18 +363,17 @@ export const help: MakeAct = async ({ host, soft }) => {
       if (now(T.out)) host.sound('splash', 0.7);
       if (now(FLAT)) {
         host.sound('thud', 0.9);
-        host.sound('rustle', 1);
+        host.sound('paper', 1);
         body.shake(0.4);
       }
       if (now(T.climbs)) host.sound('whoosh', 0.9);
       for (const [i, rises] of [T.would, T.you].entries()) if (now(rises)) host.sound('pop', 0.9 - i * 0.1);
       if (now(T.press)) {
         deeds.note('hit', time, target(chosen(owner), spot));
-        host.sound('press', 1);
-        host.sound('thud', 1);
+        host.sound('button', 1);
         body.shake(1);
       }
-      if (now(T.breaks + 0.06) && !soft) host.sound('shatter', 1);
+      if (now(T.breaks + 0.06) && !soft) host.sound('torn', 1);
 
       if (time < T.on) {
         const came = deeds.last('came') ?? deeds.note('came', time, at, spot.copy(owner.velocity).normalize(), owner.velocity.length());
@@ -391,7 +390,7 @@ export const help: MakeAct = async ({ host, soft }) => {
         const age = hop ? time - hop.time : Infinity;
         if (hop && age >= HOP.long && age - dt < HOP.long) {
           deeds.note('strum', time, at, owner.ahead, 1);
-          host.sound('chime', 0.7);
+          host.sound('strum', 0.8);
         }
         if (body.wish.hop && age > HOP.long + 0.05) {
           if (time > ASKS) return leap(owner, aimed(owner), time);
