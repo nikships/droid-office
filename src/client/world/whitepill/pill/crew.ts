@@ -153,11 +153,14 @@ const waving: Pose = (rig) => {
 };
 const LENT = ['#ee6018', '#2f7fd0', '#f0b429', '#3aa676'];
 const part = (body: THREE.Object3D, name: string) => body.children.find((child) => child.name === name);
+export const headOf = (body: THREE.Object3D) => part(body, 'worker-head')!;
 /** How far below its root a seated body is, how much of a hop is left of it up close, and where the name goes. */
 const SITS = 0.436;
 const CALM = 0.3;
 const NAMED = 1.27;
 const isWorker = (body: THREE.Object3D) => !!part(body, 'worker-head') && !!part(body, 'worker-arm');
+/** The bodies of whoever really works at a desk. */
+export const workersAt = ({ seat }: DeskSpot) => seat.children.flatMap(({ children }) => children.filter(isWorker));
 
 /** Whoever is at a desk as the show comes home. They turn round, and the nearest come over on their chairs. An office with nobody in it borrows four. */
 export class Crew {
@@ -187,14 +190,10 @@ export class Crew {
     });
   }
 
-  private workers({ seat }: DeskSpot) {
-    return seat.children.flatMap(({ children }) => children.filter(isWorker));
-  }
-
   show(time: number, owner: Owner, called: Deed | undefined, { seen, leave, over, cheer, pill, drawn }: Homecoming) {
     const { set, lent } = this;
     const { lease, desks } = set;
-    const real = desks.flatMap((desk, i) => (this.workers(desk).length ? [i] : []));
+    const real = desks.flatMap((desk, i) => (workersAt(desk).length ? [i] : []));
     const crew = real.length || !lent ? real : this.table.desks.map(({ id }) => desks.findIndex(({ def }) => def.id === id));
     if (lent) lent.group.visible = !real.length;
     if (called) {
@@ -270,7 +269,7 @@ export class Crew {
     const { lease } = this.set;
     const { angle } = this;
     lease.carry(desk.seat, by);
-    for (const body of this.workers(desk)) {
+    for (const body of workersAt(desk)) {
       // What they are working on can wait. Their name is a small plate over their head when they are this near.
       const [name, ...cards] = body.parent!.children.filter((child) => child instanceof THREE.Sprite).sort((a, b) => a.position.y - b.position.y);
       for (const { material } of cards) lease.set(material, 'opacity', material.opacity * own);
@@ -281,7 +280,7 @@ export class Crew {
       }
       // Whoever has finished hops with joy, and not over the others' heads.
       lease.set(body.position, 'y', mix(body.position.y, (body.position.y + SITS) * CALM - SITS, turns));
-      const head = part(body, 'worker-head')!.rotation;
+      const head = headOf(body).rotation;
       const upper = part(body, 'worker-arm')!;
       const arm = upper.rotation;
       const { yaw, pitch } = gazeAt(body.matrixWorld, this.gaze, 1.25);
