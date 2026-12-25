@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Spot } from '../../concert/act';
 import type { Owner } from '../../concert/owner';
+import { breathe } from '../../concert/turns';
 import type { Venue } from '../../concert/venue';
 import { PaintBox } from '../abundance/paint';
 import { look, PALETTE, release, type MakeAct } from '../act';
@@ -35,10 +36,15 @@ export const verse2: MakeAct = async (kit) => {
   const props = await box.model('abundance-castle');
   const coats = [...host.workers.map((w) => w.color), PALETTE.poppy, PALETTE.sky, PALETTE.wheat, PALETTE.mint, PALETTE.white].map((color) => new THREE.Color(color).toArray());
   const people = buildPeople(box, props, 340);
+  await breathe();
   const castle = buildCastle(box, props, coats, soft);
+  await breathe();
   const ride = await buildRide(box, coats, soft);
+  await breathe();
   const school = await buildSchool(box, props, coats);
-  const bedroom = buildBed(box, props, coats);
+  await breathe();
+  const bedroom = await buildBed(box, props, coats);
+  await breathe();
   const stand = await buildStand(box);
   scene.add(people.group, castle.group, ride.group, school.group, bedroom.group, stand.group);
 

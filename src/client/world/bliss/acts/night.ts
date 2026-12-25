@@ -100,6 +100,7 @@ export const night: MakeAct = async (kit) => {
   const hat = hardHat();
   await breathe();
   const desks = furniture(studio.texture);
+  await breathe();
   const spare = belongings(studio.texture);
   await breathe();
   const world = outside(studio.texture);
@@ -108,6 +109,7 @@ export const night: MakeAct = async (kit) => {
   const home = new Homeward(15, colors, OFFICE.glass + 1.1, [OFFICE.far + 2, 14]);
   home.group.position.y = KERB;
   world.room.add(home.group);
+  await breathe();
   const floor = polished(studio.texture, [cables, spare.group, home.group, performer.group, double.group]);
   const copies = await buildCopies(Math.max(DESKS.length, CROWD), ['type', 'groove']);
 
@@ -116,7 +118,8 @@ export const night: MakeAct = async (kit) => {
     { who: double, side: -1 },
   ] as const;
   const dancing = (cue: Cue): Performance => ({ move: 'groove', energy: 1, night: 1, room: 0.12, glow: 0.12 + 0.5 * ramp(cue.time, T.talking, T.glow) + (soft ? 0 : 0.12 * cue.kick) });
-  const strokes = new Strokes((time, side, left, right) => {
+  await breathe();
+  const strokes = await Strokes.build((time, side, left, right) => {
     const { who } = pair[side > 0 ? 0 : 1];
     who.group.removeFromParent();
     who.group.position.set(0, 0, 0);

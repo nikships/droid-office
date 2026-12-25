@@ -12,7 +12,7 @@ import { buildOffice } from '../toys/office';
 import { buildSeedling } from '../toys/seedling';
 import { buildSlide } from '../toys/slide';
 import { buildSwing } from '../wire/swing';
-import { breathe } from '../../concert/turns';
+import { breathe, patiently } from '../../concert/turns';
 
 const T = {
   start: timeOfBar(79),
@@ -94,6 +94,7 @@ export const bliss: MakeAct = async (kit) => {
   const flowers = buildFlowers(soft ? 2600 : 5200, new THREE.Vector3(3, 0, 18), 27, heightAt);
   await breathe();
   const seedling = buildSeedling();
+  await breathe();
   const office = buildOffice();
   office.group.position.copy(on(-6, 3, 0.05));
   office.group.rotation.y = 0.16;
@@ -144,7 +145,10 @@ export const bliss: MakeAct = async (kit) => {
     if (time < T.bloom) return { ...field, lane: { to: brow, radius: 8, wide: 15 } };
     return field;
   };
-  for (const time of [T.dance, T.kites]) crowd.update(cueAt(time), audience(cueAt(time)));
+  for (const time of [T.dance, T.kites]) {
+    await breathe();
+    await patiently(() => crowd.update(cueAt(time), audience(cueAt(time))));
+  }
 
   function update(cue: Cue) {
     const { time, beat } = cue;

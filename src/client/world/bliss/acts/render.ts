@@ -23,7 +23,7 @@ export const render: MakeAct = async ({ host, performer, crowd, hill }) => {
   const world = new THREE.Scene();
   const field = buildField();
   await breathe();
-  const country = buildCountry(hill, field);
+  const country = await buildCountry(hill, field);
   await breathe();
   const rough = unfinished(performer.group, country.light);
   await breathe();
