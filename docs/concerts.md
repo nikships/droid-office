@@ -127,11 +127,11 @@ Return the name alone and the hands go to a good place in front of the eyes, whi
 
 ### The owner's own body
 
-Whoever looks down sees their own legs, boots and the hem of their jumper, in every place and through every seam. They walk in time with the footsteps, each foot on its own stair, tuck up on a jump, spread out in a fall, trail behind in flight, slide on their heels and stand on whatever carries them. Their shadow falls away from `focus`, moves its legs, slides off as they jump and stops where the ground does. A landing throws up dust and a ring, more of it the harder it is, in the colour of the `footing`. All of it is lit by `look.hands`.
+Whoever looks down sees their own legs, boots and the hem of their jumper, in every place and through every seam. They walk in time with the footsteps, each foot on its own stair, tuck up on a jump, spread out in a fall, trail behind in flight, slide on their heels and stand on whatever carries them. Their shadow falls away from `focus`, moves its legs, folds up with them in a roll or on a seat, slides off as they jump and stops where the ground does. A landing throws up dust and a ring along the ground, more of it the harder it is, in the colour of the `footing`. All of it is lit by `look.hands`, as warm as their sleeves are.
 
 `self(cue, owner)` says otherwise, `null` for as usual:
 
-- `pose: 'sit'` puts their feet out in front, for a seat. `'hang'` lets them swing, and is what they do by themselves when `grip` is `'hang'`. `'away'` hides all of it, for a cockpit that has a body of its own or a camera that is nobody's.
+- `pose: 'sit'` bends their knees and puts their feet out in front, for a seat half a metre above where you hold their soles. Nearer to the ground than that, hold them under it: their feet rest on `venue.ground`. If they lean out of it, give `seat` as well, where their soles would be sitting up, and their hips and feet stay there. `'hang'` lets them swing, and is what they do by themselves when `grip` is `'hang'`. `'away'` hides all of it, for a cockpit that has a body of its own or a camera that is nobody's.
 - `dust: false` where the ground answers a landing by itself.
 
 Their shadow lies on `venue.ground` and on the tops of solids, so the height you give has to be the height you draw, to a centimetre.
