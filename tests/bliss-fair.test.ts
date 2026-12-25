@@ -44,7 +44,8 @@ async function festival() {
       frames.push({ time, at: owner.at.clone(), grounded: owner.grounded });
     }
     const did = (kind: string) => owner.deeds.all(kind).map(({ time }) => time);
-    return { frames, did, arrived: !left.length };
+    const { at } = act.doorstep!(cueAt(from + seconds), owner);
+    return { frames, did, arrived: !left.length, missed: at.distanceTo(owner.at) };
   };
 }
 const visiting = festival();
@@ -114,4 +115,37 @@ test('the BLISS card stairs can be run up without a jump, and the slide at the t
   assert.ok(did('ripple').length, 'they come off it over the water');
   // Never thrown about on the way: no frame moves them further than the slide is fast.
   for (let i = 1; i < frames.length; i++) assert.ok(frames[i].at.distanceTo(frames[i - 1].at) < 0.6, `${frames[i].time.toFixed(2)} s`);
+});
+
+test('the BLISS crowd catches whoever jumps on it, passes them along on its hands, and throws them up again on Space', async () => {
+  const go = await visiting;
+  const { did, frames } = go(T.grass + 0.4, 9, [[3, 82]], (time, owner) => ({ jump: jump(time, owner).jump || Math.abs(time - 152) < 0.1 }));
+  const [on, again] = did('surf');
+  const [off] = did('surf-off');
+  assert.ok(on < off && off < again && again - off < 2.5, 'and they come down on it again');
+  const carried = frames.filter(({ time }) => time > on + 1 && time < off);
+  assert.ok(carried.every(({ grounded }) => !grounded));
+  assert.ok(carried[0].at.distanceTo(carried.at(-1)!.at) > 8);
+});
+
+test('the office comes to everybody on the BLISS hill, so that they cross on its doorstep wherever they are', async () => {
+  const go = await visiting;
+  const seconds = 7;
+  const from = T.end - seconds;
+  const wanderers: Parameters<typeof go>[] = [
+    [from, seconds, []],
+    [from, seconds, [[3, 40]]],
+    [
+      from,
+      seconds,
+      [
+        [45, 40],
+        [3, 80],
+        [-40, 30],
+      ],
+    ],
+    [from, seconds, [], jump],
+    [from, seconds, [], (time) => ({ ahead: 1, run: true, yaw: time * 1.7 })],
+  ];
+  for (const [i, wanderer] of wanderers.entries()) assert.ok(go(...wanderer).missed < 0.01, `wanderer ${i}`);
 });

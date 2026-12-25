@@ -430,6 +430,8 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     // Somebody already standing in the room it is set in stays right there.
     const stays = leaving ? !leaving.held : entering && !to.film && to.act.scene === from.act.scene;
     const arrival: Arrival = stays ? { ...here, from: here } : { ...(to.act.arrive?.(cue, from.owner) ?? to.act.spawn(cue)), ...(leaving && { from: here }) };
+    const step = leaving ? undefined : from.act.doorstep?.(cue, from.owner);
+    if (step) arrival.from = { at: step.at.clone(), yaw: step.yaw };
     const ends = leaving ? undefined : from.act.leaves?.(cue, from.owner);
     if (ends) arrival.from ??= { at: ends.clone(), yaw: body.yaw };
     const walking = (from.act.venue(cue, from.owner).mode ?? 'walk') === 'walk';
@@ -538,6 +540,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       } else if (home !== where) {
         const fits = home === office || where === office || (order.indexOf(home.slot) === order.indexOf(where.slot) + 1 && now.time - before < 2);
         if (fits) {
+          if (!leaving && where.act.doorstep) joined = null;
           joined ??= join(where, home, now);
           const { to: over, turn, scale } = backwards() ? flip(joined, joined.began) : joined;
           body.shift(over, turn, scale);
@@ -557,7 +560,11 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
         watch(from === home ? from.owner : to.owner, body);
         // Dropped into the middle of a seam, the place already left has to be joined on backwards.
         if (!joined && home === to && !backwards()) scene = { from: to, to: null, home: to, progress: 0, seam: 'cut' };
-        else joined ??= backwards() && home === to ? join(to, from, now) : join(from, to, now);
+        else {
+          // The next place is behind a door that is on its way to them, and comes with it.
+          if (home === from && !leaving && from.act.doorstep) joined = null;
+          joined ??= backwards() && home === to ? join(to, from, now) : join(from, to, now);
+        }
       }
       for (const place of places) place.owner.here = place === home;
       if (office) office.owner.here = office === home;

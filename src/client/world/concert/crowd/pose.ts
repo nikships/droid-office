@@ -18,7 +18,7 @@ uniform float uBeat, uTime, uGroove, uHype, uWave, uLights, uPresent, uFloat, uS
 uniform vec3 uCenter, uEye;
 uniform vec2 uSurge;
 uniform vec4 uLane;
-uniform float uLaneWide, uLaneLevel, uTube, uHeads, uEscort;
+uniform float uLaneWide, uLaneLevel, uTube, uHeads, uEscort, uFives;
 #ifdef LAWN
 uniform float uLie, uBare, uRun, uHeading;
 uniform vec2 uStroll;
@@ -197,6 +197,15 @@ vec3 pose(vec3 p, inout vec3 n, float joint, int who) {
   gRaise = mix(gRaise * (1.0 - gWalk), vec2(lounge == 1 ? 0.35 : 0.5, reachOut > 0.0 ? 0.8 : lounge == 1 ? 0.35 : 0.5), back);
   gHold *= 1.0 - back;
 #endif
+  // A hand held out at the height of a slap, by whoever is within reach of it.
+  float offers = uFives * minds * (1.0 - copied) * step(0.3, dice.x) * smoothstep(0.6, 1.0, span) * (1.0 - smoothstep(2.0, 3.4, span));
+  if (side > 0.0) {
+    shoulder = mix(shoulder, -1.72 - 0.12 * pulse, offers);
+    spread = mix(spread, 0.06, offers);
+    elbow = mix(elbow, -0.1, offers);
+    raise = mix(raise, 0.6, offers);
+  }
+  gRaise.y = mix(gRaise.y, 0.6, offers);
   if (copied > 0.0) {
     // Shoulder, out to the side, elbow, and whether this arm has anything to do with it.
     vec4 told1 = vec4(0.0);
@@ -286,7 +295,7 @@ vec3 pose(vec3 p, inout vec3 n, float joint, int who) {
   }
   if (role == 3 || role == 5) yaw = atan(uEye.x - feet.x, uEye.z - feet.z);
   if (role == 2) yaw += uTime * 0.7 * uSway;
-  yaw += angleTo(atan(-from.x, -from.y) - yaw) * minds * step(0.001, uMe.w) * max(inRing, 0.6 * (1.0 - smoothstep(1.4, 4.2, span)));
+  yaw += angleTo(atan(-from.x, -from.y) - yaw) * minds * step(0.001, uMe.w) * max(max(inRing, offers), 0.6 * (1.0 - smoothstep(1.4, 4.2, span)));
   if (copying == 5) yaw += angleTo(uGaze.w - yaw) * copied * 0.85;
   gYaw = yaw;
   vec2 toStage = uCenter.xz - feet.xz;
