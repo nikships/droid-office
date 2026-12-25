@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { breathe } from '../../concert/turns';
 import { footprint, wrap, type Owner } from '../../concert/owner';
 import type { Cue } from '../score';
 import { dancer, T } from './way';
@@ -41,26 +42,32 @@ const SCALE = 0.55;
 const SUNK = 8.6;
 /** One butterfly stands this far in front of the owner and another behind, so they are between four wings and see them face on. */
 const APART = 9.5;
-function attractor() {
-  const data = new Float32Array(ALONG * STRANDS * 4);
-  const flow = ([x, y, z]: readonly number[]) => [10 * (y - x), x * (28 - z) - y, x * y - (8 / 3) * z];
+async function attractor(data: Float32Array) {
+  const flow = (x: number, y: number, z: number, out: THREE.Vector3) => out.set(10 * (y - x), x * (28 - z) - y, x * y - (8 / 3) * z);
   const h = 0.006;
-  let p = [0.6, 0.9, 14];
+  const [a, b, c, d] = Array.from({ length: 4 }, () => new THREE.Vector3());
+  let x = 0.6;
+  let y = 0.9;
+  let z = 14;
   const step = () => {
-    const move = (k: readonly number[], by: number) => p.map((v, i) => v + k[i] * by);
-    const a = flow(p);
-    const b = flow(move(a, h / 2));
-    const c = flow(move(b, h / 2));
-    const d = flow(move(c, h));
-    p = p.map((v, i) => v + (h / 6) * (a[i] + 2 * b[i] + 2 * c[i] + d[i]));
+    flow(x, y, z, a);
+    flow(x + a.x * (h / 2), y + a.y * (h / 2), z + a.z * (h / 2), b);
+    flow(x + b.x * (h / 2), y + b.y * (h / 2), z + b.z * (h / 2), c);
+    flow(x + c.x * h, y + c.y * h, z + c.z * h, d);
+    x += (h / 6) * (a.x + 2 * b.x + 2 * c.x + d.x);
+    y += (h / 6) * (a.y + 2 * b.y + 2 * c.y + d.y);
+    z += (h / 6) * (a.z + 2 * b.z + 2 * c.z + d.z);
   };
   for (let i = 0; i < 4000; i++) step();
   for (let i = 0; i < ALONG * STRANDS; i++) {
     step();
     step();
-    data.set([p[0] * SCALE, p[2] * SCALE - SUNK, -p[1] * SCALE * 0.22, 1], i * 4);
+    data[4 * i] = x * SCALE;
+    data[4 * i + 1] = z * SCALE - SUNK;
+    data[4 * i + 2] = -y * SCALE * 0.22;
+    data[4 * i + 3] = 1;
+    if (i % 4096 === 0) await breathe();
   }
-  return data;
 }
 
 const table = (data: Float32Array, width: number, height: number) => {
@@ -78,9 +85,11 @@ export class Strokes {
   /** The way the owner looks, a little late, and the way they looked when it began. */
   facing = 0;
   began = 0;
+  private readonly orbit = new Float32Array(ALONG * STRANDS * 4);
+  private readonly dance = new Float32Array(ALONG * 2 * 4);
   readonly uniforms = {
     tLaid: { value: table(new Float32Array(ALONG * PENS.length * 4), ALONG, PENS.length) },
-    tOrbit: { value: table(attractor(), ALONG, STRANDS) },
+    tOrbit: { value: table(this.orbit, ALONG, STRANDS) },
     uTime: { value: 0 },
     /** 0 as it was drawn, 1 the attractor. */
     uWind: { value: 0 },
@@ -97,7 +106,7 @@ export class Strokes {
   private readonly laid = this.uniforms.tLaid.value.image.data as unknown as Float32Array;
   private readonly hands = new Float32Array(ALONG * 4 * 3);
   /** The hands of one dancer who stays on the spot, for `Pairs`. */
-  readonly steps: THREE.DataTexture;
+  readonly steps = table(this.dance, ALONG, 2);
   private readonly middles = new Float32Array(ALONG * 3);
   private readonly facings = new Float32Array(ALONG);
   /** Points that are worked out and will not change, for this owner, while the song only goes forward. */
@@ -110,20 +119,27 @@ export class Strokes {
   private readonly at = new THREE.Vector3();
   private readonly spot = new THREE.Vector3();
 
-  constructor(trace: Trace) {
+  static async build(trace: Trace) {
+    const strokes = new Strokes();
+    await attractor(strokes.orbit);
     const left = new THREE.Vector3();
     const right = new THREE.Vector3();
-    for (let i = 0; i < ALONG; i++)
+    for (let i = 0; i < ALONG; i++) {
       for (const [d, side] of ([1, -1] as const).entries()) {
         trace(BEGINS + i * EVERY, side, left, right);
-        left.toArray(this.hands, (i * 4 + d * 2) * 3);
-        right.toArray(this.hands, (i * 4 + d * 2 + 1) * 3);
+        left.toArray(strokes.hands, (i * 4 + d * 2) * 3);
+        right.toArray(strokes.hands, (i * 4 + d * 2 + 1) * 3);
+        if (!d) {
+          left.toArray(strokes.dance, i * 4);
+          right.toArray(strokes.dance, (ALONG + i) * 4);
+        }
       }
+      if (i % 16 === 0) await breathe();
+    }
+    return strokes;
+  }
 
-    const steps = new Float32Array(ALONG * 2 * 4);
-    for (let i = 0; i < ALONG; i++) for (const hand of [0, 1]) steps.set(this.hands.subarray((i * 4 + hand) * 3, (i * 4 + hand + 1) * 3), (hand * ALONG + i) * 4);
-    this.steps = table(steps, ALONG, 2);
-
+  private constructor() {
     const geometry = new THREE.InstancedBufferGeometry();
     const strip = new Float32Array(ALONG * 2 * 3);
     const index = new Uint32Array((ALONG - 1) * 6);

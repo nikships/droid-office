@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { seeded } from '../../concert/crowd/seating';
+import { breathe } from '../../concert/turns';
 import type { Hill } from '../hill';
 import { LIGHT_GLSL } from '../hill/light';
 import { heightAt } from '../hill/shape';
@@ -27,6 +28,20 @@ function lines(fine: number, reach: number, end: number, growth: number): number
   ];
 }
 
+/** Needs `LIGHT_GLSL`. */
+const PAST = /* glsl */ `
+/** Where the country stopped, when it had only just got corners, and what hid that. */
+const vec3 FOGGED = vec3(0.50, 0.63, 0.80);
+float fogged(vec3 world) { return smoothstep(9.0, 40.0, distance(world.xz, cameraPosition.xz)); }
+vec3 plastic(vec2 p, vec3 n, vec3 world) {
+  vec3 to = normalize(cameraPosition - world), r = reflect(-to, n);
+  // Lit like a button and not like a hill: a lamp of its own, a long window in the shine, and light from inside along the foot.
+  float key = clamp(dot(n, normalize(vec3(-0.35, 0.8, 0.5))), 0.0, 1.0), graze = 1.0 - max(dot(n, to), 0.0);
+  vec3 c = mix(vec3(0.02, 0.17, 0.01), vec3(0.16, 0.62, 0.03), key * key) * (0.9 + 0.25 * fieldAt(p).g);
+  c += vec3(0.30, 0.55, 0.05) * pow(graze, 3.0) * 0.35;
+  float pane = smoothstep(0.10, 0.13, r.y) * smoothstep(0.34, 0.30, r.y) * (0.6 + 0.4 * smoothstep(0.03, 0.05, abs(r.y - 0.2)));
+  return c + vec3(0.85, 1.0, 0.8) * pane * 0.34;
+}`;
 const GLOW = /* glsl */ `
 /** The ring is a line of light on the ground, and everything else that is being made has a thinner one. */
 vec3 glowing(vec2 p, float level) {
@@ -37,7 +52,7 @@ vec3 glowing(vec2 p, float level) {
 }`;
 
 /** The country in columns. Every one knows how tall it is at each level, so four blocks rise out of the one they were. */
-function buildBlocks(hill: THREE.ShaderMaterial, field: Field): THREE.Mesh {
+async function buildBlocks(hill: THREE.ShaderMaterial, field: Field): Promise<THREE.Mesh> {
   const line = lines(FINE, 64, 1500, 1.17);
   const n = line.length - 1;
   const box = new THREE.BoxGeometry(1, 1, 1).translate(0, -0.5, 0);
@@ -55,7 +70,8 @@ function buildBlocks(hill: THREE.ShaderMaterial, field: Field): THREE.Mesh {
     if (tile < wide * 1.01) return blockTop(level, x, z, wide);
     return blockTop(level, (Math.floor(x / tile) + 0.5) * tile, (Math.floor(z / tile) + 0.5) * tile);
   };
-  for (let j = 0, i = 0; j < n; j++)
+  for (let j = 0, i = 0; j < n; j++) {
+    await breathe();
     for (let k = 0; k < n; k++, i++) {
       const [w, d] = [line[k + 1] - line[k], line[j + 1] - line[j]];
       const [x, z] = [HEART.x + line[k] + w / 2, HEART.z + line[j] + d / 2];
@@ -64,6 +80,7 @@ function buildBlocks(hill: THREE.ShaderMaterial, field: Field): THREE.Mesh {
       tops.set([top(1, x, z, wide), top(2, x, z, wide), top(3, x, z, wide), top(4, x, z, wide)], i * 4);
       last[i] = heightAt(x, z) + lumpy(5, x, z);
     }
+  }
   geometry.setAttribute('aAt', new THREE.InstancedBufferAttribute(at, 4));
   geometry.setAttribute('aTops', new THREE.InstancedBufferAttribute(tops, 4));
   geometry.setAttribute('aLast', new THREE.InstancedBufferAttribute(last, 1));
@@ -114,7 +131,17 @@ void main() {
   if (n.y > 0.5) c *= 1.0 + 0.5 * smoothstep(texel * 0.55 + blur, texel * 0.4, edge) * (1.0 - smoothstep(texel * 0.3, texel, blur));
   else c *= mix(1.0, 0.45, smoothstep(0.0, size * 1.3, vDepth));
   c *= lightOn(n, cloudShade((q.xz + 0.5) * texel));
-  if (level < 2.5) c = inColors(c * 1.25, level, n.y > 0.5 ? q.xz : vec2(q.x + q.z, q.y));
+  if (level < 1.5) {
+    // Every block is drawn with its diagonals, so a screen of them reads as a mesh.
+    vec2 part = vWide > ${(FINE * 1.01).toFixed(3)} ? vIn : in1;
+    float mesh = size * 0.25;
+    vec2 at = fract(vAt.xz / mesh);
+    float slant = abs(at.x - at.y) * mesh * 0.7071;
+    vec2 fine = min(at, 1.0 - at) * mesh;
+    float off = n.y > 0.5 ? min(min(fine.x, fine.y), slant) : min(abs(n.x) > 0.5 ? part.y : part.x, vDepth);
+    c = wired(off, length(fwidth(vAt)) * 0.75, n.y > 0.5 ? mesh : size, level);
+  } else if (level < 2.5) c = n.y > 0.5 ? FOUR[1] : FOUR[1] * vec3(0.42, 0.5, 0.6);
+  else if (level < 3.5) c = inColors(c * 1.25, level, n.y > 0.5 ? q.xz : vec2(q.x + q.z, q.y));
   else c = throughAir(c, vAt);
   gl_FragColor = vec4(c + glowing(vAt.xz, level), 1.0);
 }`,
@@ -126,13 +153,14 @@ void main() {
 }
 
 /** The same country in triangles. */
-function buildFacets(hill: THREE.ShaderMaterial, field: Field): THREE.Mesh {
+async function buildFacets(hill: THREE.ShaderMaterial, field: Field): Promise<THREE.Mesh> {
   const line = lines(2.4, 62, 3200, 1.13);
   const n = line.length;
   const random = seeded(3);
   const position = new Float32Array(n * n * 3);
   const truth = new Float32Array(n * n);
-  for (let j = 0, i = 0; j < n; j++)
+  for (let j = 0, i = 0; j < n; j++) {
+    await breathe();
     for (let k = 0; k < n; k++, i++) {
       const gap = (a: number) => Math.min(line[a] - (line[a - 1] ?? -9e9), (line[a + 1] ?? 9e9) - line[a]);
       const edge = !j || !k || j === n - 1 || k === n - 1;
@@ -141,6 +169,7 @@ function buildFacets(hill: THREE.ShaderMaterial, field: Field): THREE.Mesh {
       truth[i] = heightAt(x, z);
       position.set([x, truth[i] + lumpy(5, x, z), z], i * 3);
     }
+  }
   const index: number[] = [];
   for (let j = 0; j < n - 1; j++)
     for (let k = 0; k < n - 1; k++) {
@@ -159,20 +188,29 @@ function buildFacets(hill: THREE.ShaderMaterial, field: Field): THREE.Mesh {
       uniforms: { ...hill.uniforms, ...field.uniforms },
       vertexShader: /* glsl */ `
 attribute float aTruth;
-varying vec3 vAt, vN; flat varying float vDice; flat varying vec2 vOwn;
+varying vec3 vAt, vN, vSkin; flat varying float vDice; flat varying vec2 vOwn;
 ${FIELD_GLSL}
 void main() {
   vec3 p = position;
-  p.y = mix(p.y, aTruth, smoothstep(5.0, 6.0, levelOf(p.xz)));
+  float smoother = smoothstep(5.0, 6.0, levelOf(p.xz));
+  p.y = mix(p.y, aTruth, smoother);
   vAt = p; vN = normal; vOwn = p.xz;
   vDice = fract(sin(dot(floor(position.xz * 3.0), vec2(12.98, 78.23))) * 43758.5);
-  gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+  vec4 at = projectionMatrix * viewMatrix * vec4(p, 1.0);
+  // Corners could only be where there was a pixel, so everything shivers as they go by.
+  const vec2 GRID = vec2(128.0, 80.0);
+  if (at.w > 0.4 && smoother < 0.5) at.xy = floor(at.xy / at.w * GRID + 0.5) / GRID * at.w;
+  // And a picture was stretched over them without a thought for how far off they were.
+  float w = mix(1.0, max(at.w, 0.4), 0.55);
+  vSkin = vec3(p.xz * w, w);
+  gl_Position = at;
 }`,
       fragmentShader: /* glsl */ `#define IN_VERTEX
-varying vec3 vAt, vN; flat varying float vDice; flat varying vec2 vOwn;
+varying vec3 vAt, vN, vSkin; flat varying float vDice; flat varying vec2 vOwn;
 ${LIGHT_GLSL}
 ${FIELD_GLSL}
 ${COLORS_GLSL}
+${PAST}
 ${GLOW}
 void main() {
   float level = levelOf(vAt.xz);
@@ -183,9 +221,15 @@ void main() {
   if (n.y < 0.0) n = -n;
   // Tipped further than they are, so that each catches its own light.
   n = normalize(mix(normalize(n * vec3(2.1, 1.0, 2.1)), normalize(vN), smoother));
-  vec3 c = fieldAt(mix(vOwn, vAt.xz, smoother)) * mix(0.8 + 0.4 * vDice, 1.0, smoother);
-  c *= lightOn(n, 1.0) * mix(1.0, 0.86, smoother);
-  gl_FragColor = vec4(throughAir(c, vAt) + glowing(vAt.xz, level), 1.0);
+  // One small picture of grass, laid over the whole country again and again.
+  vec2 texel = mod(floor(vSkin.xy / vSkin.z * 7.0), 24.0);
+  float weave = fract(sin(dot(texel, vec2(12.98, 78.23))) * 43758.5);
+  float blade = fract(sin(dot(vec2(texel.x, floor(texel.y / 4.0)), vec2(39.34, 11.13))) * 24634.6);
+  vec3 rough = fieldAt(vOwn) * (0.8 + 0.4 * vDice) * (0.55 + 0.45 * weave + 0.55 * blade) * lightOn(n, 1.0) * 1.15;
+  if (weave > 0.988) rough = vec3(0.9, 0.72, 0.1);
+  rough = early(mix(rough, FOGGED, fogged(vAt)));
+  vec3 c = smoother < 0.5 ? rough : throughAir(plastic(vAt.xz, n, vAt), vAt);
+  gl_FragColor = vec4(c + glowing(vAt.xz, level), 1.0);
 }`,
     }),
   );
@@ -230,9 +274,10 @@ const READS = `${FIELD_GLSL}\n${COLORS_GLSL}`;
 const LAND: Edits = {
   fragment: [
     ['float growthAt(vec2 p) {', `${READS}\n${GLOW}\nfloat growthAt(vec2 p) {`],
+    ['void main() {', `${PAST}\nvoid main() {`],
     ['  vec2 p = vWorld.xz;', '  vec2 p = vWorld.xz;\n  float level = levelOf(p);\n  if (level < 5.85) discard;'],
     ['  float growth = growthAt(p);', '  float growth = 1.0;'],
-    ['  gl_FragColor = vec4(throughAir(lit, vWorld), 1.0);', '  lit = mix(fieldAt(p) * lightOn(n, 1.0) * 0.86, lit, smoothstep(6.0, 7.0, level));\n  gl_FragColor = vec4(throughAir(lit, vWorld) + glowing(p, level), 1.0);'],
+    ['  gl_FragColor = vec4(throughAir(lit, vWorld), 1.0);', '  lit = mix(plastic(p, n, vWorld), lit, smoothstep(6.0, 7.0, level));\n  gl_FragColor = vec4(throughAir(lit, vWorld) + glowing(p, level), 1.0);'],
   ],
 };
 const GRASS: Edits = {
@@ -256,7 +301,10 @@ vec3 squared(vec3 dir, float level, out vec2 cell) {
 float hash(vec3 p) {`,
     ],
     ['  vec3 dir = normalize(vDir);\n  vec3 c = skyAt(dir);', '  vec2 cell;\n  vec3 seen = normalize(vDir);\n  float level = skyLevel(seen);\n  vec3 dir = squared(seen, level, cell);\n  vec3 c = skyAt(dir);'],
-    ['  gl_FragColor = vec4(c, 1.0);', '  c = inColors(airy(c, level), level, cell) + vec3(1.0, 0.86, 0.6) * making(level) * 0.35;\n  gl_FragColor = vec4(c, 1.0);'],
+    [
+      '  gl_FragColor = vec4(c, 1.0);',
+      '  c = inColors(airy(c, level), level, cell);\n  float k = floor(level + 0.5);\n  if (k == 1.0) {\n    vec2 at = vec2(atan(seen.x, seen.z), asin(clamp(seen.y, -1.0, 1.0))) / 0.14;\n    vec2 off = abs(fract(at + 0.5) - 0.5);\n    off.x *= sqrt(max(1.0 - seen.y * seen.y, 0.0));\n    c = mix(c, LINES, smoothstep(1.3, 0.4, min(off.x, off.y) * 0.14 / length(fwidth(seen))) * 0.42);\n  }\n  if (k == 5.0) c = early(mix(vec3(0.50, 0.63, 0.80), c * vec3(0.9, 0.96, 1.05), smoothstep(0.03, 0.42, seen.y)));\n  c += vec3(1.0, 0.86, 0.6) * making(level) * 0.35;\n  gl_FragColor = vec4(c, 1.0);',
+    ],
   ],
 };
 const CLOUDS: Edits = {
@@ -277,7 +325,10 @@ void main() {
     ['  vec4 a = texture2D(atlasA, at);', '  float lod = rough ? max(0.0, log2(float(textureSize(atlasA, 0).x) * 0.5 / grid.x) - 1.0) : -1.0;\n  vec4 a = puff(atlasA, at, lod);\n  if (rough && a.a < 0.42) discard;'],
     ['  vec4 b = texture2D(atlasB, at);', '  vec4 b = puff(atlasB, at, lod);'],
     ['  float far = 1.0 - smoothstep(0.03, 0.26, dir.y);', '  if (rough) a.a = 1.0;\n  float far = 1.0 - smoothstep(0.03, 0.26, dir.y);'],
-    ['  lit = mix(lit, day, far * 0.5);', '  lit = inColors(airy(mix(lit, day, far * 0.5) * 1.25, level), level, cell);'],
+    [
+      '  lit = mix(lit, day, far * 0.5);',
+      '  lit = inColors(airy(mix(lit, day, far * 0.5) * 1.25, level), level, cell);\n  if (k == 5.0) lit = early(mix(lit, vec3(0.50, 0.63, 0.80), far));\n  if (k == 1.0) {\n    vec2 edge = abs(fract(vUv * grid + 0.5) - 0.5) / fwidth(vUv * grid);\n    if (min(edge.x, edge.y) > 1.1) discard;\n    lit = LINES;\n  }',
+    ],
   ],
 };
 
@@ -293,7 +344,7 @@ export type Country = {
 };
 type Solid = THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
 /** Built out of the real hill, which has to be updated as ever for its light, its wind and its shadows. Only its lamps are needed in the scene. */
-export function buildCountry(hill: Hill, field: Field): Country {
+export async function buildCountry(hill: Hill, field: Field): Promise<Country> {
   const group = new THREE.Group();
   const [ground, grass, heaven] = hill.group.children;
   const land = ground.children.map((mesh) => twin(mesh as Solid, field, LAND));
@@ -301,8 +352,8 @@ export function buildCountry(hill: Hill, field: Field): Country {
   const [dome, clouds] = heaven.children;
   const sky = [twin(dome as Solid, field, SKY), twin(clouds as Solid, field, CLOUDS)];
   const { material } = ground.children[0] as Solid;
-  const blocks = buildBlocks(material, field);
-  const facets = buildFacets(material, field);
+  const blocks = await buildBlocks(material, field);
+  const facets = await buildFacets(material, field);
   group.add(blocks, facets, ...land, ...blades, ...sky);
   const shared = new Set<unknown>();
   for (const mesh of [...land, ...blades, ...sky]) {
@@ -320,7 +371,7 @@ export function buildCountry(hill: Hill, field: Field): Country {
       blocks.visible = least < 4.9;
       facets.visible = most >= 5 && least < 6;
       for (const mesh of land) mesh.visible = most >= 6;
-      for (const mesh of blades) mesh.visible = most > 7;
+      for (const mesh of blades) mesh.visible = level >= 7;
     },
   };
 }

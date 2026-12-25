@@ -24,6 +24,9 @@ const hours = HOURS.map((hour) => ({ ...hour, tones: Object.fromEntries(TONES.ma
 
 export const MAX_TOUCHES = 8;
 export const MAX_SPROUTS = 16;
+export const MAX_FEET = 14;
+/** Metres a gust from the kick runs in one beat. */
+export const STRIDE_OF_KICK = 13;
 /** Light from one great window instead of the sky: what a place on the hill looks like while it is still shut in. */
 export type Indoors = {
   /** How much of the daylight is taken away, 0 to 1. */
@@ -99,6 +102,16 @@ export function lightUniforms(noise: THREE.Texture, height: THREE.Texture) {
     /** The wave: its radius, width, brightness, and the freshness it leaves behind. */
     touchWave: { value: Array.from({ length: MAX_TOUCHES }, () => new THREE.Vector4(0, 1, 0, 0)) },
     touches: { value: 0 },
+    /** Where feet have gone: a line over the ground, how wide it was trodden and how flat it still is. */
+    feet: { value: Array.from({ length: MAX_FEET }, () => new THREE.Vector4()) },
+    trodden: { value: Array.from({ length: MAX_FEET }, () => new THREE.Vector2(1, 0)) },
+    standing: { value: 0 },
+    /** A circle round all of them, so the rest of the meadow need not ask. */
+    trampled: { value: new THREE.Vector3() },
+    /** x and z of whatever stamps the beat, beats since it began, and how hard. */
+    kick: { value: new THREE.Vector4() },
+    /** x, z, radius and height of a hill that has come up in the middle of all this. */
+    mound: { value: new THREE.Vector4(0, 0, 1, 0) },
     /** Something standing in the grass: x, z, how wide it is and how dark it is underneath. */
     stood: { value: new THREE.Vector4() },
     shadowOn: { value: 0 },
@@ -138,7 +151,7 @@ uniform int sprouting;
 uniform vec4 touchAt[${MAX_TOUCHES}];
 uniform vec4 touchWave[${MAX_TOUCHES}];
 uniform int touches;
-uniform vec4 stood, mist;
+uniform vec4 stood, mist, kick, mound;
 const vec2 WIND = vec2(0.93, 0.37);
 ${INDOORS_GLSL}
 #ifdef IN_VERTEX
@@ -166,11 +179,26 @@ vec3 throughAir(vec3 c, vec3 world) {
   vec3 air = skyAt(vec3(dir.x, 0.035, dir.z)) * vec3(0.74, 0.88, 1.0);
   return mix(mist.rgb, c * keep + air * (1.0 - keep), exp(-mist.a * d));
 }
+/** x is how much higher the ground is for the mound, and yz the lean that adds. */
+vec3 moundAt(vec2 p) {
+  vec2 to = (p - mound.xy) / mound.z;
+  float k = 1.0 - dot(to, to);
+  if (mound.w <= 0.0 || k <= 0.0) return vec3(0.0);
+  return vec3(mound.w * k * k * k, mound.w * 6.0 * k * k * to / mound.z);
+}
+/** Rings of wind that leave whoever stamps the beat, one a kick, ragged at the front and gone before the next. */
+float kickAt(vec2 p) {
+  if (kick.w <= 0.0) return 0.0;
+  float d = distance(p, kick.xy) + 1.9 * sin(p.x * 0.21 + p.y * 0.13) + 1.2 * sin(p.y * 0.39 - p.x * 0.17);
+  float since = kick.z - max(d, 0.0) / ${STRIDE_OF_KICK.toFixed(1)};
+  float k = fract(since);
+  return since < 0.0 ? 0.0 : kick.w * smoothstep(0.0, 0.09, k) * exp(-k * 3.6) * (1.0 - smoothstep(90.0, 260.0, d));
+}
 float gustAt(vec2 p) {
   vec2 q = vec2(dot(p, WIND), dot(p, vec2(-WIND.y, WIND.x)));
   float broad = textureLod(noiseMap, q * vec2(0.0105, 0.0042) - vec2(0.075, 0.004) * clock, 0.0).r;
   float fine = textureLod(noiseMap, q * vec2(0.031, 0.013) - vec2(0.19, -0.012) * clock, 0.0).g;
-  return smoothstep(0.42, 0.74, broad * 0.7 + fine * 0.3) * wind;
+  return smoothstep(0.42, 0.74, broad * 0.7 + fine * 0.3) * wind + kickAt(p);
 }
 float cloudShade(vec2 p) {
   float cover = texture2D(noiseMap, p * 0.0023 - WIND * clock * 0.0042 + vec2(0.31, 0.12)).r;

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Handle, Spot } from '../../concert/act';
 import type { Owner } from '../../concert/owner';
 import type { Venue } from '../../concert/venue';
+import { breathe } from '../../concert/turns';
 import { look, PALETTE, release, type MakeAct } from '../act';
 import { heaveAt, type Heave } from '../colony/heave';
 import { buildAudience, WORDS } from '../night/audience';
@@ -14,7 +15,7 @@ import { buildTurn } from '../night/turn';
 import { buildWalk, HANDED, type Lamp } from '../night/walk';
 import { answers } from '../pyro/answer';
 import { beatAt, envelope, ramp, timeOfBeat, type Cue } from '../score';
-import { clamp01, mix, pop, reflections } from '../stage/kit';
+import { clamp01, mix, pop, reflected } from '../stage/kit';
 import { buildOverhead } from '../stage/overhead';
 
 /** Against its own size: standing up out of the field, and then with its arms over its head. */
@@ -37,20 +38,23 @@ const TURNS = timeOfBeat(beatAt(T.end) - 2);
 const SHELLS = Array.from({ length: 60 }, (_, i) => timeOfBeat(Math.ceil(beatAt(T.drop) * 2) / 2 + i / 2)).filter((time, i) => time > T.drop + 0.25 && (time < T.still - 0.2 || i % 2 === 0) && time < T.end + 0.5);
 
 /** Alone in the dark with one lantern, then all at once two hundred metres over it. */
-export const chorus2: MakeAct = (kit) => {
+export const chorus2: MakeAct = async (kit) => {
   const { soft, host } = kit;
   const scene = new THREE.Scene();
-  const env = reflections(host.renderer, { sky: '#101a3c', horizon: '#3a2f63', ground: '#1a1428', key: '#b9cdf5', strength: 0.35 });
+  const env = await reflected(host, { sky: '#101a3c', horizon: '#3a2f63', ground: '#1a1428', key: '#b9cdf5', strength: 0.35 });
   scene.environment = env.texture;
   scene.fog = kit.colony.fog;
   const pixels = () => host.remaster.sizes().render.height;
-  const audience = buildAudience(soft);
+  const audience = await buildAudience(soft);
+  await breathe();
   const blast = buildBlast(soft);
-  const overhead = buildOverhead(soft ? 4000 : 9000, host.workers.length ? host.workers.map(({ color }) => color) : [PALETTE.poppy, PALETTE.sky, PALETTE.wheat]);
+  const overhead = await buildOverhead(soft ? 4000 : 9000, host.workers.length ? host.workers.map(({ color }) => color) : [PALETTE.poppy, PALETTE.sky, PALETTE.wheat]);
+  await breathe();
   const shells = buildShells(soft, kit.colony.noise);
   const lamp = new THREE.PointLight('#ffb765', 0, 14, 1.7);
   const page = buildTurn();
   scene.add(page.group, shells.group, audience.points, blast.group, overhead.points, lamp);
+  await breathe();
   const palms = measure(kit.performer);
   const singer = kit.performer.group;
   const grade = look({ bloom: 0.7, bloomThreshold: 1.05, vignette: 0.42, saturation: 1.1 });
@@ -141,6 +145,7 @@ export const chorus2: MakeAct = (kit) => {
   }
   const land = (x: number, z: number) => kit.colony.height(x, z) + heaveAt(heave, x, z);
 
+  await breathe();
   const walk = buildWalk(kit, lights, lamp, land);
   scene.add(walk.group);
   const heartAt = new THREE.Vector3();

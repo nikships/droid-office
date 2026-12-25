@@ -10,7 +10,7 @@ import { bearing, newOwner, watch, type Owner } from './owner';
 import { Post } from './post';
 import { drained, rehearsal } from './rehearsal';
 import { ramp, type Cue, type Score } from './score';
-import { link, newGate, shape, type Arrival, type Link, type Seam } from './seam';
+import { framed, link, newGate, outside, shape, type Arrival, type Link, type Seam } from './seam';
 import { buildSelf } from './self';
 import { company, Squad, type Casting } from './squad';
 import { buildFigures } from './squad/figures';
@@ -212,6 +212,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
   }
 
   const spot = new THREE.Vector3();
+  const part = new THREE.Vector4();
   const eye = new THREE.Vector3();
   const bright = new THREE.Vector3();
   const sizeIn = ({ act, owner }: Place<K>, cue: Cue) => act.venue(cue, owner).size ?? 1;
@@ -580,18 +581,33 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       camera.aspect = beyond.aspect = host.camera.aspect;
       see(camera);
       clip(home, now, camera);
-      const deep = seam === 'ring' || seam === 'level' || seam === 'door';
+      const deep = seam === 'ring' || seam === 'level' || seam === 'door' || seam === 'hull';
       if (to && joined) {
         const inward = home === from;
         see(beyond);
         beyond.position.applyMatrix4(inward ? joined.to : joined.back);
         beyond.rotation.y += inward ? joined.turn : -joined.turn;
-        clip(inward ? to : from, now, beyond);
         shape(seam!, progress, from.owner, joined, gate);
         if (!leaving) from.act.gate?.(now, from.owner, progress, gate);
+        if (gate.turn) {
+          // Whoever is outside sees the hull go round, and whoever is inside sees everything else go round the hull.
+          spot.copy(gate.at);
+          if (inward) spot.applyMatrix4(joined.to);
+          const turn = inward ? gate.turn : -gate.turn;
+          beyond.position.sub(spot).applyAxisAngle(UP, turn).add(spot);
+          beyond.rotation.y += turn;
+        }
+        clip(inward ? to : from, now, beyond);
       }
       const [eyes, ahead] = home === from ? [camera, beyond] : [beyond, camera];
       const over = (place: Place<K>) => (joined && place !== home ? (home === from ? joined.to : joined.back) : null);
+      const hull = seam === 'hull' && joined ? framed(gate, eyes, part) : null;
+      if (hull) {
+        // Nothing this side of the glass belongs to the place in it.
+        eyes.near = Math.max(eyes.near, 0.45 * outside(gate, eye.setFromMatrixPosition(eyes.matrixWorld)));
+        eyes.updateProjectionMatrix();
+      }
+      post.plates[0].crop(renderer, hull);
       shoot(from, now, 0, eyes, deep, over(from));
       if (to) shoot(to, now, 1, ahead, deep, over(to));
       hands.copy(from.act.look.hands);

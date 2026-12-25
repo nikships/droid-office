@@ -37,6 +37,15 @@ export function heightAt(x: number, z: number): number {
   return y + ridge(1150, 330, 62, 0.6) + ridge(2100, 480, 150, 2.4) + ridge(3150, 520, 300, 4.4);
 }
 
+/** A hill that comes up out of the ground: its middle, how far its foot is from there, and how high it stands now. */
+export type Mound = { at: { x: number; z: number }; radius: number; high: number };
+/** Metres it lifts the ground at x, z. */
+export function liftAt(mound: Mound | undefined, x: number, z: number): number {
+  if (!mound || mound.high <= 0) return 0;
+  const k = 1 - ((x - mound.at.x) ** 2 + (z - mound.at.z) ** 2) / mound.radius ** 2;
+  return k > 0 ? mound.high * k ** 3 : 0;
+}
+
 /** Even steps near the origin, growing further out. */
 function steps(fine: number, reach: number, end: number, growth: number): number[] {
   const out = [0];

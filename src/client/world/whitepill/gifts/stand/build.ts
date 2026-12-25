@@ -3,6 +3,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Owner } from '../../../concert/owner';
 import { inFlight } from '../../../concert/thrown';
+import { atOnce, breathe, inTurns } from '../../../concert/turns';
 import { FINISHES, painted, type PaintBox } from '../../abundance/paint';
 import { buildRack } from '../../abundance/rack';
 import { ease, ring } from '../../monuments/motion';
@@ -16,21 +17,23 @@ const { sin, cos, PI, exp, max, hypot } = Math;
 type Finish = Parameters<typeof painted>[1];
 type Part = readonly [THREE.BufferGeometry, Finish];
 
-function joined(parts: readonly Part[]): THREE.BufferGeometry {
-  const made = parts.map(([geometry, finish]) => {
-    const part = painted(geometry.index ? geometry.toNonIndexed() : geometry, finish, 1);
+function* join(parts: readonly Part[]): Generator<void, THREE.BufferGeometry> {
+  const made: THREE.BufferGeometry[] = [];
+  for (const [geometry, finish] of parts) {
+    yield;
+    made.push(painted(geometry.index ? geometry.toNonIndexed() : geometry, finish, 1));
     geometry.dispose();
-    return part;
-  });
+  }
   const all = mergeGeometries(made)!;
   for (const part of made) part.dispose();
   return all;
 }
 
+const joined = (parts: readonly Part[]) => atOnce(join(parts));
 const slab = (w: number, h: number, d: number, round: number) => new RoundedBoxGeometry(w, h, d, 4, round);
 
 /** Walnut, with two drawers towards the foot of the bed and a panel towards the pillows, and a mat to land on. */
-function table(): THREE.BufferGeometry {
+async function table(): Promise<THREE.BufferGeometry> {
   const { wide, deep } = STAND;
   const parts: Part[] = [
     [slab(2 * wide + 0.7, 0.8, 2 * deep + 0.7, 0.32).translate(0, -0.4, 0), FINISHES.Walnut],
@@ -45,6 +48,7 @@ function table(): THREE.BufferGeometry {
     [PI / 2, deep, wide],
   ])
     for (const y of [-3.05, -7.05]) {
+      await breathe();
       parts.push([
         slab(2 * half - 1.8, 3.5, 0.6, 0.22)
           .translate(0, y, out - 0.2)
@@ -70,7 +74,7 @@ function table(): THREE.BufferGeometry {
     }
   parts.push([new THREE.CylinderGeometry(2.85, 2.95, 0.06, 64), ['#c98d55', 0.95, 0, 0, 0.8]]);
   for (const [i, radius] of [2.55, 1.95, 1.35, 0.7].entries()) parts.push([new THREE.CylinderGeometry(radius, radius, 0.02, 64).translate(0, 0.035 + i * 0.012, 0), [i % 2 ? '#d9c7a6' : '#c9402f', 0.95, 0, 0, 0.9]]);
-  return joined(parts);
+  return inTurns(join(parts));
 }
 
 const [BX, BZ] = (() => {
@@ -221,9 +225,12 @@ function book(box: PaintBox) {
 export async function buildStand(box: PaintBox) {
   const group = new THREE.Group();
   group.position.set(STAND.x, STAND.top, STAND.z);
-  const top = new THREE.Mesh(table(), box.paint(undefined, true));
+  const top = new THREE.Mesh(await table(), box.paint(undefined, true));
+  await breathe();
   const lamp = new THREE.Mesh(stem(), box.paint());
+  await breathe();
   const hat = shade(box);
+  await breathe();
   const glow = new THREE.MeshBasicMaterial({ color: '#fff' });
   const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.52, 32, 22).scale(1, 1.15, 1), glow);
   bulb.position.copy(BULB);
