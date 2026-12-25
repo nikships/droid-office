@@ -34,8 +34,8 @@ export class Person {
   private body = new THREE.Group();
   private legL: THREE.Object3D;
   private legR: THREE.Object3D;
-  private armL: THREE.Object3D;
-  private armR: THREE.Object3D;
+  readonly armL: THREE.Object3D;
+  readonly armR: THREE.Object3D;
   private shirt: THREE.MeshToonMaterial;
   private skin: THREE.MeshToonMaterial;
   private hairMat: THREE.MeshToonMaterial;
