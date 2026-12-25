@@ -146,6 +146,7 @@ export function createConcert(host: ConcertHost) {
     audio.preload = 'auto';
     let url = '';
     let show: Show | undefined;
+    let building: ReturnType<typeof build> | undefined;
     const release = () => {
       show?.dispose();
       audio.pause();
@@ -162,17 +163,20 @@ export function createConcert(host: ConcertHost) {
         ticket.stage(done, of);
         if (host.free()) front.feed(performance.now());
       };
-      const building = build(mine, soft, clock, progress).then((built) => {
+      building = build(mine, soft, clock, progress).then((built) => {
         show = built.show;
         return built;
       });
-      const [{ setList }, blob, captions] = await Promise.all([building, download(programme.recording, signal, ticket.sound), programme.captions?.(soft)]);
-      url = URL.createObjectURL(blob);
-      await new Promise((resolve, reject) => {
-        audio.addEventListener('loadedmetadata', resolve, { once: true });
-        audio.addEventListener('error', () => reject(audio.error), { once: true });
-        audio.src = url;
+      // Nobody waits for a whole show to be built round a recording that turns out not to play.
+      const recorded = download(programme.recording, signal, ticket.sound).then((blob) => {
+        signal.throwIfAborted();
+        return new Promise((resolve, reject) => {
+          audio.addEventListener('loadedmetadata', resolve, { once: true });
+          audio.addEventListener('error', () => reject(audio.error), { once: true });
+          audio.src = url = URL.createObjectURL(blob);
+        });
       });
+      const [{ setList }, , captions] = await Promise.all([building, recorded, programme.captions?.(soft)]);
       // They may be in a terminal, or on the roof. The band waits.
       if (!host.free()) ticket.say('Ready when you are back in the room');
       while (!host.free()) {
@@ -185,18 +189,23 @@ export function createConcert(host: ConcertHost) {
       front.open();
       begin(mine, show!, audio, stageHud(programme, captions), setList, clock, release);
     } catch (error) {
-      // Leaving while one half still loads must release the other.
       controller.abort();
-      release();
-      if (opening === mine) front.shut();
+      ticket.remove();
+      if (opening === mine) {
+        opening = null;
+        front.shut();
+      }
       if (!signal.aborted || (error as Error).name !== 'AbortError') {
         console.warn('concert: could not start', error);
         toast(`Couldn’t play ${title}. Try again from the jukebox.`, 'warn');
       }
-    } finally {
-      ticket.remove();
-      if (opening === mine) opening = null;
+      // The build only stops at its next breath. Until then whoever is next in line has to wait.
+      await building?.catch(() => undefined);
+      release();
+      return;
     }
+    ticket.remove();
+    opening = null;
   }
 
   function begin({ programme, ticket }: Opening, show: Show, audio: HTMLAudioElement, hud: StageHud, setList: Live['setList'], clock: Live['clock'], release: () => void) {
