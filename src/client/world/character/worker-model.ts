@@ -327,6 +327,8 @@ export function buildProceduralWorkerRig(
     void (arm.position.copy(shoulderPos), upper.add(mesh(new THREE.BoxGeometry(0.07, 0.18, 0.07), mats.DroidBlack, side * 0.006, -0.1, 0)), forearm.position.copy(forearmOff));
     void (forearm.add(mesh(new THREE.BoxGeometry(0.072, 0.2, 0.072), mats.DroidGraphite, 0, -0.11, 0.008)), arm.add(upper, forearm), rig.body.add(arm));
   };
+  // A show finds them by name, in an office full of workers it did not make.
+  void ((rig.head.name = 'worker-head'), (rig.armR.name = 'worker-arm'), (rig.forearmR.name = 'worker-forearm'));
   void (setupArm(rig.armL, rig.upperArmL, rig.forearmL, WORKER_PIVOTS.armL, FOREARM_LOCAL_L, -1), setupArm(rig.armR, rig.upperArmR, rig.forearmR, WORKER_PIVOTS.armR, FOREARM_LOCAL_R, 1));
   const setupLeg = (thigh: THREE.Group, upper: THREE.Group, shin: THREE.Group, lower: THREE.Group, foot: THREE.Group, hipPos: THREE.Vector3, shinOff: THREE.Vector3, footOff: THREE.Vector3) => {
     void (thigh.position.copy(hipPos), upper.add(mesh(new THREE.BoxGeometry(0.1, 0.26, 0.1), mats.DroidBlack, 0, -0.15, 0)), shin.position.copy(shinOff));
