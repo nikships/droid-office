@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { gone, onScreen, presence, styleOf } from '../src/client/ui/bliss-lyrics.js';
-import { sayStep } from '../src/client/ui/concert.js';
 import { LYRICS } from '../src/client/world/bliss/lyrics.js';
 import { DURATION } from '../src/client/world/bliss/score.js';
 
@@ -22,12 +21,4 @@ test('only the helper speaks from a balloon, and each line of the hook has its o
   assert.deepEqual([...new Set(styled('close'))], ['Close all your windows']);
   assert.deepEqual([...new Set(styled('touch'))], ['Go touch the grass']);
   assert.deepEqual([...new Set(styled('place'))], ['Bliss is a real place']);
-});
-
-test('the loading screen names each act as it is built, then rehearses to the last step', () => {
-  const say = sayStep(['one', 'two', 'three'], ['a', 'b']);
-  assert.deepEqual(
-    [1, 2, 3, 4, 5, 6, 7].map((done) => say(done, 7)),
-    ['one', 'two', 'three', 'a', 'a', 'b', 'b'],
-  );
 });

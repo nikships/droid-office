@@ -31,11 +31,20 @@
 .wp-poster :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 .wp-line { margin: 0; font: 500 var(--text-body)/var(--leading-body) var(--font-sans); }
 
-.wp-dose { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 2.6; border-radius: 999px; overflow: hidden; box-shadow: inset 0 0 0 1px #fff8ea80; }
-.wp-dose > i { position: absolute; inset: 0; background: linear-gradient(#fff, #fff8ea 45%, #e8d3b4); transform: translateX(-100%); transition: transform 260ms ease-out; }
+.wp-dose { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 2.6; border-radius: 999px; overflow: hidden; background: #17130f1f; box-shadow: inset 0 0 0 1.5px #17130f; }
+.wp-dose > i { position: absolute; inset: 0; background: linear-gradient(#ffffff4d, transparent 45%, #0003), linear-gradient(90deg, #d3262b 50%, #234f92 50%); transform: translateX(-100%); transition: transform 260ms ease-out; }
 @media (prefers-reduced-motion: reduce) {
   .wp-pill, .wp-white, .wp-dose > i { transition: none; }
 }
+
+.wp-poster > .ticket-tucked { top: 5%; left: 2%; rotate: -3deg; }
+
+/* A place is a label off the bottle: printed on, and peeled off two bars later. */
+.wp-card { display: flex; align-items: center; gap: .6em; padding: .46em .8em .48em .7em; border-radius: .16em; background: linear-gradient(100deg, #fff, #fff8ea 40%, #f1e4cd); color: #17130f; font-size: .94em; line-height: 1; white-space: nowrap; box-shadow: 0 .2em .8em #120d1466; transform-origin: 0 0; animation: wp-card 3820ms linear both; }
+.wp-card-pill { flex: none; width: 1.55em; height: .72em; border-radius: 999px; background: linear-gradient(#ffffff8c, transparent 45%, #0003), linear-gradient(90deg, #d3262b 50%, #234f92 50%); }
+.wp-card-title { overflow: hidden; text-overflow: ellipsis; font: 700 1em/1.2 var(--font-title); }
+.wp-card-dose { padding-left: .8em; border-left: 1px solid #17130f40; font: 400 .66em/1.6 var(--font-mono); opacity: .75; }
+@keyframes wp-card { 0% { clip-path: inset(-1em 100% -1em 0); animation-timing-function: steps(10); } 10%, 100% { clip-path: inset(-1em -1em -1em 0); } 0%, 93% { opacity: 1; transform: none; animation-timing-function: ease-in; } 100% { opacity: 0; transform: rotate(-7deg) translateY(-1.1em); } }
 
 /* The words, as they are sung. */
 .wp-lyrics { position: absolute; inset: 0; z-index: 1; pointer-events: none; color: #fff8ea; font-family: var(--font-title); transition: opacity 180ms ease; }

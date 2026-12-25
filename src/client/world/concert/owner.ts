@@ -22,6 +22,8 @@ export type Deed = {
   thrown?: Thrown;
 };
 
+/** The most of the owner's workers who come along. */
+export const PARTY = 4;
 const KEPT = 400;
 
 /**
