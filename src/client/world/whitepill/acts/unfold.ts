@@ -14,7 +14,7 @@ import { buildRush } from '../colony/rush';
 import { buildSplash } from '../colony/splash';
 import { buildSpray, SOIL } from '../colony/spray';
 import { TITLE_SHOWS, titleAt, titlePill, titleShade } from '../colony/title';
-import { aboard, ADRIFT, daylight, digs, drenched, heightAt, LAKE, ploughed, ROAD, sailed, shine, skims, SKIPS, STOPPED, swung, touched, wave } from '../colony/voyage';
+import { aboard, ADRIFT, daylight, digs, drenched, heightAt, LAKE, ploughed, reach, ROAD, sailed, shine, skidded, skidOf, skims, SKIPS, SPINS, STOPPED, swung, touched, wave } from '../colony/voyage';
 import { buildWonders, FALLS, WHALE_SHOWS, WHALE_SIZE, whaleAt, whaleEye } from '../colony/wonders';
 import { AWAY, blown, borrowCargo, LEAVES } from '../office/cargo';
 import { isJukebox, onBoard, onDeck, SILL } from '../office/places';
@@ -40,6 +40,7 @@ const CAUGHT = 1.7;
 const sunk = (time: number) => mix(-2.4, -0.3, ramp(time, BREAK.joins - 0.9, BREAK.joins - 0.1));
 /** Two of somebody else's crew stand on each piece that is not ours. */
 const STRAYS = ISLANDS.flatMap(({ piece, stray }, i) => (stray === undefined ? [] : [-1, 1].map((side) => ({ i, x: piece.x + side * 0.9, z: piece.z + side * 0.5 }))));
+const UP = new THREE.Vector3(0, 1, 0);
 /** Metres outside the edge of the deck, negative on it. */
 const over = ({ x, z }: THREE.Vector3) => Math.max(FLOOR.minX - x, x - FLOOR.maxX, FLOOR.minZ - z, z - FLOOR.maxZ);
 
@@ -136,8 +137,14 @@ export const unfold: MakeAct = async (kit) => {
   const berths: Berth[] = Array.from({ length: 4 }, () => ({ at: new THREE.Vector3(), yaw: Math.PI / 2, pose: 'cling', settled: 0 }));
   /** The earth that piles up against the bow pushes them back from it, or they would have it in their eyes. */
   let bank = 0;
+  /** How far it has skidded round, for the same. The way they are going is −x until it does. */
+  let round = 0;
   const behind = (at: THREE.Vector3) => {
-    if (at.x > FLOOR.minX - SILL - 0.7 && Math.abs(at.z) < FLOOR.maxZ + SILL) at.x = Math.max(at.x, FLOOR.minX + mix(-SILL, 1.5, bank));
+    if (over(at) > SILL + 0.7) return;
+    const inset = (lead: number) => mix(-SILL, 1.5, bank * ramp(lead, 0.35, 0.8));
+    const [ahead, aside] = [Math.cos(round), Math.sin(round)];
+    at.x = THREE.MathUtils.clamp(at.x, FLOOR.minX + inset(ahead), FLOOR.maxX - inset(-ahead));
+    at.z = THREE.MathUtils.clamp(at.z, FLOOR.minZ + inset(aside), FLOOR.maxZ - inset(-aside));
   };
   const adrift: Venue = { ...raft, ground: () => -Infinity };
   const weight = (time: number) => mix(ADRIFT, 1, ramp(time, BAR.ploughs, STOPPED)) * mix(1, 0.45, ramp(time, BAR.dive, BAR.dive + 0.8) * (1 - ramp(time, BAR.skims - 0.5, BAR.skims)));
@@ -186,11 +193,13 @@ export const unfold: MakeAct = async (kit) => {
     spawn: () => ({ at: new THREE.Vector3(JUKEBOX.x - 1.3, 0, JUKEBOX.z), yaw: Math.PI / 2 }),
     arrive: (_cue, owner) => ({ at: owner.at.clone(), yaw: owner.yaw, from: { at: owner.at.clone(), yaw: owner.yaw } }),
     // Not the title once it is on its way over, or everybody would spin round after it.
-    focus({ time }, out, { at, eye, deeds }) {
+    focus({ time }, out, owner) {
+      const { at, eye, deeds } = owner;
       if (time < BAR.quiet - 0.3) sights(time, at, eye, out);
       else {
         const { ahead, y } = titleAt(time, title);
         out.set(-Math.max(150, ahead), y - 4, 0).lerp(to.set(-60, 6, 0), ramp(time, timeOfBar(15.5), timeOfBar(16)));
+        out.applyAxisAngle(UP, -skidded(time, skidOf(owner)));
       }
       // Whoever fell in glances at where they will come down, and has the rest of the way up for the view.
       const lost = lifted(time, deeds);
@@ -201,11 +210,14 @@ export const unfold: MakeAct = async (kit) => {
       return turnTo(out, sight, 0.45 * ramp(k, 0.35, 0.6) * (1 - ramp(k, 0.75, 1)), eye);
     },
     wide: ({ time }) => (time < BAR.quiet - 0.3 ? (time > SIGHTS.river && time < SIGHTS.lake ? 14 : 2) : mix(PILL.length, 8, ramp(time, timeOfBar(15.5), timeOfBar(16)))),
-    venue({ time }, { at, body, deeds }) {
+    venue({ time }, owner) {
+      const { at, body, deeds } = owner;
       const gravity = weight(time);
       // Only a jump of their own takes them over an edge, and none does in the dive, where the deck throws everybody.
       const free = !body.grounded && leapt(deeds) && time < BREAK.closes;
-      bank = pressure(time);
+      // Once it lies still somebody may be on their way back up from the field.
+      bank = time < STOPPED ? pressure(time) : 0;
+      round = skidded(time, skidOf(owner));
       if (!broken(time)) return { ...raft, edge: free ? 'fall' : 'stop', keep: bank > 0 ? behind : undefined, solids: [...(time < LEAVES.jukebox ? solids : cleared), ...cargo.solids(time)], ground: time < STOPPED ? deck : landed, gravity };
       sail(time);
       const under = islands.solids(at, 11);
@@ -234,7 +246,7 @@ export const unfold: MakeAct = async (kit) => {
       }
       return berths;
     },
-    play({ time }, { at, eye, body, deeds, size }, dt) {
+    play({ time }, { at, ahead, eye, body, deeds, size }, dt) {
       if (time >= LEAVES.jukebox - 0.5 && time - dt < LEAVES.jukebox - 0.5) host.sound('thud', 0.4);
       if (time >= LEAVES.jukebox && time - dt < LEAVES.jukebox) host.sound('whoosh', 0.8);
       if (time >= TITLE_SHOWS.over - 0.25 && time < TITLE_SHOWS.over + 0.2 && !deeds.last('title')) {
@@ -250,6 +262,11 @@ export const unfold: MakeAct = async (kit) => {
         if (body.grounded) body.launch(-1.2 * hard, HOPS[touch], 0);
         body.shake(0.9 * hard);
         host.sound('skipped', hard);
+      }
+      if (time >= SPINS && time < SPINS + 0.4 && !deeds.last('skid')) deeds.note('skid', time, at, ahead);
+      if (time >= STOPPED && time - dt < STOPPED) {
+        body.shake(0.9);
+        host.sound('heavy', 1);
       }
       // Within a hand's reach of the whale, it feels it.
       if (swims(time) && time - (deeds.last('whale')?.time ?? -9) > 1.1) {
@@ -285,6 +302,9 @@ export const unfold: MakeAct = async (kit) => {
     },
     update(cue, owner) {
       const { time } = cue;
+      const skid = skidOf(owner);
+      const angle = skidded(time, skid);
+      const { along, across } = reach(angle);
       const clear = ramp(time, BAR.sets, timeOfBar(11));
       grade.tint.lerpColors(settled, plain, clear);
       grade.hands.setRGB(1, 0.86, 0.72).lerp(plain, clear * 0.6);
@@ -304,7 +324,7 @@ export const unfold: MakeAct = async (kit) => {
           else if (time > LEAVES.jukebox - 0.55) lease.carry(node, goes(time - LEAVES.jukebox));
         }
         if (scene.background) lease.set(scene, 'background', null);
-        colony.update(cue, { ...daylight(time), path: 2.2, clear: [], lake: LAKE, furrow: ploughed(time), heave: wave(time, soft), ripple: shine(time), afloat: afloat.copy(aboard(time, soft, ship)).invert() });
+        colony.update(cue, { ...daylight(time), path: 2.2, clear: [], lake: LAKE, furrow: ploughed(time, skid), heave: wave(time, soft), ripple: shine(time), afloat: afloat.copy(aboard(time, soft, ship, skid)).invert() });
         set.mood({ overhead: 0.77, rows: 0, air: light.setRGB(0.42, 0.33, 0.22), bulbs: 0.8, glow: 1, unlit: 1, daylight: 0 });
         set.light(cargo.glows(spots, broken(time) ? islands.under : undefined), glow);
         for (const [{ group, uniforms }, power, speed] of [
@@ -312,6 +332,9 @@ export const unfold: MakeAct = async (kit) => {
           [soil, digs(time), 9 + going.speed],
         ] as const) {
           group.visible = power > 0.01;
+          // It comes off whatever leads.
+          group.rotation.y = -angle;
+          group.scale.set(along / FLOOR.maxX, 1, across / FLOOR.maxZ);
           uniforms.time.value = time;
           uniforms.speed.value = speed;
           uniforms.power.value = power * (soft ? 0.5 : 0.82 + 0.24 * cue.kick);
@@ -320,7 +343,7 @@ export const unfold: MakeAct = async (kit) => {
         ashore.matrix.copy(afloat);
         ashore.matrixWorldNeedsUpdate = true;
         to.setFromMatrixPosition(ship);
-        plough.update(time, cue.kick, soft);
+        plough.update(time, cue.kick, soft, skid, palm.copy(owner.at).applyMatrix4(ship));
         wonders.update(cue, to, owner.deeds.last('whale'));
         rush.update(cue, owner.eye, going, clamp01(1 - (Math.abs(to.z - FALLS.z) - 16) / 12));
         pill.mesh.visible = time > TITLE_SHOWS.from;
@@ -332,6 +355,7 @@ export const unfold: MakeAct = async (kit) => {
         shade.visible = pill.mesh.visible;
         shade.position.set(0, 1, pill.mesh.position.z - (sunward.z / Math.max(0.3 * sunward.length(), sunward.y)) * title.y);
         shade.material.uniforms.deck.value = to.z - shade.position.z;
+        shade.material.uniforms.heading.value.set(Math.cos(angle), Math.sin(angle));
         const shaded = shade.visible ? 1 - THREE.MathUtils.smoothstep(Math.abs(shade.position.z - to.z), 22, 52) : 0;
         grade.tint.multiplyScalar(1 - 0.22 * shaded);
 
@@ -373,6 +397,7 @@ export const unfold: MakeAct = async (kit) => {
     dispose() {
       set.dispose();
       colony.group.removeFromParent();
+      pill.press.dispose();
       release(guests, new Set([colony.noise]));
       islands.dispose();
       crew.dispose();

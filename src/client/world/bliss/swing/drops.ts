@@ -147,6 +147,5 @@ void main() {
       }
       place.needsUpdate = true;
     },
-    dispose: () => mesh.dispose(),
   };
 }
