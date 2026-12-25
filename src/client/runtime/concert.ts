@@ -37,7 +37,7 @@ export type ConcertHost = FrontHost & {
   keepsake(id: ConcertId): void;
   renderWake(): void;
   /** A show started or stopped. */
-  changed(): void;
+  changed(id: ConcertId | null, ended?: boolean): void;
   /** Workers who can't go on without an answer, longest first. */
   waiting(): readonly { id: string; name: string }[];
   /** Opens the terminal of a worker. The show holds still behind it. */
@@ -254,7 +254,7 @@ export function createConcert(host: ConcertHost) {
     });
     document.addEventListener('visibilitychange', hidden);
     host.setAudio(audio);
-    host.changed();
+    host.changed(programme.id);
     host.renderWake();
   }
 
@@ -277,7 +277,7 @@ export function createConcert(host: ConcertHost) {
   }
   function arrived() {
     if (!live) return;
-    const { show, programme, checked, release, tally, number } = live;
+    const { show, programme, checked, release, tally, number, leaving } = live;
     const { body } = show;
     const friends = show.friends.flatMap(({ name }) => name ?? []);
     live = null;
@@ -297,7 +297,7 @@ export function createConcert(host: ConcertHost) {
         handBack(programme, number, memories(tally.outing, friends, programme.threw));
         host.doorCue('tear');
       }, HANDED);
-    host.changed();
+    host.changed(null, leaving?.ended);
     host.renderWake();
   }
   function land(dt: number) {
@@ -539,7 +539,7 @@ export function createConcert(host: ConcertHost) {
       show.see(camera);
       camera.updateProjectionMatrix();
     },
-    draw: () => live?.show.draw(),
+    draw: (percent?: number) => live?.show.draw(percent),
     /** Whether a key was the show's to answer. Emotes stay the office's. */
     key(event: KeyboardEvent): boolean {
       if (!live) return false;

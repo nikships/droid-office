@@ -44,7 +44,7 @@ export const chorus2: MakeAct = async (kit) => {
   const env = await reflected(host, { sky: '#101a3c', horizon: '#3a2f63', ground: '#1a1428', key: '#b9cdf5', strength: 0.35 });
   scene.environment = env.texture;
   scene.fog = kit.colony.fog;
-  const pixels = () => host.remaster.sizes().render.height;
+  const pixels = () => host.plateHeight;
   const audience = await buildAudience(soft);
   await breathe();
   const blast = buildBlast(soft);

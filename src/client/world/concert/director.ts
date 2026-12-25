@@ -102,7 +102,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     run();
     await settle();
   };
-  const host = { ...given, rehearsing: true, picture, warm: practice.warm };
+  const host = { ...given, rehearsing: true, picture, warm: practice.warm, plateHeight: remaster.sizes().render.height };
   const slots = order.filter((slot) => !options.only || options.only.includes(slot.id));
   const steps = slots.length * 3 + 1;
   let done = 0;
@@ -188,18 +188,19 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     const live = act.scene === host.office?.scene;
     const paused = remaster.gi.paused;
     production.reset?.(kit);
+    host.plateHeight = post.plates[plate].color.viewport.w;
     act.update(cue, owner);
     throwable.group.scale.setScalar(owner.size);
     throwable.show(inFlight(owner.deeds, cue), cue.time);
     act.scene.add(throwable.group);
     enlist(place, cue, into);
-    post.plates[plate].deep(deep);
+    post.plates[plate].deep(deep || figures.names.children.some((tag) => tag.visible));
     remaster.gi.paused = true;
     shadowMap.enabled = production.shadows ?? shadowed;
     try {
       // The office shades its walls with sky uniforms that every toon material shares.
       if (host.office && !live) host.office.sky.shading(false);
-      remaster.renderInto(post.plates[plate].color, act.scene, through);
+      remaster.renderInto(post.plates[plate].color, act.scene, through, live);
     } finally {
       shadowMap.enabled = shadowed;
       remaster.gi.paused = paused;
@@ -326,6 +327,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       renderer.setRenderTarget(null);
     }
     await composite;
+    await renderer.compileAsync(figures.names, camera);
     // Drawing only queues work, and the song must not start with a second of it still ahead of the first frame.
     await settle();
   } catch (error) {
@@ -520,6 +522,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     /** The next stretch of the show with two places in every frame, and the seconds until it starts and ends. */
     get ahead(): { seam: Seam; starts: number; ends: number } | null {
       if (leaving) return { seam: scene.seam, starts: 0, ends: HOMEWARD - leaving.gone };
+      if (entering && office) return { seam: places[0].act.scene === office.act.scene ? 'mix' : 'ring', starts: -OPENS[0] - now.time, ends: OPENS[1] - now.time };
       for (const { from, seam, lead, tail } of order) {
         const beat = (from - 1) * 4;
         const ends = timeOfBeat(beat + tail) - now.time;
@@ -621,11 +624,13 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
         mirror(scene.from === home ? scene.to : scene.from);
       }
     },
-    draw() {
+    draw(percent = Math.round(remaster.resolution * 100)) {
       const { from, to, home, progress } = scene;
       const seam = to && (soft && scene.seam !== 'cut' ? 'mix' : scene.seam);
-      const { width, height } = remaster.sizes().render;
-      for (const plate of post.plates) plate.size(width, height);
+      const { render, output } = remaster.sizes();
+      const width = Math.max(1, Math.min(render.width, Math.round((output.width * percent) / 100)));
+      const height = Math.max(1, Math.min(render.height, Math.round((output.height * percent) / 100)));
+      for (const plate of post.plates) plate.size(render.width, render.height, width, height);
       camera.aspect = beyond.aspect = host.camera.aspect;
       see(camera);
       clip(home, now, camera);
@@ -672,11 +677,13 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       hands.copy(from.act.look.hands);
       if (to) hands.lerp(to.act.look.hands, progress);
       ({ handsOf } = (to && progress > 0.5 ? to : from).act.look);
-      post.compose(from.act.look, to?.act.look ?? null, to && joined && { seam: seam!, progress, gate, camera: eyes, next: ahead, scale: joined.scale }, now.time, remaster.settings.exposure);
+      post.compose(from.act.look, to?.act.look ?? null, to && joined && { seam: seam!, progress, gate, camera: eyes, next: ahead, scale: joined.scale }, now.time, remaster.settings.exposure, remaster.concert ? 0 : 1 - width / render.width);
       const paused = remaster.gi.paused;
       remaster.gi.paused = true;
       try {
-        remaster.draw(post.scene, post.camera);
+        remaster.draw(post.scene, post.camera, percent);
+        remaster.concertForeground(percent);
+        figures.drawNames(renderer, camera, post.plates[home === from ? 0 : 1].color);
       } finally {
         remaster.gi.paused = paused;
       }

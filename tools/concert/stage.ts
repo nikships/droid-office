@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { GpuTimer } from '../../src/client/gpu-timer';
+import { ConcertFrames } from '../../src/client/runtime/concert-frames';
 import { REMASTER_DEFAULTS, resolveRemaster } from '../../src/client/remaster-settings';
 import { Hands } from '../../src/client/world/hands';
 import { setWorkerModel } from '../../src/client/world/character/worker-model';
@@ -98,6 +100,11 @@ window.stage = {
   const soft = q.has('soft');
   const show = await prepareShow({ renderer, remaster, office: null, camera, workers: names.map((name, i) => ({ name, color: colors[i] })), sound: () => undefined }, clock, { soft, only });
   const { body } = show;
+  const dynamic = q.get('scale') === 'auto';
+  const scale = dynamic ? 100 : Number(q.get('scale') ?? 100);
+  const quality = new ConcertFrames();
+  const sceneTime = new GpuTimer(renderer.getContext() as WebGL2RenderingContext);
+  if (!Number.isInteger(scale) || scale < 60 || scale > 100) throw new Error('Use --scale 60 to 100');
   /** Which bot, by name and number, so that every seek can start it over and what `check` finds can be played again. */
   let who: [name: string, seed?: number] = [q.get('bot') ?? 'follow', Number(q.get('seed') ?? 1)];
   let mind: Bot = bot(...who);
@@ -135,21 +142,31 @@ window.stage = {
       show: grip ? { ...show.doing, grip, handle: null } : show.doing,
     });
   }
-  function draw(turn = 0, tilt = 0) {
+  function draw(turn = 0, tilt = 0, samples?: (number | null)[][]) {
     lyrics?.update(clock.currentTime);
     const { yaw: y, pitch: p } = body;
     body.yaw += THREE.MathUtils.degToRad(turn);
     body.pitch = THREE.MathUtils.clamp(p + THREE.MathUtils.degToRad(tilt), -1.45, 1.45);
     renderer.info.reset();
     show.step(0, { ahead: 0, right: 0, run: false, jump: false, down: false, yaw: body.yaw, pitch: body.pitch });
-    show.draw();
+    if (dynamic) sceneTime.begin();
+    const frame = dynamic ? quality.begin(show, scale, false, 1000 / 120, sceneTime.supported) : null;
+    show.draw(frame?.percent ?? scale);
     body.yaw = y;
     body.pitch = p;
-    if (turn || tilt) return;
+    if (turn || tilt) return void sceneTime.end();
     hands.setTint(show.hands, show.handsOf);
     const { autoClear } = renderer;
     renderer.autoClear = false;
     renderer.render(hands.scene, hands.camera);
+    if (frame && samples) {
+      const sample = [clock.currentTime, 0, frame.percent, null];
+      samples.push(sample);
+      sceneTime.end((ms) => {
+        frame.measured?.(ms);
+        sample[3] = ms;
+      });
+    } else if (frame) sceneTime.end(frame.measured);
     renderer.autoClear = autoClear;
   }
   const play = (to: number) => {
@@ -222,23 +239,28 @@ window.stage = {
     async bench(from: number, to: number, frames = 90) {
       const times: number[] = [];
       const slow: [number, number][] = [];
+      const samples: (number | null)[][] = [];
       let calls = 0;
       let triangles = 0;
       seek(from);
       for (let i = 0; i < frames; i++) {
         play(from + ((to - from) * i) / frames);
         const start = performance.now();
-        draw();
+        draw(0, 0, samples);
         gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
         const took = performance.now() - start;
         calls = Math.max(calls, renderer.info.render.calls);
         triangles = Math.max(triangles, renderer.info.render.triangles);
         times.push(took);
         slow.push([+(from + ((to - from) * i) / frames).toFixed(2), +took.toFixed(1)]);
-        if (i % 10 === 0) await new Promise(requestAnimationFrame);
+        if (dynamic) {
+          samples[samples.length - 1][1] = took;
+          await new Promise(requestAnimationFrame);
+        } else if (i % 10 === 0) await new Promise(requestAnimationFrame);
       }
+      if (dynamic) sceneTime.take();
       times.sort((a, b) => a - b);
-      return { median: times[frames >> 1], p95: times[Math.floor(frames * 0.95)], max: times[frames - 1], calls, triangles, slow: slow.sort((a, b) => b[1] - a[1]).slice(0, 12) };
+      return { median: times[frames >> 1], p95: times[Math.floor(frames * 0.95)], max: times[frames - 1], calls, triangles, slow: slow.sort((a, b) => b[1] - a[1]).slice(0, 12), samples: dynamic ? samples : undefined };
     },
     async links(from: number, to: number) {
       const found: { time: number; place: string; what: string }[] = [];

@@ -66,6 +66,8 @@ export type Spot = {
 export type Host = {
   renderer: THREE.WebGLRenderer;
   remaster: Remaster;
+  /** Active pixels for sizing particles and choosing mips, not the plate's allocation or the packed page. */
+  readonly plateHeight: number;
   /** The live office. Null on the preview stage. */
   office: { scene: THREE.Scene; sky: Sky; colliders: readonly Collider[] } | null;
   /** The owner's camera, for its aspect ratio. */
@@ -88,7 +90,7 @@ export type Host = {
   warm(run: () => void): Promise<void>;
 };
 /** What a show is given to be built with. The rest of `Host` is the director's own. */
-export type Given = Omit<Host, 'rehearsing' | 'picture' | 'warm'>;
+export type Given = Omit<Host, 'rehearsing' | 'picture' | 'warm' | 'plateHeight'>;
 
 /** How the finished frame is graded. Acts may change it per frame. */
 export type Look = {

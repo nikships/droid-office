@@ -72,7 +72,6 @@ export const orbit: MakeAct = async (kit) => {
   const gaze = new THREE.Vector3();
   const to = new THREE.Vector3();
   const blow = new THREE.Vector3();
-  const buffer = new THREE.Vector2();
   const spots = ROUND.map((): Spot => ({ at: new THREE.Vector3(), yaw: 0, settled: 0, pose: 'fly' }));
   let held = -Infinity;
 
@@ -176,7 +175,7 @@ export const orbit: MakeAct = async (kit) => {
       const since = reached ? time - reached.time : Infinity;
       const rings = Math.exp(-2.6 * since) * ramp(since, 0, 0.08);
       const world = deeds.last('world');
-      orbit.show(time, { turned, sun, touched: world ? { at: world.at, ago: time - world.time } : null, flash: rings, batted: deeds.all('bat'), height: host.renderer.getDrawingBufferSize(buffer).y });
+      orbit.show(time, { turned, sun, touched: world ? { at: world.at, ago: time - world.time } : null, flash: rings, batted: deeds.all('bat'), height: host.plateHeight });
 
       const blow = deeds.last('bat');
       const struck = blow ? time - blow.time : Infinity;

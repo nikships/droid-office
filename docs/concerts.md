@@ -231,6 +231,14 @@ What is on the glass keeps out of the way of the show, and of each other:
 4. Words appear in the world only when they are an object there. Lyrics are the HUD's.
 5. Everything is original. No logos, products, artwork or real people.
 
+## Concert resolution
+
+`SongScale` starts at the owner's ceiling and follows the song in four-second sections. The initial ceilings come from fixed 100% Mac passes at 3456×2168, 120 Hz. To refresh them, run `node tools/concert/scale-plan.mjs <bliss-fixed/presented.json> <whitepill-fixed/presented.json>` and format its output as `src/client/world/concert/scale-plan.ts`. Count intervals of two refreshes, not longer stalls. Smooth the three demand tiers with the neighbouring sections. Adjust for the current pixel rate and clamp to 60% through the owner's choice. Start a descent 650 ms ahead; take steps of at most six points, at least 75 ms apart. Wait for the lighter section before going up.
+
+During playback a missed slot (a gap over 1.5 planned intervals) at a settled scale cuts once per section. Use the actual drawable on Mac and the animation clock in browsers. One GPU query covers the whole WebGL frame even with the overlay off. At or above 80% of a slot cut two points instead of one. A query alone never triggers a cut: on Metal it may include other frames in the queue. Hold a correction rather than probing for recovery. After an uninterrupted play, save the corrected ceilings locally and add two points in clean sections for next time. A pause holds the scale. A seek, resize or change of pace detaches old queries. The offline stage has no real display cadence: `ConcertResolution` there uses GPU time and the upcoming seam, not a prediction of live scale.
+
+Build the plates at the ceiling and change only their viewports. Use `host.plateHeight` for a projected size in `update`, or the target's `viewport.w` at draw time. Never resize a texture to follow it. On Mac the composite and grade shrink too; [the presenter](../src/desktop/presenter.md#render-scale) expands the scene before adding the foreground. In a browser the composite expands the plates with a local, edge-aware filter. Hands, squad names, lyrics and HUD stay at output size. The closing seam is still part of the show. Afterwards the office goes back to its own render scale.
+
 ## Building around a working office
 
 The owner goes on working while a show is built, so nothing may hold the page for longer than a frame.
@@ -247,7 +255,7 @@ The owner goes on working while a show is built, so nothing may hold the page fo
 - `sheet` to see a walk through the place, `round` to see every way the owner can look, `clip` for an MP4 with the song.
 - `check` sets thirteen kinds of owner loose, from one who stands still to six who run about at random (`--roamers 40` for more: run it on your own place alone, from the second it starts, or they all come in the same way), and fails when anyone falls out, is teleported, moves absurdly or makes the place throw an error. It checks the whole show by default. Use `--from` and `--to` to check just one place and the seams either side.
 - `links` draws every frame, then jumps to every place, and lists each shader that was only linked then. Each is a dropped frame.
-- `bench` for frame time, draw calls and triangles.
+- `bench` for frame time, draw calls and triangles. The stage defaults to native. Use `--scale 60` through `--scale 100` for matched stills or `--scale auto` for the controller at 120 FPS. With `--scale auto`, `bench` writes `scale.json` in the output directory (song seconds, frame ms including readback, percent, GPU ms). These are stage timings, not presented FPS.
 - `play` prints a URL to walk through it yourself.
 - `--show yard` is a place no show has: plain ground with one of everything the engine offers, to try it out and to copy from (`tools/concert/yard.ts`). Its acts are `yard`, `rides` (one of each, a bar apart), `tiny` and `giant` (the yard at 0.02 and 50 times the size) and `crush`, the middle of a crowd.
 - `--grip hang` puts the owner's hands in a grip in any place.

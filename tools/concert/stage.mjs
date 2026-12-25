@@ -15,9 +15,11 @@
 // --yaw and --pitch turn a shot away from where the bot looks, in degrees. --lead is how many seconds it lives through
 // before a shot (4). --lyrics shows the words, --soft is reduced motion.
 // --grip fly, fall, hang, hold, steer or push puts the owner's hands in that grip, whatever the place asks for.
+// --scale 60 through 100 fixes the plate size for comparison. Defaults to 100, also for bench.
+// --scale auto uses the live controller at 120 fps; bench writes a trace to scale.json.
 // Name two neighbouring acts (--act help,windows) to see the seam between them. Omit --act to build the whole show.
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, rmSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -44,7 +46,7 @@ const server = await createServer({
 });
 await server.listen();
 const query = new URLSearchParams({ show, dpr: String(opts.dpr ?? 1), bot: String(opts.bot ?? 'follow') });
-for (const key of ['act', 't', 'grip']) if (opts[key]) query.set(key, String(opts[key]));
+for (const key of ['act', 't', 'grip', 'scale']) if (opts[key]) query.set(key, String(opts[key]));
 for (const key of ['soft', 'lyrics']) if (opts[key]) query.set(key, '1');
 const address = `http://127.0.0.1:${server.httpServer.address().port}/?${query}`;
 if (command === 'play') {
@@ -85,8 +87,11 @@ try {
   const frames = path.join(out, `frames-${process.pid}`);
   const frame = (i) => path.join(frames, `${String(i).padStart(5, '0')}.jpg`);
   if (['sheet', 'round', 'clip'].includes(command)) mkdirSync(frames, { recursive: true });
-  if (command === 'bench') console.log(JSON.stringify(await page.evaluate(([a, b, n]) => window.stage.bench(a, b, n), [from, to, Number(opts.frames ?? 90)])), JSON.stringify(await page.evaluate(() => window.stage.stats())));
-  else if (command === 'check') {
+  if (command === 'bench') {
+    const { samples, ...stats } = await page.evaluate(([a, b, n]) => window.stage.bench(a, b, n), [from, to, Number(opts.frames ?? 90)]);
+    if (samples) writeFileSync(path.join(out, 'scale.json'), JSON.stringify({ columns: ['time', 'frameMs', 'percent', 'gpuMs'], samples }));
+    console.log(JSON.stringify(stats), JSON.stringify(await page.evaluate(() => window.stage.stats())));
+  } else if (command === 'check') {
     const found = await page.evaluate(([a, b, n]) => window.stage.check(a, b, n), [from, to, Number(opts.roamers ?? 6)]);
     for (const { bot, time, what } of found) console.log(`${time}s  ${bot}  ${what}`);
     console.log(found.length ? `${found.length} problems` : 'nobody fell out, jumped or broke it');
