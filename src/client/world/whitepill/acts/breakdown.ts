@@ -10,6 +10,7 @@ import { BASKET, buildFleet, buildOwn, risen } from '../paper/balloons';
 import { buildCards } from '../paper/cards';
 import { buildCranes } from '../paper/cranes';
 import { CIPHER, PLAIN } from '../paper/enigma';
+import { flung } from '../paper/flick';
 import { CLOUD, lettering, SHIRT, SOCK, STAR } from '../paper/glyphs';
 import { buildGround } from '../paper/ground';
 import { buildLaundry } from '../paper/laundry';
@@ -611,7 +612,7 @@ export const breakdown: MakeAct = async (kit) => {
       const { now } = page;
       Object.assign(venue, { ground: page.height, solids: standing(time, owner), gravity: 1, footing: 'soft', bounds });
       Object.assign(bounds, { x: now.x, z: now.z, radius: 40 });
-      if (time > W.flick - 0.1 && time < W.rotor + 0.1) venue.gravity = 2;
+      if (time > W.flick && time < W.rotor + 0.1) venue.gravity = owner.deeds.last('flick')?.strength ?? 2;
       if (time > W.flick + 0.5 && time < W.book + 0.3) {
         const { x, z } = from('rotor', owner);
         const up = ramp(time, W.flick + 0.5, W.rotor - 0.15) * (1 - ramp(time, W.book, W.book + 0.3));
@@ -639,7 +640,9 @@ export const breakdown: MakeAct = async (kit) => {
       const now = (moment: number) => time >= moment && time - dt < moment;
       if (now(W.flick)) {
         const { x, z } = from('rotor', owner);
-        body.lob(to.set(x, ROTOR.high, z), 4.6);
+        const thrown = flung(body.pos, to.set(x, ROTOR.high, z), W.rotor + 0.05 - time, page.height);
+        body.launch(thrown.x, thrown.y, thrown.z);
+        owner.deeds.note('flick', time, body.pos, undefined, thrown.gravity);
         host.sound('whoosh', 0.8);
       }
       if (now(W.start + 0.05)) host.sound('rustle', 1);
