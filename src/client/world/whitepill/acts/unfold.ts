@@ -215,7 +215,8 @@ export const unfold: MakeAct = async (kit) => {
       const gravity = weight(time);
       // Only a jump of their own takes them over an edge, and none does in the dive, where the deck throws everybody.
       const free = !body.grounded && leapt(deeds) && time < BREAK.closes;
-      bank = pressure(time);
+      // Once it lies still somebody may be on their way back up from the field.
+      bank = time < STOPPED ? pressure(time) : 0;
       round = skidded(time, skidOf(owner));
       if (!broken(time)) return { ...raft, edge: free ? 'fall' : 'stop', keep: bank > 0 ? behind : undefined, solids: [...(time < LEAVES.jukebox ? solids : cleared), ...cargo.solids(time)], ground: time < STOPPED ? deck : landed, gravity };
       sail(time);
