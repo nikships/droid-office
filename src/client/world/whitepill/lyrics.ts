@@ -180,5 +180,6 @@ export const LYRICS: readonly Line[] = [
   line('finale', 'Red pill, blue pill', ['Red', 203.98, 204.36], ['pill,', 204.36, 205.0], ['blue', 205.0, 205.22], ['pill', 205.22, 205.8]),
   line('finale', "I'm the white pill", ["I'm", 206.14, 206.4], ['the', 206.4, 206.6], ['white', 206.6, 206.96], ['pill', 206.96, 207.34]),
   line('finale', 'Smarter than you, love you still', ['Smarter', 207.54, 207.9], ['than', 207.9, 208.28], ['you,', 208.28, 209.76], ['love', 209.76, 209.94], ['you', 209.94, 210.38], ['still', 210.38, 210.94]),
-  line('outro', "Two-fourteen. I'm awake. Hello, world.", ['Two-fourteen.', 211.46, 213.8], ["I'm", 213.84, 214.04], ['awake.', 214.04, 214.62], ['Hello,', 214.78, 215.06], ['world.', 215.06, 216.16]),
+  line('outro', "Two-fourteen. I'm awake.", ['Two-fourteen.', 211.46, 213.8], ["I'm", 213.84, 214.04], ['awake.', 214.04, 214.62]),
+  inScene(line('outro', 'Hello, world.', ['Hello,', 214.78, 215.06], ['world.', 215.06, 216.16])),
 ];

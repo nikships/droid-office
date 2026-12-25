@@ -111,10 +111,12 @@ export class Sunrise {
         vertexShader: /* glsl */ `
           attribute float along, across;
           uniform vec3 sun;
-          varying float vAlong, vAcross, vNear;
+          varying float vAlong, vAcross, vNear, vClose;
           varying vec3 vAt;
           void main() {
             vAlong = along;
+            // Whoever looks out of a south window has their nose to this, and would see it in slices.
+            vClose = position.z > ${f(FLOOR.maxZ - 0.01)} ? 1.2 : 0.4;
             vAcross = across;
             vAt = position - sun * along * 17.0;
             vec4 view = viewMatrix * vec4(vAt, 1.0);
@@ -124,12 +126,12 @@ export class Sunrise {
         fragmentShader: /* glsl */ `
           uniform vec3 warmth;
           uniform float power, time;
-          varying float vAlong, vAcross, vNear;
+          varying float vAlong, vAcross, vNear, vClose;
           varying vec3 vAt;
           void main() {
             float edge = smoothstep(0.0, 0.3, vAcross) * smoothstep(1.0, 0.7, vAcross);
             float motes = 0.75 + 0.25 * sin(vAt.x * 2.1 + time * 0.6) * sin(vAt.y * 4.0 + vAt.z * 2.6 - time * 0.4);
-            gl_FragColor = vec4(warmth * edge * motes * pow(1.0 - vAlong, 2.0) * smoothstep(0.4, 2.4, vNear) * power * 0.055, 1.0);
+            gl_FragColor = vec4(warmth * edge * motes * pow(1.0 - vAlong, 2.0) * smoothstep(vClose, vClose + 2.0, vNear) * power * 0.055, 1.0);
           }`,
       }),
     );

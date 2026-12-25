@@ -140,10 +140,7 @@ export const unfold: MakeAct = async (kit) => {
   });
   const berths: Berth[] = Array.from({ length: 4 }, () => ({ at: new THREE.Vector3(), yaw: Math.PI / 2, pose: 'cling', settled: 0 }));
   /** The earth that piles up against the bow pushes them back from it, or they would have it in their eyes. */
-  let bank = 0;
-  /** How far it has skidded round, for the same. The way they are going is −x until it does. */
-  let round = 0;
-  const behind = (at: THREE.Vector3) => {
+  const behind = (at: THREE.Vector3, bank: number, round: number) => {
     if (over(at) > SILL + 0.7) return;
     const inset = (lead: number) => mix(-SILL, 1.5, bank * ramp(lead, 0.35, 0.8));
     const [ahead, aside] = [Math.cos(round), Math.sin(round)];
@@ -225,9 +222,12 @@ export const unfold: MakeAct = async (kit) => {
       // Only a jump of their own takes them over an edge, and none does in the dive, where the deck throws everybody.
       const free = !body.grounded && leapt(deeds) && time < BREAK.closes;
       // Once it lies still somebody may be on their way back up from the field.
-      bank = time < STOPPED ? pressure(time) : 0;
-      round = skidded(time, skidOf(owner));
-      if (!broken(time)) return { ...raft, edge: free ? 'fall' : 'stop', keep: bank > 0 ? behind : undefined, solids: [...(time < LEAVES.jukebox ? solids : cleared), ...cargo.solids(time)], ground: time < STOPPED ? deck : landed, gravity };
+      if (!broken(time)) {
+        const bank = time < STOPPED ? pressure(time) : 0;
+        const round = skidded(time, skidOf(owner));
+        const keep = bank > 0 && !lifted(time, deeds) ? (spot: THREE.Vector3) => behind(spot, bank, round) : undefined;
+        return { ...raft, edge: free ? 'fall' : 'stop', keep, solids: [...(time < LEAVES.jukebox ? solids : cleared), ...cargo.solids(time)], ground: time < STOPPED ? deck : landed, gravity };
+      }
       sail(time);
       const under = islands.solids(at, 11);
       return { ...adrift, edge: body.grounded ? 'stop' : 'fall', keep: free || body.grounded || lifted(time, deeds) ? undefined : islands.over, solids: under, gravity, drift: body.grounded ? undefined : islands.draught(at, wind) };
@@ -302,6 +302,8 @@ export const unfold: MakeAct = async (kit) => {
           sail(time);
           to.copy(caught.toward);
           if (parted) to.applyMatrix4(islands.under(to.x, to.z));
+          // Keep the landing behind the bank, not the whole flight. Clamping mid-air yanks them in as they cross the edge.
+          else if (time < STOPPED && pressure(time) > 0) behind(to, pressure(time), skidded(time, skidOf({ deeds })));
           // A stray can leave them eighty metres from the deck. Hold cruising speed longer without changing either end of the catch.
           const e = 1.25 * k - 0.125 * ((2 * k - 1) ** 5 + 1);
           return body.hold(to.set(mix(caught.at.x, to.x, e), mix(caught.at.y, to.y + 0.05, e) + 13 * k * (1 - k), mix(caught.at.z, to.z, e)));
