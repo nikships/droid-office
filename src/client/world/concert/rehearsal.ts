@@ -305,8 +305,11 @@ export function rehearsal(renderer: THREE.WebGLRenderer, around?: THREE.Scene, s
             // A shadow is drawn with another material than the object wears.
             const now = lookOf(material, mix.key.startsWith('shade'));
             Object.assign(material, look);
-            visit(Object.create(object, { material: { value: material } }) as THREE.Object3D);
-            Object.assign(material, now);
+            try {
+              visit(Object.create(object, { material: { value: material } }) as THREE.Object3D);
+            } finally {
+              Object.assign(material, now);
+            }
           } while (at < jobs.length && jobs[at].mix.lit === mix.lit && jobs[at].screen === screen && jobs[at].shadows === shadows && performance.now() < until);
         },
       };
@@ -428,15 +431,18 @@ export function rehearsal(renderer: THREE.WebGLRenderer, around?: THREE.Scene, s
     async warm(run: () => void) {
       const brushes = new Set<THREE.Material>();
       const spent = ({ target }: { target: THREE.Material }) => void held.add(target);
-      hooked(run, (job) => {
-        if (!brushes.has(job.material)) {
-          brushes.add(job.material);
-          job.material.addEventListener('dispose', spent);
-        }
-        ask(job);
-        return false;
-      });
-      for (const material of brushes) material.removeEventListener('dispose', spent);
+      try {
+        hooked(run, (job) => {
+          if (!brushes.has(job.material)) {
+            brushes.add(job.material);
+            job.material.addEventListener('dispose', spent);
+          }
+          ask(job);
+          return false;
+        });
+      } finally {
+        for (const material of brushes) material.removeEventListener('dispose', spent);
+      }
       await link();
     },
     dispose() {

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { DESK_LAPTOP, DESKS, FLOOR, type DeskDef } from '../../../../shared/layout';
+import { BALCONY, DESK_LAPTOP, DESKS, FLOOR, type DeskDef } from '../../../../shared/layout';
 import { loadFonts } from '../../../fonts';
 import type { Host } from '../act';
 import { breathe } from '../turns';
@@ -37,6 +37,10 @@ export type OfficeSet = {
   scene: THREE.Scene;
   /** The office group: rooms, furniture, street. */
   room: THREE.Object3D;
+  /** The garage and the street under it. None of it shows while every window is covered, and it is a third of what there is to draw: hide it through the lease. */
+  street: readonly THREE.Object3D[];
+  /** The railing, the string of bulbs, the table and the stools. Whoever looks in through the balcony door from another place would have them in the way. */
+  balcony: readonly THREE.Object3D[];
   lease: Lease;
   sun: THREE.DirectionalLight;
   hemi: THREE.HemisphereLight;
@@ -106,6 +110,18 @@ function findDesks(room: THREE.Object3D): DeskSpot[] {
   });
 }
 
+/** All of the ground but the way out to it, which is in the wall. */
+const findStreet = (room: THREE.Object3D) => room.getObjectByName('parked-cars')?.parent?.children.filter((part) => !part.getObjectByName('exit-door-hardware')) ?? [];
+
+/** Whatever stands on its boards. */
+function findBalcony(room: THREE.Object3D) {
+  const box = new THREE.Box3();
+  return room.children.filter((part) => {
+    box.setFromObject(part);
+    return !box.isEmpty() && box.max.y > 0.1 && box.min.z > BALCONY.minZ - 0.1 && box.max.z < BALCONY.maxZ + 0.3 && box.min.x > BALCONY.minX - 0.3 && box.max.x < BALCONY.maxX + 0.3;
+  });
+}
+
 function findBoss(room: THREE.Object3D): THREE.Object3D {
   const taken = new Set(findDesks(room).map((d) => d.laptop));
   let found: THREE.Object3D | undefined;
@@ -166,6 +182,8 @@ async function openSet(kit: Borrower): Promise<OfficeSet> {
     venue: officeVenue(colliders),
     desks: findDesks(parts.room),
     boss: findBoss(parts.room),
+    street: findStreet(parts.room),
+    balcony: findBalcony(parts.room),
     begin() {
       lease.restore();
       lease.set(u.skyOn, 'value', 1);

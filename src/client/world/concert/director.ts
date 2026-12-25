@@ -3,7 +3,7 @@ import type { EmoteId } from '../../../shared/emotes';
 import type { HandsOn } from '../hand-grips';
 import { look, type Act, type Grip, type Given, type Host, type MakeAct } from './act';
 import { Body, STILL, type Input } from './body';
-import { CROSSES, lobby } from './lobby';
+import { COUNT, CROSSES, lobby } from './lobby';
 import { readyDroid } from './crowd/droid';
 import { bearing, newOwner, watch, type Owner } from './owner';
 import { Post } from './post';
@@ -37,6 +37,8 @@ export type ShowOptions = {
   soft: boolean;
   signal?: AbortSignal;
   onProgress?(done: number, of: number): void;
+  /** The place being built or rehearsed is not necessarily the one at the song clock. */
+  onFailure?(place: string, time: number): void;
   /** Only build these acts. The preview stage uses it to iterate quickly. */
   only?: readonly string[];
 };
@@ -79,8 +81,6 @@ const QUICK = 0.5;
 const FALLING = 0.85;
 /** A step back in the song this long is somebody choosing to go back, and not the clock settling. */
 const BACK = 0.25;
-/** Beats between the lights going down in the office and the first note. */
-const COUNT = 8;
 /** Seconds either side of the first note in which the office gives way to the first place. */
 const OPENS = [1, 0.7] as const;
 /** Seconds the way home takes. The body crosses in the middle of it. */
@@ -93,11 +93,36 @@ const BLINK = 1 / 60;
 
 /** Builds every place, rehearses the whole show off screen, and then runs it: `step` moves the owner, `draw` shows them where they are. */
 export async function direct<K>(production: Production<K>, given: Given, clock: { currentTime: number }, options: ShowOptions) {
+  const practice = rehearsal(given.renderer, given.office?.scene, options.signal);
+  const parts: { dispose(): void }[] = [];
+  const keep = <T extends { dispose(): void }>(part: T): T => {
+    parts.push(part);
+    return part;
+  };
+  const dispose = () => {
+    while (parts.length) {
+      try {
+        parts.pop()!.dispose();
+      } catch (error) {
+        console.warn('concert: could not release a part', error);
+      }
+    }
+  };
+  try {
+    return await assemble(production, given, clock, options, practice, keep, dispose);
+  } catch (error) {
+    dispose();
+    throw error;
+  } finally {
+    practice.dispose();
+  }
+}
+
+async function assemble<K>(production: Production<K>, given: Given, clock: { currentTime: number }, options: ShowOptions, practice: ReturnType<typeof rehearsal>, keep: <T extends { dispose(): void }>(part: T) => T, dispose: () => void) {
   const { order, end, after = 0 } = production;
   const { cueAt, timeOfBar, timeOfBeat } = production.score;
   const { soft, signal } = options;
   const { renderer, remaster } = given;
-  const practice = rehearsal(renderer, given.office?.scene, signal);
   const settle = () => drained(renderer.getContext() as WebGL2RenderingContext, signal);
   const picture = async (run: () => void) => {
     await practice.warm(run);
@@ -114,8 +139,8 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     // What a place paints while it is built must not pile up on the card, where the office's own frames wait behind it.
     await settle();
   };
-  const post = new Post(remaster);
-  const throwable = production.throwable(soft);
+  const post = keep(new Post(remaster));
+  const throwable = keep(production.throwable(soft));
   const body = new Body(soft);
   const camera = new THREE.PerspectiveCamera(60, 1, 0.05, 4000);
   const beyond = camera.clone();
@@ -125,30 +150,21 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
   let handsOf: THREE.Material | null = null;
   const places: Place<K>[] = [];
   await readyDroid();
-  const kit = await production.kit(host, soft);
+  const kit = keep(await production.kit(host, soft));
   await breathe();
   const squad = new Squad(company(host.workers, production.squad), production.score, soft);
-  const figures = buildFigures(squad.friends, squad.bones, production.squad?.trim ?? '#ee6018');
+  const figures = keep(buildFigures(squad.friends, squad.bones, production.squad?.trim ?? '#ee6018'));
   await breathe();
-  const self = buildSelf(host.shirt ?? '#35c6e6', production.squad?.trim ?? '#ee6018');
+  const self = keep(buildSelf(host.shirt ?? '#35c6e6', production.squad?.trim ?? '#ee6018'));
   // Wherever the friends are drawn, so is the owner.
   figures.group.add(self.group);
   /** When the lights go down, before the recording starts. */
   const opens = host.office ? timeOfBeat(-COUNT) : 0;
-  const foyer = host.office && lobby(host.office, opens);
+  const foyer = host.office && lobby(host.office);
   const office: Place<K> | null = foyer && { slot: { id: 'office', title: '', from: 0, make: () => foyer.act, seam: 'cut', lead: 0, tail: 0 }, act: foyer.act, owner: newOwner(body) };
 
   /** `held` is where they wait for the office to reach them, unless they are standing in it. `takes` is how long it all takes, and `lingers` that the last place goes on for as long. */
   let leaving: { from: Place<K>; gone: number; held: THREE.Vector3 | null; takes: number; lingers: boolean } | null = null;
-
-  const dispose = () => {
-    for (const { act } of places) act.dispose();
-    self.dispose();
-    figures.dispose();
-    kit.dispose();
-    throwable.dispose();
-    post.dispose();
-  };
 
   /** The friends keep up with the owner, wherever that is. */
   function gather({ act, owner }: Place<K>, cue: Cue) {
@@ -192,17 +208,18 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     const paused = remaster.gi.paused;
     production.reset?.(kit);
     host.plateHeight = post.plates[plate].color.viewport.w;
-    act.update(cue, owner);
-    throwable.group.scale.setScalar(owner.size);
-    throwable.show(inFlight(owner.deeds, cue), cue.time);
-    act.scene.add(throwable.group);
-    enlist(place, cue, into);
-    const names = owner.here && figures.needsDepth(bounds ? through : null);
-    const draw = !bounds || names || (bounds.x < bounds.z && bounds.y < bounds.w);
-    post.plates[plate].deep(deep || names);
-    remaster.gi.paused = true;
-    shadowMap.enabled = production.shadows ?? shadowed;
+    let draw: boolean;
     try {
+      act.update(cue, owner);
+      throwable.group.scale.setScalar(owner.size);
+      throwable.show(inFlight(owner.deeds, cue), cue.time);
+      act.scene.add(throwable.group);
+      enlist(place, cue, into);
+      const names = owner.here && figures.needsDepth(bounds ? through : null);
+      draw = !bounds || names || (bounds.x < bounds.z && bounds.y < bounds.w);
+      post.plates[plate].deep(deep || !!act.look.ebb || names);
+      remaster.gi.paused = true;
+      shadowMap.enabled = production.shadows ?? shadowed;
       // The office shades its walls with sky uniforms that every toon material shares.
       if (host.office && !live) host.office.sky.shading(false);
       // Even out of sight the act still sets the grade, the light on the hands and the names over friends.
@@ -269,6 +286,8 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     gather(place, cue);
   }
 
+  let building = 'building';
+  let rehearsing = 0;
   try {
     await told();
     await host.warm(() => {
@@ -278,7 +297,8 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     });
     await production.paints?.(kit);
     for (const slot of slots) {
-      places.push({ slot, act: await slot.make(kit), owner: newOwner(body) });
+      building = slot.id;
+      places.push({ slot, act: keep(await slot.make(kit)), owner: newOwner(body) });
       await told();
     }
     // Compile and upload every place before the clock starts. Each is posed all the way through and drawn from where the
@@ -292,6 +312,8 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       if (i === places.length) practice.again();
       const next = order[order.indexOf(slot) + 1];
       const pose = (time: number) => {
+        building = slot.id;
+        rehearsing = time;
         const cue = cueAt(time, soft);
         appear(place, cue);
         body.see(camera);
@@ -330,6 +352,8 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     }
     if (office)
       await practice.pose(() => {
+        building = office.slot.id;
+        rehearsing = opens / 2;
         const cue = cueAt(opens / 2, soft);
         appear(office, cue, { at: host.camera.position.clone(), yaw: 0 });
         body.see(camera);
@@ -341,10 +365,12 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     const { width, height } = remaster.sizes().render;
     const first = cueAt(timeOfBar(slots[0].from), soft);
     const opening = places[0];
+    building = opening.slot.id;
     camera.aspect = host.camera.aspect;
     for (const plate of [0, 1] as const) {
       const preview = plate === 0 && opening.act.preview;
       const cue = preview ? cueAt(preview.time, soft) : first;
+      rehearsing = cue.time;
       if (plate === 0 || opening.act.preview) {
         appear(opening, cue, preview ? { ...opening.act.spawn(cue), yaw: preview.yaw } : undefined);
         body.see(camera);
@@ -354,16 +380,14 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       shoot(opening, cue, plate, camera, true);
       await settle();
     }
-    post.compose(look(), null, null, 0, 1);
+    post.compose(look(), null, camera, null, 0, 1);
     await renderer.compileAsync(post.scene, post.camera);
     await renderer.compileAsync(figures.names, camera);
     // Drawing only queues work, and the song must not start with a second of it still ahead of the first frame.
     await settle();
   } catch (error) {
-    dispose();
+    options.onFailure?.(building, rehearsing);
     throw error;
-  } finally {
-    practice.dispose();
   }
 
   let where: Place<K> | null = null;
@@ -719,7 +743,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       hands.copy(from.act.look.hands);
       if (to) hands.lerp(to.act.look.hands, progress);
       ({ handsOf } = (to && progress > 0.5 ? to : from).act.look);
-      post.compose(from.act.look, to?.act.look ?? null, to && joined && { seam: seam!, progress, gate, camera: eyes, next: ahead, scale: joined.scale }, now.time, remaster.settings.exposure, remaster.concert ? 0 : 1 - width / render.width);
+      post.compose(from.act.look, to?.act.look ?? null, eyes, to && joined && { seam: seam!, progress, gate, next: ahead, scale: joined.scale }, now.time, remaster.settings.exposure, remaster.concert ? 0 : 1 - width / render.width);
       remaster.finish(post, percent);
       remaster.concertForeground(percent);
       figures.drawNames(renderer, camera, post.plates[home === from ? 0 : 1].color);

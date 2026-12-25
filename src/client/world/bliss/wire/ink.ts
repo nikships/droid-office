@@ -64,6 +64,13 @@ vec3 bent(vec3 p) {
   p.y -= 9.0 * falls * falls;
   return p;
 }
+// The way it goes there once it is bent, for the one they ride. The others only shake.
+vec3 heading(vec3 along) {
+  if (run.y > 0.5) return along;
+  float near = 1.0 - clamp((uTips[0].x - run.x) / 7.0, 0.0, 1.0);
+  float under = (run.x - uRider.w) / 4.5;
+  return normalize(along + uCurious * near * step(near, 0.999) * 2.0 / 7.0 - uRider.xyz * exp(-under * under) * under * 2.0 / 4.5);
+}
 // Half a ball at either end.
 vec2 ends() {
   int i = int(run.y + 0.5);
@@ -169,10 +176,13 @@ ${chunk}
 void main() {
   vec2 k = ends();
   float wide = sqrt(max(0.0, 1.0 - k.x * k.x)) * sqrt(max(0.0, 1.0 - k.y * k.y));
-  vNormal = normalize(away * max(wide, 0.02) + way * (k.x - k.y));
+  // Its roundness turns with it, or a sharp bend would squash it flat.
+  vec3 to = heading(way), axle = cross(way, to);
+  vec3 round_ = away * dot(way, to) + cross(axle, away) + axle * dot(axle, away) / max(0.1, 1.0 + dot(way, to));
+  vNormal = normalize(round_ * max(wide, 0.02) + to * (k.x - k.y));
   // Whatever is past the end is folded up into it.
   float past = max(0.0, run.x - uTips[int(run.y + 0.5)].x) + min(0.0, run.x - uTips[int(run.y + 0.5)].y);
-  vec3 place = bent(position) - way * clamp(past, -run.z, run.z) + away * wide * run.z;
+  vec3 place = bent(position) - to * clamp(past, -run.z, run.z) + round_ * wide * run.z;
   place.y *= uMirror;
   vNormal.y *= uMirror;
   vPlace = place;

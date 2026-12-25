@@ -17,7 +17,7 @@ const { buildRise } = await import('../src/client/world/bliss/fair/rise.js');
 const { GIANT, TOP } = await import('../src/client/world/bliss/fair/planting.js');
 const { buildVolley } = await import('../src/client/world/bliss/fair/volley.js');
 const { CLOVER, land, PERCH, T } = await import('../src/client/world/bliss/fair/way.js');
-const { cueAt } = await import('../src/client/world/bliss/score.js');
+const { cueAt, timeOfBar } = await import('../src/client/world/bliss/score.js');
 const { buildCrowd } = await import('../src/client/world/bliss/crowd.js');
 const { buildEx } = await import('../src/client/world/bliss/ex.js');
 const { buildHill } = await import('../src/client/world/bliss/hill.js');
@@ -145,6 +145,34 @@ test('the BLISS ball goes on from where it was hit, on the planted hill as well'
   assert.ok(volley.press(cue, owner, host));
   volley.at(owner, cue.beat, after);
   assert.ok(after.distanceTo(before) < 0.01, `it jumps ${after.distanceTo(before).toFixed(1)} m`);
+});
+
+test('the crowd sends the BLISS ball to the owner on a bar line, wherever they are and whichever way they look', async () => {
+  const go = await visiting;
+  const volley = buildVolley(buildRise());
+  const at = new Vector3();
+  const lands = timeOfBar(81);
+  const owners: Record<string, (time: number) => Partial<Input>> = {
+    'whoever stands still': () => ({}),
+    'whoever has turned away': (time) => ({ yaw: Math.PI * Math.min(1, time - T.start) }),
+    'whoever runs off': (time) => ({ ahead: 1, run: true, yaw: 1.2 + 0.4 * (time - T.start) }),
+  };
+  for (const [name, keys] of Object.entries(owners)) {
+    const was = new Vector3();
+    let fastest = 0;
+    let shown = 0;
+    const { did } = go(T.start, 11, [], keys, (time, owner) => {
+      volley.at(owner, cueAt(time).beat, at);
+      if (time > T.start + 0.1) fastest = Math.max(fastest, at.distanceTo(was) * RATE);
+      was.copy(at);
+      if (Math.abs(time - lands) < 0.15 && at.clone().sub(owner.eye).normalize().dot(owner.ahead) > 0.5) shown++;
+      return false;
+    });
+    const [hit] = did('ball');
+    assert.ok(Math.abs(hit - lands) < 0.1, `${name} meets it at ${hit?.toFixed(2)} s and not at ${lands.toFixed(2)} s`);
+    assert.ok(shown > 5, `${name} has it in front of them in ${shown} frames`);
+    assert.ok(fastest < 45, `it goes ${fastest.toFixed()} m/s past ${name}`);
+  }
 });
 
 test('the BLISS swing takes people as they walk on to it, and letting go lands them on the net', async () => {

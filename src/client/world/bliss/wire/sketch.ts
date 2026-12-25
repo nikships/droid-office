@@ -112,13 +112,13 @@ export const rideAt = through([
   [T.climbs, S.foot],
   [T.top, S.top],
 ]);
-/** It runs ahead of them, except up the question mark, where they stand on the very end of it. */
+/** It runs ahead of them. Up the question mark it is only a neck ahead, held out where they can see it. */
 const lead = through([
   [T.on - 0.05, 0.6],
   [T.on + 0.4, 8],
   [T.climbs - 0.45, 9],
-  [T.climbs + 0.06, 0.25],
-  [T.top - 0.2, 0.25],
+  [T.climbs + 0.06, 5],
+  [T.top - 0.2, 5],
   [T.silence + 0.05, rail.length - S.top],
 ]);
 const nears = through([

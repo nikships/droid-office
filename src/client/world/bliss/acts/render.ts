@@ -239,6 +239,8 @@ export const render: MakeAct = async ({ host, performer, crowd, hill }) => {
         spot.at.set(x, Math.max(owner.at.y + high, course.groundAt(x, z) + 0.4), z);
         spot.yaw = show - 0.5 * round;
         spot.settled = ramp(cue.time, LIFT.at, LIFT.at + 0.55);
+        // Once the picture folds up they are in it, and a name would hang in the dark by itself.
+        spot.named = 1 - ramp(cue.time, FOLD.close, FOLD.close + 0.25);
       }
       return wings;
     },

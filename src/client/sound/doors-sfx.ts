@@ -3,7 +3,7 @@ import type { SynthKit } from './types';
 import { biquad, blip, click, createPanner, noiseBurst, panTo, pick, playBuffer, rand, sample, swish } from './utils';
 
 /** Everything around a concert but the concert: the ticket, the doors, the house lights, the count, the way home. */
-export type DoorCue = 'print' | 'punch' | 'dark' | 'count' | 'close' | 'home' | 'tear';
+export type DoorCue = 'print' | 'punch' | 'dark' | 'bank' | 'count' | 'close' | 'home' | 'tear';
 
 const AT = { x: JUKEBOX.x, y: 1.2, z: JUKEBOX.z };
 /** B flat, the key both songs are in, two octaves under the staff. */
@@ -31,12 +31,14 @@ function through(ctx: BaseAudioContext, beat: number) {
 }
 
 /** Keeps every one of them under the loudest chorus, as heard from a step in front of the jukebox. */
-const LEVEL: Record<DoorCue, number> = { print: 1, punch: 0.56, dark: 0.45, count: 0.7, close: 0.75, home: 0.6, tear: 0.45 };
+const LEVEL: Record<DoorCue, number> = { print: 1, punch: 0.56, dark: 0.45, bank: 0.5, count: 0.7, close: 0.75, home: 0.6, tear: 0.45 };
 
 type Wall = { source: AudioBufferSourceNode; tone: BiquadFilterNode; level: GainNode };
 
 export function doorSounds(kit: SynthKit) {
   const { ctx } = kit;
+  const bus = ctx.createGain();
+  bus.connect(kit.ambience);
   let wall: Wall | null = null;
   const thump = ({ ambience }: SynthKit, at: number, from: number, gain: number) => blip(ctx, ambience, at, from, 0.36, 0.2, gain);
 
@@ -69,6 +71,13 @@ export function doorSounds(kit: SynthKit) {
         blip(ctx, out, at, f, rand(1.25, 1.6), rand(0.12, 0.2), rand(0.03, 0.065), i % 3 ? 'triangle' : 'square');
         blip(ctx, out, at + rand(0.14, 0.2), f * 1.5, rand(1.05, 1.35), rand(0.14, 0.3), rand(0.03, 0.06), 'triangle');
       }
+    },
+    bank(kit) {
+      const t0 = ctx.currentTime;
+      // One more row of lamps lets go, and the light leaves the room.
+      click(kit, t0, 430, 0.3);
+      thump(kit, t0, 96, 0.6);
+      noiseBurst(kit, { type: 'bandpass', freq: 620, q: 0.7, freqEnd: [1700, 0.34, 'exp'], t0, stop: 0.4, env: [0.03, 0.22, 0.36, 0], offset: rand(0, 3) });
     },
     count(kit) {
       const t0 = ctx.currentTime;
@@ -104,11 +113,16 @@ export function doorSounds(kit: SynthKit) {
   };
 
   return {
+    stop() {
+      wall?.source.stop();
+      wall = null;
+      bus.disconnect();
+    },
     play(cue: DoorCue) {
       kit.count(`concert.${cue}`);
       const ambience = ctx.createGain();
       ambience.gain.value = LEVEL[cue];
-      ambience.connect(kit.ambience);
+      ambience.connect(bus);
       PLAY[cue]({ ...kit, ambience });
     },
     /** The band behind the doors, louder and clearer the nearer they are to opening. Null once they are. */
@@ -130,7 +144,7 @@ export function doorSounds(kit: SynthKit) {
         source
           .connect(tone)
           .connect(level)
-          .connect(panTo(kit, AT, 2.2, 1.3));
+          .connect(panTo(kit, AT, 2.2, 1.3, bus));
         source.start(now);
         kit.count('concert.behind');
         wall = { source, tone, level };

@@ -342,8 +342,9 @@ window.stage = {
           body.eye(was);
           let { rescues, cuts } = body;
           let blocked = 0;
-          /** The last two speeds, while they were in the same place and on no ride that cut to them. */
+          /** The last two speeds of the eyes, which glide over a stair that the feet take in one frame, while they were in the same place and on no ride that cut to them. */
           const pace = [new THREE.Vector3(), new THREE.Vector3()];
+          const now = new THREE.Vector3();
           let steady = 0;
           for (let n = 0; clock.currentTime < to - 1e-3; n++) {
             play(Math.min(to, clock.currentTime + STEP));
@@ -357,10 +358,11 @@ window.stage = {
             steady = n > 0 && show.here === place && body.cuts === cuts && body.rescues === rescued ? steady + 1 : 0;
             // There and gone again in one frame is no launch: something put them somewhere else.
             const [first, second] = pace;
-            if (steady > 2 && Math.min(second.distanceTo(first), second.distanceTo(body.velocity)) > SPIKE * body.size && first.distanceTo(body.velocity) < 0.6 * second.distanceTo(first))
+            now.subVectors(eye, was).divideScalar(STEP);
+            if (steady > 2 && Math.min(second.distanceTo(first), second.distanceTo(now)) > SPIKE * body.size && first.distanceTo(now) < 0.6 * second.distanceTo(first))
               say(`${act.id}: jumped ${(second.distanceTo(first) * STEP).toFixed(2)} m aside in a frame, near ${owner.at.toArray().map((v) => v.toFixed(1))}`);
             first.copy(second);
-            second.copy(body.velocity);
+            second.copy(now);
             cuts = body.cuts;
             // A seek puts them down by a ride, and the first frame puts them on it.
             if (n > 0 && show.here === place && eye.distanceTo(was) > body.velocity.length() * STEP * 1.6 + 0.12 * body.size) say(`${act.id}: the view jumped ${eye.distanceTo(was).toFixed(2)} m in a frame`);
@@ -385,6 +387,8 @@ window.stage = {
     ready: true,
   });
   seek(clock.currentTime);
+  // The office has always drawn its own gloves by now, whatever a place on its own puts on them.
+  renderer.render(hands.scene, hands.camera);
   draw();
   if (!q.has('play')) return;
 
