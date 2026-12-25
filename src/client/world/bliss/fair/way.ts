@@ -9,6 +9,8 @@ export const T = {
   grass: sung('Go touch', 'grass', 2),
   kites: sung('Close all', 'windows', 5),
   dance: timeOfBar(83),
+  /** It starts to come down, and is on its knees. */
+  down: sung('Close all', 'windows', 6),
   kneel: timeOfBar(87),
   touch2: sung('Go touch', 'touch', 3),
   plant: sung('Go touch', 'grass', 3),
