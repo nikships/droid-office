@@ -14,7 +14,7 @@ import { buildGlimpse, fallen, GLIMPSE } from '../flight/glimpse';
 import { GIANT, leadAt, lifted, newLead, outOf } from '../flight/lead';
 import { buildRings } from '../flight/rings';
 import { buildShells, pillAt } from '../flight/shells';
-import { newSight, sightOf, type Moment } from '../flight/sight';
+import { newMoment, newSight, sightOf, type Moment, type Moments } from '../flight/sight';
 import { buildTreasures, EARLY, type Perch, SLOWLY } from '../flight/treasures';
 import { F } from '../flight/when';
 import { measure } from '../night/palms';
@@ -52,7 +52,7 @@ export const finale: MakeAct = async (kit) => {
   const air = buildAir(colony);
   await breathe();
   // The pairs that found each other, off on their own.
-  const socks = wings(['#ff5a36', '#ffd23a', '#23b5e8', '#ff62a8', '#8ce65a', '#ffe9c4', '#7a5cff'], 34, 4.4);
+  const socks = wings(['#ff5a36', '#ffd23a', '#23b5e8', '#ff62a8', '#8ce65a', '#ffe9c4', '#7a5cff'], 16, 4.4);
   const income = coins(520, { inner: 7, outer: 46, rise: 88, size: 1.05 });
   await breathe();
   const glimpse = await buildGlimpse(kit);
@@ -86,24 +86,30 @@ export const finale: MakeAct = async (kit) => {
     lately(time, 0.3, (moment, weight) => void nearly.addScaledVector(owner.trail.seen(moment, print)?.at ?? owner.at, weight));
     return lead;
   }
-  const past: Moment[] = [];
+  const moments: Moments = { past: [], held: newMoment() };
   const passing = newLead();
   /** What the monuments make way by. Call it after `fly`. */
-  function moments(time: number, owner: Owner): readonly Moment[] {
-    let n = 0;
-    lately(time, SLOWLY, (when, weight, change) => {
-      const moment = (past[n] ??= { time: 0, weight: 0, change: 0, sight: newSight(), going: new THREE.Vector3() });
-      n++;
+  function making(time: number, owner: Owner) {
+    const yaw = facingThem(time, owner);
+    const recall = (moment: Moment, when: number) => {
       off.copy(owner.trail.seen(when, print)?.at ?? owner.at);
       moment.going
         .copy(owner.trail.seen(when - 0.25, print)?.at ?? owner.at)
         .sub(off)
         .multiplyScalar(-4);
-      leadAt(Math.min(when + EARLY, HELD), palms, off, under, lead.time < F.smarter ? 0 : facingThem(time, owner), passing);
+      leadAt(Math.min(when + EARLY, HELD), palms, off, under, yaw, passing);
       sightOf(off, passing.at, passing.head, moment.sight);
-      Object.assign(moment, { time: when, weight, change });
+      moment.time = when;
+      return moment;
+    };
+    let n = 0;
+    lately(time, SLOWLY, (when, weight, change) => {
+      Object.assign(recall((moments.past[n] ??= newMoment()), when), { weight, change });
+      n++;
     });
-    return past;
+    const last = owner.deeds.last('perch');
+    if (last) recall(moments.held, last.time);
+    return moments;
   }
   /** Its face comes round to the way they are looking, and stays there once it has them. */
   const facingThem = (time: number, owner: Owner) => (time < F.smarter - 0.5 ? 0 : looking(Math.min(time, HELD + 0.3), 0.9, owner));
@@ -136,7 +142,7 @@ export const finale: MakeAct = async (kit) => {
     scene.fog = colony.fog;
     // The sun goes out along the line of it, and then there are twelve thousand small lights, and its eyes.
     const day = 1 - ramp(time, F.love + 0.15, F.still + 0.2);
-    colony.update(cue, { day: 0.86 * day, gold: 1, wind: 0.8, path: 0, clouds: 0.3 * day * (1 - envelope(time, F.tips, F.low - 0.2, F.climb, F.climb + 0.5)), haze: 0.5 * day + 9 * air.inBank(time), afloat: afloat(time, world) });
+    colony.update(cue, { day: 0.86 * day, gold: 1, wind: 0.8, path: 0, clouds: 0.3 * (1 - ramp(time, F.wake - 1.4, F.wake)), haze: 0.5 * day + 9 * air.inBank(time), afloat: afloat(time, world) });
     fly(time, owner);
     singer.position.copy(lead.at);
     singer.quaternion.copy(lead.turn);
@@ -167,7 +173,7 @@ export const finale: MakeAct = async (kit) => {
     called.splice(0, called.length - CALLS);
     chart.update(time, cue.beat, cue.kick, owner, colony.fog.color);
     rings.update(cue, owner);
-    treasures.update(cue, low, owner, moments(time, owner));
+    treasures.update(cue, low, owner, making(time, owner));
     aces.update(cue, owner, low);
     const { keyDir, keyColor, shadeColor, axisColor } = colony.air;
     const broke = PAIRS.map((_, n) => brokeAt(owner, n, time));
@@ -180,6 +186,7 @@ export const finale: MakeAct = async (kit) => {
       them,
       nearly,
       yaw: looking(time, 0.5, owner),
+      eye: performer.eye(off),
       broke,
       twist: -owner.at.x * 0.012,
       lead: { feet: lead.at, head: lead.head, room: 30 },
@@ -236,6 +243,12 @@ export const finale: MakeAct = async (kit) => {
     const last = deeds.log.findLast(({ kind }) => kind === 'perch' || kind === 'kick' || kind === 'off');
     return last?.kind === 'perch' ? ramp(time - last.time, 0, 0.5) : 0;
   };
+  /** What they came down on and can still kick off from. Whoever slips off it at once has a moment to do it all the same. */
+  function stoodOn({ deeds }: Owner, time: number) {
+    const last = deeds.log.findLast(({ kind }) => kind === 'perch' || kind === 'kick' || kind === 'off');
+    const perch = last && last.kind !== 'kick' ? deeds.last('perch') : null;
+    return perch && (last === perch || time - perch.time < 1.3) ? perch : null;
+  }
   const carries = (owner: Owner) => rode.get(owner) ?? rode.set(owner, new THREE.Vector3()).get(owner)!;
   /** What is right under their boots, or will be in a moment: something loose, or a bar of the chart. */
   function footholdOf(time: number, owner: Owner) {
@@ -245,7 +258,7 @@ export const finale: MakeAct = async (kit) => {
     const { x, y, z } = owner.at;
     const bar = chartTop(time, x, z);
     fly(time, owner);
-    const loose = treasures.under(time, landAt(time, 0, 0), owner, moments(time, owner), x, y, z);
+    const loose = treasures.under(time, landAt(time, 0, 0), owner, making(time, owner), x, y, z);
     if (loose && !(bar > loose.top && bar < y + 0.5)) return loose;
     if (bar === -Infinity || bar >= y + 0.5) return null;
     onBar.moves.y = chartRises(time, x, z, bar);
@@ -309,21 +322,22 @@ export const finale: MakeAct = async (kit) => {
         body.shake(0.4);
       }
       const hold = footholdOf(time, owner);
+      const near = !!hold && pos.y - hold.top <= 2;
+      const held = holds(owner, time);
+      if (near) carries(owner).set(hold.moves.x * held, hold.moves.y, hold.moves.z * held);
+      const from = stoodOn(owner, time);
       const last = deeds.log.findLast(({ kind }) => kind === 'perch' || kind === 'kick' || kind === 'off');
       const on = last?.kind === 'perch';
-      if (!hold || pos.y - hold.top > 2) {
-        if (on) deeds.note('off', time, pos, off.copy(carries(owner)).normalize(), carries(owner).length());
-        return;
-      }
-      const held = holds(owner, time);
-      carries(owner).set(hold.moves.x * held, hold.moves.y, hold.moves.z * held);
-      if (body.wish.hop && pos.y - hold.top < 0.6) {
+      if (body.wish.hop && (from || (near && pos.y - hold.top < 0.6))) {
         off.copy(ahead).multiplyScalar(0.85);
         off.y = Math.max(off.y, -0.1) + 0.55;
         off.normalize();
-        deeds.note('kick', time, pos, off, 17, hold.name);
-        body.launch(off.x * 32 + hold.moves.x * held, off.y * 32 + hold.moves.y, off.z * 32 + hold.moves.z * held);
+        deeds.note('kick', time, pos, off, 17, from?.what ?? hold?.name);
+        const { x, y, z } = carries(owner);
+        body.launch(off.x * 32 + x, off.y * 32 + y, off.z * 32 + z);
         host.sound('launch', 0.9);
+      } else if (!near) {
+        if (on) deeds.note('off', time, pos, off.copy(carries(owner)).normalize(), carries(owner).length());
       } else if (!(on && last.what === hold.name) && pos.y + (velocity.y - hold.moves.y) * dt * 1.5 < hold.top + 0.15) {
         deeds.note('perch', time, pos, undefined, THREE.MathUtils.clamp(hold.moves.y - velocity.y, 3, 30), hold.name);
         host.sound(hold.name === 'bed' ? 'squeak' : 'thud', 0.6);
@@ -340,10 +354,8 @@ export const finale: MakeAct = async (kit) => {
     },
     prompt(cue, owner) {
       if (aces.offered(cue.time, owner)) return 'Click for a high five';
-      const last = owner.deeds.last('perch');
-      if (!last || cue.time > HELD || owner.deeds.all('kick').length > 1) return null;
-      const hold = footholdOf(cue.time, owner);
-      return hold && owner.at.y - hold.top < 0.6 ? 'Space to kick off' : null;
+      if (cue.time > HELD || owner.deeds.all('kick').length > 1) return null;
+      return stoodOn(owner, cue.time) ? 'Space to kick off' : null;
     },
     focus({ time }, out, owner) {
       const { head, at: soles } = fly(time, owner);

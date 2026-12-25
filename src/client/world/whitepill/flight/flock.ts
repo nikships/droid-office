@@ -4,7 +4,7 @@ import { ramp } from '../score';
 import { seeded } from '../stage/kit';
 import type { Chart } from './chart';
 import { buildFigure, FIGURE_GLSL, paintOf } from './figure';
-import { FLIES, FORMS, FORMS_GLSL, HUES, LAGS, pillsCome, STRANDS, TAILS, WAKE } from './forms';
+import { FLIES, FORMS, FORMS_GLSL, HUES, LAGS, opens, pillsCome, pours, STRANDS, TAILS, WAKE } from './forms';
 import { setSight, SIGHT_GLSL, sightUniforms, type Sight } from './sight';
 import { F } from './when';
 
@@ -32,6 +32,8 @@ export type Flown = {
   nearly: THREE.Vector3;
   /** The way they have been looking. */
   yaw: number;
+  /** The headliner's own eye. */
+  eye: THREE.Vector3;
   /** Seconds since they broke each of the pills, 0 while it is whole. */
   broke: readonly number[];
   /** Radians they have rolled the river round themselves. */
@@ -101,9 +103,9 @@ void main() {
   vec3 spine = uTop - uFeet;
   vec3 off = me.at - uFeet - spine * clamp(dot(me.at - uFeet, spine) / dot(spine, spine), 0.0, 1.0);
   float near = max(length(off), 0.01);
-  if (!marching) me.at += off / near * (beyond(near, uRoom) - near);
+  if (!marching) me.at += off / near * (beyond(near, uRoom) - near) * (1.0 - pours);
   // or between it and the owner,
-  if (!marching) me.at = outOfSight(me.at, 0.0);
+  if (!marching) me.at = mix(outOfSight(me.at, 0.0), me.at, pours);
   // into the ground,
   float low = uFloor + 6.0;
   if (uTo < 3) me.at.y = low + (me.at.y > low + 8.0 ? me.at.y - low : 8.0 * exp((me.at.y - low - 8.0) / 8.0));
@@ -146,7 +148,7 @@ void main() {
   if (!follows) {
     vec3 pale = vec3(0.95, 0.85, 0.7), pill = me.pale > 0.5 ? pale : twin == 0 ? vec3(0.82, 0.02, 0.012) : vec3(0.02, 0.09, 0.62);
     if (uTo == 4) coat = mix(coat, pill, k);
-    else if (uTo == 5) coat = mix(pill, me.pale > 0.5 ? vec3(1.0, 0.94, 0.84) : vec3(1.0, 0.22, 0.03), k);
+    else if (uTo == 5) coat = mix(pill, me.pale > 0.5 ? vec3(0.86, 0.8, 0.7) : vec3(1.0, 0.22, 0.03), k);
   } else coat = mix(coat, vec3(1.0, 0.94, 0.84), uWhite);
   int paint = int(aPart.y + 0.5);
   // From far off there are no dark visors and boots, only a colour.
@@ -158,7 +160,7 @@ void main() {
   vec3 toEye = eye / away;
   float rim = pow(1.0 - abs(dot(n, toEye)), 2.0);
   vec3 lit = uShade * (1.15 + 0.5 * n.y) + uKey * max(0.0, dot(n, uSun)) * 1.7 + uBright * (0.16 + 0.3 * plain);
-  float flash = uLands * 0.5 + hears * 2.2 + 0.22 * uKick;
+  float flash = uLands * (uTo == 5 ? 0.1 : 0.5) + hears * 2.2 + 0.22 * uKick;
   vec3 c = tone * (lit + uBright * flash) + vec3(1.0, 0.82, 0.55) * uBright * rim * 0.22 * max(0.0, 0.4 + dot(n, uSun));
   // In the dark they are a light each.
   c += coat * (1.0 - uBright) * (0.5 + 0.5 * plain);
@@ -205,6 +207,9 @@ export function buildFlock(workers: readonly { color: string }[]) {
     /** Where the head of the river is, along z. */
     uHead: { value: 0 },
     uYaw: { value: 0 },
+    uPour: { value: 0 },
+    uOpen: { value: 0 },
+    uEye: { value: new THREE.Vector3(0, 0, -1) },
     uBroke: { value: new THREE.Vector4() },
     uThem: { value: new THREE.Vector3() },
     uMid: { value: new THREE.Vector3() },
@@ -238,7 +243,7 @@ export function buildFlock(workers: readonly { color: string }[]) {
   const came = new THREE.Vector3();
   return {
     mesh,
-    update({ time, beat, kick, owner, them, nearly, yaw, broke, twist, lead, sight, floor, chart, called, fog, sun, key, shade, bright }: Flown) {
+    update({ time, beat, kick, owner, them, nearly, yaw, eye, broke, twist, lead, sight, floor, chart, called, fog, sun, key, shade, bright }: Flown) {
       const n = FLIES.findLastIndex(({ lands, takes }) => time >= lands - takes);
       const { form, lands, takes } = FLIES[n];
       uniforms.uTime.value = time;
@@ -279,6 +284,9 @@ export function buildFlock(workers: readonly { color: string }[]) {
       // There is only somebody behind them if they go somewhere.
       uniforms.uTailed.value = ramp(flown, 6, 32) * ramp(time, F.start + 0.6, F.start + 1.4) * (1 - ramp(time, F.im, F.smarter));
       uniforms.uCome.value = pillsCome(time);
+      uniforms.uPour.value = pours(time);
+      uniforms.uOpen.value = opens(time);
+      uniforms.uEye.value.copy(eye);
       uniforms.uBroke.value.set(broke[0], broke[1], broke[2], broke[3]);
       uniforms.uDensity.value = fog.density;
       uniforms.uAir.value.copy(fog.color).multiplyScalar(bright);
