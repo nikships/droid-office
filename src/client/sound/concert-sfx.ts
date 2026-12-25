@@ -6,14 +6,14 @@ import { biquad, blip, click, createNoise, noiseBurst, pick, playBuffer, rand, r
 /** The fewest seconds between two of a kind, and how loud a full one is. */
 const MIX: Record<Sound, readonly [gap: number, level: number]> = {
   step: [0.12, 0.38],
-  jump: [0.1, 0.46],
+  jump: [0.1, 0.58],
   land: [0.08, 0.44],
-  bounce: [0.07, 0.4],
+  bounce: [0.07, 0.5],
   launch: [0.15, 0.37],
   bump: [0.12, 0.36],
   click: [0.03, 0.7],
-  press: [0.05, 0.54],
-  pop: [0.02, 0.4],
+  press: [0.05, 0.62],
+  pop: [0.02, 0.46],
   shatter: [0.05, 0.6],
   chime: [0.045, 0.21],
   whoosh: [0.08, 0.43],
@@ -22,7 +22,7 @@ const MIX: Record<Sound, readonly [gap: number, level: number]> = {
   thud: [0.05, 0.32],
   coin: [0.05, 0.32],
   spark: [0.05, 0.63],
-  squeak: [0.08, 0.37],
+  squeak: [0.08, 0.46],
 };
 /** Both songs hold every note of B flat pentatonic, so whatever rings, rings in tune. */
 const SCALE = [0, 2, 4, 7, 9];
@@ -71,8 +71,10 @@ const PLAY: Record<Sound, (voice: Voice, s: number, footing: Footing, climbed: n
   },
   bounce({ kit, out, t0 }, s) {
     const f = 128 + 40 * s;
-    blip(kit.ctx, out, t0, f, 2.5, 0.12, 0.5, 'triangle');
-    blip(kit.ctx, out, t0 + 0.1, f * 2.4, 0.8, 0.13, 0.16, 'triangle');
+    // Down into it, and flung back up out of it with a wobble.
+    blip(kit.ctx, out, t0, f * 1.5, 0.6, 0.07, 0.5, 'triangle');
+    blip(kit.ctx, out, t0 + 0.05, f, 2.7, 0.2, 0.55, 'triangle');
+    blip(kit.ctx, out, t0 + 0.16, f * 2.4, 0.86, 0.2, 0.24, 'triangle');
     playBuffer(kit, pick(kit.buf.steps), { gain: 0.4, rate: 0.8, dest: out });
   },
   launch({ kit, out, t0 }, s) {
@@ -94,6 +96,8 @@ const PLAY: Record<Sound, (voice: Voice, s: number, footing: Footing, climbed: n
   pop({ kit, out, t0 }) {
     const f = note(randInt(0, 4)) * 0.8;
     void (blip(kit.ctx, out, t0, f, 2.6, 0.05, 0.7), noiseBurst(kit, { type: 'highpass', freq: 1800, q: 0.7, t0, stop: 0.02, env: [0.001, 0.5, 0.013, 0], offset: rand(0, 4), dest: out }));
+    // What was in it, let out: a breath, and the note it burst on.
+    void (blip(kit.ctx, out, t0 + 0.03, f * 2.5, 1, 0.2, 0.2), noiseBurst(kit, { type: 'bandpass', freq: 2600, q: 0.8, freqEnd: [900, 0.12, 'exp'], t0: t0 + 0.012, stop: 0.14, env: [0.006, 0.26, 0.13, 0], offset: rand(0, 4), dest: out }));
   },
   shatter({ kit, out, t0 }, s) {
     playBuffer(kit, pick(kit.buf.steps), { gain: 0.4, rate: 1.5, dest: out });
@@ -195,7 +199,7 @@ export function concertSounds(office: SynthKit) {
       if (kind === 'chime' || kind === 'coin') climbed = since < RUN_ON ? Math.min(CLIMB, climbed + 1) : 0;
       if (kind === 'step') foot = -foot;
       const [out, where] = [ctx.createGain(), ctx.createStereoPanner()];
-      void ((out.gain.value = level * s ** 0.7), (where.pan.value = kind === 'step' ? foot * 0.16 : rand(-0.12, 0.12)), out.connect(where).connect(bus));
+      void ((out.gain.value = level * s ** 0.55), (where.pan.value = kind === 'step' ? foot * 0.16 : rand(-0.12, 0.12)), out.connect(where).connect(bus));
       PLAY[kind]({ kit, out, t0: now + 0.004 }, Math.min(1, s), footing, climbed);
     },
     /** Air going past the ears, 0 to 1. `from` is -1 when it comes from the left and 1 from the right. Call it every frame. */
