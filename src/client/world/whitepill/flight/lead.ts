@@ -113,6 +113,8 @@ export function leadAt(time: number, palms: Palms, them: THREE.Vector3, under: T
     // With somebody in its hands it is they who say where it stands.
     if (i === PLACES.length - 1) place.chest.set(under.x, under.y + (CHEST - y - palms.floor(0, palms.middle)) * GIANT, under.z - (z + palms.middle) * GIANT);
     PLACES[i][4](time, place, them);
+    // It keeps its distance from whoever flies up to it, and goes along with whoever flies away, until it comes to them.
+    if (i < PLACES.length - 2) place.chest.addScaledVector(them, 0.9);
   };
   settle(n, is);
   const k = ramp(time, from, from + takes);
