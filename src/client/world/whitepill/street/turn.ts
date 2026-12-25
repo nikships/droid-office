@@ -120,14 +120,16 @@ export async function buildTurn(assets: Assets, colors: readonly string[]) {
         swing.z += (z - owner.at.z) * weight;
       });
       swing.clampLength(0, 2.4);
-      const gone = street.dropped ? drift(time - street.dropped.time, 9, 1.2) : 0;
+      // Off the end of the ride it stays where they were last seen here.
+      const off = street.dropped ?? (time > AT.end ? owner.trail.steps.at(-1) : undefined);
+      const gone = off ? drift(time - off.time, 9, 1.2) : 0;
       const [s, c] = [sin(site.yaw), Math.cos(site.yaw)];
       // It comes down to them as it fills, and goes on without them when they let go.
-      if (street.dropped) tie.copy(street.dropped.at).add(at.set(0, owner.eye.y - owner.at.y + BAR.up, 0));
+      if (off) tie.copy(off.at).add(at.set(0, owner.eye.y - owner.at.y + BAR.up, 0));
       else barAt(owner, tie);
       tie.y += gone + 3 * (1 - ease(time, AT.tonight - 0.9, 0.8));
       swinging.position.copy(tie);
-      swinging.rotation.set(swing.z * 0.12, street.dropped ? 0 : owner.yaw, -swing.x * 0.12, 'YXZ');
+      swinging.rotation.set(swing.z * 0.12, off ? 0 : owner.yaw, -swing.x * 0.12, 'YXZ');
       tie.y += BAR.knot;
       for (const [
         i,
