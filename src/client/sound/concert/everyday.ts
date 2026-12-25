@@ -132,9 +132,9 @@ export const everyday: Record<Exclude<keyof typeof EVERYDAY, 'step' | 'land'>, R
     const t = take(0.4);
     const f = note(which % 5);
     t.tone({ f, to: f * 2.5, len: 0.055, gain: 1 });
-    t.hiss({ len: 0.012, band: [900, 6000], env: [0, 1, 0.011, 0], gain: 0.7 });
+    t.hiss({ len: 0.012, band: [500, 2400], env: [0, 1, 0.011, 0], gain: 0.4 });
     // What was in it, let out: a breath, and the note it burst on.
-    t.hiss({ at: 0.012, len: 0.16, band: [700, 3600], to: [400, 1300], env: [0, 0, 0.008, 1, 0.15, 0], gain: 0.28, wide: 1 });
+    t.hiss({ at: 0.012, len: 0.16, band: [300, 1300], to: [200, 700], env: [0, 0, 0.008, 1, 0.15, 0], gain: 0.28, wide: 1 });
     return t.strike({ at: 0.03, f: f * 2, body: BODIES.bar, ring: 0.25, gain: 0.2, hard: 0.4 });
   },
   shatter({ take, note }) {
@@ -159,9 +159,9 @@ export const everyday: Record<Exclude<keyof typeof EVERYDAY, 'step' | 'land'>, R
   },
   whoosh({ take }) {
     const t = take(0.62);
-    const [top, side] = [t.between(1200, 1900), t.random() < 0.5 ? 1 : -1];
-    t.hiss({ len: 0.24, band: [160, 620], to: [380, top], env: [0, 0, 0.18, 0.9, 0.24, 1], gain: 0.8, wide: 0.7, pan: [-0.35 * side, 0] });
-    return t.hiss({ at: 0.24, len: 0.34, band: [380, top], to: [140, 420], bend: 0.7, env: [0, 1, 0.1, 0.55, 0.33, 0], gain: 0.8, wide: 0.7, pan: [0, 0.4 * side] });
+    const [top, side] = [t.between(620, 900), t.random() < 0.5 ? 1 : -1];
+    t.hiss({ len: 0.24, band: [120, 420], to: [240, top], env: [0, 0, 0.18, 0.9, 0.24, 1], gain: 0.8, wide: 0.7, pan: [-0.35 * side, 0] });
+    return t.hiss({ at: 0.24, len: 0.34, band: [240, top], to: [110, 330], bend: 0.7, env: [0, 1, 0.1, 0.55, 0.33, 0], gain: 0.8, wide: 0.7, pan: [0, 0.4 * side] });
   },
   splash({ take }) {
     const t = take(1);

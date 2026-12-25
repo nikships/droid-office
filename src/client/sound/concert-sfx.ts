@@ -9,6 +9,9 @@ import { biquad, createNoise, rand } from './utils';
 /** Notes that follow each other this closely climb the scale, up to so many of them. */
 const RUN_ON = 1.1;
 const CLIMB = 10;
+/** Whatever comes again and again steps back: how much for each one before it, and the seconds until that is forgotten. */
+const STEPS_BACK = 0.2;
+const FORGETS = 2;
 /** Sounds that can be heard at once. Past that, the one nearest its end makes room. */
 const VOICES = 28;
 /** Seconds a hush takes to shut everything up. Less than this clicks. */
@@ -69,7 +72,7 @@ export function concertSounds(office: SynthKit) {
     return { gain, tone, pan, source: null, ends: 0 };
   });
   const takes = new Map<string, AudioBuffer[]>();
-  const last = new Map<string, { at: number; which: number }>();
+  const last = new Map<string, { at: number; which: number; crowd: number }>();
   let foot = 1;
   let climbed = 0;
   let wind: ReturnType<typeof gale> | null = null;
@@ -140,7 +143,8 @@ export function concertSounds(office: SynthKit) {
       if (kind === 'step') foot = -foot;
       // Never the same one twice running.
       const which = sings ? Math.min(made.length - 1, Math.floor(climbed / OCTAVE)) : ((before?.which ?? 0) + 1 + Math.floor(Math.random() * Math.max(1, made.length - 1))) % made.length;
-      last.set(kind, { at: now, which });
+      const crowd = before ? (before.crowd + 1) * Math.exp(-since / FORGETS) : 0;
+      last.set(kind, { at: now, which, crowd });
       office.count(`concert.${kind}`);
 
       const speed = sings ? up(climbed - which * OCTAVE) : 1;
@@ -151,7 +155,7 @@ export function concertSounds(office: SynthKit) {
       void ((source.buffer = made[which]), (source.playbackRate.value = speed), source.connect(voice.tone));
       void (voice.pan.disconnect(), voice.pan.connect(hero ? big : small));
       voice.gain.gain.cancelScheduledValues(now);
-      voice.gain.gain.setValueAtTime(s ** 0.55 * near, now);
+      voice.gain.gain.setValueAtTime((s ** 0.55 * near) / (1 + (hero ? 0 : STEPS_BACK * crowd)), now);
       // Whatever is gentle or far away has lost its edge.
       voice.tone.frequency.setValueAtTime(Math.min(20000, 3200 + 17000 * Math.min(1, s) * near), now);
       voice.pan.pan.setValueAtTime(pan ?? (kind === 'step' ? foot * 0.16 : rand(-0.12, 0.12)), now);
