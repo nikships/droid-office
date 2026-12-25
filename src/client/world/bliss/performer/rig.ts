@@ -36,16 +36,19 @@ export async function hire(): Promise<[Cast, () => void]> {
     gone = true;
     if (--holders > 0) return;
     cast = null;
-    void mine.then(({ full, lite, finish }) => {
-      for (const root of [full, lite])
-        root.traverse((node) => {
-          if (node instanceof THREE.SkinnedMesh) {
-            node.geometry.dispose();
-            node.skeleton.dispose();
-          }
-        });
-      finish.dispose();
-    });
+    void mine.then(
+      ({ full, lite, finish }) => {
+        for (const root of [full, lite])
+          root.traverse((node) => {
+            if (node instanceof THREE.SkinnedMesh) {
+              node.geometry.dispose();
+              node.skeleton.dispose();
+            }
+          });
+        finish.dispose();
+      },
+      () => {},
+    );
   };
   try {
     return [await mine, release];

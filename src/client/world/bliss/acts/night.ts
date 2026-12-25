@@ -252,7 +252,12 @@ export const night: MakeAct = async (kit) => {
     },
     focus({ time }, out, owner) {
       if (time < T.lift) return out.set(BED.x, 0.9, BED.z);
-      if (time < DANCING) return out.set(0, 1.3, Math.min(-8, owner.at.z - 9));
+      if (time < DANCING) {
+        out.set(0, 1.3, Math.min(-8, owner.at.z - 9));
+        // Whoever is still at the bedside has all of the headliner in the picture, and the office beside it.
+        const by = ramp(Math.hypot(KEEPER.x - owner.at.x, KEEPER.z - owner.at.z), 3.4, 1.8) * ramp(owner.at.z - KEEPER.z, 0.2, 0.9);
+        return out.lerp(spot.set(KEEPER.x, 0.95, KEEPER.z).sub(owner.eye).setLength(12).add(owner.eye), 0.45 * by);
+      }
       if (time < T.yours) return out.set(-Math.sin(strokes.began), 0, -Math.cos(strokes.began)).multiplyScalar(5).add(strokes.centre).setY(1.4);
       door(owner, time, out);
       return out.setY(3);
