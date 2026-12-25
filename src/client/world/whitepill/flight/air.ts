@@ -201,7 +201,7 @@ void main() {
     off += (normalize(off + vec3(0.01, 0.3, 0.0)) * 15.0 + vec3(0.0, 5.0, 0.0)) * burst;
     size *= 1.0 + 0.5 * burst;
   }
-  vec3 at = outOfSight(uHomes[home].xyz + off, size * 0.7);
+  vec3 at = outOfSight(uHomes[home].xyz + off, size * 0.7 + 9.0);
   vec3 look = at - cameraPosition;
   vFar = length(look);
   look /= vFar;
