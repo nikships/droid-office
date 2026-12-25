@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { breathe } from '../../concert/turns';
 import { AIR_GLSL, SHADOW_GLSL, type AirUniforms } from './air';
 import { buildBirds, buildBoats } from './life';
 import type { Spot, Survey } from './paint';
@@ -417,7 +418,7 @@ class Grove extends THREE.LOD {
   }
 }
 
-export function buildScatter(u: AirUniforms, survey: Survey, clouds: THREE.Texture) {
+export async function buildScatter(u: AirUniforms, survey: Survey, clouds: THREE.Texture) {
   const group = new THREE.Group();
   const random = seeded(5);
   const surface = (nearer = 0, defines: Record<string, string> = {}) =>
@@ -463,6 +464,7 @@ export function buildScatter(u: AirUniforms, survey: Survey, clouds: THREE.Textu
   };
   const trees = whole(survey.trees);
   const cypresses = whole(survey.cypresses);
+  await breathe();
   const rounded: Blob[] = [
     [0, 3, 0, 1.55],
     [1.05, 2.5, 0.3, 1.1],
@@ -481,16 +483,20 @@ export function buildScatter(u: AirUniforms, survey: Survey, clouds: THREE.Textu
     ),
     new Grove(tinted(standing(cypresses, 1.15), cypresses), [{ geometry: cypress(random), reach: 95, most: 90 }], material),
   );
+  await breathe();
   const farTree = surface(239.5);
   const farCypress = surface(94.5);
   split(trees, (quarter) => place(part(new THREE.OctahedronGeometry(2.15, 0).scale(1, 1.05, 1).translate(0, 2.4, 0), 0, new THREE.Vector3(0, 1.8, 0)), quarter, 1.3, farTree));
   split(cypresses, (quarter) => place(part(new THREE.LatheGeometry([SPIRE[0], SPIRE[2], SPIRE[4], SPIRE[6]], 6), 0), quarter, 1.15, farCypress));
+  await breathe();
   const houses = whole(survey.houses);
-  for (const wing of [true, false])
+  for (const wing of [true, false]) {
     split(
       houses.filter((h) => h.tint < 0.35 === wing),
       (quarter) => place(house(random, wing), quarter, 1),
     );
+    await breathe();
+  }
   place(belfry(), whole(survey.towers), 1.05);
   place(mill(), whole(survey.mills), 1.25, surface(0, { TURNS: '' }));
   const boats = buildBoats(boat(), material);

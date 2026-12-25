@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Kit } from '../act';
+import { paintInTurns } from '../../concert/paint';
 import { NO_LANDMARK, windowChunk } from './landmarks';
 import { type Panorama, paintPanorama } from './panorama';
 
@@ -377,9 +378,9 @@ export type Glass = {
 };
 
 /** Capsules inside capsules, for ever, in one screen-filling shader. */
-export function buildGlass(kit: Kit, rolls: (level: number) => number): Glass {
+export async function buildGlass(kit: Kit, rolls: (level: number) => number): Promise<Glass> {
   let share = painted.get(kit);
-  if (!share) painted.set(kit, (share = { panorama: paintPanorama(kit.host.renderer), uses: 0 }));
+  if (!share) painted.set(kit, (share = { panorama: await paintInTurns(kit.host.renderer, paintPanorama), uses: 0 }));
   share.uses++;
   const { panorama } = share;
   const colors = () => Array.from({ length: DEPTH }, () => new THREE.Color());

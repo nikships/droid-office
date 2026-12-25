@@ -34,6 +34,8 @@ export type Weather = {
   kick?: { from: THREE.Vector3; beats: number; strength: number };
   /** A second hill, anywhere. `heightAt` leaves it out: add `liftAt`. */
   mound?: Mound;
+  /** A hollow of the same shape, `high` metres deep. `heightAt` leaves it out as well: take `liftAt` off. */
+  basin?: Mound;
   /** How much of the hill has grown, 0 bare to 1 lush. */
   grown?: number;
   /** Clover, daisies, buttercups and seed heads between the blades: 1 is a meadow in June, and there are none unless given. */
@@ -91,7 +93,8 @@ export async function buildHill(soft: boolean): Promise<Hill> {
   const sky = buildSky(u);
   const flat = quickHeight(height);
   let raised: Mound | undefined;
-  const lifted = (x: number, z: number) => flat(x, z) + liftAt(raised, x, z);
+  let dug: Mound | undefined;
+  const lifted = (x: number, z: number) => flat(x, z) + liftAt(raised, x, z) - liftAt(dug, x, z);
   const { group: grass, tread } = buildGrass(u, lifted);
   const meadow = await buildMeadow(u, lifted);
   // Whichever of these is drawn first finds the shadow map ready for the rest.
@@ -126,8 +129,10 @@ export async function buildHill(soft: boolean): Promise<Hill> {
       thin(grass, weather.lush ?? 1);
       tread(weather.trodden);
       meadow.sow(weather.meadow ?? 0);
-      const { mist, shadow, stood, feet = [], kick, mound } = weather;
+      const { mist, shadow, stood, feet = [], kick, mound, basin } = weather;
       raised = mound;
+      dug = basin;
+      u.basin.value.set(basin?.at.x ?? 0, basin?.at.z ?? 0, basin?.radius ?? 1, basin?.high ?? 0);
       u.mound.value.set(mound?.at.x ?? 0, mound?.at.z ?? 0, mound?.radius ?? 1, mound?.high ?? 0);
       u.kick.value.set(kick?.from.x ?? 0, kick?.from.z ?? 0, kick?.beats ?? 0, kick?.strength ?? 0);
       const pressed = feet.filter(({ press }) => press > 0.02).slice(0, MAX_FEET);

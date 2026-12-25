@@ -59,7 +59,7 @@ export function hemmed(at: THREE.Vector3, nearest = NEAREST): boolean {
 /** The bass is gone, and the ground, and everybody. They swim through the sky inside the white pill to the pill inside it. */
 export const pill: MakeAct = async (kit) => {
   const { soft, host } = kit;
-  const glass = buildGlass(kit, (level) => TILTS[level % TILTS.length]);
+  const glass = await buildGlass(kit, (level) => TILTS[level % TILTS.length]);
   await breathe();
   const { scene, uniforms } = glass;
   uniforms.rib.value = 1;

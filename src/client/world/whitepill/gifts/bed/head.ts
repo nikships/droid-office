@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Owner } from '../../../concert/owner';
+import { breathe } from '../../../concert/turns';
 import { FINISHES, painted, type Model, type PaintBox } from '../../abundance/paint';
 import type { Cue } from '../../score';
 import { seeded } from '../../stage/kit';
@@ -44,7 +45,7 @@ function zed(size: number): THREE.BufferGeometry {
 }
 
 /** Planks below and a carved night sky above, with a moon cut right through it and a light in every arch. */
-function headboard(): THREE.BufferGeometry {
+async function headboard(): Promise<THREE.BufferGeometry> {
   const parts: THREE.BufferGeometry[] = [];
   const add = (geometry: THREE.BufferGeometry, finish: Finish) => {
     parts.push(painted(geometry, finish, 1));
@@ -66,6 +67,7 @@ function headboard(): THREE.BufferGeometry {
 
   // The frame follows the top of it, with a gold bead inside.
   const path = new THREE.CatmullRomCurve3(top.filter((p, i) => !i || p.distanceTo(top[i - 1]) > 1e-3));
+  await breathe();
   add(new THREE.TubeGeometry(path, 150, 0.85, 12), FINISHES.Oak);
   for (let i = 1; i < 62; i++) {
     const p = path.getPointAt(i / 62);
@@ -84,6 +86,7 @@ function headboard(): THREE.BufferGeometry {
     add(new THREE.BoxGeometry(57.5 / 24 - 0.12, RAIL, 0.5).translate(x, RAIL / 2, 1.05), [color, 0.55, 0, 0, 0.5]);
   }
   for (const { x } of NICHES) {
+    await breathe();
     add(new THREE.CapsuleGeometry(2.15, 4.2, 8, 32).scale(1, 1, 0.16).translate(x - BED.x, 8.6, 1.2), ['#ffc56a', 0.8, 0, 0.62, 0]);
     add(new THREE.TorusGeometry(2.3, 0.3, 10, 32, PI).translate(x - BED.x, 10.7, 1.45), FINISHES.Oak);
     for (const side of [-1, 1]) add(new THREE.CylinderGeometry(0.3, 0.34, 4.5, 14).translate(x - BED.x + side * 2.3, 8.45, 1.45), FINISHES.Oak);
@@ -93,6 +96,7 @@ function headboard(): THREE.BufferGeometry {
   add(new THREE.CapsuleGeometry(0.62, 57, 8, 16).rotateZ(PI / 2).translate(0, RAIL, 1.2), FINISHES.Oak);
 
   // The sky: rays round the moon, stars that glow, clouds, and somebody asleep.
+  await breathe();
   add(new THREE.TorusGeometry(4.25, 0.34, 14, 72).translate(0, 18.4, 1), FINISHES.Gold);
   for (let i = 0; i < 28; i++) {
     const angle = (i / 28) * TAU;
@@ -184,9 +188,10 @@ function toys(model: Model): THREE.BufferGeometry[] {
   return [painted(star(1.1, 0.3).translate(0, 0, -0.15), ['#ffcf55', 0.35, 0, 0.45, 0]), pill, cloud, crescent, crown];
 }
 
-export function buildHead(box: PaintBox, model: Model) {
+export async function buildHead(box: PaintBox, model: Model) {
   const group = new THREE.Group();
-  const board = new THREE.Mesh(headboard(), box.paint());
+  const board = new THREE.Mesh(await headboard(), box.paint());
+  await breathe();
   board.position.set(BED.x, 0, BACK);
   board.receiveShadow = true;
 

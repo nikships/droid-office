@@ -44,11 +44,15 @@ vec3 plastic(vec2 p, vec3 n, vec3 world) {
 }`;
 const GLOW = /* glsl */ `
 /** The ring is a line of light on the ground, and everything else that is being made has a thinner one. */
+uniform vec4 sunBar;
 vec3 glowing(vec2 p, float level) {
+  // A tube of light, this far off and overhead.
+  float away = length(vec2(p.y - sunBar.z, 5.0));
+  float bar = sunBar.w * (atan((sunBar.y - p.x) / away) - atan((sunBar.x - p.x) / away)) / away;
   float ring = ringAt(p);
   // Bright where it has only just come, and gone before the ground has settled.
   float line = ring > 0.0 && ring < 1.0 ? smoothstep(0.0, 0.03, ring) * exp(-ring * 9.0) : 0.0;
-  return mix(vec3(1.0, 0.95, 0.86), vec3(1.0, 0.72, 0.26), min(level * 0.5, 1.0)) * (line * 1.5 + making(level) * 0.07) * step(0.02, level);
+  return mix(vec3(1.0, 0.95, 0.86), vec3(1.0, 0.72, 0.26), min(level * 0.5, 1.0)) * (line * 1.5 + making(level) * 0.07) * step(0.02, level) + vec3(1.0, 0.58, 0.16) * bar * step(0.5, level);
 }`;
 
 /** The country in columns. Every one knows how tall it is at each level, so four blocks rise out of the one they were. */

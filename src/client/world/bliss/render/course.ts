@@ -161,8 +161,11 @@ export type Runner = {
 
 const BEAT = timeOfBeat(1) - timeOfBeat(0);
 /** When it turns to the owner and when it turns away again: to fetch them, to run backwards in front of them, to see their face in the sun, and in the air at the very end. */
-const LEAP = STOP - 0.42;
+const LEAP = timeOfBeat((76 - 1) * 4 + 1);
 const TURN = 0.5;
+/** On the second beat of the last bar the light that has just gone out from under them lifts them both, and it all stops at the top of that. */
+const HIGH = 5.6;
+export const LIFT = { at: LEAP, speed: (2 * HIGH) / (STOP - LEAP), gravity: (2 * HIGH) / (STOP - LEAP) ** 2 / 18 } as const;
 const TURNS = [
   [START - 9, DOUBLINGS[0] + 0.3],
   [DOUBLINGS[2] + BEAT, DOUBLINGS[3] + 1.5 * BEAT],
@@ -257,7 +260,8 @@ export class Course {
       bounds: ROOM,
       drift: this.shoulder(owner.at, cue.time),
       pace: stopped ? 0 : clamp((owner.at.z - BROW) / (SPRINT * left), 0.62, 1.3),
-      jump: stopped ? 0 : 1,
+      jump: cue.time >= LEAP ? 0 : 1,
+      gravity: cue.time >= LEAP ? LIFT.gravity : 1,
     };
   }
 
@@ -284,8 +288,9 @@ export class Course {
     const round = (time - START) * 0.85;
     const loose = 1 - turnedAt(time + AHEAD);
     const [ex, ez] = [5.2 * loose * Math.sin(round + 0.3), -5.6 - loose * (1.4 + 2.4 * Math.cos(round * 2 + 0.6))];
+    // On its way past it goes round the outside of the owner's friends.
     const beaten = beatenAt(time);
-    out.set(x + vx * AHEAD + lerp(ex, 2 + 1.2 * beaten + 0.5 * ramp(time, LIGHT, DOUBLINGS[7]), moving), 0, z + vz * AHEAD + lerp(ez, -4.6 + 6.2 * beaten, moving));
+    out.set(x + vx * AHEAD + lerp(ex, 2 + 2.6 * beaten + 0.5 * ramp(time, LIGHT, DOUBLINGS[7]), moving), 0, z + vz * AHEAD + lerp(ez, -4.6 + 6.2 * beaten, moving));
     // It is the first to the brow, and waits there for the owner's last step.
     out.z = WAITS + 0.8 * Math.log(1 + Math.exp((out.z - WAITS) / 0.8));
     return out;
@@ -314,7 +319,7 @@ export class Course {
     hero.steps = this.stepsAt(Math.min(time, LEAP));
     hero.leap = ramp(time, LEAP, LEAP + 0.2);
     const up = clamp((time - LEAP) / (STOP - LEAP), 0, 1);
-    hero.hop = 0.7 * up * (2 - up);
+    hero.hop = 0.82 * HIGH * up * (2 - up);
     if (up > 0) {
       // The jump is at its widest on every other beat of its own, so the clock is hurried on to the next of those.
       const goal = hero.steps + 0.5 + ((((WIDEST - hero.steps - 0.5) % 2) + 2) % 2);
