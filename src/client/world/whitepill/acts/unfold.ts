@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { FLOOR, JUKEBOX, LOFT } from '../../../../shared/layout';
+import { FLOOR, JUKEBOX } from '../../../../shared/layout';
 import type { Spot as Berth } from '../../concert/act';
 import type { Owner } from '../../concert/owner';
 import { borrowSet, type Lamp, type Spot } from '../../concert/office/set';
@@ -17,6 +17,7 @@ import { TITLE_SHOWS, titleAt, titlePill, titleShade } from '../colony/title';
 import { aboard, ADRIFT, daylight, digs, drenched, heightAt, LAKE, ploughed, ROAD, sailed, shine, skims, SKIPS, STOPPED, swung, touched, wave } from '../colony/voyage';
 import { buildWonders, FALLS, WHALE_SHOWS, WHALE_SIZE, whaleAt, whaleEye } from '../colony/wonders';
 import { borrowCargo } from '../office/cargo';
+import { onBoard, onDeck, SILL } from '../office/places';
 import { Islands } from '../office/islands';
 import { BREAK, broken, ISLANDS } from '../office/plan';
 import { walls } from '../office/shell';
@@ -100,12 +101,9 @@ export const unfold: MakeAct = async (kit) => {
   const grade = look({ film: 0, bloom: 0.42, grain: 0.02, vignette: 0.25 });
 
   // Not the yard round the office either, or the bow would be a step down to it.
-  const solids = (set.venue.solids ?? []).filter((solid) => solid.top > 0.05 && solid.top < 2.9 && Math.abs(solid.x) < FLOOR.maxX && Math.abs(solid.z) < FLOOR.maxZ && !(solid.x > LOFT.minX - 6 && solid.z > LOFT.minZ));
-  // The slab comes out from under the walls that stood on it.
-  const SILL = 0.3;
-  const onDeck = (beside: number) => (x: number, z: number) => (x > FLOOR.minX - SILL && x < FLOOR.maxX + SILL && z > FLOOR.minZ - SILL && z < FLOOR.maxZ + SILL ? 0 : beside);
-  const deck = onDeck(-Infinity);
-  const landed = onDeck(ROAD);
+  const solids = (set.venue.solids ?? []).filter(onBoard);
+  const deck = (x: number, z: number) => (onDeck(x, z) ? 0 : -Infinity);
+  const landed = (x: number, z: number) => (onDeck(x, z) ? 0 : ROAD);
   const raft: Venue = { ...set.venue, ground: deck, solids, near: 0.06, far: 3600 };
   /** The floor's pieces, wherever they are at the moment asked about. Cracks start at the headliner's feet. */
   let sailing = Number.NaN;
