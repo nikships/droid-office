@@ -2,7 +2,7 @@ import { choreograph, MOVES, relaxed, still, STRIDE as LONG_STRIDE, type Beat, t
 import { blendTree, ease, mirrorArm, mix, reacher, sink, swing, track, wrap, type Arm, type ArmPose, type Pose } from '../../concert/performer/pose';
 import { beatAt } from '../score';
 
-export type Move = Shared | 'sit' | 'type' | 'ride' | 'lie' | 'watch' | 'haul' | 'run' | 'twirl' | 'call';
+export type Move = Shared | 'sit' | 'type' | 'ride' | 'lie' | 'watch' | 'haul' | 'hang' | 'run' | 'twirl' | 'call';
 
 /** Where `type` expects the chair and the keys, at scale 1. The chair's middle is over the origin. */
 export const DESK = { seat: 0.36, keys: { y: 0.6, z: 0.4 } } as const;
@@ -189,6 +189,28 @@ function haul({ beat, energy }: Beat): Pose {
   return p;
 }
 
+/** Off the ground by both hands, its feet kicking under it. The bar is 1.66 over the origin and a little behind the globe, with a hand 0.38 to each side; `touch` closes them on it. */
+function hang({ beat, energy, soft }: Beat): Pose {
+  const p = still();
+  const e = (soft ? 0.4 : 1) * energy;
+  const kick = Math.sin(Math.PI * beat);
+  const sway = Math.sin((Math.PI * beat) / 2);
+  p.hips = [0, 0.09, 0];
+  p.pelvis = [0.1, 0.1 * sway * e, 0.12 * sway * e];
+  p.spine = [-0.04, 0, -0.05 * sway * e];
+  p.chest = [-0.06, 0, -0.04 * sway * e];
+  p.head = [0.08 + 0.1 * sink(beat) * e, 0, 0.08 * sway * e];
+  const leg = (side: 1 | -1) => ({ ball: lean(side * 0.12, 0.055 + 0.05 * Math.max(0, -side * kick) * e, -0.1 + side * 0.13 * kick * e), yaw: side * 0.12, heel: 1 + 0.3 * Math.max(0, -side * kick) * e, knee: 0 });
+  p.legL = leg(1);
+  p.legR = leg(-1);
+  const arm: ArmPose = { upper: [0.32, 0.9, -0.3], fore: [0.2, 0.93, -0.3], fingers: [0, 0.8, -0.6], thumb: [-0.95, 0.1, 0.2], curl: 0.95, point: 0, pinch: 0 };
+  p.left = arm;
+  p.right = mirrorArm(arm);
+  p.air = 0.6;
+  p.joy = 0.6;
+  return p;
+}
+
 /** Flat on its back along z with the globe towards -z, its back on y = 0 and its middle over the origin. */
 function flat(): Pose {
   const p = still();
@@ -313,5 +335,5 @@ function run({ beat, energy, soft }: Beat): Pose {
 }
 
 const shared = Object.fromEntries(Object.entries(MOVES).map(([name, move]) => [name, (at: Beat) => shorten(move(at))])) as Record<Shared, (at: Beat) => Pose>;
-export const STAGED: Record<Move, (at: Beat) => Pose> = { ...shared, spin, sit, type, ride, sleep, lie, watch, haul, run, twirl, call };
+export const STAGED: Record<Move, (at: Beat) => Pose> = { ...shared, spin, sit, type, ride, sleep, lie, watch, haul, hang, run, twirl, call };
 export const poseAt = choreograph(STAGED, beatAt);
