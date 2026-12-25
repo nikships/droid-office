@@ -69,10 +69,19 @@ const LEAP = { high: 9.5, x: 13.5 } as const;
 const RISE = (2 * RAMP.high) / (FLIP - RAMP.from);
 const SINK = 2 * RAMP.high + RISE;
 
+const ENTERS = KEYS.findIndex(([beat]) => beat === FORK.from);
+/** How fast it comes to the fork, in metres a beat: as fast as off the last bumper, since the loop is quicker still. */
+const ENTRY = 24;
 const slope = (i: number, c: 1 | 2) => {
+  if (i === ENTERS && c === 2) return ENTRY;
   const a = KEYS[Math.max(0, i - 1)];
   const b = KEYS[Math.min(KEYS.length - 1, i + 1)];
   return (b[c] - a[c]) / (b[0] - a[0]);
+};
+/** From `a` to `b` while x goes from 0 to 1, leaving and arriving at the speeds given, for the whole of x. */
+const eased = (x: number, a: number, b: number, leaves: number, arrives: number) => {
+  const [xx, xxx] = [x * x, x * x * x];
+  return (2 * xxx - 3 * xx + 1) * a + (xxx - 2 * xx + x) * leaves + (3 * xx - 2 * xxx) * b + (xxx - xx) * arrives;
 };
 /** Sideways it comes to rest at both ends of a swing; down the table it never slows. */
 function along(beat: number, out: THREE.Vector3): THREE.Vector3 {
@@ -81,24 +90,24 @@ function along(beat: number, out: THREE.Vector3): THREE.Vector3 {
   const [a, b] = [KEYS[i], KEYS[i + 1]];
   const span = b[0] - a[0];
   const x = clamp((beat - a[0]) / span, 0, 1);
-  const xx = x * x;
-  const xxx = xx * x;
-  return out.set(lerp(a[1], b[1], xx * (3 - 2 * x)), BALL, (2 * xxx - 3 * xx + 1) * a[2] + (xxx - 2 * xx + x) * span * slope(i, 2) + (3 * xx - 2 * xxx) * b[2] + (xxx - xx) * span * slope(i + 1, 2));
+  return out.set(lerp(a[1], b[1], x * x * (3 - 2 * x)), BALL, eased(x, a[2], b[2], span * slope(i, 2), span * slope(i + 1, 2)));
 }
 
 /** Round the loop: a run in, once round, and a run out. `up` points at its middle. */
 function looped(beat: number, out: THREE.Vector3, up: THREE.Vector3) {
   const { radius, z, aside } = LOOP;
   const [runIn, runOut] = [10.7, 11.9];
+  // Its speed has to run on through both ends, or whoever rides it is left behind there and then thrown after it.
+  const round = (2 * Math.PI * radius) / (runOut - runIn);
   if (beat < runIn) {
     // Across to its own side early, before the way out comes down over it.
     const x = (beat - FORK.from) / (runIn - FORK.from);
-    out.set(lerp(2.6, -aside, smoothstep(x, 0, 0.8)), BALL, lerp(54, z, x));
+    out.set(lerp(2.6, -aside, smoothstep(x, 0, 0.95)), BALL, eased(x, 54, z, ENTRY * (runIn - FORK.from), round * (runIn - FORK.from)));
     return;
   }
   if (beat > runOut) {
     const x = (beat - runOut) / (FORK.until - runOut);
-    out.set(lerp(aside, 0, x * x * (3 - 2 * x)), BALL, lerp(z, MEET, x));
+    out.set(lerp(aside, 0, x * x * (3 - 2 * x)), BALL, eased(x, z, MEET, round * (FORK.until - runOut), slope(ENTERS + 1, 2) * (FORK.until - runOut)));
     return;
   }
   const x = (beat - runIn) / (runOut - runIn);
@@ -116,7 +125,11 @@ export function rolled(beat: number, out: THREE.Vector3, branch: Branch = 'loop'
     else {
       const x = (beat - FORK.from) / (FORK.until - FORK.from);
       const over = Math.sin(Math.PI * x) ** 2;
-      out.set(2.6 * (1 - x * x * (3 - 2 * x)) + (LEAP.x - 1.3) * over, BALL + LEAP.high * over, lerp(54, MEET, x));
+      // Up sooner than across and down later, to be over the lid of the tower all the while it is beside it.
+      const climbs = 1 - Math.abs(Math.cos(Math.PI * x)) ** 3;
+      // It takes off as fast as it came, and has spent that before it gets to the tower.
+      const still = (ENTRY * (FORK.until - FORK.from) - (MEET - 54)) * x * (1 - x) ** 10;
+      out.set(2.6 * (1 - x * x * (3 - 2 * x)) + (LEAP.x - 1.3) * over, BALL + LEAP.high * climbs, lerp(54, MEET, x) + still);
     }
     return out;
   }
