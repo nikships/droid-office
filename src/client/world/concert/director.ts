@@ -315,8 +315,15 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       await settle();
     }
     post.compose(look(), null, null, 0, 1);
-    renderer.setRenderTarget(null);
-    await renderer.compileAsync(post.scene, post.camera);
+    // Remaster draws the composite into a linear target. Compiling for the screen links a different shader.
+    renderer.setRenderTarget(post.plates[0].color);
+    let composite: ReturnType<typeof renderer.compileAsync>;
+    try {
+      composite = renderer.compileAsync(post.scene, post.camera);
+    } finally {
+      renderer.setRenderTarget(null);
+    }
+    await composite;
     // Drawing only queues work, and the song must not start with a second of it still ahead of the first frame.
     await settle();
   } catch (error) {
