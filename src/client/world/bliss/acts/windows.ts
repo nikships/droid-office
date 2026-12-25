@@ -9,10 +9,12 @@ import { colourful } from '../../concert/crowd/crowd';
 import { look, type MakeAct } from '../act';
 import { STRANGERS, unorange } from '../crowd';
 import type { Touch } from '../hill';
+import { feet } from '../hill/feet';
 import type { Indoors } from '../hill/light';
 import { roomLight } from '../panes';
 import { buildAir } from '../panes/air';
-import { buildConductor, DOWN, PLACE, STAMPS } from '../panes/conductor';
+import { buildBed, DOWN, EVERY, STOMPS, TOSS } from '../panes/bed';
+import { buildConductor, DOORWAY, LYING, MOUNTS, PLACE, STAMPS, UP as RISES } from '../panes/conductor';
 import { buildDust, type Puff } from '../panes/dust';
 import { B, CUSHION, falling, height, LAND } from '../panes/fall';
 import { buildFallen } from '../panes/fallen';
@@ -23,6 +25,7 @@ import { buildHall, STAFF } from '../panes/hall';
 import { buildLast, HOPS, LAST, SHUT } from '../panes/last';
 import { buildMeadow } from '../panes/meadow';
 import { buildMirrored } from '../panes/mirrored';
+import { buildPapers } from '../panes/papers';
 import { buildShaft, depths, HALL } from '../panes/shaft';
 import { type Break, buildShards } from '../panes/shards';
 import { buildBlade } from '../panes/touch';
@@ -87,9 +90,11 @@ export const windows: MakeAct = async (kit) => {
   const hall = await buildHall(foot, light, people, colors);
   const last = await buildLast(foot, light, people);
   await breathe();
-  const conductor = buildConductor(performer, foot, hill.heightAt, soft);
-  const fallen = await buildFallen(foot, hill.heightAt, light, { x: conductor.rest.x - foot.x, z: conductor.rest.z - foot.z, radius: 5 }, soft);
-  const meadow = await buildMeadow(foot, hill.heightAt, droid, colors, quarry, fallen.stands);
+  const bed = buildBed(foot, soft);
+  const conductor = buildConductor(performer, foot, hill.heightAt, bed, soft);
+  const fallen = await buildFallen(foot, hill.heightAt, light, soft);
+  const meadow = await buildMeadow(foot, hill.heightAt, droid, colors, quarry, fallen.stands, bed);
+  const papers = buildPapers(conductor.lets, { at: new THREE.Vector3(meadow.table.x, meadow.table.top, meadow.table.z), time: meadow.all }, hill.heightAt, soft);
   await breathe();
   const mirrored = buildMirrored(droid, quarry, -28.6);
   const dust = buildDust(mist);
@@ -97,7 +102,7 @@ export const windows: MakeAct = async (kit) => {
   const glow = new THREE.HemisphereLight('#fff3df', '#5f86c4', 2.4);
   glow.position.set(0, 0.5, -1);
   canyon.add(shaft.group, fallers.group, hall.group, shards.mesh, glow);
-  scene.add(canyon, air.dome, air.loose, last.group, mirrored.mesh, fallen.group, meadow.group, turf.group, blade.group, blade.lamp, dust.mesh, seeds.mesh);
+  scene.add(canyon, air.dome, air.loose, last.group, mirrored.mesh, fallen.group, meadow.group, papers.mesh, turf.group, blade.group, blade.lamp, dust.mesh, seeds.mesh);
   // The light from the last window on everybody who stands in front of it.
   const lamps = new THREE.DirectionalLight('#fff2e0', 0);
   lamps.position.set(foot.x, foot.y + 26, foot.z - 60);
@@ -115,11 +120,16 @@ export const windows: MakeAct = async (kit) => {
   const haze = new THREE.Color();
   const m = new THREE.Matrix4();
   const drift = new THREE.Vector3();
-  const venue: Venue = { ground: hill.heightAt };
+  const standing = (x: number, z: number) => hill.heightAt(x, z) + bed.sinks(x, z);
+  const venue: Venue = { ground: standing };
   /** What stops anybody walking into the meeting, then the table it was really at, then the giant's feet. */
   const wall: Solid = { x: foot.x, z: last.z, half: [LAST.width / 2 + 0.5, 2.6], top: foot.y + LAST.height };
   const field: Solid[] = [meadow.table];
-  const giant: Solid[] = [{ x: conductor.rest.x, z: conductor.rest.z, radius: 4.2, top: conductor.rest.y + 17 }];
+  /** The headliner on his front, and then on his feet. */
+  const prone: Solid = { x: foot.x + LYING.x, z: foot.z + LYING.z, half: [3, 9], top: foot.y + 3.4 };
+  const doorman: Solid = { x: foot.x + DOORWAY.x, z: last.z + DOORWAY.z, radius: 3, top: foot.y + 17 };
+  const feetOf: Solid = { x: 0, z: 0, radius: 0, top: 0 };
+  const giant = [feetOf];
   const tightness = (time: number) => ramp(time, B(2) + 0.25, B(4) - 0.12) * (1 - ramp(time, B(5), B(5) + 0.3));
   const keep = (at: THREE.Vector3, k: number) => {
     const x = lerp(ROOM + 1, HALL_ROOM.x, k);
@@ -178,9 +188,10 @@ export const windows: MakeAct = async (kit) => {
       out.set(foot.x, foot.y + up + lerp(-5.5, 7, far), foot.z - lerp(12, LAST.away, far));
       // One green thing on all that ground, for as long as there is only one.
       if (landed(owner)) out.lerp(bladeAt(owner, tip).setY(foot.y + 0.5), ramp(time, BLADE.at - 0.1, BLADE.at + 0.1) * (1 - ramp(time, T.grass + 0.2, T.grass + 0.6)));
-      const bar = ramp(time, T.last - 0.4, T.last) * (1 - ramp(time, SHUT, SHUT + 0.4));
-      out.y += 9 * bar;
-      return out.lerp(spot.set(foot.x + 0.6, foot.y + 6, foot.z - LAST.away - 3), ramp(time, SHUT, SHUT + 0.4));
+      out.y += (4 * ramp(time, MOUNTS - 0.05, HOPS[0] - 0.1) + 6 * ramp(time, HOPS[2] - 0.1, HOPS[2] + 0.25)) * (1 - ramp(time, SHUT, SHUT + 0.4));
+      // At his feet they would see nothing but sky over him.
+      const high = clamp(0.6 * Math.hypot(bed.at.x - owner.at.x, bed.at.z - owner.at.z), 5, 9.5);
+      return out.lerp(spot.set(bed.at.x, hill.heightAt(bed.at.x, bed.at.z) + high, bed.at.z), ramp(time, SHUT, SHUT + 0.4));
     },
     wide: ({ time }) => (time < B(5) ? 0 : time < BLADE.at || time > T.grass + 0.4 ? 26 : 1.6),
     squad({ time }, owner) {
@@ -202,7 +213,11 @@ export const windows: MakeAct = async (kit) => {
         const k = tightness(time);
         return Object.assign(venue, flying, { solids: undefined, keep: (at: THREE.Vector3) => keep(at, k) });
       }
-      const solids = time < SHUT + 0.3 ? [wall, ...fallen.solids(time, emptied(owner), owner.at)] : time < DOWN ? field : time < meadow.flips ? [...field, ...giant] : giant;
+      bed.set(time, owner);
+      const solids = time < SHUT + 0.3 ? [wall, ...(time < RISES ? [prone] : time < MOUNTS ? [doorman] : []), ...fallen.solids(time, emptied(owner), owner.at)] : time < DOWN ? field : time < meadow.flips ? [...field, ...giant] : giant;
+      // Nothing stops them under him while he is up there.
+      const { high } = bed.flight(time);
+      Object.assign(feetOf, { x: bed.at.x, z: bed.at.z, radius: 4 * Math.max(0.01, 1 - high / 3), top: hill.heightAt(bed.at.x, bed.at.z) + 16 });
       const near = 1 - ramp(owner.at.z - last.z, DRAUGHT.to, DRAUGHT.from);
       drift.set(0, 0, DRAUGHT.speed * near * ramp(time, LAND, LAND + 0.6) * (1 - ramp(time, SHUT - 0.1, SHUT)));
       return Object.assign(venue, {
@@ -280,12 +295,36 @@ export const windows: MakeAct = async (kit) => {
           body.shake(hard);
           host.sound('thud', Math.min(1, 0.5 + hard * 0.4));
         }
+      const land = deeds.last('land');
+      // It was noted after the last frame's turn here.
+      if (land && land.strength > 7 && land.time > DOWN && time > land.time && time - land.time < dt * 1.01) {
+        const hard = Math.min(1, land.strength / 14);
+        body.shake(hard);
+        host.sound('thud', hard);
+        host.sound('rustle', 0.8 * hard);
+      }
       if (now(SHUT) && !soft) {
         // All the air that was in there comes out over the grass.
         const force = 9 * clamp(1.4 - (at.z - last.z) / 60, 0, 1);
         body.shove(0, force);
       }
-      if (now(DOWN) && owner.grounded && !soft) body.launch(0, 4.2, 0);
+      STOMPS.forEach((when, i) => {
+        // Whoever has run in under him is blown out of the way before he is down.
+        const { x, z } = bed.spots[i];
+        const gap = Math.hypot(at.x - x, at.z - z);
+        if (now(when - 0.24) && gap < 7) body.shove(((at.x - x) / (gap || 1)) * 16, ((at.z - z) / (gap || 1) || 1) * 16);
+        // It rolls through under them and throws them, and whoever jumps with it goes highest.
+        const since = time - bed.reaches(i, at.x, at.z);
+        const low = at.y - hill.heightAt(at.x, at.z) < 1.5;
+        if (i > TOSS + 1 || since < 0 || since > 0.25 || !low || deeds.log.some(({ kind, what }) => kind === 'toss' && what === String(i))) return;
+        const jump = deeds.last('jump');
+        const well = !!jump && time - jump.time < 0.36;
+        const up = bed.throws(time, i === TOSS || well);
+        deeds.note('toss', time, at, owner.ahead, up, String(i));
+        body.launch(velocity.x, up, velocity.z);
+        body.shake(i === TOSS || well ? 0.7 : 0.35);
+        host.sound(i === TOSS || well ? 'launch' : 'bounce', well ? 1 : 0.8);
+      });
       if (now(meadow.dropped)) host.sound('thud', 0.5);
       if (now(meadow.all)) {
         host.sound('launch', 1);
@@ -302,9 +341,9 @@ export const windows: MakeAct = async (kit) => {
       const { time } = cue;
       const { deeds, eye, ahead } = owner;
       if (time > SHUT + 0.2) {
-        // A handful of whatever is nearest, blown wherever they look.
-        deeds.note('blow', time, spot.copy(eye).addScaledVector(ahead, 1.6).addScaledVector(UP, -0.5), ahead);
-        host.sound('rustle', 0.8);
+        // They had one with them all along.
+        deeds.note('hurl', time, spot.copy(eye).addScaledVector(ahead, 0.9).addScaledVector(UP, -0.25), ahead);
+        host.sound('whoosh', 0.8);
         return true;
       }
       const one = time > LAND + 0.3 && time < SHUT - 0.2 ? fallen.aim(eye, ahead, time, emptied(owner)) : null;
@@ -352,11 +391,14 @@ export const windows: MakeAct = async (kit) => {
       if (time > BLADE.at + 0.2 && time < T.the - 0.1 && !did('touch')) return 'Click to touch the grass';
       if (time > T.grass + 0.5 && time < HOPS[0] - 0.1 && !did('empty')) return 'Click a window to let somebody out';
       if (time > HOPS[0] && time < SHUT - 0.3 && !did('pull')) return 'Click to pull it down';
+      if (time > SHUT + 0.7 && time < STOMPS[TOSS + 1] && !did('hurl')) return 'Click to throw your laptop';
+      if (time > DOWN + 0.1 && time < STOMPS[TOSS + 1] + EVERY / 2 && deeds.log.every(({ kind, time: when }) => kind !== 'jump' || when < DOWN)) return 'Jump with the wave to fly higher';
       return null;
     },
     update(cue: Cue, owner: Owner) {
       const { time } = cue;
       const { deeds, eye } = owner;
+      bed.set(time, owner);
       const up = height(time, soft);
       const pulls = pulled(owner);
       const top = (when: number) => last.top(when, pulls);
@@ -454,6 +496,7 @@ export const windows: MakeAct = async (kit) => {
       const sprouts = outside ? greening(tip, touchedAt, T.grass, owner.trail, time) : [];
       last.update(cue, eye, pulls, indoors, sprouts[0], fallen.lit(time, freed));
       meadow.update(cue, owner, freed);
+      papers.update(time);
       fallen.group.visible = outside && time < SHUT;
       if (fallen.group.visible) fallen.update(cue, freed, gusts);
       mirrored.mesh.visible = last.group.visible && outside && time < SHUT && open > 0;
@@ -463,7 +506,7 @@ export const windows: MakeAct = async (kit) => {
 
       scene.add(performer.group);
       const next = shut.findIndex(({ time: at }, i) => at > time && fallers.goes(i) === at);
-      conductor.update(cue, eye, next < 0 ? null : cued.setFromMatrixPosition(fallers.pose(next, time, m)), top);
+      conductor.update(cue, eye, next < 0 ? null : cued.setFromMatrixPosition(fallers.pose(next, time, m)), top, outside ? tip : foot);
 
       scene.fog = outside && hidden === 0 ? hill.fog : null;
       if (outside) {
@@ -471,12 +514,12 @@ export const windows: MakeAct = async (kit) => {
         const touches: Touch[] = [
           { at: tip.clone(), radius: 0.3, age: time - T.grass, bright: 1.4 },
           { at: new THREE.Vector3(foot.x, 0, last.z), radius: 1, age: (time - SHUT) * 1.5, bright: 1.6 },
-          { at: conductor.rest, radius: 3, age: (time - DOWN) * 1.7, bright: 1.5 },
+          ...STOMPS.flatMap((when, i) => (time < when || time > when + 2 * EVERY ? [] : [{ at: spot.set(bed.spots[i].x, 0, bed.spots[i].z).clone(), radius: 3, age: (time - when) * 2.6, bright: 1.5 }])),
           ...deeds
             .all('land')
             .filter(({ time: when }) => when > T.grass)
-            .slice(-4)
-            .map(({ at, time: when, strength }) => ({ at, radius: 0.5, age: time - when, bright: Math.min(1.6, 0.5 + 0.08 * strength) })),
+            .slice(-3)
+            .map(({ at, time: when, strength }) => ({ at, radius: 0.5 + 0.06 * strength, age: time - when, bright: Math.min(1.6, 0.5 + 0.08 * strength) })),
         ];
         hill.update(cue, {
           hour: 1,
@@ -486,6 +529,10 @@ export const windows: MakeAct = async (kit) => {
           sprouts,
           touches,
           stood: owner.grounded ? { at: owner.at, radius: 0.55 } : undefined,
+          feet: feet(cue, owner, standing),
+          basin: bed.basin,
+          mound: bed.mound,
+          ripple: bed.ripple,
           mist: hidden > 0 ? { color: mist.color, thick: mist.thick * hidden } : undefined,
           indoors,
           shadow: time > SHUT ? { at: spot.set(foot.x, foot.y, foot.z - 10).clone(), reach: 46 } : undefined,
@@ -496,7 +543,11 @@ export const windows: MakeAct = async (kit) => {
         blade.update(cue, BLADE.at, touchedAt, sun, found);
         blade.group.visible &&= time < T.last;
         const puffs = [
-          ...deeds.log.filter(({ kind, time: when }) => when > T.grass + 0.4 && (kind === 'land' || kind === 'blow')).map(({ id, at, time: when }) => ({ id, at, age: time - when })),
+          ...deeds.log.filter(({ kind, time: when }) => when > T.grass + 0.4 && kind === 'land').map(({ id, at, time: when }) => ({ id, at, age: time - when })),
+          ...deeds.all('hurl').flatMap((deed) => {
+            const { lands } = meadow.hurled(deed, time, spot);
+            return time > lands ? [{ id: deed.id, at: spot.clone(), age: time - lands }] : [];
+          }),
           ...meadow.flops.map(({ id, at, time: when }) => ({ id: id + PUFFS * 100, at, age: time - when })),
         ];
         seeds.update(puffs);
@@ -522,7 +573,7 @@ export const windows: MakeAct = async (kit) => {
     },
     dispose() {
       scene.remove(hill.group, performer.group);
-      for (const part of [shaft, fallers, air, shards, turf, seeds, blade, hall, last, fallen, mirrored, dust, meadow, people, quarry, glow, lamps]) part.dispose();
+      for (const part of [shaft, fallers, air, shards, turf, seeds, blade, hall, last, fallen, mirrored, dust, meadow, papers, people, quarry, glow, lamps]) part.dispose();
       scene.clear();
     },
   };

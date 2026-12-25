@@ -47,7 +47,7 @@ void main() {
   vHue = mix(vec3(0.16, 0.21, 0.32), vec3(1.5, 0.72, 0.3), uFire * exp(-length(p.xz) * 0.022));
   gl_Position = vBright <= 0.0 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(p, 1.0);
 }`,
-      fragmentShader: 'varying float vAcross, vBright, vLong; varying vec3 vHue; void main() { gl_FragColor = vec4(vHue * vBright * (1.0 - vAcross * vAcross) * sin(clamp(vLong, 0.0, 1.0) * 3.14159) * 0.8, 1.0); }',
+      fragmentShader: 'varying float vAcross, vBright, vLong; varying vec3 vHue; void main() { gl_FragColor = vec4(vHue * vBright * max(0.0, 1.0 - vAcross * vAcross) * sin(clamp(vLong, 0.0, 1.0) * 3.14159) * 0.8, 1.0); }',
     }),
   );
   mesh.frustumCulled = false;

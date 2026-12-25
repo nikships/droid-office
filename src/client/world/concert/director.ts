@@ -1,16 +1,15 @@
 import * as THREE from 'three';
 import type { EmoteId } from '../../../shared/emotes';
 import type { HandsOn } from '../hand-grips';
-import { look, type Act, type Grip, type FilmedAct, type Given, type Host, type MakeAct } from './act';
+import { look, type Act, type Grip, type Given, type Host, type MakeAct } from './act';
 import { Body, STILL, type Input } from './body';
-import { adapt } from './filmed';
 import { CROSSES, lobby } from './lobby';
 import { readyDroid } from './crowd/droid';
 import { bearing, newOwner, watch, type Owner } from './owner';
 import { Post } from './post';
 import { drained, rehearsal } from './rehearsal';
 import { ramp, type Cue, type Score } from './score';
-import { flip, framed, link, newGate, outside, shape, type Arrival, type Link, type Seam } from './seam';
+import { depth, flip, framed, link, newGate, shape, type Arrival, type Link, type Seam } from './seam';
 import { buildSelf } from './self';
 import { company, Squad, type Casting } from './squad';
 import { buildFigures } from './squad/figures';
@@ -64,8 +63,6 @@ type Place<K> = {
   slot: Slot<K>;
   act: Act;
   owner: Owner;
-  /** Still has its film camera, which carries the owner whatever the place around them is. */
-  film?: boolean;
 };
 /** The place on stage, or the two either side of a seam, and which of them has the owner's body. */
 type Scene<K> = { from: Place<K>; to: Place<K> | null; home: Place<K>; progress: number; seam: Seam };
@@ -73,8 +70,6 @@ type Scene<K> = { from: Place<K>; to: Place<K> | null; home: Place<K>; progress:
 export type Pose = { at: THREE.Vector3; yaw: number };
 
 const UP = new THREE.Vector3(0, 1, 0);
-/** A film camera has no legs. */
-const AWAY = { pose: 'away' } as const;
 const SWINGS = { pose: 'hang' } as const;
 /** Two throws closer than this take turns between the hands. */
 const QUICK = 0.5;
@@ -140,6 +135,9 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
   const foyer = host.office && lobby(host.office, opens);
   const office: Place<K> | null = foyer && { slot: { id: 'office', title: '', from: 0, make: () => foyer.act, seam: 'cut', lead: 0, tail: 0 }, act: foyer.act, owner: newOwner(body) };
 
+  /** `held` is where they wait for the office to reach them, unless they are standing in it. */
+  let leaving: { from: Place<K>; gone: number; held: THREE.Vector3 | null } | null = null;
+
   const dispose = () => {
     for (const { act } of places) act.dispose();
     self.dispose();
@@ -150,11 +148,16 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
   };
 
   /** The friends keep up with the owner, wherever that is. */
-  function gather({ act, owner, film }: Place<K>, cue: Cue) {
+  function gather({ act, owner }: Place<K>, cue: Cue) {
     const venue = act.venue(cue, owner);
-    squad.follow(act.instant?.(cue) ?? cue, owner, venue, act, act.squad?.(cue, owner));
+    // When it ends in the owner's own room, the friends are still where the last place has them until they duck out.
+    const last = leaving && !leaving.held && foyer ? leaving.from : null;
+    if (last && last !== office) {
+      const { focus, wide, instant } = last.act;
+      squad.follow(instant?.(cue) ?? cue, owner, last.act.venue(cue, last.owner), { focus, wide, joins: foyer!.act.joins }, last.act.squad?.(cue, last.owner));
+    } else squad.follow(act.instant?.(cue) ?? cue, owner, venue, act, act.squad?.(cue, owner));
     const held = act.grip?.(cue, owner);
-    self.follow(cue, owner, venue, film ? AWAY : (act.self?.(cue, owner) ?? ((typeof held === 'object' ? held?.grip : held) === 'hang' ? SWINGS : null)));
+    self.follow(cue, owner, venue, act.self?.(cue, owner) ?? ((typeof held === 'object' ? held?.grip : held) === 'hang' ? SWINGS : null));
     for (const place of [...places, office]) if (place) place.owner.friends = place.owner === owner ? squad.friends : [];
   }
   /** They were worked out where the body is. `into` takes them to a place that is only seen through a seam. */
@@ -242,8 +245,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     });
     await production.paints?.(kit);
     for (const slot of slots) {
-      const made = (await slot.make(kit)) as Act | FilmedAct;
-      places.push({ slot, act: adapt(made), owner: newOwner(body), film: 'camera' in made });
+      places.push({ slot, act: await slot.make(kit), owner: newOwner(body) });
       await told();
     }
     // Compile and upload every place before the clock starts. Each is posed all the way through and drawn from where the
@@ -315,8 +317,15 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       await settle();
     }
     post.compose(look(), null, null, 0, 1);
-    renderer.setRenderTarget(null);
-    await renderer.compileAsync(post.scene, post.camera);
+    // Remaster draws the composite into a linear target. Compiling for the screen links a different shader.
+    renderer.setRenderTarget(post.plates[0].color);
+    let composite: ReturnType<typeof renderer.compileAsync>;
+    try {
+      composite = renderer.compileAsync(post.scene, post.camera);
+    } finally {
+      renderer.setRenderTarget(null);
+    }
+    await composite;
     // Drawing only queues work, and the song must not start with a second of it still ahead of the first frame.
     await settle();
   } catch (error) {
@@ -332,8 +341,6 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
   let joins: Place<K> | null = null;
   /** The owner has come in from the office, and the first place has not closed round them yet. */
   let entering = false;
-  /** `held` is where they wait for the office to reach them, unless they are standing in it. */
-  let leaving: { from: Place<K>; gone: number; held: THREE.Vector3 | null } | null = null;
   /** From the body's eyes to the ones they came in with. */
   const lag = { at: new THREE.Vector3(), left: 0 };
   let now = cueAt(clock.currentTime, soft);
@@ -396,7 +403,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       foyer!.lights(progress);
       if (from === office) return { from, to: null, home: office, progress: 0, seam: 'cut' };
       const home = progress < CROSSES ? from : office;
-      if (from.act.scene === office.act.scene) return { from, to: office, home, progress, seam: 'mix' };
+      if (!leaving.held) return { from, to: office, home, progress, seam: 'mix' };
       // It closes round them, so it is the show that is inside the ring, and the office that was there all along.
       return { from: office, to: from, home, progress: 1 - progress, seam: 'ring' };
     }
@@ -428,7 +435,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     // Until the two are joined it has never seen the owner, so it gets them as if they had just appeared.
     const here = { at: body.pos.clone(), yaw: body.yaw };
     // Somebody already standing in the room it is set in stays right there.
-    const stays = leaving ? !leaving.held : entering && !to.film && to.act.scene === from.act.scene;
+    const stays = leaving ? !leaving.held : entering && to.act.scene === from.act.scene;
     const arrival: Arrival = stays ? { ...here, from: here } : { ...(to.act.arrive?.(cue, from.owner) ?? to.act.spawn(cue)), ...(leaving && { from: here }) };
     const step = leaving ? undefined : from.act.doorstep?.(cue, from.owner);
     if (step) arrival.from = { at: step.at.clone(), yaw: step.yaw };
@@ -487,12 +494,12 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       lag.at.copy(eyes).sub(body.eye(eye));
       lag.left = SETTLES;
     },
-    /** Starts the way back to a spot in the office, or to wherever they are when they already stand in it. Keep stepping until `left` is 1. */
+    /** Starts the way back to a spot in the office, or, given none, to where they are because they already stand in it. Keep stepping until `left` is 1. */
     exit(to: Pose | null) {
       if (!foyer || leaving) return;
       entering = false;
       leaving = { from: where ?? scene.home, gone: 0, held: to && body.pos.clone() };
-      foyer.close(to?.at ?? body.pos, to?.yaw ?? body.yaw, leaving.from === office);
+      foyer.close(to?.at ?? body.pos, to?.yaw ?? body.yaw, leaving.from === office ? 'here' : to ? 'away' : 'room');
       joined = null;
     },
     /** How much of the way back to the office is behind them. */
@@ -631,7 +638,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       const hull = seam === 'hull' && joined ? framed(gate, eyes, part) : null;
       if (hull) {
         // Nothing this side of the glass belongs to the place in it.
-        eyes.near = Math.max(eyes.near, 0.45 * outside(gate, eye.setFromMatrixPosition(eyes.matrixWorld)));
+        eyes.near = Math.max(eyes.near, depth(gate, eyes) - 0.01 * gate.radius);
         eyes.updateProjectionMatrix();
       }
       post.plates[0].crop(renderer, hull);
