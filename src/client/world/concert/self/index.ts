@@ -5,7 +5,7 @@ import { footprint, type Owner } from '../owner';
 import { ramp, type Cue } from '../score';
 import { DARKENS, SHELL } from '../squad/figures';
 import { under, type Footing, type Solid, type Venue } from '../venue';
-import { Pose } from './pose';
+import { lie, Pose } from './pose';
 
 const { lerp } = THREE.MathUtils;
 const TROUSERS = '#2b2b31';
@@ -14,6 +14,8 @@ const RUBBER = '#0b0b0c';
 const LACE = '#8c8c94';
 /** Which part of the body a vertex is on: a trouser leg, a boot or the hem of the jumper, and which paint it wears. */
 const PART = { leg: 0, boot: 1, hem: 2 } as const;
+/** The lamps over the hands are a little warm (`world/hands.ts`), and the jumper has to match its own sleeves. */
+const LAMP = new THREE.Color('#fff5e6');
 const GLOSS = { cloth: 0.05, leather: 0.32, rubber: 0.25 } as const;
 
 /** Landings that can be seen at once, the puffs each throws up, and how long they last. */
@@ -336,6 +338,8 @@ void main() {
     uLand: { value: Array.from({ length: LANDINGS }, () => new THREE.Vector4(0, 0, 0, -1)) },
     /** How hard, a number of its own, and how much there is to fly up. */
     uHard: { value: vectors(LANDINGS) },
+    /** How the ground slopes there. */
+    uLies: { value: Array.from({ length: LANDINGS }, () => new THREE.Vector2()) },
     uDust: { value: new THREE.Color() },
     uSize: uniforms.uSize,
   };
@@ -345,11 +349,15 @@ void main() {
       uniforms: flown,
       transparent: true,
       depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
       vertexShader: /* glsl */ `
 uniform vec4 uLand[${LANDINGS}];
 uniform vec3 uHard[${LANDINGS}];
+uniform vec2 uLies[${LANDINGS}];
 uniform float uSize;
-varying vec2 vAt; varying float vThick, vRing, vSeed;
+varying vec2 vAt; varying float vThick, vRing, vSeed, vHigh;
 float dice(float n) { return fract(sin(n * 91.3458) * 47453.5453); }
 void main() {
   int which = gl_InstanceID / ${PUFFS + 1}, i = gl_InstanceID - which * ${PUFFS + 1};
@@ -358,14 +366,16 @@ void main() {
   float age = land.w / ${LASTS.toFixed(2)};
   gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
   vAt = position.xy * 2.0;
-  vThick = 0.0; vRing = 0.0; vSeed = 0.0;
+  vThick = 0.0; vRing = 0.0; vSeed = 0.0; vHigh = 1.0;
   if (age < 0.0 || age >= 1.0) return;
   float out_ = 1.0 - exp(-5.0 * age);
   if (i == ${PUFFS}) {
-    float r = (0.3 + (0.5 + 1.7 * hard.x) * out_) * uSize;
+    // Turned over to lie down, or only its back would be seen from above.
+    vec2 off = vec2(vAt.x, -vAt.y) * (0.3 + (0.7 + 1.6 * hard.x) * out_) * uSize;
     vRing = 1.0;
-    vThick = hard.z * (0.55 + 0.45 * hard.x) * pow(1.0 - age, 1.8);
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(land.xyz + vec3(vAt.x * r, 0.025 * uSize, vAt.y * r), 1.0);
+    vSeed = hard.y;
+    vThick = hard.z * (0.7 + 0.3 * hard.x) * pow(1.0 - age, 1.6);
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(land.xyz + vec3(off.x, 0.02 * uSize + dot(off, uLies[which]), off.y), 1.0);
     return;
   }
   float seed = hard.y * 17.0 + float(i);
@@ -375,7 +385,10 @@ void main() {
   float far = 0.2 + (0.25 + 1.1 * hard.x) * quick * out_;
   float high = 0.05 + (0.1 + 0.34 * hard.x) * dice(seed + 11.0) * out_;
   float wide = (0.07 + 0.12 * hard.x) * (0.7 + 0.6 * vSeed) * (0.5 + 1.7 * out_);
-  vec4 view = modelViewMatrix * vec4(land.xyz + vec3(cos(a) * far, high, sin(a) * far) * uSize, 1.0);
+  vec2 off = vec2(cos(a), sin(a)) * far;
+  vec4 view = modelViewMatrix * vec4(land.xyz + vec3(off.x, high + dot(off, uLies[which]), off.y) * uSize, 1.0);
+  // How far over the ground each corner of it is, to fade it out before it is cut off there.
+  vHigh = high + (vAt.x * viewMatrix[1][0] + vAt.y * viewMatrix[1][1]) * wide;
   // Nothing hangs right in front of the eyes.
   float near = smoothstep(0.35, 0.8, -view.z / uSize);
   vThick = hard.z * (0.42 + 0.4 * hard.x) * pow(1.0 - age, 1.5) * near;
@@ -384,17 +397,23 @@ void main() {
 }`,
       fragmentShader: /* glsl */ `
 uniform vec3 uDust;
-varying vec2 vAt; varying float vThick, vRing, vSeed;
+varying vec2 vAt; varying float vThick, vRing, vSeed, vHigh;
 void main() {
   float d = length(vAt);
   if (d >= 1.0) discard;
-  float a;
-  if (vRing > 0.5) a = smoothstep(0.62, 0.93, d) * (1.0 - smoothstep(0.93, 1.0, d)) * (0.8 + 0.2 * sin(atan(vAt.y, vAt.x) * 23.0));
-  else {
+  float a, lit = 0.85 + 0.3 * vAt.y;
+  if (vRing > 0.5) {
+    float turn = atan(vAt.y, vAt.x);
+    d += 0.02 * sin(turn * 9.0 + vSeed) + 0.012 * sin(turn * 23.0 - vSeed * 2.0);
+    float wisps = 0.5 + 0.5 * sin(turn * 37.0 + 2.0 * sin(turn * 11.0 + vSeed) + d * 9.0);
+    a = smoothstep(0.5, 0.9, d) * (1.0 - smoothstep(0.88, 0.97, d)) * (0.75 + 0.2 * sin(turn * 5.0 + vSeed * 3.0)) * (1.0 - 0.45 * wisps * (1.0 - smoothstep(0.8, 0.9, d)));
+    // Bright along the crest and dark behind it, so that it shows on pale ground and on black.
+    lit = mix(0.6, 1.25, smoothstep(0.68, 0.88, d));
+  } else {
     float turn = atan(vAt.y, vAt.x) + vSeed * 6.0;
-    a = 1.0 - smoothstep(0.25, 0.86 + 0.1 * sin(turn * 3.0) + 0.05 * sin(turn * 5.0), d);
+    a = (1.0 - smoothstep(0.25, 0.86 + 0.1 * sin(turn * 3.0) + 0.05 * sin(turn * 5.0), d)) * smoothstep(0.0, 0.14, vHigh);
   }
-  gl_FragColor = vec4(uDust * (0.85 + 0.3 * vAt.y * (1.0 - vRing)), a * vThick);
+  gl_FragColor = vec4(uDust * lit, a * vThick);
 }`,
     }),
   );
@@ -403,6 +422,7 @@ void main() {
   group.add(body, shade, dust);
 
   const step = footprint();
+  const slope = { x: 0, z: 0 };
   const foot: { y: number; on: Solid | null } = { y: 0, on: null };
   const turn = new THREE.Euler();
   const spin = new THREE.Quaternion();
@@ -463,12 +483,14 @@ void main() {
         // Whatever they came down on has gone on since, and the dust with it.
         const then = owner.trail.seen(deed.time, step)!.carried;
         land.set(deed.at.x + drift - then.x, deed.at.y + down - then.y, deed.at.z + across - then.z, cue.time - deed.time);
+        lie(ground, land.x, land.z, land.y, size, slope);
+        flown.uLies.value[i].set(slope.x, slope.z);
         flown.uHard.value[i].set(ramp(deed.strength, SOFT, 22), deed.id % 97, DUST[owner.body.footing][1] * ramp(deed.strength, SOFT, 7));
       });
     },
     /** `from` points towards the brightest thing about, in the metres of the place the body is in. */
     show(light: THREE.Color, from: THREE.Vector3, kick: number) {
-      uniforms.uLight.value.copy(light);
+      uniforms.uLight.value.copy(light).multiply(LAMP);
       uniforms.uFrom.value.copy(from).normalize();
       uniforms.uKick.value = kick;
       // In the dark a line this bright would be all there is to see of them.

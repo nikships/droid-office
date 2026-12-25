@@ -41,6 +41,19 @@ const mix = (out: Foot, to: Foot, k: number) => {
   out.toes = lerp(out.toes, to.toes, k);
 };
 
+const foot: { y: number; on: Solid | null } = { y: 0, on: null };
+/** How the ground slopes round a spot at a height of `y`. Gives back how high it is there. */
+export function lie(venue: Venue, x: number, z: number, y: number, size: number, slope: { x: number; z: number }) {
+  const near = 0.25 * size;
+  const high = (dx: number, dz: number) => under(venue, x + dx, z + dz, y, size, foot).y;
+  const middle = high(0, 0);
+  // A stair is no slope.
+  const steep = (a: number, b: number) => (Math.abs(a - b) < 0.9 * near * 2 && Math.abs(a + b - 2 * middle) < 0.12 * near ? (a - b) / (2 * near) : 0);
+  slope.x = steep(high(near, 0), high(-near, 0));
+  slope.z = steep(high(0, near), high(0, -near));
+  return middle;
+}
+
 /** What the owner sees of themselves when they look down, worked out from the way they came and what is under them. */
 export class Pose {
   readonly legs: readonly [Leg, Leg] = [leg(), leg()];
@@ -61,7 +74,6 @@ export class Pose {
   curled = 0;
   shown = true;
   private readonly step = footprint();
-  private readonly foot: { y: number; on: Solid | null } = { y: 0, on: null };
   private readonly to: Foot = { x: 0, y: 0, z: 0, toes: 0 };
 
   follow(cue: Cue, owner: Owner, venue: Venue, self: Self | null = null) {
@@ -94,7 +106,8 @@ export class Pose {
     const rising = ramp(climb, -3, 3);
     const riding = body.riding ? 1 : 0;
     const gliding = aloft * (1 - riding) * ramp(pace, 3, 9) * (1 - ramp(-climb, 6, 16));
-    this.level(venue);
+    this.floor = lie(venue, at.x, at.z, at.y, size, this.slope);
+    this.up = Math.max(0, (at.y - this.floor) / size);
     // A low seat has the soles under the floor. They come up to it as the owner goes down.
     const sunk = clamp((this.floor - at.y) / size, 0, 0.5);
     const sitting = pose !== 'sit' ? 0 : sunk > 0 ? ramp(sunk, 0, 0.3) : 1;
@@ -155,19 +168,6 @@ export class Pose {
     this.chest.lerpVectors(this.hips, this.head, 0.54 + 0.06 * curled);
   }
 
-  /** What they stand on, or are above. */
-  private level(venue: Venue) {
-    const { at, foot, size, slope } = this;
-    const near = 0.25 * size;
-    const high = (x: number, z: number) => under(venue, at.x + x, at.z + z, at.y, size, foot).y;
-    this.floor = high(0, 0);
-    this.up = Math.max(0, (at.y - this.floor) / size);
-    // A stair is no slope.
-    const steep = (a: number, b: number) => (Math.abs(a - b) < 0.9 * near * 2 && Math.abs(a + b - 2 * this.floor) < 0.12 * near ? (a - b) / (2 * near) : 0);
-    slope.x = steep(high(near, 0), high(-near, 0));
-    slope.z = steep(high(0, near), high(0, -near));
-  }
-
   private set(i: 0 | 1, to: Foot, venue: Venue, ground: number, s: number, c: number) {
     const { at, size } = this;
     const own = this.legs[i];
@@ -176,7 +176,7 @@ export class Pose {
     place(own.sole, to.x, to.y, to.z);
     if (ground > 0) {
       // Each foot on its own stair.
-      const { y } = under(venue, own.sole.x, own.sole.z, at.y, size, this.foot);
+      const { y } = under(venue, own.sole.x, own.sole.z, at.y, size, foot);
       if (Math.abs(y - at.y) < 0.32 * size) own.sole.y += (y - at.y) * ground;
     }
     const { hips } = this;
