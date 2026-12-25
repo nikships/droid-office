@@ -97,7 +97,7 @@ export function titleShade(radius: number, length: number) {
   const mesh = new THREE.Mesh(
     new THREE.PlaneGeometry(length + radius, radius * 3.4).rotateX(-Math.PI / 2),
     new THREE.ShaderMaterial({
-      uniforms: { halves: { value: new THREE.Vector2(length / 2 - radius, radius) }, deck: { value: 0 } },
+      uniforms: { halves: { value: new THREE.Vector2(length / 2 - radius, radius) }, deck: { value: 0 }, heading: { value: new THREE.Vector2(1, 0) } },
       transparent: true,
       depthWrite: false,
       vertexShader: /* glsl */ `
@@ -107,14 +107,18 @@ export function titleShade(radius: number, length: number) {
           gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
         }`,
       fragmentShader: /* glsl */ `
-        uniform vec2 halves;
+        uniform vec2 halves, heading;
         uniform float deck;
         varying vec2 vAt;
         void main() {
           // The deck is lit by the office's own lamp, which is turned down instead.
-          if (abs(vAt.x) < ${(FLOOR.maxZ + 0.3).toFixed(1)} && abs(vAt.y - deck) < ${(FLOOR.maxX + 0.3).toFixed(1)}) discard;
+          vec2 at = vec2(vAt.x, vAt.y - deck);
+          vec2 out1 = abs(vec2(at.x * heading.x - at.y * heading.y, at.x * heading.y + at.y * heading.x)) - vec2(${FLOOR.maxZ.toFixed(1)}, ${FLOOR.maxX.toFixed(1)});
+          // Right beside the deck it would be seen from the side, as a film over the field.
+          float clear = smoothstep(0.3, 10.0, length(max(out1, 0.0)));
+          if (clear <= 0.0) discard;
           float off = length(vec2(max(abs(vAt.x) - halves.x, 0.0), vAt.y)) - halves.y;
-          gl_FragColor = vec4(0.1, 0.03, 0.12, 0.42 * smoothstep(10.0, -10.0, off));
+          gl_FragColor = vec4(0.1, 0.03, 0.12, 0.42 * clear * smoothstep(10.0, -10.0, off));
         }`,
     }),
   );
