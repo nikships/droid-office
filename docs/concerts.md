@@ -184,6 +184,8 @@ A crowd (`concert/crowd/`, dressed by each show's own `buildCrowd`) treats the o
 - Whoever falls on them gets a landing spot, and a hard landing goes out through the crowd as a ring that knocks people off their feet.
 - An emote is copied a moment later, spreading outward. Dancing or jumping on one spot opens a circle to do it in.
 
+Pass `behold: { at, amount }` for something nobody can take their eyes off: they all turn to it and half of them point. It leads the eye of an owner who looks the other way.
+
 All of it comes from the trail, the deeds and the clock (`regard.ts`), so it survives a seek and looks the same twice. Leave the centre of the owner's path walkable: people step aside, but solids and fences are the venue's. The crowd stands wherever its `ground` says, so give the venue the same height. From inside it, the nearest twenty are the whole office droid and look right at half a metre.
 
 `stepAside(known, at)` does the same sums as the shader for anything else that has to get out of the way.
@@ -265,6 +267,7 @@ The owner goes on working while a show is built, so nothing may hold the page fo
 - `play` prints a URL to walk through it yourself.
 - `--show yard` is a place no show has: plain ground with one of everything the engine offers, to try it out and to copy from (`tools/concert/yard.ts`). Its acts are `yard`, `rides` (one of each, a bar apart), `tiny` and `giant` (the yard at 0.02 and 50 times the size) and `crush`, the middle of a crowd.
 - `--grip hang` puts the owner's hands in a grip in any place.
-- `--act help,windows` loads two neighbours and shows the seam. `--soft` is reduced motion. `--bot "W@0-2,Space@1,Click@2"` plays exact keys.
+- `--act help,windows` loads two neighbours and shows the seam. `--soft` is reduced motion. `--bot "W@0-2,Space@1,Click@2"` plays exact keys, and `--bot away` is somebody who turned their back on `focus` as they came in and stays like that: whatever matters has to reach them as well.
+- `--beside 60,20,30` takes the picture from 60 m to the right of the owner, 20 m up and 30 m on, to see how something is done.
 
 Outside an office the places set in it play in a stand-in built from the same room. Check on a clone that the real one is left as it was found.
