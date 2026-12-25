@@ -90,7 +90,7 @@ export const verse2: MakeAct = async (kit) => {
       if (time > ON.throws[3]) return { at: time < ON.table ? flown(NOWHERE, SPOT, time, new THREE.Vector3()) : SPOT.clone(), yaw: 0 };
       return { at: new THREE.Vector3(BED.x, BED.top + 0.25 + bounceAt(time, 0, 1, bounce).high, BED.z + 12), yaw: 0 };
     },
-    // They come flying, and may still turn down after the two places are joined. This far up, nobody comes out under the grass.
+    // They come flying and have room to dive before landing on the grass.
     arrive: () => ({ at: new THREE.Vector3(0, 4.4, 0), yaw: 0 }),
     leaves: ({ time }, { at, velocity }) => leaving.copy(at).addScaledVector(velocity, max(0, ON.end - time)),
     venue({ time }, owner) {
