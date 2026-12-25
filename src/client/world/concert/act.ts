@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Look as Avatar } from '../../../shared/avatar';
 import type { Collider } from '../office';
 import type { Remaster } from '../remaster';
 import type { Sky } from '../sky';
@@ -75,6 +76,8 @@ export type Host = {
   workers: readonly { name: string; color: string }[];
   /** The colour of the owner's own jumper, for what they see of it. */
   shirt?: string;
+  /** Their skin and hair, for a place where somebody sees them from outside. */
+  avatar?: Avatar;
   /** Plays a sound for something the owner just did. Call it from `play` and `press` only: `update` also runs in rehearsal. */
   sound(kind: Sound, strength?: number): void;
   /** Set while the show is rehearsed and a draw may leave things out. A picture painted once and kept has to be painted again after it. */

@@ -31,12 +31,16 @@ export type Gate = {
   half: THREE.Vector2;
   /** How far the hull has been spun about its middle, with everything in it, in radians. */
   turn: number;
+  /** How far up the hull is white porcelain and not glass, in its radii: from -1, all of it glass, by way of 0 at its middle. */
+  fill: number;
+  /** How much of the hull has given way to whatever the next place has standing there, 0 to 1. */
+  shut: number;
   /** Light along the edge, bright enough to bloom. */
   glow: THREE.Color;
   /** How far that light reaches, in metres. */
   width: number;
 };
-export const newGate = (): Gate => ({ at: new THREE.Vector3(), normal: new THREE.Vector3(0, 1, 0), radius: 0, half: new THREE.Vector2(1, 1), turn: 0, glow: new THREE.Color(1, 1, 1), width: 0.2 });
+export const newGate = (): Gate => ({ at: new THREE.Vector3(), normal: new THREE.Vector3(0, 1, 0), radius: 0, half: new THREE.Vector2(1, 1), turn: 0, fill: -1, shut: 0, glow: new THREE.Color(1, 1, 1), width: 0.2 });
 
 export type Spot = { at: THREE.Vector3; yaw: number };
 /** Where somebody comes into a place. */
@@ -86,7 +90,8 @@ export function shape(seam: Seam, progress: number, owner: Owner, { began }: Lin
   const c = Math.cos(began.yaw);
   out.glow.setRGB(1, 0.96, 0.88).multiplyScalar(2.4 * (1 - k * k));
   out.width = 0.12 * size * (1 + 6 * k);
-  out.turn = 0;
+  out.turn = out.shut = 0;
+  out.fill = -1;
   out.half.set(1.3, 1.7).multiplyScalar(size * THREE.MathUtils.smoothstep(k, 0, 0.25));
   // Both reach everywhere there is before the seam ends, so nothing on the horizon is left to pop.
   out.radius = (size * 5 * k * k) / (1 - k);
