@@ -22,7 +22,7 @@ const SET = 21;
 const MIDDLE = 5;
 /** How wide the new hill is, and how high over the sea its top. */
 const WIDE = 56;
-const TOP = 25;
+export const TOP = 25;
 /** The little hill as it leaves the globe and as it touches the grass, times its own size. */
 const [CARRIED, SMALL] = [0.46, 0.3];
 /** Seconds the ground takes to come up. Any faster and it throws whoever is on it. */
@@ -34,7 +34,17 @@ const BAR = timeOfBar(2) - timeOfBar(1);
 /** How fast each of its stomps throws whoever stands on the meadow: up to their chest, over their head, and higher than a house. */
 const THROWN = [6.8, 9, 12] as const;
 /** Beside the giant, over the hill. */
-const EX = on(48, -84, GIANT * 1.42);
+const EX = on(54, -106, GIANT * 1.42);
+/** On its knees behind the crest it has its chin on the brow: metres from the owner, to the right of where they look, and over the grass there. */
+const FAR = 66;
+const ASIDE = 15;
+const CHIN = 12.7;
+/** Where its hand comes down from there, back towards the middle and nearer to them, and how far that is lifted first, and out to its side. */
+const SLAP = [-20, 2] as const;
+const LIFTED = 25;
+const OUT = 9;
+/** Metres from the middle of its globe within which nobody flies while it is down with them. */
+const ROUND = 20;
 
 /** The headliner behind the hill, and what it comes down to do. */
 export function buildPlanting(scene: THREE.Scene, performer: Performer, ex: Ex) {
@@ -53,7 +63,7 @@ export function buildPlanting(scene: THREE.Scene, performer: Performer, ex: Ex) 
 
   const seen = footprint();
   const where = (owner: Owner | undefined, time: number, out: THREE.Vector3) => out.copy(owner?.trail.seen(time, seen)?.at ?? START);
-  const [knelt, toward, held, spot, hand, gaze, bowed] = Array.from({ length: 7 }, () => new THREE.Vector3());
+  const [knelt, toward, held, spot, hand, gaze, bowed, base, laid, brow] = Array.from({ length: 10 }, () => new THREE.Vector3());
   /** Level, from somebody to where the headliner stands. */
   const facing = (from: THREE.Vector3, out: THREE.Vector3) => out.copy(STAGE).sub(from).setY(0).normalize();
   const set = new THREE.Vector3();
@@ -64,10 +74,46 @@ export function buildPlanting(scene: THREE.Scene, performer: Performer, ex: Ex) 
     return set.setY(land(set.x, set.z));
   };
   const mound: Mound = { at: { x: 0, z: 0 }, radius: WIDE, high: 0 };
+  /** How far it is down behind the crest, and then right in front of them. */
+  const leaning = (time: number) => ramp(time, T.stomps[0] + 0.15, T.stomps[1] - 0.25) * (1 - ramp(time, T.kneel, T.plant));
+  const kneeling = (time: number) => ramp(time, T.down, T.kneel - 0.1) * (1 - ramp(time, UP, UP + RISES));
+  /** In front of somebody, where its globe comes to when it kneels. */
+  const near = (from: THREE.Vector3, out: THREE.Vector3) =>
+    out
+      .copy(from)
+      .addScaledVector(facing(from, toward), NEAR)
+      .setY(land(from.x, from.z) + OVER);
+  /** Before that, over the brow. */
+  const far = (from: THREE.Vector3, out: THREE.Vector3) => {
+    facing(from, toward);
+    out.set(from.x + toward.x * FAR - toward.z * ASIDE, 0, from.z + toward.z * FAR + toward.x * ASIDE);
+    return out.setY(land(out.x, out.z) + CHIN);
+  };
+  /** Where the hand comes down in front of that. */
+  const slap = (owner: Owner, out: THREE.Vector3) => {
+    where(owner, T.stomps[0], knelt);
+    far(knelt, out);
+    toward.copy(knelt).sub(out).setY(0).normalize();
+    out.x += toward.z * SLAP[0] + toward.x * SLAP[1];
+    out.z += -toward.x * SLAP[0] + toward.z * SLAP[1];
+    return out.setY(land(out.x, out.z));
+  };
+  const head = new THREE.Sphere();
 
   return {
     group,
     landing,
+    slap,
+    /** Its face while that is down with them, for whatever has to keep clear of it. */
+    head,
+    /** Says where that is at this moment. */
+    look({ time }: Cue, owner: Owner) {
+      const [lean, down] = [leaning(time), kneeling(time)];
+      head.radius = ROUND * Math.max(lean, down);
+      const center = head.center.set(STAGE.x, STAGE.y + 0.75 * GIANT, STAGE.z);
+      center.lerp(far(where(owner, T.stomps[0], knelt), bowed), lean);
+      center.lerp(near(where(owner, T.down, knelt), bowed), down);
+    },
     /** The hill that comes up under the owner, or undefined before it does. Without an owner, under somebody who has only just come. */
     mound(cue: Cue, owner?: Owner): Mound | undefined {
       if (cue.time <= T.plant) return undefined;
@@ -92,20 +138,22 @@ export function buildPlanting(scene: THREE.Scene, performer: Performer, ex: Ex) 
     },
     update(cue: Cue, owner: Owner) {
       const { time } = cue;
-      const down = ramp(time, T.down, T.kneel - 0.1) * (1 - ramp(time, UP, UP + RISES));
+      const [lean, down] = [leaning(time), kneeling(time)];
+      // First it leans over the crest to whoever is there, wherever that puts its feet.
+      where(owner, T.stomps[0], knelt);
+      far(knelt, brow);
+      const turned = Math.atan2(knelt.x - brow.x, knelt.z - brow.z);
+      base.copy(STAGE).lerp(spot.copy(REACH).multiplyScalar(-GIANT).applyAxisAngle(Y, turned).add(brow), lean);
       where(owner, T.down, knelt);
       facing(knelt, toward);
       const yaw = Math.atan2(-toward.x, -toward.z);
       const { group: body } = performer;
       body.scale.setScalar(GIANT);
-      body.rotation.set(BOW * down, yaw * down, 0, 'YXZ');
-      // Its globe comes down in front of them, wherever that puts its feet.
-      bowed
-        .copy(knelt)
-        .addScaledVector(toward, NEAR)
-        .setY(land(knelt.x, knelt.z) + OVER);
+      body.rotation.set(BOW * Math.max(lean, down), THREE.MathUtils.lerp(turned * lean, yaw, down), 0, 'YXZ');
+      // Then its globe comes down right in front of them.
+      near(knelt, bowed);
       spot.copy(REACH).multiplyScalar(-GIANT).applyAxisAngle(Y, yaw).add(bowed);
-      body.position.lerpVectors(STAGE, spot, down);
+      body.position.lerpVectors(base, spot, down);
 
       const carried = ramp(time, T.touch2, T.plant);
       const taken = ramp(time, T.plant + 0.05, T.plant + 1.5);
@@ -119,8 +167,23 @@ export function buildPlanting(scene: THREE.Scene, performer: Performer, ex: Ex) 
       const wide = GIANT * (THREE.MathUtils.lerp(CARRIED, SMALL, carried) * 0.5 + 0.015);
       for (const [i, side] of [-1, 1].entries()) palms[i].at.set(hand.x + toward.z * side * wide, hand.y - 0.02 * GIANT * (1 - carried) + 0.03 * GIANT * carried, hand.z - toward.x * side * wide);
       for (const palm of palms) palm.amount = reach;
+      // Until then one hand is on the hill, and comes up off it for the next blow.
+      const lies = ramp(time, T.stomps[0] + 0.4, T.stomps[1] - 0.5) * (1 - ramp(time, T.down, T.kneel - 0.6));
+      if (lies > 0) {
+        slap(owner, laid);
+        for (const blow of T.stomps.slice(1)) {
+          const lifted = ramp(time, blow - 1.05, blow - 0.35) * (1 - clamp01((time - blow + 0.24) / 0.24) ** 2);
+          laid.y += LIFTED * lifted;
+          laid.x -= OUT * lifted * Math.cos(turned);
+          laid.z += OUT * lifted * Math.sin(turned);
+        }
+        palms[1].at.copy(laid);
+        palms[1].amount = lies;
+      }
       const stomps = ramp(time, T.dance - BAR, T.dance - 0.6 * BAR);
-      performer.update(cue, down > 0 ? { move: 'kneel', was: 'stomp', blend: down, energy: 1 - 0.8 * down, sun: 1, gaze, touch: palms } : { move: 'stomp', was: 'groove', blend: stomps, energy: 1, sun: 1, gaze, touch: palms });
+      const kneels = Math.max(lean, down);
+      const moves = kneels > 0 ? ({ move: 'kneel', was: 'stomp', blend: kneels } as const) : ({ move: 'stomp', was: 'groove', blend: stomps } as const);
+      performer.update(cue, { ...moves, energy: 1 - THREE.MathUtils.lerp(0.4 * lean, 0.8, down), sun: 1, gaze, touch: palms });
 
       hollow = open > 0.001;
       const round = performer.globe.radius * GIANT;

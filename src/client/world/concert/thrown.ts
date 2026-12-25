@@ -172,9 +172,11 @@ vec3 flight(int i, float t) {
   went.y -= pull * t;
   return p;
 }
-// How much bigger than it is something is drawn there. A throw at the far side of a place would be a speck.
+// A far throw would be a speck. Against a wall the hand can be pushed back almost to the eyes;
+// keep the throw and its glow out of the lens until they clear it.
 float seen(vec3 p) {
-  return pow(max(1.0, -(modelViewMatrix * vec4(p, 1.0)).z / (8.0 * uSize)), 0.7);
+  float depth = -(modelViewMatrix * vec4(p, 1.0)).z / uSize;
+  return smoothstep(0.1, 0.55, depth) * pow(max(1.0, depth / 8.0), 0.7);
 }
 // A point of something that faces the eye, off to the side of its middle and nearer.
 vec4 facing(vec3 p, vec3 off) {

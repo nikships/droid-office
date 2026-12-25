@@ -51,6 +51,10 @@ export async function visit<K>(make: MakeAct<K>, kit: K, soft: boolean) {
   const owner: Owner = newOwner(body);
   owner.here = true;
   const spot = new THREE.Vector3();
+  const note = ({ time }: Cue) => {
+    watch(owner, body);
+    owner.trail.note({ time, at: owner.at, yaw: owner.yaw, pitch: owner.pitch, size: owner.size, grounded: owner.grounded, flying: body.flying, stride: body.stride, carried: body.carried });
+  };
   return {
     act,
     body,
@@ -58,13 +62,14 @@ export async function visit<K>(make: MakeAct<K>, kit: K, soft: boolean) {
     enter(cue: Cue) {
       const { at, yaw } = act.spawn(cue);
       owner.deeds.clear();
+      owner.trail.clear();
       body.place(at, yaw ?? bearing(at, act.focus(cue, spot, owner)), act.venue(cue, owner).size ?? 1);
-      watch(owner, body);
+      note(cue);
     },
     live(cue: Cue, dt: number, input: Input = { ...STILL, yaw: body.yaw, pitch: body.pitch }) {
       act.play?.(cue, owner, dt);
       body.step(dt, input, act.venue(cue, owner));
-      watch(owner, body);
+      note(cue);
       for (const { kind, strength } of body.cues) owner.deeds.note(kind, cue.time, owner.at, owner.ahead, strength);
     },
   };

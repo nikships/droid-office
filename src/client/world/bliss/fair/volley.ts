@@ -73,7 +73,9 @@ export function buildVolley(rise: Rise) {
   const handle: Handle = { grip: 'push', at: new THREE.Vector3(), yaw: 0, apart: 0.55 };
   const reaches = (owner: Owner, more: number) => middle.distanceTo(owner.eye) < RADIUS + more * owner.size;
   const hit = (cue: Cue, owner: Owner, host: Host, hard: number) => {
-    owner.deeds.note('ball', cue.time, middle, push.copy(owner.ahead), cue.beat);
+    // As it is over the meadow, since the ground may still be coming up under it.
+    from.copy(middle).y -= rise.at(middle.x, middle.z);
+    owner.deeds.note('ball', cue.time, from, owner.ahead, cue.beat);
     host.sound('bounce', hard);
   };
   return {
