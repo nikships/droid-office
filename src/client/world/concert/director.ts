@@ -197,7 +197,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     try {
       // The office shades its walls with sky uniforms that every toon material shares.
       if (host.office && !live) host.office.sky.shading(false);
-      remaster.renderInto(post.plates[plate].color, act.scene, through);
+      remaster.renderInto(post.plates[plate].color, act.scene, through, live);
     } finally {
       shadowMap.enabled = shadowed;
       remaster.gi.paused = paused;

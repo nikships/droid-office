@@ -105,16 +105,20 @@ const PRESENT = /* glsl */ `
 ${COMMON}
 uniform sampler2D tColor;
 uniform vec2 texel;
+uniform vec2 portion;
 uniform float sharpness;
 uniform float dither;
 varying vec2 vUv;
+vec3 colour(vec2 uv) {
+  return texture2D(tColor, clamp(uv, 0.5 * texel, 1.0 - 0.5 * texel) * portion).rgb;
+}
 void main() {
-  vec3 c = texture2D( tColor, vUv ).rgb;
+  vec3 c = colour(vUv);
   if ( sharpness > 0.0 ) {
-    vec3 n = texture2D( tColor, vUv + vec2( 0.0, texel.y ) ).rgb;
-    vec3 s = texture2D( tColor, vUv - vec2( 0.0, texel.y ) ).rgb;
-    vec3 e = texture2D( tColor, vUv + vec2( texel.x, 0.0 ) ).rgb;
-    vec3 w = texture2D( tColor, vUv - vec2( texel.x, 0.0 ) ).rgb;
+    vec3 n = colour(vUv + vec2(0.0, texel.y));
+    vec3 s = colour(vUv - vec2(0.0, texel.y));
+    vec3 e = colour(vUv + vec2(texel.x, 0.0));
+    vec3 w = colour(vUv - vec2(texel.x, 0.0));
     vec3 lo = min( c, min( min( n, s ), min( e, w ) ) );
     vec3 hi = max( c, max( max( n, s ), max( e, w ) ) );
     // Normalized to the brightest neighbor, so HDR highlights past 1 sharpen like the rest.
@@ -325,7 +329,7 @@ export class Remaster {
     view: { value: 0 },
     dither: { value: 0 },
   });
-  private readonly present = shader(PRESENT, { tColor: { value: null }, texel: { value: new THREE.Vector2() }, sharpness: { value: 0 }, dither: { value: 1 } });
+  private readonly present = shader(PRESENT, { tColor: { value: null }, texel: { value: new THREE.Vector2() }, portion: this.grade.uniforms.portion, sharpness: { value: 0 }, dither: { value: 1 } });
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
     scene: THREE.Scene,
@@ -399,10 +403,10 @@ export class Remaster {
   draw(scene: THREE.Scene, camera: THREE.Camera, percent?: number) {
     const s = this.settings;
     const r = this.renderer;
-    const { render, output } = this.sizes();
-    this.ensure(render);
+    const capacity = this.sizes();
+    this.ensure(capacity.render);
     const sceneRT = this.sceneRT!;
-    if (this.concert && percent !== undefined) this.sizes(percent / 100);
+    const { render, output } = this.concert && percent !== undefined ? this.sizes(percent / 100) : capacity;
     sceneRT.viewport.set(0, 0, render.width, render.height);
     const { sun, hemi, ambient } = this.lights;
     const sun0 = sun.intensity;
@@ -444,20 +448,22 @@ export class Remaster {
     const packed = this.concert || this.resolution < 1;
     if (packed) r.setViewport(0, 0, render.width / r.getPixelRatio(), render.height / r.getPixelRatio());
     const direct = s.sharpen === 0 && (packed || (render.width === this.outputSize.x && render.height === this.outputSize.y));
+    if (!direct) this.graded!.viewport.copy(sceneRT.viewport);
     void ((g.dither.value = direct ? dither : 0), this.blit(this.grade, direct ? null : this.graded));
     if (direct) return;
     const p = this.present.uniforms;
     void ((p.tColor.value = this.graded!.texture), p.texel.value.set(1 / render.width, 1 / render.height), (p.sharpness.value = s.sharpen), (p.dither.value = dither), this.blit(this.present, null));
   }
   /** Draw a scene, ungraded and with the office's own light levels, into someone else's target. */
-  renderInto(target: THREE.WebGLRenderTarget, scene: THREE.Scene, camera: THREE.Camera) {
+  renderInto(target: THREE.WebGLRenderTarget, scene: THREE.Scene, camera: THREE.Camera, office = false) {
     const { sun, hemi, ambient } = this.lights;
     const { moon, skyFill, ambientFill } = this.settings;
     const before = [sun.intensity, hemi.intensity, ambient.intensity];
     void ((sun.intensity *= moon), (hemi.intensity *= skyFill), (ambient.intensity *= ambientFill));
     try {
       this.renderer.setRenderTarget(target);
-      this.renderer.render(scene, camera);
+      if (office && target.viewport.w !== this.renderer.domElement.height) this.layers.drawScene(scene, camera, this.renderer, target.viewport.w, this.sizesOut.output.height, false);
+      else this.renderer.render(scene, camera);
     } finally {
       void (([sun.intensity, hemi.intensity, ambient.intensity] = before), this.renderer.setRenderTarget(null));
     }
