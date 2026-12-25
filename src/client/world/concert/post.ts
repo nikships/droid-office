@@ -8,11 +8,25 @@ const vertex = /* glsl */ `
 varying vec2 vUv;
 void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 
+// The rest of the allocation can hold a brighter frame, including in every level of the bloom.
+const region = /* glsl */ `
+uniform vec4 area;
+vec2 insidePlate(vec2 uv, vec4 rect) {
+  return clamp(uv * rect.xy, rect.zw, rect.xy - rect.zw);
+}
+vec3 tap(sampler2D t, vec2 uv, vec2 offset) {
+  return texture2D(t, clamp(uv * area.xy + offset, area.zw, area.xy - area.zw)).rgb;
+}`;
+function regionOf(rect: THREE.Vector4, target: THREE.WebGLRenderTarget) {
+  rect.set(target.viewport.z / target.width, target.viewport.w / target.height, 0.5 / target.width, 0.5 / target.height);
+}
+
 // Thirteen taps, weighted so a lone bright pixel can't shimmer as it moves.
 const down = /* glsl */ `
+${region}
 varying vec2 vUv;
 uniform sampler2D tColor; uniform vec2 texel; uniform float threshold;
-vec3 tap(vec2 o) { return min(texture2D(tColor, vUv + o * texel).rgb, vec3(24.0)); }
+vec3 tap(vec2 o) { return min(tap(tColor, vUv, o * texel), vec3(24.0)); }
 vec3 weigh(vec3 c) { return c / (1.0 + max(c.r, max(c.g, c.b)) * step(0.0, threshold)); }
 void main() {
   vec3 c = weigh((tap(vec2(-1, -1)) + tap(vec2(1, -1)) + tap(vec2(-1, 1)) + tap(vec2(1, 1))) * 0.25) * 0.5;
@@ -28,12 +42,14 @@ void main() {
   gl_FragColor = vec4(c, 1.0);
 }`;
 const up = /* glsl */ `
+${region}
 varying vec2 vUv;
 uniform sampler2D tColor; uniform vec2 texel; uniform float gain;
+vec3 tap(vec2 o) { return tap(tColor, vUv, o * texel); }
 void main() {
-  vec3 c = texture2D(tColor, vUv).rgb * 4.0;
-  c += (texture2D(tColor, vUv + vec2(texel.x, 0)).rgb + texture2D(tColor, vUv - vec2(texel.x, 0)).rgb + texture2D(tColor, vUv + vec2(0, texel.y)).rgb + texture2D(tColor, vUv - vec2(0, texel.y)).rgb) * 2.0;
-  c += texture2D(tColor, vUv + texel).rgb + texture2D(tColor, vUv - texel).rgb + texture2D(tColor, vUv + vec2(texel.x, -texel.y)).rgb + texture2D(tColor, vUv - vec2(texel.x, -texel.y)).rgb;
+  vec3 c = tap(vec2(0)) * 4.0;
+  c += (tap(vec2(1, 0)) + tap(vec2(-1, 0)) + tap(vec2(0, 1)) + tap(vec2(0, -1))) * 2.0;
+  c += tap(vec2(1)) + tap(vec2(-1)) + tap(vec2(1, -1)) + tap(vec2(-1, 1));
   gl_FragColor = vec4(c / 16.0 * gain, 1.0);
 }`;
 
@@ -52,6 +68,9 @@ vec3 develop(vec3 c, Grade g) {
   return mix(c, filmic(graded) / outputExposure, g.film);
 }`;
 const composite = /* glsl */ `
+${region}
+uniform vec4 halo;
+uniform float detail;
 varying vec2 vUv;
 uniform sampler2D tFrom, tTo, tBloomFrom, tBloomTo, zFrom, zTo;
 uniform float progress, time, vignette, grain, split, outputExposure;
@@ -66,12 +85,24 @@ uniform vec2 gateHalf;
 ${grade}
 uniform Grade from, to;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233)) + time) * 43758.5453); }
+vec3 picture(sampler2D t, vec2 uv) {
+  vec3 c = texture2D(t, insidePlate(uv, area)).rgb;
+  if (detail <= 0.0) return c;
+  vec2 dx = vec2(area.z * 2.0, 0), dy = vec2(0, area.w * 2.0);
+  vec3 l = tap(t, uv, -dx), r = tap(t, uv, dx), b = tap(t, uv, -dy), a = tap(t, uv, dy);
+  // Restore the slope across an edge, never overshoot the local range into a bright or dark fringe.
+  vec2 grad = vec2(length(r - l), length(a - b));
+  vec2 weight = grad / (grad.x + grad.y + 0.04);
+  vec3 sharp = c + detail * ((2.0*c - l - r) * weight.x + (2.0*c - a - b) * weight.y);
+  return clamp(sharp, min(c, min(min(l, r), min(b, a))), max(c, max(max(l, r), max(b, a))));
+}
 vec3 frame(sampler2D t, sampler2D glow, vec2 uv, Grade g) {
   vec2 away = (uv - 0.5) * split;
-  vec3 c = split > 0.0001 ? vec3(texture2D(t, uv + away).r, texture2D(t, uv).g, texture2D(t, uv - away).b) : texture2D(t, uv).rgb;
-  return develop(c + texture2D(glow, uv).rgb * g.bloom, g);
+  vec3 c = picture(t, uv);
+  if (split > 0.0001) c.rb = vec2(texture2D(t, insidePlate(uv + away, area)).r, texture2D(t, insidePlate(uv - away, area)).b);
+  return develop(c + texture2D(glow, insidePlate(uv, halo)).rgb * g.bloom, g);
 }
-float metres(sampler2D z, vec2 clip) { return clip.x * clip.y / (clip.y - texture2D(z, vUv).x * (clip.y - clip.x)); }
+float metres(sampler2D z, vec2 clip) { return clip.x * clip.y / (clip.y - texture2D(z, insidePlate(vUv, area)).x * (clip.y - clip.x)); }
 const float FAR = 1e7;
 /**
  * The stretch of this ray that belongs to the next place, and how much edge light the ray itself runs through. The place
@@ -163,7 +194,7 @@ vec3 hull() {
   float rim = within ? 0.0 : 1.0 - clamp(-dot(d, n), 0.0, 1.0);
   vec2 bend = within ? vec2(0.0) : vec2(dot(n, normalize(across)), dot(n, normalize(upward))) * -0.035 * clear_ * rim * rim * min(1.0, gateRadius / max(in_, 1e-4));
   vec2 uv = vUv + bend;
-  float a = clipFrom.x * clipFrom.y / (clipFrom.y - texture2D(zFrom, uv).x * (clipFrom.y - clipFrom.x));
+  float a = clipFrom.x * clipFrom.y / (clipFrom.y - texture2D(zFrom, insidePlate(uv, area)).x * (clipFrom.y - clipFrom.x));
   vec3 back = o + ray * span.y, m = skin(back);
   // Seen from inside, and through to the far side: the next place again, behind a second wall.
   float edge = 1.0 - clamp(dot(d, m), 0.0, 1.0);
@@ -180,7 +211,10 @@ vec3 hull() {
   c = mix(c, vec3(1.0, 0.72, 0.36) * lit * (0.35 + 0.9 * pow(max(dot(n, -d), 0.0), 3.0)), gateFill > -1.0 ? smoothstep(0.016 + thin, 0.016, abs(full)) : 0.0);
   c += clear_ * lit * (f * 0.55 + shines(reflect(d, n)) * (0.16 + f) + lip(front, in_ * pixel / gateRadius) * (0.10 + 0.5 * f));
   c += clear_ * lit * (0.5 + 0.5 * cos(vec3(0.0, 2.1, 4.2) + rim * 15.0)) * pow(rim, 3.0) * (1.0 - rim) * 0.5;
-  return b < in_ ? next : mix(next, c, cover * (1.0 - gateShut));
+  // The next place can carry a shell flush with this one. Allow a depth texel of
+  // disagreement between the sampled geometry and the analytic surface on sloping edges.
+  float bias = detail > 0.0 ? thin * gateRadius / max(0.1, 1.0 - rim) : 0.0;
+  return b < in_ - bias ? next : mix(next, c, cover * (1.0 - gateShut));
 }
 void main() {
   vec3 c;
@@ -217,15 +251,21 @@ class Plate {
       resolveDepthBuffer: false,
     });
   }
-  size(w: number, h: number) {
-    if (this.color.width === w && this.color.height === h) return;
-    this.color.setSize(w, h);
-    this.chain.forEach((t, i) => t.setSize(Math.max(2, w >> (i + 1)), Math.max(2, h >> (i + 1))));
+  size(w: number, h: number, width = w, height = h) {
+    if (this.color.width !== w || this.color.height !== h) {
+      this.color.setSize(w, h);
+      this.chain.forEach((t, i) => t.setSize(Math.max(2, w >> (i + 1)), Math.max(2, h >> (i + 1))));
+    }
+    this.color.viewport.set(0, 0, width, height);
+    this.chain.forEach((t, i) => t.viewport.set(0, 0, Math.max(2, width >> (i + 1)), Math.max(2, height >> (i + 1))));
   }
   /** Leaves out everything but one part of the next frame drawn here, given as `framed` does. */
   crop(renderer: THREE.WebGLRenderer, part: THREE.Vector4 | null) {
     const { color } = this;
-    const { width, height, scissor } = color;
+    const {
+      viewport: { z: width, w: height },
+      scissor,
+    } = color;
     color.scissorTest = false;
     if (!part || (part.x <= 0 && part.y <= 0 && part.z >= 1 && part.w >= 1)) return;
     // What it held before would shine through its own bloom.
@@ -257,7 +297,7 @@ export class Post {
     fragmentShader: down,
     depthTest: false,
     depthWrite: false,
-    uniforms: { tColor: { value: null }, texel: { value: new THREE.Vector2() }, threshold: { value: 1 } },
+    uniforms: { tColor: { value: null }, area: { value: new THREE.Vector4() }, texel: { value: new THREE.Vector2() }, threshold: { value: 1 } },
   });
   private readonly upPass = new THREE.ShaderMaterial({
     vertexShader: vertex,
@@ -265,7 +305,7 @@ export class Post {
     depthTest: false,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
-    uniforms: { tColor: { value: null }, texel: { value: new THREE.Vector2() }, gain: { value: 1 } },
+    uniforms: { tColor: { value: null }, area: { value: new THREE.Vector4() }, texel: { value: new THREE.Vector2() }, gain: { value: 1 } },
   });
   private readonly finish: THREE.ShaderMaterial;
 
@@ -278,6 +318,9 @@ export class Post {
       depthTest: false,
       depthWrite: false,
       uniforms: {
+        area: { value: new THREE.Vector4() },
+        halo: { value: new THREE.Vector4() },
+        detail: { value: 0 },
         tFrom: { value: a.color.texture },
         tTo: { value: b.color.texture },
         tBloomFrom: { value: a.chain[0].texture },
@@ -327,6 +370,7 @@ export class Post {
     let source = color;
     chain.forEach((level, i) => {
       downPass.uniforms.tColor.value = source.texture;
+      regionOf(downPass.uniforms.area.value, source);
       downPass.uniforms.texel.value.set(1 / source.width, 1 / source.height);
       downPass.uniforms.threshold.value = i === 0 ? look.bloomThreshold : -1;
       renderer.setRenderTarget(level);
@@ -336,6 +380,7 @@ export class Post {
     quad.material = upPass;
     for (let i = LEVELS - 1; i > 0; i--) {
       upPass.uniforms.tColor.value = chain[i].texture;
+      regionOf(upPass.uniforms.area.value, chain[i]);
       upPass.uniforms.texel.value.set(1 / chain[i].width, 1 / chain[i].height);
       renderer.setRenderTarget(chain[i - 1]);
       quad.render(renderer);
@@ -344,8 +389,11 @@ export class Post {
     renderer.autoClear = autoClear;
   }
 
-  compose(from: Look, to: Look | null, meeting: Meeting | null, time: number, outputExposure: number) {
+  compose(from: Look, to: Look | null, meeting: Meeting | null, time: number, outputExposure: number, expansion = 0) {
     const u = this.finish.uniforms;
+    regionOf(u.area.value, this.plates[0].color);
+    regionOf(u.halo.value, this.plates[0].chain[0]);
+    u.detail.value = expansion * 0.55;
     const progress = to && meeting ? meeting.progress : 0;
     const mix = (key: 'vignette' | 'grain' | 'split') => from[key] + ((to ?? from)[key] - from[key]) * progress;
     u.seam.value = to && meeting ? SEAMS[meeting.seam] : 0;
@@ -374,7 +422,7 @@ export class Post {
       u.gateHalf.value.copy(gate.half);
       u.gateFill.value = gate.fill;
       u.gateShut.value = gate.shut;
-      u.pixel.value = (2 * tall) / this.plates[0].color.height;
+      u.pixel.value = (2 * tall) / this.plates[0].color.viewport.w;
     }
     for (const [slot, look] of [
       [u.from.value, from],

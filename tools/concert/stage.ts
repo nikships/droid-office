@@ -98,6 +98,8 @@ window.stage = {
   const soft = q.has('soft');
   const show = await prepareShow({ renderer, remaster, office: null, camera, workers: names.map((name, i) => ({ name, color: colors[i] })), sound: () => undefined }, clock, { soft, only });
   const { body } = show;
+  const scale = Number(q.get('scale') ?? 100);
+  if (!Number.isInteger(scale) || scale < 60 || scale > 100) throw new Error('Use --scale 60 to 100');
   /** Which bot, by name and number, so that every seek can start it over and what `check` finds can be played again. */
   let who: [name: string, seed?: number] = [q.get('bot') ?? 'follow', Number(q.get('seed') ?? 1)];
   let mind: Bot = bot(...who);
@@ -142,7 +144,7 @@ window.stage = {
     body.pitch = THREE.MathUtils.clamp(p + THREE.MathUtils.degToRad(tilt), -1.45, 1.45);
     renderer.info.reset();
     show.step(0, { ahead: 0, right: 0, run: false, jump: false, down: false, yaw: body.yaw, pitch: body.pitch });
-    show.draw();
+    show.draw(scale);
     body.yaw = y;
     body.pitch = p;
     if (turn || tilt) return;

@@ -585,11 +585,13 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       handsOn(home, now);
       if (scene.to) mirror(scene.from === home ? scene.to : scene.from);
     },
-    draw() {
+    draw(percent = Math.round(remaster.resolution * 100)) {
       const { from, to, home, progress } = scene;
       const seam = to && (soft && scene.seam !== 'cut' ? 'mix' : scene.seam);
-      const { width, height } = remaster.sizes().render;
-      for (const plate of post.plates) plate.size(width, height);
+      const { render, output } = remaster.sizes();
+      const width = Math.max(1, Math.min(render.width, Math.round((output.width * percent) / 100)));
+      const height = Math.max(1, Math.min(render.height, Math.round((output.height * percent) / 100)));
+      for (const plate of post.plates) plate.size(render.width, render.height, width, height);
       camera.aspect = beyond.aspect = host.camera.aspect;
       see(camera);
       clip(home, now, camera);
@@ -625,7 +627,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       hands.copy(from.act.look.hands);
       if (to) hands.lerp(to.act.look.hands, progress);
       ({ handsOf } = (to && progress > 0.5 ? to : from).act.look);
-      post.compose(from.act.look, to?.act.look ?? null, to && joined && { seam: seam!, progress, gate, camera: eyes, next: ahead, scale: joined.scale }, now.time, remaster.settings.exposure);
+      post.compose(from.act.look, to?.act.look ?? null, to && joined && { seam: seam!, progress, gate, camera: eyes, next: ahead, scale: joined.scale }, now.time, remaster.settings.exposure, 1 - width / render.width);
       const paused = remaster.gi.paused;
       remaster.gi.paused = true;
       try {
