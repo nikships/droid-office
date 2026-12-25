@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { breathe } from '../../concert/turns';
 import { SURVEY_GLSL } from '../colony/survey';
 import { seeded } from '../stage/kit';
 
@@ -87,15 +88,19 @@ export type Sky = {
 };
 
 /** Thirty thousand droids who were there all along in the dark, each a light in the hand. They light up letter by letter, and then they let go. */
-export function buildAudience(soft: boolean) {
+export async function buildAudience(soft: boolean) {
   const random = seeded(77);
   const [inWords, inPill, strays] = soft ? [9800, 2400, 900] : [21500, 5000, 2000];
   const count = inWords + inPill + strays;
   const word = new Float32Array(count * 3);
   const love = new Float32Array(count * 3);
   const dice = new Float32Array(count * 4);
-  const [letters, outline] = [ink(paint('words')), ink(paint('pill'))];
+  await breathe();
+  const letters = ink(paint('words'));
+  await breathe();
+  const outline = ink(paint('pill'));
   for (let i = 0; i < count; i++) {
+    if (i % 1024 === 0) await breathe();
     const from = i < inWords ? letters : i < inWords + inPill ? outline : null;
     if (from) {
       const k = Math.floor(random() * (from.length / 2)) * 2;

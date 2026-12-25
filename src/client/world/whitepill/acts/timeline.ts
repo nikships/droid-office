@@ -4,7 +4,7 @@ import type { Spot } from '../../concert/act';
 import type { Venue } from '../../concert/venue';
 import { look, release, type MakeAct } from '../act';
 import { envelope, ramp, timeOfBar, type Cue } from '../score';
-import { mix, reflections } from '../stage/kit';
+import { mix, reflected } from '../stage/kit';
 import { dip, frame, frameAt, GAP, GAPS, height, HOP, hopping, leaning, LENGTH, OFF, lit, metres, outward, T } from '../timeline/rail';
 import { buildSparks, type Burst } from '../timeline/sparks';
 import { buildTree } from '../timeline/tree';
@@ -20,7 +20,7 @@ export const timeline: MakeAct = async (kit) => {
   const scene = new THREE.Scene();
   const tree = await buildTree(soft);
   const sparks = buildSparks(soft);
-  const env = reflections(host.renderer, { sky: '#160c1c', horizon: '#5a1c10', ground: '#c2410c', key: '#ffc070', strength: 0.5 });
+  const env = await reflected(host, { sky: '#160c1c', horizon: '#5a1c10', ground: '#c2410c', key: '#ffc070', strength: 0.5 });
   scene.environment = env.texture;
   const glow = new THREE.PointLight('#ffb050', 0, 30, 1.6);
   const embers = new THREE.HemisphereLight('#2a1c3c', '#a83210', 1.1);
