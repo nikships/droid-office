@@ -4,7 +4,7 @@ import type { Line } from '../../concert/rides';
 import { patch } from '../../whitepill/stage/kit';
 import { PALETTE } from '../act';
 
-/** The screen saver's pipes, sawn open along the top: glossy half pipes with collars at every bend, on legs, running down a hill. */
+/** The screen saver's pipes, sawn open along the top: half pipes of clear candy with collars at every bend, on legs, running down a hill. */
 export type Slide = {
   group: THREE.Group;
   dispose(): void;
@@ -75,13 +75,20 @@ export function buildSlide(line: Line, heightAt: (x: number, z: number) => numbe
   const joints = Math.max(2, Math.round(length / 7));
   const shell = new THREE.Mesh(
     trough(line, radius, Math.ceil(length * 3), joints),
-    // Sweet-shop plastic: some of the daylight comes straight through it, so its shaded side stays light.
+    // Clear candy: it crosses the way up the hill, and whoever stops in front of it has to see the show through it. So does whoever rides in it.
     patch(
-      new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.5, clearcoat: 0.22, clearcoatRoughness: 0.12, envMapIntensity: 0.2, side: THREE.DoubleSide }),
+      new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.28, clearcoat: 0.5, clearcoatRoughness: 0.08, envMapIntensity: 0.45, side: THREE.DoubleSide, transparent: true, depthWrite: false, forceSinglePass: true }),
       'bliss-slide',
       {},
       {
-        fragment: { emissivemap_fragment: 'totalEmissiveRadiance += diffuseColor.rgb * 0.34;' },
+        fragment: {
+          emissivemap_fragment: `totalEmissiveRadiance += diffuseColor.rgb * 0.34;
+  {
+    float far = length(vViewPosition);
+    float edge = 1.0 - abs(dot(normal, vViewPosition / far));
+    diffuseColor.a = mix(0.2, 0.95, pow(edge, 2.2)) * mix(0.55, 1.0, smoothstep(2.0, 14.0, far));
+  }`,
+        },
       },
     ),
   );
@@ -100,10 +107,8 @@ export function buildSlide(line: Line, heightAt: (x: number, z: number) => numbe
     if (tall > 0.3) parts.push(new THREE.CylinderGeometry(0.06, 0.08, tall + 0.4, 14).translate(at.x, ground + tall / 2 - 0.1, at.z).toNonIndexed());
   }
   const metal = new THREE.Mesh(mergeGeometries(parts)!, new THREE.MeshStandardMaterial({ color: PALETTE.cloud, roughness: 0.3, metalness: 0.1 }));
-  for (const mesh of [shell, metal]) {
-    mesh.castShadow = mesh.receiveShadow = true;
-    group.add(mesh);
-  }
+  metal.castShadow = metal.receiveShadow = true;
+  group.add(shell, metal);
   return {
     group,
     dispose() {
