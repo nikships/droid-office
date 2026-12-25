@@ -9,7 +9,7 @@ import { bearing, newOwner, watch, type Owner } from './owner';
 import { Post } from './post';
 import { drained, rehearsal } from './rehearsal';
 import { ramp, type Cue, type Score } from './score';
-import { depth, flip, framed, link, lower, newGate, opening, outside, shape, type Arrival, type Link, type Seam } from './seam';
+import { depth, enclosed, flip, framed, link, lower, newGate, opening, outside, shape, type Arrival, type Link, type Seam } from './seam';
 import { buildSelf } from './self';
 import { company, Squad, type Casting } from './squad';
 import { buildFigures } from './squad/figures';
@@ -706,7 +706,9 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       const other = to && joined && progress > 0 && progress < 1 ? opening(seam!, gate, eyes, part) : null;
       // Only a fold through the eye divides both pictures. Otherwise the near one can cover any part of the opening.
       const fold = other === 1 && seam === 'level' && opening(seam, gate, eyes, reverse, 1) === 0;
-      const first = other === 0 ? part : fold ? reverse : null;
+      const room = seam === 'ring' && to && joined && progress > 0 && progress < 1 && to.act.enclosure?.(now);
+      const hidden = room && joined && enclosed(gate, joined, ahead, room);
+      const first = hidden ? reverse.setScalar(0) : other === 0 ? part : fold ? reverse : null;
       shoot(from, now, 0, eyes, deep, over(from), first ? withBloom(first, width, height) : hull);
       if (to) {
         // Inside the glass only the first room supplies depth. Leave both resolves on near the skin for shader precision.
