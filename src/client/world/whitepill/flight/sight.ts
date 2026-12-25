@@ -14,7 +14,10 @@ export type Sight = {
 };
 /** The line as it was for them a while ago. What takes its time over keeping out of it goes by a few of these, by how much each counts now and how fast that changes. */
 export type Moment = { time: number; weight: number; change: number; sight: Sight; going: THREE.Vector3 };
+/** `held` is the moment they came down on whatever they are on now, which has stopped making way since. */
+export type Moments = { past: Moment[]; held: Moment };
 export const newSight = (): Sight => ({ eye: new THREE.Vector3(), ahead: new THREE.Vector3(0, 0, -1), low: new THREE.Vector3(), high: new THREE.Vector3(), right: new THREE.Vector3(1, 0, 0) });
+export const newMoment = (): Moment => ({ time: 0, weight: 0, change: 0, sight: newSight(), going: new THREE.Vector3() });
 
 export const sightUniforms = () => ({ uSightEye: { value: new THREE.Vector3() }, uSightAhead: { value: new THREE.Vector3(0, 0, -1) }, uSightLow: { value: new THREE.Vector3() }, uSightHigh: { value: new THREE.Vector3(0, 1, 0) } });
 export function setSight(uniforms: ReturnType<typeof sightUniforms>, { eye, ahead, low, high }: Sight) {
