@@ -160,6 +160,8 @@ export const mattress = (owner: Owner, time: number): Mattress => ({ down: 0.5 *
 
 /** How a landing runs out over the bed. */
 export const WAVE = { speed: 15, width: 1.7, high: 0.055 };
+/** How wide a dent is, squared. Any narrower, and all somebody in it sees is quilt. */
+export const DENT = 8;
 /** The top of the bed under a point: puffed up in squares, down where somebody lands, and with a wave running out from it. */
 export function quilt({ down, sinks: list, time, at }: Mattress, x: number, z: number): number {
   const { patch, top } = BED;
@@ -171,7 +173,7 @@ export function quilt({ down, sinks: list, time, at }: Mattress, x: number, z: n
   let y = top + 0.2 * puff - down * theirs * exp(-2.2 * (u * u + v * v));
   for (const sink of list) {
     const away = hypot(x - sink.x, z - sink.z);
-    if (away < 9) y -= depth(sink, time) * exp((-away * away) / 5);
+    if (away < 9) y -= depth(sink, time) * exp((-away * away) / DENT);
     const age = time - sink.time;
     if (age > 0 && age < 2.6) y += WAVE.high * min(16, sink.speed) * (sink.flop ? 1.6 : 1) * exp(-1.3 * age - ((away - WAVE.speed * age) / WAVE.width) ** 2) * ease(away, 2, 3);
   }
