@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { breathe } from '../../concert/turns';
 import { seeded } from '../../concert/crowd/seating';
 import type { Hill } from '../hill';
 import { LIGHT_GLSL } from '../hill/light';
@@ -37,7 +38,7 @@ vec3 glowing(vec2 p, float level) {
 }`;
 
 /** The country in columns. Every one knows how tall it is at each level, so four blocks rise out of the one they were. */
-function buildBlocks(hill: THREE.ShaderMaterial, field: Field): THREE.Mesh {
+async function buildBlocks(hill: THREE.ShaderMaterial, field: Field): Promise<THREE.Mesh> {
   const line = lines(FINE, 64, 1500, 1.17);
   const n = line.length - 1;
   const box = new THREE.BoxGeometry(1, 1, 1).translate(0, -0.5, 0);
@@ -55,7 +56,8 @@ function buildBlocks(hill: THREE.ShaderMaterial, field: Field): THREE.Mesh {
     if (tile < wide * 1.01) return blockTop(level, x, z, wide);
     return blockTop(level, (Math.floor(x / tile) + 0.5) * tile, (Math.floor(z / tile) + 0.5) * tile);
   };
-  for (let j = 0, i = 0; j < n; j++)
+  for (let j = 0, i = 0; j < n; j++) {
+    await breathe();
     for (let k = 0; k < n; k++, i++) {
       const [w, d] = [line[k + 1] - line[k], line[j + 1] - line[j]];
       const [x, z] = [HEART.x + line[k] + w / 2, HEART.z + line[j] + d / 2];
@@ -64,6 +66,7 @@ function buildBlocks(hill: THREE.ShaderMaterial, field: Field): THREE.Mesh {
       tops.set([top(1, x, z, wide), top(2, x, z, wide), top(3, x, z, wide), top(4, x, z, wide)], i * 4);
       last[i] = heightAt(x, z) + lumpy(5, x, z);
     }
+  }
   geometry.setAttribute('aAt', new THREE.InstancedBufferAttribute(at, 4));
   geometry.setAttribute('aTops', new THREE.InstancedBufferAttribute(tops, 4));
   geometry.setAttribute('aLast', new THREE.InstancedBufferAttribute(last, 1));
@@ -293,7 +296,7 @@ export type Country = {
 };
 type Solid = THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
 /** Built out of the real hill, which has to be updated as ever for its light, its wind and its shadows. Only its lamps are needed in the scene. */
-export function buildCountry(hill: Hill, field: Field): Country {
+export async function buildCountry(hill: Hill, field: Field): Promise<Country> {
   const group = new THREE.Group();
   const [ground, grass, heaven] = hill.group.children;
   const land = ground.children.map((mesh) => twin(mesh as Solid, field, LAND));
@@ -301,7 +304,8 @@ export function buildCountry(hill: Hill, field: Field): Country {
   const [dome, clouds] = heaven.children;
   const sky = [twin(dome as Solid, field, SKY), twin(clouds as Solid, field, CLOUDS)];
   const { material } = ground.children[0] as Solid;
-  const blocks = buildBlocks(material, field);
+  const blocks = await buildBlocks(material, field);
+  await breathe();
   const facets = buildFacets(material, field);
   group.add(blocks, facets, ...land, ...blades, ...sky);
   const shared = new Set<unknown>();
