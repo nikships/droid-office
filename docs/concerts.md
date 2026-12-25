@@ -195,6 +195,8 @@ The seam into a slot runs from `lead` beats before its bar to `tail` beats after
 
 No second of a show flashes a quarter of the picture more than three times.
 
+Outside a ring the near picture still gets light at every surface. The far picture and its depth are only needed on rays going towards the centre. Keep that entire half-space, not just the sphere: the luminous edge can still be hidden by something on the far side.
+
 ### Time
 
 Everything lands on the song: `sung('line start', 'word', occurrence)`, `timeOfBar`, `timeOfBeat`, `cue.kick`, `cue.clap`, `cue.voice`. Never type in seconds.
@@ -244,7 +246,7 @@ What is on the glass keeps out of the way of the show, and of each other:
 
 During playback a missed slot (a gap over 1.5 planned intervals) at a settled scale cuts once per section. Use the actual drawable on Mac and the animation clock in browsers. One GPU query covers the whole WebGL frame even with the overlay off. At or above 80% of a slot cut two points instead of one. A query alone never triggers a cut: on Metal it may include other frames in the queue. Hold a correction rather than probing for recovery. After an uninterrupted play, save the corrected ceilings locally and add two points in clean sections for next time. A pause holds the scale. A seek, resize or change of pace detaches old queries. The offline stage has no real display cadence: `ConcertResolution` there uses GPU time and the upcoming seam, not a prediction of live scale.
 
-Build the plates at the ceiling and change only their viewports. Use `host.plateHeight` for a projected size in `update`, or the target's `viewport.w` at draw time. Never resize a texture to follow it. When the grade goes straight to the screen, draw the composite on the spare single-sample target: the plates have already resolved their edges. On Mac the composite and grade shrink too; [the presenter](../src/desktop/presenter.md#render-scale) expands the scene before adding the foreground. In a browser the composite expands the plates with a local, edge-aware filter. Hands, squad names, lyrics and HUD stay at output size. The closing seam is still part of the show. Afterwards the office goes back to its own render scale.
+Build the plates at the ceiling and change only their viewports. Use `host.plateHeight` for a projected size in `update`, or the target's `viewport.w` at draw time. Never resize a texture to follow it. The composite uses the office's own grade in the same shader, without writing and reading another full-size HDR picture. Keep its two triangles: even a small change to interpolated coordinates moves the grain. On Mac the composite and grade shrink too; [the presenter](../src/desktop/presenter.md#render-scale) expands the scene before adding the foreground. In a browser the composite expands the plates with a local, edge-aware filter. Hands, squad names, lyrics and HUD stay at output size. The closing seam is still part of the show. Afterwards the office goes back to its own render scale.
 
 ## Building around a working office
 
