@@ -43,11 +43,15 @@ const SETTLES = 38;
 const DIVES = 1.35;
 const SPREADS = 0.55;
 const PULLS = [0.2, 9] as const;
+/** Nobody falls faster than this, in metres a second. Whoever would have to is a hair late. */
+const FASTEST = 88;
 
 export type Falling = { height: number; speed: number; seconds: number; run?: boolean; jump?: boolean };
+const weighs = ({ run, jump }: Falling) => (run ? DIVES : jump ? SPREADS : 1);
 /** Metres somebody falls in so many seconds with so much of the office's gravity. */
-function dropped({ speed, seconds, run, jump }: Falling, pull: number): number {
-  const weight = run ? DIVES : jump ? SPREADS : 1;
+function dropped(falling: Falling, pull: number): number {
+  const { speed, seconds } = falling;
+  const weight = weighs(falling);
   const gain = GRAVITY * pull * weight;
   const limit = Math.max(speed, SETTLES * Math.sqrt(pull) * weight);
   const until = Math.min(seconds, (limit - speed) / gain);
@@ -57,7 +61,7 @@ function dropped({ speed, seconds, run, jump }: Falling, pull: number): number {
 export function pullFor(falling: Falling): number {
   const { height, seconds } = falling;
   const left = { ...falling, seconds: Math.max(0.03, seconds) };
-  let [low, high]: number[] = [...PULLS];
+  let [low, high]: number[] = [PULLS[0], Math.min(PULLS[1], (FASTEST / (SETTLES * weighs(falling))) ** 2)];
   for (let i = 0; i < 24; i++) {
     const middle = (low + high) / 2;
     if (dropped(left, middle) < height - AWNING.top) low = middle;
