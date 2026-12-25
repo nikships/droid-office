@@ -27,8 +27,8 @@ const TUBES = new THREE.Color('#ff6a1c');
 /** The live office as it is, for the moments either side of a show. Nothing in it is borrowed or changed. */
 export function lobby(office: NonNullable<Host['office']>, opens: number) {
   let venue: Venue = officeVenue(office.colliders);
-  /** How far down the lights still were when they left, and how much of the way back is behind them. */
-  let after: { low: number; gone: number } | null = null;
+  /** How far down the lights still are for whoever comes back, whether they never left the room, and how much of the way is behind them. */
+  let after: { low: number; stays: boolean; gone: number } | null = null;
   let low = 0;
   const eye = new THREE.Vector3();
   const grade = look();
@@ -45,8 +45,10 @@ export function lobby(office: NonNullable<Host['office']>, opens: number) {
     focus: (_, out) => out.set(JUKEBOX.x, 1.2, JUKEBOX.z),
     press: () => !!after,
     // They went back into the jukebox with the rest of it.
-    squad: () => (after ? 'away' : null),
+    squad: () => (after && !after.stays ? 'away' : null),
     joins(cue, i) {
+      // Nobody goes anywhere when it ends in this room, so they duck out one after another.
+      if (after) return 1 - ramp(after.gone, 0.18 + 0.15 * i, 0.32 + 0.15 * i);
       const k = ramp(cue.beat, i - MEET, i - MEET + 0.55);
       return k * (1 + 0.9 * k * (1 - k));
     },
@@ -86,12 +88,12 @@ export function lobby(office: NonNullable<Host['office']>, opens: number) {
       stay.yaw = yaw;
       after = null;
     },
-    /** Where they will stand when it lets them go. `here` when they never got out of the office. */
-    close(at: THREE.Vector3, yaw: number, here: boolean) {
+    /** Where they will stand when it lets them go. `from` is where that finds them: in here before the first note, in a place that is set in this room, or somewhere else. */
+    close(at: THREE.Vector3, yaw: number, from: 'here' | 'room' | 'away') {
       venue = officeVenue(office.colliders);
       stay.at.copy(at);
       stay.yaw = yaw;
-      after = { low: here ? low : DUSK, gone: 0 };
+      after = { low: from === 'here' ? low : from === 'room' ? 0 : DUSK, stays: from !== 'away', gone: 0 };
     },
     lights(gone: number) {
       if (after) after.gone = gone;

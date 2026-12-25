@@ -49,7 +49,7 @@ export function buildPlanting(scene: THREE.Scene, performer: Performer, ex: Ex) 
   };
 
   const seen = footprint();
-  const where = (owner: Owner, time: number, out: THREE.Vector3) => out.copy(owner.trail.seen(time, seen)?.at ?? START);
+  const where = (owner: Owner | undefined, time: number, out: THREE.Vector3) => out.copy(owner?.trail.seen(time, seen)?.at ?? START);
   const [knelt, toward, held, spot, hand, gaze, bowed] = Array.from({ length: 7 }, () => new THREE.Vector3());
   /** Level, from somebody to where the headliner stands. */
   const facing = (from: THREE.Vector3, out: THREE.Vector3) => out.copy(STAGE).sub(from).setY(0).normalize();
@@ -65,8 +65,8 @@ export function buildPlanting(scene: THREE.Scene, performer: Performer, ex: Ex) 
   return {
     group,
     landing,
-    /** The hill that comes up under the owner, or undefined before it does. */
-    mound(cue: Cue, owner: Owner): Mound | undefined {
+    /** The hill that comes up under the owner, or undefined before it does. Without an owner, under somebody who has only just come. */
+    mound(cue: Cue, owner?: Owner): Mound | undefined {
       if (cue.time <= T.plant) return undefined;
       where(owner, T.plant, spot).addScaledVector(facing(spot, toward), MIDDLE);
       mound.at.x = spot.x;

@@ -4,7 +4,7 @@ import type { Ex } from './ex';
 import type { Hill } from './hill';
 import type { Performer } from './performer';
 
-export { lens, look, release, type Act, type Look, type Standing } from '../concert/act';
+export { look, release, type Act, type Look } from '../concert/act';
 
 /** A new computer in 2001: glossy plastic, wet grass and a cobalt sky. */
 export const PALETTE = {

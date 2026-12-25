@@ -3,13 +3,10 @@ import type { Look as Avatar } from '../../../shared/avatar';
 import type { Collider } from '../office';
 import type { Remaster } from '../remaster';
 import type { Sky } from '../sky';
-import type { FilmedAct } from './filmed';
 import type { Owner } from './owner';
 import type { Cue } from './score';
-import type { Arrival, Gate } from './seam';
+import type { Arrival, Gate, Spot as Doorstep } from './seam';
 import type { Venue } from './venue';
-
-export type { FilmedAct, Standing } from './filmed';
 
 /** Things the owner's own body and hands can be heard doing over the song. Quiet, dry and short: the song is the music. */
 export type Sound = 'step' | 'jump' | 'land' | 'bounce' | 'launch' | 'bump' | 'click' | 'press' | 'pop' | 'shatter' | 'chime' | 'whoosh' | 'splash' | 'rustle' | 'thud' | 'coin' | 'spark' | 'squeak';
@@ -172,6 +169,11 @@ export type Act = {
    * are taken to go straight on at the speed they have.
    */
   leaves?(cue: Cue, owner: Owner): THREE.Vector3;
+  /**
+   * The spot here that the next place's arrival lies on, for a way out that moves: a door that comes to them. Asked every
+   * frame until they cross, and the next place goes along with it. Where they are at that moment is where they arrive.
+   */
+  doorstep?(cue: Cue, owner: Owner): Doorstep;
   /** Reshapes the seam out of this place. `gate` arrives with the usual shape for `progress`, 0 to 1. */
   gate?(cue: Cue, owner: Owner, progress: number, gate: Gate): void;
   /** Pose everything for this instant, from the cue and the owner alone. No state may survive between calls. */
@@ -180,13 +182,7 @@ export type Act = {
   drawn?(): void;
   dispose(): void;
 };
-export type MakeAct<K> = (kit: K) => Act | FilmedAct | Promise<Act | FilmedAct>;
-
-/** Frame an horizontal subject at any window shape: the fov is vertical at 16:9 and widens below it. */
-export function lens(camera: THREE.PerspectiveCamera, fov: number) {
-  const half = Math.tan(THREE.MathUtils.degToRad(fov / 2)) * Math.max(1, 1.6 / camera.aspect);
-  camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(half));
-}
+export type MakeAct<K> = (kit: K) => Act | Promise<Act>;
 
 /**
  * For a place in the live office, whose scene the rehearsal shares with the office itself: while the show is rehearsed,

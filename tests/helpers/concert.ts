@@ -1,7 +1,6 @@
 import * as THREE from 'three';
-import type { Act, Host, MakeAct } from '../../src/client/world/concert/act.js';
+import type { Host, MakeAct } from '../../src/client/world/concert/act.js';
 import { Body, STILL, type Input } from '../../src/client/world/concert/body.js';
-import { adapt } from '../../src/client/world/concert/filmed.js';
 import { bearing, newOwner, watch, type Owner } from '../../src/client/world/concert/owner.js';
 import type { Cue } from '../../src/client/world/concert/score.js';
 
@@ -47,7 +46,7 @@ export const host = {
 
 /** Somebody standing in a place with nothing drawn: their body, the place's idea of them, and a frame of living there. */
 export async function visit<K>(make: MakeAct<K>, kit: K, soft: boolean) {
-  const act: Act = adapt(await make(kit));
+  const act = await make(kit);
   const body = new Body(soft);
   const owner: Owner = newOwner(body);
   owner.here = true;
