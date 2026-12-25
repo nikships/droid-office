@@ -16,8 +16,8 @@ import { buildSpray, SOIL } from '../colony/spray';
 import { TITLE_SHOWS, titleAt, titlePill, titleShade } from '../colony/title';
 import { aboard, ADRIFT, daylight, digs, drenched, heightAt, LAKE, ploughed, ROAD, sailed, shine, skims, SKIPS, STOPPED, swung, touched, wave } from '../colony/voyage';
 import { buildWonders, FALLS, WHALE_SHOWS, WHALE_SIZE, whaleAt, whaleEye } from '../colony/wonders';
-import { borrowCargo } from '../office/cargo';
-import { onBoard, onDeck, SILL } from '../office/places';
+import { AWAY, blown, borrowCargo, LEAVES } from '../office/cargo';
+import { isJukebox, onBoard, onDeck, SILL } from '../office/places';
 import { Islands } from '../office/islands';
 import { BREAK, broken, ISLANDS } from '../office/plan';
 import { walls } from '../office/shell';
@@ -102,6 +102,20 @@ export const unfold: MakeAct = async (kit) => {
 
   // Not the yard round the office either, or the bow would be a step down to it.
   const solids = (set.venue.solids ?? []).filter(onBoard);
+  const cleared = solids.filter((solid) => !isJukebox(solid));
+  /** Whoever put the record on stands facing the jukebox, and everything worth seeing is behind it. */
+  const jukebox: THREE.Object3D[] = [];
+  set.room.traverse((node) => {
+    if ((node.userData.interact as { kind?: string } | undefined)?.kind === 'jukebox') jukebox.push(node);
+  });
+  const [heels, turned, blew] = [new THREE.Vector3(JUKEBOX.x + JUKEBOX.depth / 2, 0, JUKEBOX.z), new THREE.Euler(), new THREE.Matrix4()];
+  /** It rocks on its heels, tips over backwards and goes. */
+  const goes = (since: number) => {
+    const t = Math.max(0, since);
+    const rocks = 0.07 * Math.sin(since * 21) * ramp(since, -0.55, -0.05) * (1 - ramp(since, 0, 0.3));
+    blew.makeRotationFromEuler(turned.set(0.22 * t * t, 0.3 * t * t, -Math.abs(rocks) - 0.42 * t ** 1.6));
+    return blew.setPosition(blown(since, sight).add(heels)).multiply(touch.makeTranslation(-heels.x, 0, -heels.z));
+  };
   const deck = (x: number, z: number) => (onDeck(x, z) ? 0 : -Infinity);
   const landed = (x: number, z: number) => (onDeck(x, z) ? 0 : ROAD);
   const raft: Venue = { ...set.venue, ground: deck, solids, near: 0.06, far: 3600 };
@@ -192,7 +206,7 @@ export const unfold: MakeAct = async (kit) => {
       // Only a jump of their own takes them over an edge, and none does in the dive, where the deck throws everybody.
       const free = !body.grounded && leapt(deeds) && time < BREAK.closes;
       bank = pressure(time);
-      if (!broken(time)) return { ...raft, edge: free ? 'fall' : 'stop', keep: bank > 0 ? behind : undefined, solids: [...solids, ...cargo.solids(time)], ground: time < STOPPED ? deck : landed, gravity };
+      if (!broken(time)) return { ...raft, edge: free ? 'fall' : 'stop', keep: bank > 0 ? behind : undefined, solids: [...(time < LEAVES.jukebox ? solids : cleared), ...cargo.solids(time)], ground: time < STOPPED ? deck : landed, gravity };
       sail(time);
       const under = islands.solids(at, 11);
       return { ...adrift, edge: body.grounded ? 'stop' : 'fall', keep: free || body.grounded || lifted(time, deeds) ? undefined : islands.over, solids: under, gravity, drift: body.grounded ? undefined : islands.draught(at, wind) };
@@ -220,7 +234,9 @@ export const unfold: MakeAct = async (kit) => {
       }
       return berths;
     },
-    play({ time }, { at, eye, body, deeds, size }) {
+    play({ time }, { at, eye, body, deeds, size }, dt) {
+      if (time >= LEAVES.jukebox - 0.5 && time - dt < LEAVES.jukebox - 0.5) host.sound('thud', 0.4);
+      if (time >= LEAVES.jukebox && time - dt < LEAVES.jukebox) host.sound('whoosh', 0.8);
       if (time >= TITLE_SHOWS.over - 0.25 && time < TITLE_SHOWS.over + 0.2 && !deeds.last('title')) {
         deeds.note('title', time, at);
         body.shake(0.45);
@@ -283,6 +299,10 @@ export const unfold: MakeAct = async (kit) => {
         const going = sailed(time);
         islands.group.visible = islands.show(time, BOW, { gone: going.gone, clouded: ramp(time, timeOfBar(9.6), timeOfBar(10.4)) * (1 - ramp(time, timeOfBar(13), timeOfBar(13.6))), wet: drenched(time), over: onWhale(time) });
         cargo.sail(time, owner.at, broken(time) ? islands.under : undefined);
+        for (const node of jukebox) {
+          if (time > LEAVES.jukebox + AWAY) lease.hide(node);
+          else if (time > LEAVES.jukebox - 0.55) lease.carry(node, goes(time - LEAVES.jukebox));
+        }
         if (scene.background) lease.set(scene, 'background', null);
         colony.update(cue, { ...daylight(time), path: 2.2, clear: [], lake: LAKE, furrow: ploughed(time), heave: wave(time, soft), ripple: shine(time), afloat: afloat.copy(aboard(time, soft, ship)).invert() });
         set.mood({ overhead: 0.77, rows: 0, air: light.setRGB(0.42, 0.33, 0.22), bulbs: 0.8, glow: 1, unlit: 1, daylight: 0 });

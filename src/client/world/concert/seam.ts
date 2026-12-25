@@ -33,7 +33,7 @@ export type Gate = {
   turn: number;
   /** How far up the hull is white porcelain and not glass, in its radii: from -1, all of it glass, by way of 0 at its middle. */
   fill: number;
-  /** How much of the hull has given way to whatever the next place has standing there, 0 to 1. */
+  /** How much of what is inside is gone, 0 to 1: a hull gives way to whatever the next place has standing there, and a ring to its own light. */
   shut: number;
   /** Light along the edge, bright enough to bloom. */
   glow: THREE.Color;
@@ -64,7 +64,18 @@ export type Link = {
   scale: number;
   /** The owner as they were when it began. */
   began: { at: THREE.Vector3; yaw: number; size: number };
+  /** A floor laid for somebody still on foot, not a fixed door or a seat on a ride. */
+  floor?: number;
 };
+
+/** A walker can step off a ledge while the next place is opening. Let its floor follow them down, but never up a jump. */
+export function lower(link: Link, feet: number) {
+  if (link.floor === undefined) return;
+  const below = link.floor - (feet * link.scale + link.to.elements[13]);
+  if (below <= 0) return;
+  link.to.elements[13] += below;
+  link.back.elements[13] -= below / link.scale;
+}
 
 const spin = new THREE.Matrix4();
 /** `foot` is the ground under the owner, and `wait` the seconds until their body crosses. */

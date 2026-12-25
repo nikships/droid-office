@@ -107,7 +107,7 @@ window.stage = {
   let lyrics: { el: HTMLElement; update(time: number): void } | undefined;
   if (q.has('lyrics')) {
     await import('../../src/client/style.css');
-    lyrics = q.get('show') === 'bliss' ? (await import('../../src/client/ui/bliss-lyrics')).blissLyrics(soft) : (await import('../../src/client/ui/whitepill-lyrics')).whitepillLyrics(soft);
+    lyrics = q.get('show') === 'bliss' ? (await import('../../src/client/ui/bliss-lyrics')).blissLyrics(soft) : await (await import('../../src/client/ui/whitepill-lyrics')).whitepillLyrics(soft);
     const over = document.createElement('div');
     over.className = `concert concert-${q.get('show') ?? 'whitepill'}`;
     over.append(lyrics.el);
