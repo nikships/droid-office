@@ -61,12 +61,6 @@ export const bliss: MakeAct = async ({ host, hill, performer, crowd, ex }) => {
   const wire = buildWire(rise);
   await breathe();
   const planting = buildPlanting(scene, performer, ex);
-  // A pause to paint must come before Three pushes its render list. Throwing from a mesh leaves the whole hill on that stack.
-  const before = scene.onBeforeRender;
-  scene.onBeforeRender = (...args) => {
-    cards.paint();
-    before.call(scene, ...args);
-  };
   const flight = buildFlight(rise, planting.head);
   await breathe();
   const volley = buildVolley(rise);
@@ -85,6 +79,21 @@ export const bliss: MakeAct = async ({ host, hill, performer, crowd, ex }) => {
   ]);
   const larks = buildLarks();
   const home = buildHome(ground);
+  /** The hill with nothing on it, and the crowd round it: most of what there is to draw, and none of it throws a shadow on the house. */
+  const country = [...hill.group.children.filter((node) => !(node instanceof THREE.Light) && node !== hill.sun.target), crowd.group];
+  const left = country.map(() => true);
+  const { onBeforeRender, onAfterRender } = scene;
+  scene.onBeforeRender = (renderer, _, camera, ...rest) => {
+    // A pause to paint must come before Three pushes its render list. Throwing from a mesh leaves the whole hill on that stack.
+    cards.paint();
+    onBeforeRender.call(scene, renderer, scene, camera, ...rest);
+    const hidden = home.fills(camera);
+    for (const [i, node] of country.entries()) void ((left[i] = node.visible), (node.visible &&= !hidden));
+  };
+  scene.onAfterRender = (...args) => {
+    for (const [i, node] of country.entries()) node.visible = left[i];
+    onAfterRender.call(scene, ...args);
+  };
   const toys = new THREE.Group();
   toys.add(cards.mesh, pond.mesh, flight.group, volley.mesh, landings.mesh, steps.mesh);
   scene.add(toys, flume.group, clover.group, wire.group);

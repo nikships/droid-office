@@ -18,6 +18,10 @@ export const WALLS = [
   { x: 0, z: -D / 2, half: [W / 2, 0.09] },
 ] as const;
 export const EAVES = H;
+/** The front window. */
+const pane = { x0: -2.0, x1: -0.15, y0: 0.95, y1: 2.1 };
+/** The part of the front that has no way through it but the door: from the window to the corner, and up to the eaves. */
+export const BLIND = { x: [pane.x1 + 0.08, W / 2 - 0.05], y: [0.02, H] } as const;
 /** Half the floor, across and deep. */
 export const FLOOR = [W / 2, D / 2] as const;
 const SLOPE = Math.atan2(1.35, D / 2);
@@ -60,7 +64,6 @@ export function buildOffice() {
     parts.push(box(x1 - x0, y1 - y0, 0.04, (x0 + x1) / 2, (y0 + y1) / 2, z - Math.sign(z) * 0.03, wall));
   };
   const [d0, d1] = [DOOR.x - DOOR.wide / 2, DOOR.x + DOOR.wide / 2];
-  const pane = { x0: -2.0, x1: -0.15, y0: 0.95, y1: 2.1 };
   boards(-W / 2, pane.x0, 0, H, front);
   boards(pane.x0, pane.x1, 0, pane.y0, front);
   boards(pane.x0, pane.x1, pane.y1, H, front);
