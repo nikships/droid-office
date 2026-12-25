@@ -24,7 +24,7 @@ import { paintPanorama } from './pill/panorama';
 import { buildPyro } from './pyro';
 import { buildThrown } from './pyro/throw';
 import { beatAt, cueAt, timeOfBar, timeOfBeat } from './score';
-import { breathe } from '../concert/turns';
+import { atOnce, breathe } from '../concert/turns';
 
 export const RUNNING_ORDER: readonly Slot<Kit>[] = [
   { id: 'wake', title: 'Skynet woke up', from: 1, make: wake, seam: 'cut', lead: 0, tail: 0 },
@@ -64,7 +64,7 @@ const PRODUCTION: Production<Kit> = {
     const { renderer } = host;
     await readyGrain();
     await host.warm(() => {
-      paintPanorama(renderer).dispose();
+      atOnce(paintPanorama(renderer)).dispose();
       skyRoom(renderer).dispose();
     });
     await host.warm(() => colony.reflections(renderer, cueAt(0, soft), { day: 1, gold: 1, wind: 0 }, new THREE.Vector3()).dispose());

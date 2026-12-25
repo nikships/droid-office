@@ -22,8 +22,8 @@ export function wallsLeft(bar: number) {
 }
 
 /** The way back out: a wall per bar, night to white, then the dawn with one small pill above it. */
-export const nested: MakeAct = (kit) => {
-  const glass = buildGlass(kit, (level) => TILTS[level % TILTS.length]);
+export const nested: MakeAct = async (kit) => {
+  const glass = await buildGlass(kit, (level) => TILTS[level % TILTS.length]);
   const act = look({ bloom: 0.6, bloomThreshold: 1.05, vignette: 0.2, saturation: 1.1 });
   return {
     id: 'nested',

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { breathe } from '../../concert/turns';
+import { paintInTurns } from '../../concert/paint';
 import { LOFT } from '../../../../shared/layout';
 import { droidsReady } from '../../concert/office/droids';
 import { Screens } from '../../concert/office/screens';
@@ -80,7 +81,7 @@ async function build(kit: Kit) {
   const set = await borrowSet(kit);
   await droidsReady();
   await breathe();
-  const maps = bakeClouds(kit.host.renderer);
+  const maps = await paintInTurns(kit.host.renderer, bakeClouds);
   const dome = skyDome(maps);
   const roof = new Roof(dome);
   const sunfall = new Sunfall(dome);

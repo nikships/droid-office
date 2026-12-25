@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
+import { bands } from '../../concert/paint';
 import { LANDMARK, landmarkChunk, TILES, windowChunk } from './landmarks';
 
 const vertex = /* glsl */ `
@@ -257,9 +258,9 @@ void main() {
 export type Panorama = { land: THREE.Texture; landmarks: THREE.Texture; clouds: THREE.Texture; dispose(): void };
 
 /** Paint the inside of every capsule once, so playback only pays for looking it up. */
-export function paintPanorama(renderer: THREE.WebGLRenderer): Panorama {
+export function* paintPanorama(renderer: THREE.WebGLRenderer): Generator<void, Panorama> {
   const quad = new FullScreenQuad();
-  const paint = (fragmentShader: string, width: number, height = width / 2, defines: Record<string, string> = {}) => {
+  function* paint(fragmentShader: string, width: number, height = width / 2, defines: Record<string, string> = {}) {
     const target = new THREE.WebGLRenderTarget(width, height, {
       type: THREE.HalfFloatType,
       depthBuffer: false,
@@ -270,15 +271,13 @@ export function paintPanorama(renderer: THREE.WebGLRenderer): Panorama {
     });
     const material = new THREE.ShaderMaterial({ vertexShader: vertex, fragmentShader, defines, depthTest: false, depthWrite: false });
     quad.material = material;
-    renderer.setRenderTarget(target);
-    quad.render(renderer);
-    renderer.setRenderTarget(null);
+    yield* bands(renderer, quad, target, 128);
     material.dispose();
     return target;
-  };
-  const fields = paint(land, 4096);
-  const landmarks = paint(land, TILES.across * TILES.size, TILES.down * TILES.size, { LANDMARKS: '' });
-  const sky = paint(clouds, 2048);
+  }
+  const fields = yield* paint(land, 4096);
+  const landmarks = yield* paint(land, TILES.across * TILES.size, TILES.down * TILES.size, { LANDMARKS: '' });
+  const sky = yield* paint(clouds, 2048);
   quad.dispose();
   return { land: fields.texture, landmarks: landmarks.texture, clouds: sky.texture, dispose: () => void (fields.dispose(), landmarks.dispose(), sky.dispose()) };
 }
