@@ -293,11 +293,14 @@ export class Course {
     });
     const moving = ramp(Math.hypot(vx, vz), 0.8, 4.4);
     const round = (time - START) * 0.85;
-    const loose = 1 - turnedAt(time + AHEAD);
+    // No more weaving about once it has shown them the sun: the jump is next, and a friend may be standing to one side.
+    const loose = (1 - turnedAt(time + AHEAD)) * (1 - ramp(time, LIGHT, LIGHT + 0.5));
     const [ex, ez] = [5.2 * loose * Math.sin(round + 0.3), -5.6 - loose * (1.4 + 2.4 * Math.cos(round * 2 + 0.6))];
     // On its way past it goes round the outside of the owner's friends.
     const beaten = beatenAt(time);
-    out.set(x + vx * AHEAD + lerp(ex, 2 + 2.6 * beaten + 0.5 * ramp(time, LIGHT, DOUBLINGS[7]), moving), 0, z + vz * AHEAD + lerp(ez, -4.6 + 6.2 * beaten, moving));
+    // Once past, it gets well out in front, or it would jump at the very edge of a runner's view.
+    const front = ramp(time, PASSES + 0.4, LEAP - 0.6);
+    out.set(x + vx * AHEAD + lerp(ex, 2 + 2.6 * beaten - 1.1 * front, moving), 0, z + vz * AHEAD + lerp(ez, -4.6 + 6.2 * beaten - 4.4 * front, moving));
     // It is the first to the brow, and waits there for the owner's last step.
     out.z = WAITS + 0.8 * Math.log(1 + Math.exp((out.z - WAITS) / 0.8));
     return out;

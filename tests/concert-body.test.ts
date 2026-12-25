@@ -347,6 +347,30 @@ test('being pushed over a stair by a moving boundary does not make still ground 
   assert.equal(body.pos.y, 0.5);
 });
 
+test('a yielding floor has the rest of the landing frame to give under the feet', () => {
+  for (const dt of [1 / 60, 1 / 120]) {
+    const body = new Body();
+    body.place(new THREE.Vector3(0, 0.05, 0));
+    body.launch(0, -24, 0);
+    let floor = 0;
+    let hits = 0;
+    const venue: Venue = {
+      ground: () => floor,
+      impact(_at, speed, left) {
+        hits++;
+        assert.ok(left > 0 && left < dt);
+        floor -= speed * left * 0.95;
+      },
+    };
+    body.step(dt, STILL, venue);
+    assert.equal(hits, 1);
+    assert.ok(body.grounded && body.pos.y === floor && body.velocity.y < -22);
+    body.step(dt, STILL, venue);
+    assert.equal(hits, 1);
+    assert.ok(body.grounded && body.velocity.y === 0);
+  }
+});
+
 test('ground that heaves up throws whoever stands on it, and only when it stops', () => {
   const body = new Body();
   body.place(new THREE.Vector3(0, 0, 0));
