@@ -19,7 +19,7 @@ const RUN_UP = 1.1;
 /** A wall with this many owner sizes of it either side of its middle has an inside, and they stay in there with the owner. */
 const LONG = 1.8;
 /** Seconds of the owner's way that go into where a friend is. */
-const WINDOW = 0.8;
+const WINDOW = 0.9;
 /** How far behind where they mean to be the owner can leave them, in owner sizes. */
 const SLACK = 1.1;
 /** A fence round the owner closer than this, in owner sizes, is theirs alone, or there would be no room for anybody. */
@@ -137,6 +137,7 @@ export class Squad {
   private looked = 0;
   /** Where the owner looks, without the sharpest of the turns. */
   private readonly gaze = { eye: new THREE.Vector3(), ahead: new THREE.Vector3(), size: 1, yaw: 0, turn: 0 };
+  private tight = 0;
 
   constructor(
     readonly friends: readonly Friend[],
@@ -169,6 +170,7 @@ export class Squad {
         : this.walls
       ).push(solid);
     for (const solid of this.walls) if (solid.half && Math.max(...solid.half) > LONG * owner.size) this.long.push(solid);
+    this.tight = enclosed(this.long, owner);
     let groove = 0;
     lately(cue.time, 1, (time, weight) => void (groove += this.score.cueAt(time, cue.soft).driving ? weight : 0));
     let turned = 0;
@@ -205,7 +207,8 @@ export class Squad {
     const view = bearing(owner.at, focus);
     const side = Math.sign(RESTING[i][0]);
     let [before, swung, unrest, half] = [view, 0, 0, 0];
-    lately(cue.time - lag, WINDOW, (time, weight, change) => {
+    let [roomX, roomZ] = [0, 0];
+    lately(cue.time - lag, WINDOW + 0.36 * this.tight, (time, weight, change) => {
       trail.seen(time, step);
       this.stand(i, time, owner, venue, this.sight(time, owner, act, cue.soft), last);
       const { x, y, z, ok } = this.spot;
@@ -216,6 +219,11 @@ export class Squad {
       unrest += Math.abs(swung) * weight;
       half += this.spot.half * weight;
       const round = swung - side * this.spot.aside;
+      if (this.tight) {
+        const bearing = this.spot.show - side * this.spot.aside;
+        roomX += (x - Math.sin(bearing) * this.spot.away) * weight;
+        roomZ += (z - Math.cos(bearing) * this.spot.away) * weight;
+      }
       toward += round * weight;
       turning += round * change;
       away += this.spot.away * weight;
@@ -254,6 +262,9 @@ export class Squad {
     const [sx, sz] = [-Math.sin(toward), -Math.cos(toward)];
     at.x += sx * away;
     at.z += sz * away;
+    // An arc between two posts along a wall bulges through it. Take the chord while there is no room to turn.
+    at.x = lerp(at.x, roomX, this.tight);
+    at.z = lerp(at.z, roomZ, this.tight);
     vx += sx * parting + sz * away * turning;
     vz += sz * parting - sx * away * turning;
     friend.size = size;
@@ -271,7 +282,7 @@ export class Squad {
     });
 
     // While the view itself swings round, they are on their way out of it and not there yet.
-    this.makeRoom(i, owner, venue, hop * size, focus, half * (1 - ramp(unrest, 0.06, 0.5)), aloft < 0.5);
+    this.makeRoom(i, owner, venue, hop * size, focus, half * (1 - ramp(unrest, 0.06, 0.5)) * (1 - this.tight), aloft < 0.5);
     const level = at.y;
     let [floor, sunk, vault] = [0, 0, 0];
     const rest = () => {
@@ -280,7 +291,7 @@ export class Squad {
       at.y = Math.max(level + hop * size, floor);
       const ground = Math.max(level, floor);
       vault = 0;
-      if (aloft < 0.5) for (const solid of this.low) if (solid.top > ground) vault = Math.max(vault, (solid.top - ground) * (1 - ramp(distance(solid, at.x, at.z) / size, 0.5 * RADIUS, RUN_UP)));
+      if (aloft < 0.5) for (const solid of this.low) if (solid.top > ground) vault = Math.max(vault, (solid.top - ground) * (1 - ramp(distance(solid, at.x, at.z) / size, 0.5 * RADIUS, RUN_UP + 0.55 * this.tight)));
       at.y = Math.max(at.y, ground + vault);
       // From where they are: over an edge, the floor they came off is above whatever is below, and no ceiling of theirs.
       const low = overhead(venue, at.x, at.z, ground, size) - TALL * size;
@@ -300,7 +311,7 @@ export class Squad {
       if (this.slip(friend)) {
         settle();
         // Beside the end of a wall there may now be room to step back.
-        if (this.stepBack(friend, side, 1, venue)) settle();
+        if (this.stepBack(friend, side, 1 - this.tight, venue)) settle();
       }
       rest();
       const off = () => aloft < 0.5 && Math.abs(floor - level) > 1.2 * size;
@@ -522,7 +533,8 @@ export class Squad {
     const nx = flat > 1e-3 * gaze.size ? dx / flat : -Math.sin(aside);
     const nz = flat > 1e-3 * gaze.size ? dz / flat : -Math.cos(aside);
     // Only as far as the wall behind them. Put out of the far side of it, they would be back in a frame later.
-    const back = free(venue, at, nx, nz, room * gaze.size * much, friend.size);
+    const retreat = lerp(1, 0.6 * ramp(flat / gaze.size, 0.85, 2.45) * (1 - ramp(gaze.turn, 0.05, 0.26)), this.tight);
+    const back = free(venue, at, nx, nz, room * gaze.size * much * retreat, friend.size);
     at.x += nx * back;
     at.z += nz * back;
     return true;
@@ -532,12 +544,12 @@ export class Squad {
   private slip({ at, size }: Friend, share = 1): boolean {
     const { eye, yaw, ahead: gaze, size: own, turn } = this.gaze;
     const { far } = inView(this.gaze, { at, size });
-    const tight = ramp(LENS.near + 0.1 - far, 0, 0.25);
+    const tight = ramp(LENS.near + 0.1 - far, 0, 0.25) * (1 - this.tight * ramp(turn, 0.07, 0.26));
     const [dx, dz] = [at.x - eye.x, at.z - eye.z];
     const flat = Math.max(0.3 * own, Math.hypot(dx, dz));
     const from = wrap(Math.atan2(-dx, -dz) - yaw);
     // A slow glance needs a quick sidestep. During a spin the same response would fling them across the whole view in a frame.
-    const to = ((LENS.wide + 0.22) / Math.max(0.6, Math.hypot(gaze.x, gaze.z))) * Math.tanh(from / (0.08 + Math.min(0.2, turn * 0.65)));
+    const to = ((LENS.wide + 0.22) / Math.max(0.6, Math.hypot(gaze.x, gaze.z))) * Math.tanh(from / (0.08 + 0.3 * this.tight + Math.min(0.2, turn * 0.65)));
     if (tight <= 0 || Math.abs(to) <= Math.abs(from)) return false;
     const way = yaw + lerp(from, to, tight);
     at.x = eye.x - Math.sin(way) * flat * share;
@@ -576,12 +588,12 @@ export class Squad {
       const nx = far > 1e-3 * size ? dx / far : -Math.sin(side);
       const nz = far > 1e-3 * size ? dz / far : -Math.cos(side);
       // Two who cross brush past each other. Kept all the way apart, the second would be flung round the first in a frame.
-      const apart = brush ? room * Math.sin((Math.PI / 2) * Math.min(1, far / (0.5 * room))) : room;
+      const apart = lerp(brush ? room * Math.sin((Math.PI / 2) * (far / room)) : room, far * (1 + 0.15 * (1 - far / room)), this.tight);
       at.x = x + nx * apart;
       at.z = z + nz * apart;
     };
     for (let pass = 0; pass < 3; pass++) {
-      if (Math.abs(at.y - owner.at.y) < 1.7 * owner.size) give(owner.at.x, owner.at.z, ROOM * Math.max(size, owner.size));
+      if (!pass && Math.abs(at.y - owner.at.y) < 1.7 * owner.size) give(owner.at.x, owner.at.z, ROOM * Math.max(size, owner.size));
       if (!pass) for (let j = 0; j < i; j++) if (Math.abs(this.friends[j].at.y - at.y) < TALL * size) give(this.friends[j].at.x, this.friends[j].at.z, ELBOWS * size, true);
       const { off, far } = across();
       if (far < beyond && Math.abs(off) < half) {
@@ -590,15 +602,18 @@ export class Squad {
         at.z = owner.at.z - Math.cos(edge) * far;
       }
       const [x, z] = [at.x, at.z];
-      this.stepBack(friend, Math.sign(RESTING[i][0]), 1, venue);
+      if (!pass) this.stepBack(friend, Math.sign(RESTING[i][0]), 1 - this.tight, venue);
       // Not off a ledge.
       if (standing && (x !== at.x || z !== at.z) && at.y - under(venue, at.x, at.z, at.y, size, this.foot, 0.6).y > 1.2 * size) [at.x, at.z] = [x, z];
+      const [px, pz] = [at.x, at.z];
       if (standing) for (const wall of this.long) sameSide(wall, owner.at, at, at.y + hop, size);
+      // Clamping to one wall may put them behind a wall already checked at a corner.
+      const clamped = px !== at.x || pz !== at.z;
       venue.keep?.(at);
       const out = clear({ ...venue, solids: standing ? this.walls : venue.solids }, at.x, at.z, at.y + hop, TALL * size, size);
       at.x = out.x;
       at.z = out.z;
-      if (!out.touched) break;
+      if (!out.touched && !clamped) break;
     }
   }
 
@@ -638,6 +653,28 @@ export class Squad {
     const amount = ramp(ago, 0, 0.22) * (1 - ramp(ago, long, long + 0.35));
     return { cheering, braced, emote: copied && amount > 0 ? { what: copied.what ?? 'wave', amount, since: ago } : null };
   }
+}
+
+/** A wall or a corner still leaves room to turn. In a room just a few posts across they gather more slowly. */
+function enclosed(walls: readonly Solid[], { at, size }: Owner) {
+  if (walls.length < 4) return 0;
+  let [north, south, east, west] = [Infinity, Infinity, Infinity, Infinity];
+  for (const { x, z, yaw = 0, half, top, bottom = -Infinity } of walls) {
+    if (top < at.y + size || bottom > at.y) continue;
+    const flat = half![0] > half![1];
+    const [long, thin] = flat ? half! : [half![1], half![0]];
+    const [ux, uz] = flat ? [Math.cos(yaw), -Math.sin(yaw)] : [Math.sin(yaw), Math.cos(yaw)];
+    if (Math.abs((x - at.x) * ux + (z - at.z) * uz) > long) continue;
+    const out = (z - at.z) * ux - (x - at.x) * uz;
+    const gap = (Math.abs(out) - thin) / size;
+    if (gap < 0) continue;
+    if (Math.abs(ux) > Math.abs(uz)) {
+      if (ux * out > 0) south = Math.min(south, gap);
+      else north = Math.min(north, gap);
+    } else if (uz * out > 0) west = Math.min(west, gap);
+    else east = Math.min(east, gap);
+  }
+  return 1 - ramp(Math.max(north + south, east + west), 14, 20);
 }
 
 /** How far somebody can go one way, up to `far` metres, before they are up against something. */
