@@ -95,7 +95,8 @@ Measured from the swing to the grass at 1728×1117 and twice the pixels, on a bu
 - **`fair/way.ts` has the places and the times** (`T`), and every toy is a file of its own beside it. A toy asks `rise.at(x, z)` for how far the planted hill has lifted the ground, and adds it to its solids and rides itself; what hangs under `rise.carry` is drawn lifted already.
 - **The way up is one chain.** `hops.ts` throws whoever runs over the edge of a cloud on to the next and bends the throw back on course unless they steer away, the duck throws them to the top of the slide, and the slide ends over the meadow. It crosses the path, so it is clear candy: whoever stops under it still sees the show.
 - **The friends have their own fun** (`larks.ts`) from the first stamp until the planting, always where the owner can see them, and stand either side of the door at the end (`home.ts`).
-- **The office finds the owner.** Four beats before the bar line its door is the way out, and from then on it glides to wherever they are, in the air too. Its walls are solid only while it stands still.
+- **The headliner comes to the owner** (`planting.ts`): first over the crest, to one side and with its helmet whole in view from the first spot, then right in front of them. Its `head` says where its helmet is, and the kites' lines bend round that (`flight.ts`). `clods.ts` throws the turf where its hand strikes.
+- **The office finds the owner.** Four beats before the bar line its door is the way out, and from then on it glides to wherever they are, in the air too. Its walls and its roof are solid only while it stands still, and the clover can throw somebody on to it.
 
 ## Rules for an act
 
