@@ -16,7 +16,7 @@ import { buildMeteors, type Streak } from '../city/meteors';
 import { moonlit } from '../city/moonlit';
 import { buildPark, PAVED } from '../city/park';
 import { KERB, lawnAt, towers } from '../city/plan';
-import { buildRunners } from '../city/runners';
+import { buildRunners, theirs } from '../city/runners';
 import { buildSparks } from '../city/sparks';
 import { buildSkyline } from '../city/towers';
 import { aboard, AVENUE, beatOf, carried, GIVES, glideAt, gliding, groundAt, hopped, inPark, KNEES, layFor, local, PALM, palmAt, palmFloor, pullFor, riding, SET, solids, STREET, T, thrownAt, wading } from '../city/way';
@@ -43,8 +43,8 @@ const METEORS: readonly Streak[] = [
   { from: [-14, 62], to: [-44, 44], at: beatOf(28.7), long: 0.5, size: 0.9 },
   { from: [21, 50], to: [11, 5], at: beatOf(29.6), long: 0.9, size: 2.2 },
 ];
-/** The town only lies down on grass. Seats that fall outside it are put well under the street. */
-const grassAt = (x: number, z: number) => (Math.hypot(x, z) < KERB - 1.5 ? lawnAt(x, z) : -40);
+/** The town only lies down on grass that nobody ran for. Seats that fall anywhere else are put well under the street. */
+const grassAt = (x: number, z: number) => (Math.hypot(x, z) < KERB - 1.5 && !theirs(x, z) ? lawnAt(x, z) : -40);
 /** Their first landing. Everything in the city spreads from there. */
 const landing = ({ deeds }: Owner) => deeds.log.find(({ kind }) => kind === 'land' || kind === 'bounce');
 const taken = ({ deeds }: Owner) => deeds.last('taken');
