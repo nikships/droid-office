@@ -21,6 +21,7 @@ export function buildJukebox(): JukeboxView {
   void (body.translate(0, 0, -D / 2), cabinet.add(mesh(body, toon('#1c1c1c'))), cabinet.add(mesh(new THREE.BoxGeometry(W + 0.12, 0.1, D + 0.12), toon('#0a0a0a'), 0, 0.05, 0)));
   const front = D / 2 + 0.035;
   const neon = toonUnique('#3a3a3a');
+  neon.name = 'JukeboxTube';
   neon.emissive = new THREE.Color('#5a2208');
   const tubeR = r - 0.1;
   const legLen = H - r - 0.3;

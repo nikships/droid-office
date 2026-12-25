@@ -19,7 +19,7 @@ const VALLEY: Place = {
 
 /** Over the Earth, where they grow until it is a ball in front of them, and the pill that hangs over it is the one they are in. */
 export const SPACE: Place = {
-  room: { size: GROWN, floor: { x: 0, z: 0, half: [0, 0] }, hull: { at: new THREE.Vector3(), yaw: 0, radius: LAST.radius * GROWS, half: LAST.half * GROWS } },
+  room: { size: GROWN, floor: { x: 0, z: 0, half: [0, 0] }, hull: { at: new THREE.Vector3(), yaw: 0, radius: LAST.radius * GROWS, half: LAST.half * GROWS, far: 49 } },
   stand: { size: 1, pill: new THREE.Vector3(0, HELD.up, -HELD.away), yaw: 0 },
   fill: -1,
   ends: ENDS,
