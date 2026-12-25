@@ -30,6 +30,7 @@ import {
   door,
   DOOR,
   drawn as step,
+  asks,
   draws,
   hemAt,
   KEEPER,
@@ -48,6 +49,7 @@ import {
   T,
   takes,
 } from '../night/way';
+import { lamplight } from '../night/lamplight';
 import { Bedding, hardHat } from '../office/bedding';
 import { Homeward } from '../office/homeward';
 import { Macrohard } from '../office/macrohard';
@@ -70,6 +72,20 @@ const MOON = '#8fb4ff';
 const SCREENS = '#a9ccff';
 const WASH = '#5fa8ff';
 const MACHINE = { half: [3.95, 2.8], z: -2.8, high: 33 } as const;
+/** Light that runs out over the floor, tile by tile: from under the owner as the warm air catches them, from the machine as it starts, and twice from the bed. */
+const WAVES = [
+  { at: T.in + 0.3, from: SET_DOWN, tint: new THREE.Color('#5fb4ff'), bright: 0.5 },
+  { at: T.macrohard, from: new THREE.Vector3(), tint: new THREE.Color('#58c8ff'), bright: 0.7 },
+  { at: T.sleeps, from: BED, tint: new THREE.Color('#ff9a4a'), bright: 0.5 },
+  { at: T.floor, from: BED, tint: new THREE.Color('#ff9a4a'), bright: 0.7 },
+] as const;
+const wave = (time: number, { uWave, uWaveTint }: { uWave: THREE.IUniform<THREE.Vector4>; uWaveTint: THREE.IUniform<THREE.Color> }) => {
+  const last = WAVES.findLast(({ at }) => time >= at);
+  if (!last || time > T.lift + 0.5) return void uWave.value.setW(0);
+  const age = time - last.at;
+  uWave.value.set(last.from.x, last.from.z, 13 * age + 5 * age * age, last.bright * Math.exp(-1.1 * age));
+  uWaveTint.value.copy(last.tint);
+};
 
 export const night: MakeAct = async (kit) => {
   await droidsReady();
@@ -111,7 +127,8 @@ export const night: MakeAct = async (kit) => {
   home.group.position.y = KERB;
   world.room.add(home.group);
   await breathe();
-  const floor = polished(studio.texture, [cables, spare.group, home.group, performer.group, double.group]);
+  const dust = lamplight();
+  const floor = polished(studio.texture, [cables.group, spare.group, dust.group, home.group, performer.group, double.group]);
   const copies = await buildCopies(Math.max(DESKS.length, CROWD), ['type', 'groove']);
 
   const pair = [
@@ -152,7 +169,7 @@ export const night: MakeAct = async (kit) => {
     { light: lamp, color: new THREE.Color('#ff8a3a') },
     { light: wash, color: new THREE.Color('#8fc4ff') },
   ];
-  scene.add(tower.group, cables, bedside, hat, floor.mesh, desks.group, world.group, copies.mesh, strokes.mesh, pairs.mesh, way.mesh, lamp, lamp.target, spare.group, wash, wash.target, moon, sky);
+  scene.add(tower.group, cables.group, bedside, dust.group, hat, floor.mesh, desks.group, world.group, copies.mesh, strokes.mesh, pairs.mesh, way.mesh, lamp, lamp.target, spare.group, wash, wash.target, moon, sky);
 
   const grade = look({ bloom: 0.55, bloomThreshold: 1, exposure: 1.15, vignette: 0.34, saturation: 1.12, grain: 0.02 });
   const m = new THREE.Matrix4();
@@ -192,6 +209,11 @@ export const night: MakeAct = async (kit) => {
   const cells = DESKS.map(({ cell }) => cell);
   const places: Solid[] = [...DESKS.map(({ at: { x, z } }): Solid => ({ x, z: z + 0.35, half: [0.72, 0.62], top: 0.78 })), { x: SPARE.x, z: SPARE.z, half: [0.75, 0.36], top: 0.6 }];
   const venue: Venue = { ground: () => 0 };
+  /** The desks come up out of the floor between two frames. Whoever stands where one belongs is not pushed out of the way of it. */
+  const furnished = (owner: Owner) => {
+    const stood = owner.trail.seen(T.lift, print)?.at;
+    return stood ? places.filter(({ x, z, half }) => Math.abs(stood.x - x) > half![0] + 0.5 || Math.abs(stood.z - z) > half![1] + 0.5) : places;
+  };
 
   const starts = ({ time }: Cue) => (time < T.lift ? SET_DOWN.clone() : new THREE.Vector3(0, 0, time < T.mirror ? -2 : -14));
 
@@ -200,16 +222,17 @@ export const night: MakeAct = async (kit) => {
     scene,
     look: grade,
     spawn: (cue) => ({ at: starts(cue), yaw: 0 }),
-    arrive: () => ({ at: caught(T.in, new THREE.Vector3()) }),
+    arrive: () => ({ at: caught(T.in, new THREE.Vector3()), yaw: 0 }),
     leaves: (_, owner) => swept(T.end, owner, new THREE.Vector3()),
-    venue({ time }) {
+    venue({ time }, owner) {
       const dark = time > SINKS[1];
       const up = lifted(time, soft);
       machine.bottom = up;
       machine.top = MACHINE.high + up;
-      const solids = dark ? [] : [...walls, ...(time < SINKS[0] ? asleep : []), machine, ...(time > T.lift && time < SINKS[0] ? places : [])];
+      const solids = dark ? [] : [...walls, ...(time < SINKS[0] ? asleep : []), machine, ...(time > T.lift && time < SINKS[0] ? furnished(owner) : [])];
       return Object.assign<Venue, Venue>(venue, {
-        ground: time < T.lift + 0.08 ? rootsAt : () => 0,
+        // Whoever stands on a cable is let down as it goes up without them.
+        ground: time < T.lift ? rootsAt : (x, z) => rootsAt(x, z) * (1 - ramp(time, T.lift, T.lift + 0.3)),
         solids,
         gravity: dark ? 0.62 : 1,
         lens: mix(60, 68, ramp(time, T.glow, T.mine)),
@@ -239,7 +262,7 @@ export const night: MakeAct = async (kit) => {
       const passed = (when: number) => time >= when && time - dt < when;
       strokes.follow(time, owner);
       if (time < T.in + CAUGHT && fell(owner)) owner.body.hold(caught(time, spot));
-      if (draws(time, owner)) owner.deeds.note('drawn', time, owner.at);
+      if (draws(time, owner, !!owner.deeds.last('asked'))) owner.deeds.note('drawn', time, owner.at);
       const steps = step(time, owner, spot);
       if (steps) owner.body.hold(steps, 0.8);
       if (takes(time, owner)) {
@@ -267,7 +290,7 @@ export const night: MakeAct = async (kit) => {
     },
     press({ time }, owner) {
       if (time < T.lift) {
-        if (draws(time, owner, true)) owner.deeds.note('drawn', time, owner.at);
+        if (asks(time, owner)) owner.deeds.note('asked', time, owner.at);
         return true;
       }
       if (time < SINKS[0]) {
@@ -290,9 +313,9 @@ export const night: MakeAct = async (kit) => {
       return true;
     },
     prompt({ time }, owner) {
-      if (draws(time, owner, true)) return 'Click to pull the blanket up';
+      if (asks(time, owner)) return 'Click to pull the blanket up';
       if (packs(time, owner, true)) return 'Click to take your things';
-      if (time > T.shift + 0.5 && time < T.anymore) return owner.deeds.last('lamp') ? null : 'Click to switch a lamp off';
+      if (time > T.shift + 0.25 && time < T.anymore) return owner.deeds.last('lamp') ? null : 'Click to switch a lamp off';
       if (time > T.talking && time < T.glow) return owner.deeds.last('line') ? null : 'Move to draw. Click to throw light';
       return null;
     },
@@ -333,15 +356,15 @@ export const night: MakeAct = async (kit) => {
       const office = ramp(t, T.lift + 0.1, T.shift + 0.3);
       const black = ramp(t, ...SINKS);
       const up = lifted(t, soft);
-      const awake = ramp(t, T.in - 0.2, T.macrohard + 0.2);
+      const awake = ramp(t, T.in - 0.6, T.in);
       const wound = ramp(t, T.until + 0.15, T.mine + 0.3);
       const rush = Math.max(0, t - T.go) / (T.end - T.go);
 
       // The pool of light opens up to whoever comes to it.
       const close = ramp(owner.at.distanceTo(BED), 7.5, 2.2);
-      lamp.intensity = mix(mix(24, 62, close), 5, dim) * (1 - black);
-      lamp.angle = mix(0.95, 1.25, close);
-      lamp.distance = mix(8, 14, close);
+      lamp.intensity = mix(mix(42, 60, close), 5, dim) * (1 - black);
+      lamp.angle = mix(1.1, 1.25, close);
+      lamp.distance = mix(11, 14, close);
       lamp.color.setRGB(1, mix(0.62, 0.5, dim), mix(0.3, 0.2, dim));
       lamp.position.set(BED.x + 1.5, 2.8, BED.z + 1.2);
       lamp.target.position.set(BED.x + 0.25, 0.3, BED.z - 0.2);
@@ -358,18 +381,23 @@ export const night: MakeAct = async (kit) => {
       const lit = office * (1 - black);
       moon.position.set(12, 14, 16).lerp(spot.set(-2, 3, 30), lit);
       moon.color.set(MOON).lerp(drawn.set(SCREENS), lit);
-      moon.intensity = mix(mix(0.1, 1.95, office), 0.12, black);
-      sky.intensity = mix(mix(0.16, 0.5, office), 0.06, black);
-      tower.show(t, cue.beat, awake);
-      tower.group.position.y = cables.position.y = up;
-      tower.group.visible = cables.visible = up < 160 && black < 1;
+      moon.intensity = mix(mix(0.3, 1.95, office), 0.12, black);
+      sky.intensity = mix(mix(0.24, 0.5, office), 0.06, black);
+      // It starts up from the floor as they come down past it, and then sleeps, breathing as whoever lies at its foot does.
+      const breath = 0.5 - 0.5 * Math.cos((Math.PI * (t - T.macrohard)) / (T.sleeps - T.macrohard));
+      const struck = t < T.macrohard ? 0 : Math.exp(-2.4 * (t - T.macrohard));
+      tower.show(t, cue.beat, awake, 34 * ramp(t, T.in - 0.6, T.macrohard) - 0.5, breath, struck);
+      cables.uniforms.gain.value = 2.2 + 2.6 * cue.kick + 3 * struck;
+      wave(t, floor.uniforms);
+      tower.group.position.y = cables.group.position.y = up;
+      tower.group.visible = cables.group.visible = up < 160 && black < 1;
       const sunk = DEEP * black;
       bedside.position.y = desks.group.position.y = -sunk;
       world.room.position.y = -7 * black;
       bedside.visible = desks.group.visible = world.room.visible = black < 1;
       home.show(t, cue.soft ? 1 : ramp(t, T.you, T.anymore));
       world.uniforms.shown.value = 1 - black;
-      world.uniforms.bright.value = office;
+      world.uniforms.bright.value = mix(0.17, 1, office);
 
       const dark = darkness(owner);
       const levels = DESKS.map(({ row }, i) => ramp(t, comesOn(row), comesOn(row) + 0.14) * (1 - ramp(t, dark[i], dark[i] + 0.09)));
@@ -492,7 +520,9 @@ export const night: MakeAct = async (kit) => {
 
       const f = floor.uniforms;
       floor.show(black);
-      f.uUnder.value = 0.9 * ramp(t, T.lift, T.lift + 0.2) * Math.exp(-up / 9) * (1 - black);
+      floor.rest(t < T.in);
+      f.uUnder.value = (0.12 * awake * (0.5 + breath) + 0.5 * struck + 0.9 * ramp(t, T.lift, T.lift + 0.2)) * Math.exp(-up / 9) * (1 - black);
+      dust.show(t, spot.copy(BED).add(bed.lampAt), (1 - dim) * (1 - black), awake * (1 - office), pixel);
       f.uRing.value.set(strokes.centre.x, strokes.centre.z, cue.phase, cue.driving && !soft ? black * (1 - ramp(t, T.glow, T.mine)) : 0);
       fog.color.lerpColors(midnight, hazy, office).lerp(nothing, black);
       fog.near = mix(mix(26, 9, office), 200, black);

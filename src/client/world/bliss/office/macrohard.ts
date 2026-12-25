@@ -43,17 +43,27 @@ function bay(kind: Kind) {
 
 /** Hot air bends whatever is behind it: the whole face of the tower swims a little, more the higher it goes. */
 const HAZE = { vertex: { project_vertex: 'gl_Position.x += gl_Position.w * 0.0011 * smoothstep(2.0, 12.0, hot.y) * (sin(hot.y * 5.0 - clock * 6.0) + 0.6 * sin(hot.y * 11.0 - clock * 9.0 + hot.x * 3.0));', worldpos_vertex: '' } };
-export function hazed<M extends THREE.Material>(material: M, clock: THREE.IUniform<number>, key: string) {
+export function hazed<M extends THREE.Material>(material: M, clock: THREE.IUniform<number>, key: string, within?: Record<string, THREE.IUniform>) {
   return patch(
     material,
     `bliss-haze-${key}`,
-    { clock },
+    { clock, ...within },
     {
-      head: 'uniform float clock;\nvec3 hot;',
-      vertex: { begin_vertex: 'hot = transformed;\n#ifdef USE_INSTANCING\nhot = (instanceMatrix * vec4(hot, 1.0)).xyz;\n#endif', ...HAZE.vertex },
+      head: `uniform float clock;\nvec3 hot;${within ? '\nvarying vec3 vHot;' : ''}`,
+      vertex: { begin_vertex: `hot = transformed;\n#ifdef USE_INSTANCING\nhot = (instanceMatrix * vec4(hot, 1.0)).xyz;\n#endif${within ? '\nvHot = hot;' : ''}`, ...HAZE.vertex },
+      ...(within && { fragmentHead: `varying vec3 vHot;\n${WITHIN}`, fragment: { emissivemap_fragment: 'totalEmissiveRadiance += within(vHot);' } }),
     },
   );
 }
+/** What is running inside: seen through every louvre and between the drives, up to where it has started, and brightest right there. */
+const WITHIN = /* glsl */ `
+uniform float uFront, uBreath;
+vec3 within(vec3 p) {
+  float on = smoothstep(uFront + 0.4, uFront - 1.6, p.y);
+  float edge = exp(-pow((p.y - uFront) / 0.9, 2.0)) * step(0.0, uFront);
+  float shaft = 0.55 + 0.45 * sin(p.y * 0.55 - uBreath * 1.4 + p.x * 0.35);
+  return (vec3(0.02, 0.17, 0.62) * (0.35 + 1.1 * uBreath) * shaft + vec3(0.02, 0.05, 0.1)) * on + vec3(0.35, 0.85, 1.6) * edge * 1.6;
+}`;
 
 /** A computer the size of an office block, with somebody's whole life running in it. */
 export class Macrohard {
@@ -61,13 +71,14 @@ export class Macrohard {
   private readonly clock = { value: 0 };
   private readonly lights: THREE.ShaderMaterial;
   private readonly button: THREE.ShaderMaterial;
+  private readonly within = { uFront: { value: 40 }, uBreath: { value: 0 } };
   private print?: THREE.Texture;
 
   /** `part` is how far its cables keep clear of the middle at its foot, to the left and to the right. */
   constructor(envMap: THREE.Texture, part: readonly [left: number, right: number]) {
     const next = seeded(1995);
     const beige = hazed(new THREE.MeshStandardMaterial({ color: '#b9b6a6', roughness: 0.55, metalness: 0.05, envMap, envMapIntensity: 0.22 }), this.clock, 'case');
-    const dark = hazed(new THREE.MeshStandardMaterial({ color: '#23262b', roughness: 0.6, envMap, envMapIntensity: 0.2 }), this.clock, 'core');
+    const dark = hazed(new THREE.MeshStandardMaterial({ color: '#23262b', roughness: 0.6, envMap, envMapIntensity: 0.2 }), this.clock, 'core', this.within);
     const places: Record<Kind, THREE.Matrix4[]> = { drive: [], vent: [], slot: [], blank: [] };
     const leds: { at: THREE.Matrix4; tint: THREE.Color; beat: number }[] = [];
     const spin = new THREE.Matrix4();
@@ -114,17 +125,19 @@ export class Macrohard {
     const led = new THREE.PlaneGeometry(0.075, 0.04);
     led.setAttribute('beat', new THREE.InstancedBufferAttribute(new Float32Array(leds.map((l) => l.beat)), 1));
     this.lights = new THREE.ShaderMaterial({
-      uniforms: { clock: this.clock, beat: { value: 0 }, awake: { value: 1 } },
+      uniforms: { clock: this.clock, beat: { value: 0 }, awake: { value: 1 }, uFront: this.within.uFront },
       vertexShader: /* glsl */ `
         attribute float beat;
         varying float vBeat;
         varying vec3 vTint;
-        uniform float clock;
+        varying float vRun;
+        uniform float clock, uFront;
         void main() {
           vBeat = beat;
           vTint = instanceColor;
           vec4 at = modelMatrix * instanceMatrix * vec4(position, 1.0);
           // Far lights stay at least a pixel or two wide rather than sparkling.
+          vRun = uFront - (instanceMatrix * vec4(position, 1.0)).y;
           float far = length(cameraPosition - at.xyz);
           at = modelMatrix * instanceMatrix * vec4(position * (1.0 + far * 0.05), 1.0);
           gl_Position = projectionMatrix * viewMatrix * at;
@@ -134,10 +147,12 @@ export class Macrohard {
         uniform float beat, awake;
         varying float vBeat;
         varying vec3 vTint;
+        varying float vRun;
         void main() {
           float step_ = floor(beat * (vBeat > 0.5 ? 2.0 : 1.0) + vBeat * 16.0);
           float on = step(0.35, fract(sin(step_ * 12.9 + vBeat * 78.2) * 43758.5));
-          gl_FragColor = vec4(vTint * (0.25 + 2.6 * on) * awake, 1.0);
+          float run = smoothstep(0.0, 0.5, vRun);
+          gl_FragColor = vec4(vTint * (0.25 + 2.6 * max(on, exp(-vRun * 0.7))) * run * awake, 1.0);
         }`,
     });
     const lamps = new THREE.InstancedMesh(led, this.lights, leds.length);
@@ -293,10 +308,13 @@ export class Macrohard {
     this.print?.dispose();
   }
 
-  show(time: number, beat: number, power: number) {
+  /** `front` is how many metres of it have started up, and `breath` how deeply it sleeps in, from 0 to 1. `struck` is the button being pressed. */
+  show(time: number, beat: number, power: number, front = 40, breath = 0, struck = 0) {
     this.clock.value = time;
     this.lights.uniforms.beat.value = beat;
     this.lights.uniforms.awake.value = power;
-    this.button.uniforms.power.value = power * (0.8 + 0.2 * Math.sin(time * 1.3));
+    this.within.uFront.value = front;
+    this.within.uBreath.value = breath;
+    this.button.uniforms.power.value = power * (0.7 + 0.5 * breath) + 2.4 * struck;
   }
 }

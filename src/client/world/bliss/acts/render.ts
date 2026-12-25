@@ -245,7 +245,7 @@ export const render: MakeAct = async ({ host, performer, crowd, hill }) => {
     instant: held,
     prompt({ time }, { deeds }) {
       if (time > DOUBLINGS[1] && time < DOUBLINGS[4] && !deeds.last('shove')) return 'Click to finish the ground ahead with both hands';
-      return time > FOLD.all && time < FOLD.windows && !deeds.last('shut') ? 'Click to push the windows away' : null;
+      return time > FOLD.close && time < FOLD.windows && !deeds.last('shut') ? 'Click to push the windows away' : null;
     },
     play({ time }, owner, dt) {
       const now = (moment: number) => time >= moment && time - dt < moment;
