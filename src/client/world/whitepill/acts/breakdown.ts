@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Handle, Spot } from '../../concert/act';
 import { bearing, footprint, type Owner } from '../../concert/owner';
 import { inFlight, whereabouts } from '../../concert/thrown';
+import { breathe } from '../../concert/turns';
 import type { Solid, Venue } from '../../concert/venue';
 import { look, release, type MakeAct } from '../act';
 import { berth, cordEnd, FLEET, floorAt, HEADLINER, NEIGHBOURS, pulled, STARS } from '../paper/aloft';
@@ -139,17 +140,21 @@ export const breakdown: MakeAct = async (kit) => {
   const { host } = kit;
   const scene = new THREE.Scene();
   const letters = await lettering();
-  const page = new Page();
+  const page = await Page.build();
   const light = paperLight();
-  const shared = { ...light.uniforms, tFibre: { value: washi() }, tGlyph: { value: letters.texture } };
+  const shared = { ...light.uniforms, tFibre: { value: await washi() }, tGlyph: { value: letters.texture } };
+  await breathe();
   const ground = buildGround(page, shared, letters.texture);
   const cards = buildCards(shared);
   const rotor = await buildRotor(shared);
+  await breathe();
   const protein = buildProtein(shared);
   const laundry = buildLaundry(shared);
   const props = buildProps(shared);
+  await breathe();
   const own = buildOwn(shared, page.texture, ground.uniforms.uNow);
   const fleet = buildFleet(shared);
+  await breathe();
   const cranes = buildCranes(shared);
   const backdrop = new THREE.Mesh(
     new THREE.SphereGeometry(1900, 48, 24),
