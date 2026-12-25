@@ -149,13 +149,19 @@ test('the sun is loaded on the bar line that lights the world, with or without h
   assert.equal(loaded(DOUBLINGS[6], owner), BLOCKS);
 });
 
-test('a runner gets past the headliner, is overtaken again, and sees its face at the end', () => {
-  let [behind, ahead] = [false, false];
+test('a runner draws level with the headliner, never loses sight of it, is left behind again, and sees its face at the end', () => {
+  let [level, widest, last] = [Infinity, 0, 0];
   const { course, owner } = run(ways.sprint, ({ hero }, { pos }, time) => {
-    if (time > DOUBLINGS[4] && time < DOUBLINGS[6]) behind ||= hero.at.z > pos.z + 0.5;
-    if (behind && time > DOUBLINGS[6]) ahead ||= hero.at.z < pos.z - 2.5;
+    const [aside, ahead] = [hero.at.x - pos.x, pos.z - hero.at.z];
+    if (time > DOUBLINGS[4] && time < DOUBLINGS[6]) {
+      level = Math.min(level, ahead);
+      widest = Math.max(widest, Math.abs(Math.atan2(aside, ahead)));
+    }
+    if (time < DOUBLINGS[7]) last = ahead;
   });
-  assert.ok(behind && ahead, `${behind} ${ahead}`);
+  assert.ok(level < 3.1, `it is never nearer than ${level.toFixed(1)} m ahead`);
+  assert.ok(widest < THREE.MathUtils.degToRad(43), `${THREE.MathUtils.radToDeg(widest).toFixed(0)} degrees to one side, out of the picture`);
+  assert.ok(last > level + 2, `${last.toFixed(1)} m ahead when the grass comes`);
   const { hero } = course.at({ time: STOP }, owner);
   const theirs = Math.atan2(owner.at.x - hero.at.x, owner.at.z - hero.at.z);
   assert.ok(Math.cos(hero.yaw - theirs) > 0.99, 'it is turned to the owner when everything stops');

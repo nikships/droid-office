@@ -221,8 +221,11 @@ export const render: MakeAct = async ({ host, performer, crowd, hill }) => {
       out.set(FOOT.x, heightAt(0, 0), BROW - 8);
       if (cue.time < DOUBLINGS[0]) return out;
       const { at, hop } = course.at(held(cue), owner).hero;
-      // Nobody is to turn round for it while it is behind them.
-      return out.lerp(near.copy(at).setY(at.y + hop + 1.2), leadingAt(cue.time));
+      near.copy(at).setY(at.y + hop + 1.2);
+      // Between it and the way ahead, and as near as it is, or the way ahead would have all of it.
+      const { x, z } = owner.at;
+      const far = Math.min(1, Math.hypot(near.x - x, near.z - z) / (Math.hypot(out.x - x, out.z - z) || 1));
+      return out.set(x + (out.x - x) * far, near.y, z + (out.z - z) * far).lerp(near, leadingAt(cue.time));
     },
     squad(cue, owner) {
       if (cue.time < GREEN) return 'away';
