@@ -388,7 +388,9 @@ export function createConcert(host: ConcertHost) {
     const next = clock.currentTime + dt * audio.playbackRate;
     const off = heard - next;
     // A song that has only just started is late by a few frames, and everything that is on the beat with it.
-    clock.currentTime = Math.abs(off) > ADRIFT ? heard : next + off * (1 - Math.exp(-(3 + 200 * Math.abs(off)) * dt));
+    const eased = next + off * (1 - Math.exp(-(3 + 200 * Math.abs(off)) * dt));
+    // Late sound (wireless headphones) slows the show down. Going back would play a moment twice.
+    clock.currentTime = Math.abs(off) > ADRIFT ? heard : Math.max(eased, clock.currentTime + dt / 4);
     return audio.paused ? 0 : dt;
   }
 
