@@ -406,7 +406,7 @@ export const night: MakeAct = async (kit) => {
       spare.desk.position.y = -sunk;
       spare.box.rotation.y = boxAt(t, owner, spare.box.position);
       if (!owner.deeds.last('box')) spare.box.position.y -= sunk;
-      const pixel = (2 * Math.tan(THREE.MathUtils.degToRad(33))) / Math.max(1, host.remaster.sizes().render.height);
+      const pixel = (2 * Math.tan(THREE.MathUtils.degToRad(33))) / Math.max(1, host.plateHeight);
       let n = 0;
       for (const [i, desk] of DESKS.entries()) {
         if (i === FAVOURITE) continue;

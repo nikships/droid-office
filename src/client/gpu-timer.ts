@@ -2,7 +2,7 @@ type TimerQueryExt = { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number };
 const MAX_PENDING = 6;
 export class GpuTimer {
   private readonly ext: TimerQueryExt | null;
-  private readonly pending: WebGLQuery[] = [];
+  private readonly pending: { query: WebGLQuery; done?: (ms: number) => void }[] = [];
   private readonly free: WebGLQuery[] = [];
   private active: WebGLQuery | null = null;
   private totalMs = 0;
@@ -21,9 +21,9 @@ export class GpuTimer {
     if (!q) return;
     void (this.gl.beginQuery(this.ext.TIME_ELAPSED_EXT, q), (this.active = q));
   }
-  end() {
+  end(done?: (ms: number) => void) {
     if (!this.ext || !this.active) return;
-    void (this.gl.endQuery(this.ext.TIME_ELAPSED_EXT), this.pending.push(this.active), (this.active = null));
+    void (this.gl.endQuery(this.ext.TIME_ELAPSED_EXT), this.pending.push({ query: this.active, done }), (this.active = null));
   }
   take(): number | null {
     this.poll();
@@ -35,11 +35,16 @@ export class GpuTimer {
     const gl = this.gl;
     const disjoint = !!gl.getParameter(this.ext.GPU_DISJOINT_EXT);
     while (this.pending.length) {
-      const q = this.pending[0];
+      const { query: q, done } = this.pending[0];
+      if (disjoint) {
+        this.pending.shift();
+        gl.deleteQuery(q);
+        continue;
+      }
       if (!gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE)) break;
       const ns = gl.getQueryParameter(q, gl.QUERY_RESULT) as number;
       void (this.pending.shift(), this.free.push(q));
-      if (!disjoint) void ((this.totalMs += ns / 1e6), this.timed++);
+      void ((this.totalMs += ns / 1e6), this.timed++, done?.(ns / 1e6));
     }
   }
 }

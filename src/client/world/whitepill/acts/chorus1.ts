@@ -182,7 +182,6 @@ export const chorus1: MakeAct = async (kit) => {
   const chaff = buildChaff(SPEED, TALL, soft);
   await breathe();
   const overhead = await buildOverhead(9000, colors);
-  const tall = new THREE.Vector2();
   await breathe();
   const income = coins(soft ? 500 : 2600, { inner: 16, outer: 78, rise: 62, size: 0.62 });
   // It sits in the mouth of the colony's own sun, so the machine's eye is the daylight.
@@ -408,7 +407,7 @@ export const chorus1: MakeAct = async (kit) => {
     scene.environmentIntensity = mix(mix(0.3, 0.85, gold), 0.4, hush);
 
     chaff.update(owner.at, mix(0.25, 0.9, gold) * (1 - 0.6 * hush), CLEAR - 4);
-    overhead.update(cue.beat, mix(1, 0.4, gold) + 0.5 * hush, host.renderer.getDrawingBufferSize(tall).y, soft);
+    overhead.update(cue.beat, mix(1, 0.4, gold) + 0.5 * hush, host.plateHeight, soft);
     line.update(cue, ramp(time, T.folding, T.socks + 0.25), ramp(time, T.up, T.folding) * (1 - ramp(time, T.wake - 0.5, T.wake + 0.3)));
 
     income.update(time, T.universal - 0.3, T.most, ramp(time, T.universal, T.income) * 0.6 + 0.4);

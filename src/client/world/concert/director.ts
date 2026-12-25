@@ -9,7 +9,7 @@ import { bearing, newOwner, watch, type Owner } from './owner';
 import { Post } from './post';
 import { drained, rehearsal } from './rehearsal';
 import { ramp, type Cue, type Score } from './score';
-import { depth, flip, framed, link, lower, newGate, shape, type Arrival, type Link, type Seam } from './seam';
+import { depth, flip, framed, link, lower, newGate, opening, shape, type Arrival, type Link, type Seam } from './seam';
 import { buildSelf } from './self';
 import { company, Squad, type Casting } from './squad';
 import { buildFigures } from './squad/figures';
@@ -102,7 +102,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     run();
     await settle();
   };
-  const host = { ...given, rehearsing: true, picture, warm: practice.warm };
+  const host = { ...given, rehearsing: true, picture, warm: practice.warm, plateHeight: remaster.sizes().render.height };
   const slots = order.filter((slot) => !options.only || options.only.includes(slot.id));
   const steps = slots.length * 3 + 1;
   let done = 0;
@@ -188,18 +188,19 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     const live = act.scene === host.office?.scene;
     const paused = remaster.gi.paused;
     production.reset?.(kit);
+    host.plateHeight = post.plates[plate].color.viewport.w;
     act.update(cue, owner);
     throwable.group.scale.setScalar(owner.size);
     throwable.show(inFlight(owner.deeds, cue), cue.time);
     act.scene.add(throwable.group);
     enlist(place, cue, into);
-    post.plates[plate].deep(deep);
+    post.plates[plate].deep(deep || figures.names.children.some((tag) => tag.visible));
     remaster.gi.paused = true;
     shadowMap.enabled = production.shadows ?? shadowed;
     try {
       // The office shades its walls with sky uniforms that every toon material shares.
       if (host.office && !live) host.office.sky.shading(false);
-      remaster.renderInto(post.plates[plate].color, act.scene, through);
+      remaster.renderInto(post.plates[plate].color, act.scene, through, live);
     } finally {
       shadowMap.enabled = shadowed;
       remaster.gi.paused = paused;
@@ -326,6 +327,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       renderer.setRenderTarget(null);
     }
     await composite;
+    await renderer.compileAsync(figures.names, camera);
     // Drawing only queues work, and the song must not start with a second of it still ahead of the first frame.
     await settle();
   } catch (error) {
@@ -484,6 +486,14 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     get prompt() {
       return where?.act.prompt?.(now, where.owner) ?? null;
     },
+    /** Whether the place would still ask for what it asks for now in so many seconds, if they stayed as they are. */
+    asksFor(seconds: number): boolean {
+      if (!where || leaving) return false;
+      const { slot, act, owner } = where;
+      const then = cueAt(now.time + seconds, soft);
+      const next = order[order.indexOf(slot) + 1];
+      return !(next && then.bar >= next.from) && act.prompt?.(then, owner) === act.prompt?.(now, owner);
+    },
     /** When `clock` starts for a show that opens around the owner in the live office: this long before the recording. */
     opens,
     /** Opens the show round the owner where they stand. `eyes` is where the office had their eyes. */
@@ -512,6 +522,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     /** The next stretch of the show with two places in every frame, and the seconds until it starts and ends. */
     get ahead(): { seam: Seam; starts: number; ends: number } | null {
       if (leaving) return { seam: scene.seam, starts: 0, ends: HOMEWARD - leaving.gone };
+      if (entering && office) return { seam: places[0].act.scene === office.act.scene ? 'mix' : 'ring', starts: -OPENS[0] - now.time, ends: OPENS[1] - now.time };
       for (const { from, seam, lead, tail } of order) {
         const beat = (from - 1) * 4;
         const ends = timeOfBeat(beat + tail) - now.time;
@@ -613,11 +624,13 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
         mirror(scene.from === home ? scene.to : scene.from);
       }
     },
-    draw() {
+    draw(percent = Math.round(remaster.resolution * 100)) {
       const { from, to, home, progress } = scene;
       const seam = to && (soft && scene.seam !== 'cut' ? 'mix' : scene.seam);
-      const { width, height } = remaster.sizes().render;
-      for (const plate of post.plates) plate.size(width, height);
+      const { render, output } = remaster.sizes();
+      const width = Math.max(1, Math.min(render.width, Math.round((output.width * percent) / 100)));
+      const height = Math.max(1, Math.min(render.height, Math.round((output.height * percent) / 100)));
+      for (const plate of post.plates) plate.size(render.width, render.height, width, height);
       camera.aspect = beyond.aspect = host.camera.aspect;
       see(camera);
       clip(home, now, camera);
@@ -648,17 +661,29 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
         eyes.near = Math.max(eyes.near, depth(gate, eyes) - 0.01 * gate.radius);
         eyes.updateProjectionMatrix();
       }
-      post.plates[0].crop(renderer, hull);
+      // The owner's own plate supplies depth even outside the opening, for the names over friends.
+      const through = to && joined && progress > 0 && progress < 1 ? opening(seam!, gate, eyes, part) : null;
+      const other = through === (home === from ? 0 : 1) ? null : through;
+      if (other !== null) {
+        // The five levels of bloom reach outside the opening. Leave three texels per level down and two back up.
+        const dx = 224 / width;
+        const dy = 224 / height;
+        part.set(Math.max(0, part.x - dx), Math.max(0, part.y - dy), Math.min(1, part.z + dx), Math.min(1, part.w + dy));
+      }
+      post.plates[0].crop(renderer, other === 0 ? part : hull);
+      post.plates[1].crop(renderer, other === 1 ? part : null);
       shoot(from, now, 0, eyes, deep, over(from));
       if (to) shoot(to, now, 1, ahead, deep, over(to));
       hands.copy(from.act.look.hands);
       if (to) hands.lerp(to.act.look.hands, progress);
       ({ handsOf } = (to && progress > 0.5 ? to : from).act.look);
-      post.compose(from.act.look, to?.act.look ?? null, to && joined && { seam: seam!, progress, gate, camera: eyes, next: ahead, scale: joined.scale }, now.time, remaster.settings.exposure);
+      post.compose(from.act.look, to?.act.look ?? null, to && joined && { seam: seam!, progress, gate, camera: eyes, next: ahead, scale: joined.scale }, now.time, remaster.settings.exposure, remaster.concert ? 0 : 1 - width / render.width);
       const paused = remaster.gi.paused;
       remaster.gi.paused = true;
       try {
-        remaster.draw(post.scene, post.camera);
+        remaster.draw(post.scene, post.camera, percent);
+        remaster.concertForeground(percent);
+        figures.drawNames(renderer, camera, post.plates[home === from ? 0 : 1].color);
       } finally {
         remaster.gi.paused = paused;
       }

@@ -7,7 +7,7 @@ import type { Solid } from '../../concert/venue';
 import { toonUnique } from '../../toon';
 import { seeded } from '../colony/survey';
 import { type Block, BREAK, carried, broken, ISLANDS, moved, NEXT, type Piece, pieceAt, PIECES, type Swing } from './plan';
-import { isJukebox } from './places';
+import { isJukebox, onBoard } from './places';
 
 type Rest = { x: number; z: number };
 const flatten = (geometry: THREE.BufferGeometry, color: THREE.Color): THREE.BufferGeometry => {
@@ -422,11 +422,11 @@ export class Islands {
     });
 
     for (const [island, { piece }] of ISLANDS.entries()) for (const block of piece.blocks) this.blocks.push({ island, block: { ...block, top: 0, bottom: -0.7 }, out: { x: 0, z: 0, top: 0 } });
-    for (const { x, z, half, top, bottom, footing } of set.venue.solids ?? []) {
-      if (!half || top < 0.05 || Math.abs(x) > FLOOR.maxX || Math.abs(z) > FLOOR.maxZ || half[0] > 6) continue;
-      // The wind has had the jukebox by the time the floor is in pieces.
-      if (isJukebox({ x, z })) continue;
-      this.blocks.push({ island: pieceAt(x, z), block: { x, z, half, top: Math.min(top, 3), bottom: bottom ?? 0 }, footing, out: { x: 0, z: 0, top: 0 } });
+    for (const solid of set.venue.solids ?? []) {
+      // The loft has gone with the walls. Bringing even its underside back here knocks anyone jumping under it aside.
+      if (!onBoard(solid) || isJukebox(solid)) continue;
+      const { x, z, half, top, bottom, footing } = solid;
+      if (half) this.blocks.push({ island: pieceAt(x, z), block: { x, z, half, top, bottom: bottom ?? 0 }, footing, out: { x: 0, z: 0, top: 0 } });
     }
     const taken = this.blocks.filter(({ block }) => block.top > 0);
     for (const [i, piece] of PIECES.entries()) {

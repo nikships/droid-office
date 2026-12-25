@@ -8,7 +8,7 @@
   const post = (m: Record<string, unknown>) => send(JSON.stringify(m));
   const reportScale = () => {
     const scale = document.documentElement?.dataset.renderScale;
-    if (scale) post({ t: 'scale', percent: Number(scale) });
+    if (scale) post({ t: 'scale', percent: Number(scale), concert: document.documentElement.dataset.concertScale === 'on' });
   };
   window.addEventListener('office:render-scale', reportScale);
   reportScale();

@@ -11,9 +11,10 @@ export const presentMode = (env: Record<string, string | undefined>): PresentMod
 export const windowVisible = (state: { visible?: boolean }): boolean => state.visible !== false;
 export const osrFrameRate = (maxFps: number | undefined): number => (!maxFps || !Number.isFinite(maxFps) || maxFps <= 0 ? 60 : Math.min(120, Math.max(30, Math.round(maxFps))));
 // One Chromium paint keeps the transparent UI and the smaller scene on the same frame.
-export function pageSize(content: { width: number; height: number }, percent = 100) {
+export function pageSize(content: { width: number; height: number }, percent = 100, concert = false) {
   const height = Math.max(1, Math.round(content.height));
-  return { width: Math.max(1, Math.round(content.width)), height: percent === 100 ? height : height + Math.ceil((height * percent) / 100) };
+  const scene = percent === 100 && !concert ? 0 : Math.ceil((height * percent) / 100);
+  return { width: Math.max(1, Math.round(content.width)), height: height + scene + Number(concert) };
 }
 export type PageVisibilityEffects = { startPainting(): void; stopPainting(): void; setFrameRate(fps: number): void; notify(visible: boolean): void };
 export class PageVisibility {
@@ -131,6 +132,8 @@ export type NativeStats = {
   maxInFlight: number;
   now: number;
   samples: ArrayLike<number>;
+  scales?: ArrayLike<number>;
+  badMarkers?: number;
 };
 export type Spread = { p50: number; p95: number; p99: number; max: number };
 export type PresenterReport = {
@@ -153,6 +156,8 @@ export type PresenterReport = {
   early: number;
   plannedMs: number;
   samples?: number[];
+  scales?: number[];
+  badMarkers?: number;
 };
 const ZERO: Spread = { p50: 0, p95: 0, p99: 0, max: 0 };
 const pct = (s: number[], p: number) => s[Math.min(s.length - 1, Math.max(0, Math.ceil(s.length * p) - 1))]!;
@@ -208,5 +213,6 @@ export function summarizeNativeStats(stats: NativeStats, plannedMs: number, with
     early,
     plannedMs,
     ...(withSamples ? { samples: Array.from(stats.samples) } : {}),
+    ...(withSamples && stats.scales ? { scales: Array.from(stats.scales), badMarkers: stats.badMarkers } : {}),
   };
 }

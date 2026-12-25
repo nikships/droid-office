@@ -339,7 +339,7 @@ export const city: MakeAct = async ({ host, performer, crowd, soft }) => {
       uniforms.uFlies.value = ramp(b, 21, 24);
       uniforms.uLoose.value = Math.max(0, time - T.lands);
       uniforms.uShoes.value = ramp(b, 12, 20);
-      uniforms.uTall.value = host.remaster.sizes().render.height;
+      uniforms.uTall.value = host.plateHeight;
       uniforms.uMiddle.value.set(owner.at.x, 0, owner.at.z).addScaledVector(spot.copy(owner.ahead).setY(0), 7);
       sparks.visible = b > 2.9 && b < 23;
       canal.uniforms.uTime.value = time;

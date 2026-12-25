@@ -2,7 +2,7 @@ export const BINDING_NAME = '__droidOfficeHost';
 export const MAX_PAYLOAD = 512;
 export type RenderScale = 67 | 75 | 85 | 100;
 export type HostMessage =
-  | { t: 'scale'; percent: RenderScale }
+  | { t: 'scale'; percent: RenderScale; concert?: true }
   | { t: 'lock'; id: number; raw: boolean; activation: boolean }
   | { t: 'exit' }
   | { t: 'escUp'; prevented: boolean }
@@ -19,7 +19,10 @@ export function parseHostMessage(payload: unknown): HostMessage | null {
   }
   if (!m || typeof m !== 'object' || Array.isArray(m)) return null;
   const o = m as Record<string, unknown>;
-  if (o.t === 'scale' && (o.percent === 67 || o.percent === 75 || o.percent === 85 || o.percent === 100)) return { t: 'scale', percent: o.percent };
+  if (o.t === 'scale' && (o.percent === 67 || o.percent === 75 || o.percent === 85 || o.percent === 100)) {
+    if (o.concert !== undefined && typeof o.concert !== 'boolean') return null;
+    return o.concert ? { t: 'scale', percent: o.percent, concert: true } : { t: 'scale', percent: o.percent };
+  }
   if (o.t === 'lock') {
     const id = num(o.id, 2 ** 31);
     return id !== null && typeof o.raw === 'boolean' && typeof o.activation === 'boolean' ? { t: 'lock', id, raw: o.raw, activation: o.activation } : null;

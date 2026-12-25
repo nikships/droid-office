@@ -15,14 +15,15 @@ class SpatialScaler {
     output = nil;
   }
 
-  id<MTLTexture> encode(id<MTLCommandBuffer> cb, id<MTLTexture> page, NSUInteger height, unsigned percent) {
+  id<MTLTexture> encode(id<MTLCommandBuffer> cb, id<MTLTexture> page, NSUInteger height, unsigned maximum, unsigned percent) {
     NSUInteger w = (page.width * percent + 50) / 100, h = (height * percent + 50) / 100;
-    if (!w || !h || height + h > page.height) return nil;
-    if (!scaler || input.width != w || input.height != h || output.width != page.width || output.height != height) {
+    NSUInteger capacityW = (page.width * maximum + 50) / 100, capacityH = (height * maximum + 50) / 100;
+    if (!w || !h || percent > maximum || maximum > 100 || height + capacityH > page.height) return nil;
+    if (!scaler || input.width != capacityW || input.height != capacityH || output.width != page.width || output.height != height || input.pixelFormat != page.pixelFormat) {
       reset();
       MTLFXSpatialScalerDescriptor *desc = [MTLFXSpatialScalerDescriptor new];
-      desc.inputWidth = w;
-      desc.inputHeight = h;
+      desc.inputWidth = capacityW;
+      desc.inputHeight = capacityH;
       desc.outputWidth = page.width;
       desc.outputHeight = height;
       desc.colorTextureFormat = desc.outputTextureFormat = page.pixelFormat;
@@ -35,14 +36,14 @@ class SpatialScaler {
         td.usage = usage;
         return [page.device newTextureWithDescriptor:td];
       };
-      input = texture(w, h, scaler.colorTextureUsage);
+      input = texture(capacityW, capacityH, scaler.colorTextureUsage);
       output = texture(page.width, height, scaler.outputTextureUsage | MTLTextureUsageShaderRead);
       if (!input || !output) return nil;
-      scaler.inputContentWidth = w;
-      scaler.inputContentHeight = h;
       scaler.colorTexture = input;
       scaler.outputTexture = output;
-    }
+    } else if (percent == 100) return page;  // The first encode warms MetalFX before a frame needs it.
+    scaler.inputContentWidth = w;
+    scaler.inputContentHeight = h;
     // The canvas origin is bottom left. The upper rows contain premultiplied UI.
     id<MTLBlitCommandEncoder> blit = [cb blitCommandEncoder];
     [blit copyFromTexture:page sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, page.height - h, 0) sourceSize:MTLSizeMake(w, h, 1)

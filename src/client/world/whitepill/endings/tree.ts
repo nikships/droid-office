@@ -316,7 +316,7 @@ void main() {
     part.frustumCulled = false;
     part.onBeforeRender = (renderer, _scene, camera) => {
       const target = renderer.getRenderTarget();
-      uniforms.uHeight.value = target ? target.height : renderer.domElement.height;
+      uniforms.uHeight.value = target ? target.viewport.w : renderer.domElement.height;
       uniforms.uCentre.value.setFromMatrixPosition(camera.matrixWorld).setY(0);
       (part.material as THREE.ShaderMaterial).uniformsNeedUpdate = true;
     };
