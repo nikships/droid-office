@@ -47,6 +47,8 @@ export async function buildHops(rise: Rise, sun: THREE.DirectionalLight) {
   /** Once the kites are shut the clouds go back up where they belong. The duck stays. */
   const left = (time: number) => ramp(time, T.shut, T.home + 0.4);
   const here = (i: number, time: number) => up(i, time) >= 1 && (i === last || time < T.shut);
+  /** The first one comes up under the feet of whoever stands there. The others are over everybody's head from the start. */
+  const risen = (i: number, time: number) => (i ? 1 : up(0, time) ** 2 * (3 - 2 * up(0, time)));
   /** The second hill is steep: anything lifted only by the ground under its middle would have its upper edge in the slope, and whoever stands there. */
   const lift = (i: number) => {
     const { x, z } = pads[i].at;
@@ -56,7 +58,7 @@ export async function buildHops(rise: Rise, sun: THREE.DirectionalLight) {
   };
   const top = (i: number, time: number) => {
     const { x, z } = pads[i].at;
-    const over = i === last ? DUCK.high + BACK + 0.3 * Math.sin(time * 1.1) : CLOUDS[i][2] + (i ? 0.12 * Math.sin(time * 1.3 + i * 2) : 0);
+    const over = i === last ? DUCK.high + BACK + 0.3 * Math.sin(time * 1.1) : CLOUDS[i][2] * risen(i, time) + (i ? 0.12 * Math.sin(time * 1.3 + i * 2) : 0);
     return land(x, z) + lift(i) + over;
   };
   const way = new THREE.Vector3();
@@ -149,7 +151,7 @@ export async function buildHops(rise: Rise, sun: THREE.DirectionalLight) {
     floor(time: number): readonly Solid[] {
       standing.length = 0;
       pads.forEach((_, i) => {
-        if (!here(i, time)) return;
+        if (!(here(i, time) || (i === 0 && up(0, time) > 0 && time < T.shut))) return;
         const y = top(i, time);
         standing.push(Object.assign(solids[i], { top: y, bottom: y - (i === last ? 4.6 : 1.4) }));
         if (i === last) standing.push(Object.assign(head, { top: y - BACK + CROWN - 0.15, bottom: y - 1.2 }));
