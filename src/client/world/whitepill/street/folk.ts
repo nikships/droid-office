@@ -8,7 +8,7 @@ import { ease, max, min, PI, sin } from '../monuments/motion';
 import type { Cue } from '../score';
 import { clamp01, seeded } from '../stage/kit';
 import { keeper } from './dressing';
-import { PANIC } from './panic';
+import { fromUnder, PANIC } from './panic';
 import { FINAL_WHISTLE, goalFor, local, world, type Frame, type StopName } from './plan';
 import { BALL, BUBBLE, TIERS, WAVE, type Street } from './shape';
 
@@ -78,7 +78,8 @@ const SEATS: Record<StopName, Seat> = {
   paradise: (side, a, b) => [side * (9.6 + 11 * a), 3.2 + 10 * b],
   // The two front rows, from the owner's end, in the goal's own metres.
   cup: (side, a, b) => (a > 0.4 ? [side * (TIERS.from + 1.9), TIERS.near - 1 - 44 * b, TIERS.rise * 2] : [side * (TIERS.from + 0.65), TIERS.near - 1 - 44 * b, TIERS.rise]),
-  dominoes: (side, a, b) => [side * (6 + 7 * a), -5 - 72 * b],
+  // All round the loop, and never on the owner's side of it.
+  dominoes: (side, a, b) => [1.5 + side * (18.5 + 6 * a) * sin(0.75 + 2.2 * b), -15 + (18.5 + 6 * a) * Math.cos(0.75 + 2.2 * b)],
   clock: (side, a, b) => [side * (1 + 11 * a), 26 * b - 46],
 };
 /** How far behind the clock's front they start, and over how many metres. */
@@ -202,6 +203,7 @@ export function buildFolk(quarry: Quarry, colors: readonly string[]) {
       const blast = clock && time > AT.absolutely - 0.1 ? world(clock, new THREE.Vector3(BUBBLE.x, 0, BUBBLE.z)) : null;
       const away = street.string;
       const manned = street.fittings.stalls;
+      const aside = fromUnder(street, time);
       for (const [i, one] of folk.entries()) {
         const { side, a, b, c } = one;
         let yaw = 0;
@@ -260,6 +262,7 @@ export function buildFolk(quarry: Quarry, colors: readonly string[]) {
             spot.z -= 9 * k * k * (k < 0.5 ? 1 : 0) + (k < 0.5 ? 0 : 9 * (k - 0.25));
           }
         }
+        aside?.(spot, side, 2 * a);
         // Room for the owner, given by everybody a little.
         const [dx, dz] = [spot.x - at.x, spot.z - at.z];
         const d = max(0.01, Math.hypot(dx, dz));

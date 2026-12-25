@@ -3,6 +3,22 @@ import test from 'node:test';
 import * as THREE from 'three';
 import { newGate, opening } from '../src/client/world/concert/seam.js';
 
+test('a ring left behind cannot show the next place, but a grazing ray can still see the glow', () => {
+  const eyes = new THREE.PerspectiveCamera(90, 2);
+  const gate = newGate();
+  gate.radius = 1;
+  gate.at.set(0, 0, 3);
+  const bounds = new THREE.Vector4();
+  assert.equal(opening('ring', gate, eyes, bounds), 1);
+  assert.ok(bounds.x >= bounds.z || bounds.y >= bounds.w);
+  gate.at.x = 3;
+  assert.equal(opening('ring', gate, eyes, bounds), 1);
+  assert.ok(bounds.x < 0.75 && bounds.x > 0.74);
+  assert.equal(bounds.z, 1);
+  gate.at.set(0, 0, 0.9);
+  assert.equal(opening('ring', gate, eyes, bounds), null);
+});
+
 test('the door limits the view on the far side whichever way the owner goes through it', () => {
   const eyes = new THREE.PerspectiveCamera(90, 2);
   const gate = newGate();
@@ -42,6 +58,19 @@ test('the door limits the view on the far side whichever way the owner goes thro
   eyes.updateMatrixWorld();
   assert.equal(opening('door', gate, eyes, bounds), 1);
   assert.equal(bounds.z - bounds.x, 0);
+});
+
+test('a page turning about the eye only needs the opposite half on either side of the beat', () => {
+  const eyes = new THREE.PerspectiveCamera(90, 2);
+  const gate = newGate();
+  const bounds = new THREE.Vector4();
+  gate.normal.set(1, 0, 0);
+  assert.equal(opening('level', gate, eyes, bounds, 0), 1);
+  assert.ok(bounds.x === 0 && bounds.z >= 0.5 && bounds.z < 0.501);
+  assert.equal(opening('level', gate, eyes, bounds, 1), 0);
+  assert.ok(bounds.x <= 0.5 && bounds.x > 0.499 && bounds.z === 1);
+  gate.at.x = 0.00001;
+  assert.equal(opening('level', gate, eyes, bounds), null);
 });
 
 test('the horizon never cuts off a ray into the other place, even looking down a slope while banking', () => {

@@ -61,12 +61,6 @@ export const bliss: MakeAct = async ({ host, hill, performer, crowd, ex }) => {
   const wire = buildWire(rise);
   await breathe();
   const planting = buildPlanting(scene, performer, ex);
-  // A pause to paint must come before Three pushes its render list. Throwing from a mesh leaves the whole hill on that stack.
-  const before = scene.onBeforeRender;
-  scene.onBeforeRender = (...args) => {
-    cards.paint();
-    before.call(scene, ...args);
-  };
   const flight = buildFlight(rise, planting.head);
   await breathe();
   const volley = buildVolley(rise);
@@ -77,14 +71,32 @@ export const bliss: MakeAct = async ({ host, hill, performer, crowd, ex }) => {
   const steps = buildFlowers(40, 7, land);
   const perch = new THREE.Vector3(PERCH.x + 0.3, PERCH.y, PERCH.z);
   const water = on(15, 52);
+  const aimed = new THREE.Vector3();
+  /** Where something that stands on the grass is by now. */
+  const raised = (at: THREE.Vector3) => aimed.copy(at).setY(at.y + rise.at(at.x, at.z));
   const clover = buildClover(rise, [
-    { to: (cue) => flight.hands(1, cue) ?? water, high: 1.2 },
-    { to: () => water, high: 8 },
-    { to: () => perch, high: 5 },
-    { to: () => wire.net, high: 6 },
+    { to: (cue) => flight.hands(1, cue) ?? raised(water), high: 1.2 },
+    { to: () => raised(water), high: 8 },
+    { to: () => raised(perch), high: 5 },
+    { to: () => raised(wire.net), high: 6 },
   ]);
   const larks = buildLarks();
   const home = buildHome(ground);
+  /** The hill with nothing on it, and the crowd round it: most of what there is to draw, and none of it throws a shadow on the house. */
+  const country = [...hill.group.children.filter((node) => !(node instanceof THREE.Light) && node !== hill.sun.target), crowd.group];
+  const left = country.map(() => true);
+  const { onBeforeRender, onAfterRender } = scene;
+  scene.onBeforeRender = (renderer, _, camera, ...rest) => {
+    // A pause to paint must come before Three pushes its render list. Throwing from a mesh leaves the whole hill on that stack.
+    cards.paint();
+    onBeforeRender.call(scene, renderer, scene, camera, ...rest);
+    const hidden = home.fills(camera);
+    for (const [i, node] of country.entries()) void ((left[i] = node.visible), (node.visible &&= !hidden));
+  };
+  scene.onAfterRender = (...args) => {
+    for (const [i, node] of country.entries()) node.visible = left[i];
+    onAfterRender.call(scene, ...args);
+  };
   const toys = new THREE.Group();
   toys.add(cards.mesh, pond.mesh, flight.group, volley.mesh, landings.mesh, steps.mesh);
   scene.add(toys, flume.group, clover.group, wire.group);

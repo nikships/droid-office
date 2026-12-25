@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { START } from './arc';
-import { billow, CLOUD_GLSL, dice, mound, REACHED_GLSL } from './bank';
+import { billow, CLOUD_GLSL, dice, drifts, mound, REACHED_GLSL } from './bank';
 import { AIR, SUNSET } from './dusk';
 
 /** Rows of billows up the side of the bank that everybody swings off: how high, how big, and how far apart. Metres. */
@@ -46,13 +46,11 @@ export function billows() {
 /** The side of the cloud, seen by whoever looks back: billows heaped on billows, sun on their heads and the street under their feet. */
 export function buildFace(texture: THREE.Texture) {
   const all = billows();
-  const mesh = new THREE.InstancedMesh(
-    billow(13),
-    new THREE.ShaderMaterial({
-      uniforms: { uSun: { value: SUNSET }, uAir: { value: AIR.air }, uHigh: { value: AIR.high }, tCurls: { value: texture } },
-      vertexShader:
-        'varying vec3 vAt, vN; varying float vDeep; void main() { vec4 w = instanceMatrix * vec4(position, 1.0); vAt = w.xyz; vN = normalize(mat3(instanceMatrix) * normal); vDeep = length(position); gl_Position = projectionMatrix * viewMatrix * w; }',
-      fragmentShader: /* glsl */ `
+  const material = new THREE.ShaderMaterial({
+    uniforms: { uSun: { value: SUNSET }, uAir: { value: AIR.air }, uHigh: { value: AIR.high }, tCurls: { value: texture } },
+    vertexShader:
+      'varying vec3 vAt, vN; varying float vDeep; void main() { vec4 w = instanceMatrix * vec4(position, 1.0); vAt = w.xyz; vN = normalize(mat3(instanceMatrix) * normal); vDeep = length(position); gl_Position = projectionMatrix * viewMatrix * w; }',
+    fragmentShader: /* glsl */ `
 varying vec3 vAt, vN;
 varying float vDeep;
 uniform sampler2D tCurls;
@@ -78,13 +76,9 @@ void main() {
   c = mix(c, uAir + vec3(0.2, 0.09, 0.05), 0.6 * (1.0 - exp(-max(0.0, far - 30.0) / 300.0)));
   gl_FragColor = vec4(c, 1.0);
 }`,
-    }),
-    all.length,
-  );
-  const m = new THREE.Matrix4();
+  });
   const q = new THREE.Quaternion();
   const euler = new THREE.Euler();
-  all.forEach(({ at, size, roll }, i) => mesh.setMatrixAt(i, m.compose(at, q.setFromEuler(euler.set(roll, roll * 1.7, 0)), new THREE.Vector3(size, size * 0.88, size))));
-  mesh.frustumCulled = false;
-  return mesh;
+  const poses = all.map(({ at, size, roll }) => new THREE.Matrix4().compose(at, q.setFromEuler(euler.set(roll, roll * 1.7, 0)), new THREE.Vector3(size, size * 0.88, size)));
+  return drifts(billow(13), material, poses);
 }

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
+import type { Remaster } from '../remaster';
 import type { Look } from './act';
 import type { Gate, Seam } from './seam';
 
@@ -71,7 +72,6 @@ const composite = /* glsl */ `
 ${region}
 uniform vec4 halo;
 uniform float detail;
-varying vec2 vUv;
 uniform sampler2D tFrom, tTo, tBloomFrom, tBloomTo, zFrom, zTo;
 uniform float progress, time, vignette, grain, split, outputExposure;
 uniform int seam;
@@ -84,7 +84,7 @@ uniform float gateRadius, gateWidth, gateFill, gateShut, pixel;
 uniform vec2 gateHalf;
 ${grade}
 uniform Grade from, to;
-float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233)) + time) * 43758.5453); }
+float grainAt(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233)) + time) * 43758.5453); }
 vec3 picture(sampler2D t, vec2 uv) {
   vec3 c = texture2D(t, insidePlate(uv, area)).rgb;
   if (detail <= 0.0) return c;
@@ -138,7 +138,8 @@ vec3 stretch(vec3 ray, float left, float next) {
 }
 vec3 meet() {
   vec3 ray = forward + across * (vUv.x * 2.0 - 1.0) + upward * (vUv.y * 2.0 - 1.0);
-  float a = metres(zFrom, clipFrom), b = metres(zTo, clipTo) / scaleTo;
+  float a = metres(zFrom, clipFrom);
+  float b = seam == 5 && dot(eye - gateAt, gateNormal) > 0.0 ? FAR : metres(zTo, clipTo) / scaleTo;
   vec3 span = stretch(ray, a, b);
   bool there = gateShut < 1.0 && span.y > span.x && a >= span.x && !(a > span.y && b > span.y);
   vec3 c = there ? frame(tTo, tBloomTo, vUv, to) : frame(tFrom, tBloomFrom, vUv, from);
@@ -181,31 +182,33 @@ float lip(vec3 p, float soft) {
 vec3 hull() {
   vec3 ray = forward + across * (vUv.x * 2.0 - 1.0) + upward * (vUv.y * 2.0 - 1.0);
   vec3 o = eye - gateAt, d = normalize(ray);
-  float b = metres(zTo, clipTo) / scaleTo;
+  bool within = length(o - gateNormal * clamp(dot(o, gateNormal), -gateHalf.x, gateHalf.x)) < gateRadius;
+  vec2 span = through(o, ray);
+  // Inside the glass there is no refraction. Anything before the far wall hides the next room altogether.
+  if (within && metres(zFrom, clipFrom) <= span.y) return frame(tFrom, tBloomFrom, vUv, from);
   vec3 next = frame(tTo, tBloomTo, vUv, to);
+  if (!within && (span.x > span.y || span.y <= 0.0)) return next;
+  vec3 lit = gateGlow / outputExposure;
+  vec3 back = o + ray * span.y, m = skin(back);
+  float beyond_ = smoothstep(0.0, 0.5, span.y / gateRadius);
+  float edge = 1.0 - clamp(dot(d, m), 0.0, 1.0);
+  vec3 far = next * (1.0 - 0.10 * beyond_) + lit * beyond_ * (shines(reflect(d, -m)) * 0.05 + pow(edge, 4.0) * 0.10 + lip(back, span.y * pixel / gateRadius) * 0.10);
+  if (within) return far;
+  float b = metres(zTo, clipTo) / scaleTo;
   // How near the ray comes to the skin, for an edge without steps.
   float along_ = dot(d, gateNormal), s = clamp((dot(o, gateNormal) - dot(o, d) * along_) / max(1.0 - along_ * along_, 1e-5), -gateHalf.x, gateHalf.x);
   vec3 away = o - gateNormal * s;
   float t = max(-dot(away, d), 0.0), cover = clamp(0.5 - (length(away + d * t) - gateRadius) / max(t * pixel, 1e-6), 0.0, 1.0);
-  bool within = length(o - gateNormal * clamp(dot(o, gateNormal), -gateHalf.x, gateHalf.x)) < gateRadius;
-  vec2 span = through(o, ray);
-  if (!within && (span.x > span.y || span.y <= 0.0)) return next;
   // Glass passing the eye itself neither bends nor shines, so going through it never jumps.
-  float in_ = within ? 0.0 : span.x;
-  float clear_ = smoothstep(0.0, 0.8, in_ / gateRadius), beyond_ = smoothstep(0.0, 0.5, span.y / gateRadius);
-  vec3 lit = gateGlow / outputExposure;
+  float in_ = span.x;
+  float clear_ = smoothstep(0.0, 0.8, in_ / gateRadius);
   vec3 front = o + ray * in_, n = skin(front);
-  float rim = within ? 0.0 : 1.0 - clamp(-dot(d, n), 0.0, 1.0);
-  vec2 bend = within ? vec2(0.0) : vec2(dot(n, normalize(across)), dot(n, normalize(upward))) * -0.035 * clear_ * rim * rim * min(1.0, gateRadius / max(in_, 1e-4));
+  float rim = 1.0 - clamp(-dot(d, n), 0.0, 1.0);
+  vec2 bend = vec2(dot(n, normalize(across)), dot(n, normalize(upward))) * -0.035 * clear_ * rim * rim * min(1.0, gateRadius / max(in_, 1e-4));
   vec2 uv = vUv + bend;
   float a = clipFrom.x * clipFrom.y / (clipFrom.y - texture2D(zFrom, insidePlate(uv, area)).x * (clipFrom.y - clipFrom.x));
-  vec3 back = o + ray * span.y, m = skin(back);
-  // Seen from inside, and through to the far side: the next place again, behind a second wall.
-  float edge = 1.0 - clamp(dot(d, m), 0.0, 1.0);
-  vec3 far = next * (1.0 - 0.10 * beyond_) + lit * beyond_ * (shines(reflect(d, -m)) * 0.05 + pow(edge, 4.0) * 0.10 + lip(back, span.y * pixel / gateRadius) * 0.10);
   bool held = a >= in_ * 0.98 && a <= span.y;
   vec3 c = held ? frame(tFrom, tBloomFrom, uv, from) : far;
-  if (within) return c;
   float f = 0.04 + 0.96 * pow(rim, 4.0);
   c *= mix(vec3(1.0), mix(vec3(1.0), vec3(0.78, 0.90, 0.92), rim * rim) * (1.0 - 0.7 * f), clear_);
   // Porcelain up to where the floor is, with a gilded line where the glass sits in it.
@@ -232,8 +235,8 @@ void main() {
   }
   vec2 q = vUv - 0.5;
   c *= 1.0 - vignette * smoothstep(0.12, 0.62, dot(q, q));
-  c += (hash(vUv * 1024.0) - 0.5) * grain * (0.3 + dot(c, vec3(0.333))) * 0.6;
-  gl_FragColor = vec4(max(c, 0.0), 1.0);
+  c += (grainAt(vUv * 1024.0) - 0.5) * grain * (0.3 + dot(c, vec3(0.333))) * 0.6;
+  gl_FragColor = vec4(developPixel(max(c, 0.0)), 1.0);
 }`;
 
 const SEAMS: Record<Seam, number> = { cut: 0, mix: 1, white: 2, ring: 3, level: 4, door: 5, hull: 6 };
@@ -313,50 +316,44 @@ export class Post {
   });
   private readonly finish: THREE.ShaderMaterial;
 
-  constructor(samples: number) {
-    this.plates = [new Plate(samples), new Plate(samples)];
+  constructor(remaster: Remaster) {
+    this.plates = [new Plate(remaster.settings.msaa), new Plate(remaster.settings.msaa)];
     const [a, b] = this.plates;
-    this.finish = new THREE.ShaderMaterial({
-      vertexShader: vertex,
-      fragmentShader: composite,
-      depthTest: false,
-      depthWrite: false,
-      uniforms: {
-        area: { value: new THREE.Vector4() },
-        halo: { value: new THREE.Vector4() },
-        detail: { value: 0 },
-        tFrom: { value: a.color.texture },
-        tTo: { value: b.color.texture },
-        tBloomFrom: { value: a.chain[0].texture },
-        tBloomTo: { value: b.chain[0].texture },
-        zFrom: { value: a.color.depthTexture },
-        zTo: { value: b.color.depthTexture },
-        progress: { value: 0 },
-        seam: { value: 0 },
-        time: { value: 0 },
-        vignette: { value: 0 },
-        grain: { value: 0 },
-        split: { value: 0 },
-        outputExposure: { value: 1 },
-        eye: { value: new THREE.Vector3() },
-        across: { value: new THREE.Vector3() },
-        upward: { value: new THREE.Vector3() },
-        forward: { value: new THREE.Vector3() },
-        clipFrom: { value: new THREE.Vector2() },
-        clipTo: { value: new THREE.Vector2() },
-        scaleTo: { value: 1 },
-        gateAt: { value: new THREE.Vector3() },
-        gateNormal: { value: new THREE.Vector3() },
-        gateGlow: { value: new THREE.Color() },
-        gateRadius: { value: 0 },
-        gateWidth: { value: 1 },
-        gateFill: { value: -1 },
-        gateShut: { value: 0 },
-        pixel: { value: 0.001 },
-        gateHalf: { value: new THREE.Vector2() },
-        from: { value: gradeUniform() },
-        to: { value: gradeUniform() },
-      },
+    this.finish = remaster.composite(vertex, composite, {
+      area: { value: new THREE.Vector4() },
+      halo: { value: new THREE.Vector4() },
+      detail: { value: 0 },
+      tFrom: { value: a.color.texture },
+      tTo: { value: b.color.texture },
+      tBloomFrom: { value: a.chain[0].texture },
+      tBloomTo: { value: b.chain[0].texture },
+      zFrom: { value: a.color.depthTexture },
+      zTo: { value: b.color.depthTexture },
+      progress: { value: 0 },
+      seam: { value: 0 },
+      time: { value: 0 },
+      vignette: { value: 0 },
+      grain: { value: 0 },
+      split: { value: 0 },
+      outputExposure: { value: 1 },
+      eye: { value: new THREE.Vector3() },
+      across: { value: new THREE.Vector3() },
+      upward: { value: new THREE.Vector3() },
+      forward: { value: new THREE.Vector3() },
+      clipFrom: { value: new THREE.Vector2() },
+      clipTo: { value: new THREE.Vector2() },
+      scaleTo: { value: 1 },
+      gateAt: { value: new THREE.Vector3() },
+      gateNormal: { value: new THREE.Vector3() },
+      gateGlow: { value: new THREE.Color() },
+      gateRadius: { value: 0 },
+      gateWidth: { value: 1 },
+      gateFill: { value: -1 },
+      gateShut: { value: 0 },
+      pixel: { value: 0.001 },
+      gateHalf: { value: new THREE.Vector2() },
+      from: { value: gradeUniform() },
+      to: { value: gradeUniform() },
     });
     const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.finish);
     quad.frustumCulled = false;

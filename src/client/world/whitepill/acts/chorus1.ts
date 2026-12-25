@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { bearing, footprint, lately, type Owner } from '../../concert/owner';
 import { inFlight, whereabouts } from '../../concert/thrown';
+import type { Arrival } from '../../concert/seam';
 import { breathe } from '../../concert/turns';
 import type { Solid, Venue } from '../../concert/venue';
 import { look, PALETTE, release, type MakeAct } from '../act';
@@ -71,6 +72,8 @@ const CARD = 36;
 /** Seconds in the air between one block and the next. */
 const HOP = 0.85;
 const GRAVITY = 18;
+/** Metres a second upwards that the string leaves them with. */
+const SWING = 6;
 const UP = new THREE.Vector3(0, 1, 0);
 
 const T = {
@@ -149,6 +152,14 @@ export function buildHeave(soft: boolean): (cue: Cue) => Heave & { blocks: NonNu
 
 /** How high the hands are held at x, z: nowhere on the apron, and lower along its edge, to set people down. */
 const handsAt = (x: number, z: number) => (Math.abs(Math.atan2(x, z)) < 1.05 ? HANDS * ramp(Math.hypot(x, z), CLEAR + 0.5, CLEAR + 4) : 0);
+
+/**
+ * Out of the balloon and down onto the crowd, as the first kick sets off towards them. Whatever speed they let go with
+ * carries them over everybody's heads first, so they set off that much further back and still land ten rows deep. They are
+ * as high over the crowd as they were over the street, which shows until the ring has closed: any higher, and somebody who
+ * let go early would fall through it.
+ */
+export const dropped = ({ velocity }: Pick<Owner, 'velocity'>): Arrival => ({ at: new THREE.Vector3(0, 0, ROWS + Math.min(38, 1.8 * Math.hypot(velocity.x, velocity.z))), yaw: 0 });
 
 export const chorus1: MakeAct = async (kit) => {
   const { soft, host } = kit;
@@ -484,9 +495,7 @@ export const chorus1: MakeAct = async (kit) => {
       land.z = 0;
       return { at: new THREE.Vector3(0, venue.ground(0, ROWS, 100), ROWS), yaw: 0 };
     },
-    // Out of the balloon and down onto the crowd, as the first kick sets off towards them. Whatever speed they let go with
-    // carries them over everybody's heads first, so they set off that much further back and still land ten rows deep.
-    arrive: (_cue, { velocity }) => ({ at: new THREE.Vector3(0, 14, ROWS + Math.min(38, 1.8 * Math.hypot(velocity.x, velocity.z))), yaw: 0 }),
+    arrive: (_cue, owner) => dropped(owner),
     focus(cue, out, owner) {
       const { x, y, z, yaw, scale, low, down } = knelt(cue, owner);
       // From out in the crowd the curve is what there is to see, and its middle is where the headliner's feet are.
@@ -530,6 +539,8 @@ export const chorus1: MakeAct = async (kit) => {
         if (heard(beat + 1)) host.sound('spark', 1);
       }
       if ([T.most, T.likely, T.outcome, T.red, T.blue].some((word) => word <= cue.time && word > cue.time - dt)) host.sound('answered', 1);
+      // Whoever is still on the string swings up off the end of it, and comes down with the first kick.
+      if (body.riding && cue.time - dt < T.start) body.launch(velocity.x, SWING, velocity.z);
       if (soft) return;
       const { heights } = heaved(cue, owner).blocks;
       const hop = body.cues.some(({ kind }) => kind === 'jump');

@@ -80,7 +80,44 @@ function astride({ time, beat, energy }: Beat): Pose {
   return both(p, { upper: [0.86, 0.42 + 0.08 * down, 0.2], fore: [0.42, 0.9, 0.16], fingers: [0.3, 0.92, 0.2], thumb: [-0.75, 0.55, 0.3], curl: 0.05, point: 0, pinch: 0 });
 }
 
-const ALL = { ...MOVES, bear, crown, homage, astride };
+/** Stretched out flat behind both its hands, which hold the edge of something far bigger than it, and looking up over them. It heaves on the beat. */
+function tow({ time, beat, energy }: Beat): Pose {
+  const p = still();
+  const heave = sink(beat) * energy;
+  const breath = Math.sin(time * 1.3);
+  p.pitch = 1.2 + 0.03 * breath;
+  p.spine = [-0.06 - 0.05 * heave, 0.03 * breath, 0];
+  p.chest = [-0.1 - 0.05 * heave, 0, 0];
+  p.neck = [-0.42, 0, 0];
+  p.head = [-0.4 - 0.06 * heave, 0, 0.04 * breath];
+  p.legL = { ball: [0.13, 0.05 + 0.03 * Math.sin(time * 2.3), 0.12], yaw: 0.2, heel: 0.9, knee: 0 };
+  p.legR = { ball: [-0.13, 0.02 - 0.03 * Math.sin(time * 2.3), -0.1], yaw: -0.2, heel: 0.9, knee: 0 };
+  p.air = 0.7;
+  p.joy = 0.75;
+  p.attend = 0.5;
+  return both(p, { ...wristAt([0.27, 1.66 - 0.05 * heave, 0.3], [1, 0, 0.35]), fingers: [-0.06, 1, 0.12], thumb: [-1, 0.25, 0.1], curl: 0.2, point: 0, pinch: 0 });
+}
+
+/** Up to its waist in the ground with its weight against something that is coming at it, both hands on the edge of that, and its head up over it. */
+function brace({ time, beat, energy }: Beat): Pose {
+  const p = still();
+  const give = sink(beat) * energy;
+  const strain = Math.sin(time * 31) * 0.004 * energy;
+  p.pitch = 0.3;
+  p.spine = [0.1 + 0.05 * give, 0, 0];
+  p.chest = [0.08 + 0.04 * give, 0, strain];
+  p.neck = [-0.22, 0, 0];
+  p.head = [-0.1 - 0.06 * give, 0, 0.04 * Math.sin(time * 1.3)];
+  p.legL = { ball: [0.2, 0, 0.3], yaw: 0.2, heel: 0, knee: 0 };
+  p.legR = { ball: [-0.2, 0, -0.2], yaw: -0.2, heel: 0.3, knee: 0 };
+  p.air = 0.5;
+  p.joy = 0.75;
+  p.attend = 0.5;
+  const seen = leaning(0.3 + 0.18 + 0.09 * give);
+  return both(p, { upper: seen([0.5, -0.56, 0.66]), fore: seen([-0.12, -0.62, 0.78]), fingers: seen([-0.06, 0.05, 1]), thumb: seen([-1, -0.1, 0.25]), curl: 0.2, point: 0, pinch: 0 });
+}
+
+const ALL = { ...MOVES, bear, crown, homage, astride, tow, brace };
 export type Move = keyof typeof ALL;
 
 export const poseAt = choreograph<Move>(ALL, beatAt);

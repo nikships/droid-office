@@ -116,6 +116,7 @@ float seen(vec3 p, float slack) {
 vec3 shape(vec3 way) {
   float middle = dot(way, aim);
   if (middle <= cone) return vec3(0.0);
+  if (flood == 1.0) return color;
   float out_ = sqrt(max(1.0 - middle * middle, 0.0) / max(1.0 - cone * cone, 1e-4));
   float spill = smoothstep(1.0, 0.25, out_);
   vec3 side = normalize(vec3(-aim.z, 0.0, aim.x));
@@ -222,6 +223,7 @@ export class Beam {
   readonly uniforms;
   private readonly wash: THREE.ShaderMaterial;
   private readonly haze: THREE.ShaderMaterial;
+  private readonly dust: THREE.Mesh;
   private readonly motes: THREE.Points;
 
   /** Photographs how far every surface is from each place the eye can be, once. `dressed` does some work with the room as it should be then. */
@@ -279,7 +281,7 @@ export class Beam {
     this.haze = new THREE.ShaderMaterial({ ...over, uniforms: this.uniforms, fragmentShader: HAZE, blending: THREE.NoBlending });
     const plane = new THREE.PlaneGeometry(2, 2);
     const surfaces = new THREE.Mesh(plane, this.wash);
-    const dust = new THREE.Mesh(
+    this.dust = new THREE.Mesh(
       plane,
       new THREE.ShaderMaterial({
         ...over,
@@ -295,7 +297,7 @@ export class Beam {
         blending: THREE.AdditiveBlending,
       }),
     );
-    for (const [i, mesh] of [surfaces, dust].entries()) {
+    for (const [i, mesh] of [surfaces, this.dust].entries()) {
       mesh.frustumCulled = false;
       mesh.renderOrder = 50 + i;
     }
@@ -305,7 +307,7 @@ export class Beam {
     this.motes = new THREE.Points(specks, new THREE.ShaderMaterial({ uniforms: this.uniforms, vertexShader: MOTE_VERTEX, fragmentShader: MOTE_FRAGMENT, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
     this.motes.frustumCulled = false;
     this.motes.renderOrder = 52;
-    this.group.add(surfaces, dust, this.motes);
+    this.group.add(surfaces, this.dust, this.motes);
   }
 
   private measure(renderer: THREE.WebGLRenderer, scene: THREE.Scene, at: THREE.Vector3, into: THREE.WebGLCubeRenderTarget, range: THREE.ShaderMaterial) {
@@ -358,9 +360,11 @@ export class Beam {
     u.eye.value.setFromMatrixPosition(camera.matrixWorld);
     u.clip.value.set(camera.near, camera.far);
     u.pixels.value = height / rise;
-    this.quad.material = this.haze;
-    renderer.setRenderTarget(this.air);
-    this.quad.render(renderer);
+    if (u.fog.value > 0) {
+      this.quad.material = this.haze;
+      renderer.setRenderTarget(this.air);
+      this.quad.render(renderer);
+    }
     renderer.setRenderTarget(plate);
   }
 
@@ -395,7 +399,7 @@ export class Beam {
     u.phase.value = o.phase ?? 0;
     u.flood.value = o.flood ?? 0;
     u.fade.value = o.flood ? 0 : 0.003;
-    this.motes.visible = o.fog > 0;
+    this.dust.visible = this.motes.visible = o.fog > 0;
     u.power.value = o.power;
     u.fog.value = o.fog;
     u.time.value = o.time;

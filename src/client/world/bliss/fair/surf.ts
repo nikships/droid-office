@@ -7,6 +7,10 @@ import { ROOM } from './way';
 /** Metres from the middle of the meadow at which there is somebody to catch them, and as far out as they are passed. */
 const EDGE = 41;
 const FURTHEST = 45.6;
+/** The card stairs go up over the inner rows, so there they are passed round behind them: which way that is from the middle, how much of a turn it takes, and the metres. */
+const STAIRS = { way: -2.5, half: 0.18, past: 2.9 } as const;
+/** Metres a second they are moved back for that. */
+const ASIDE = 3.2;
 /** Their feet over the grass while they sit on everybody's hands. */
 const CARRY = 1.15;
 /** Metres a second they are passed along, and how quickly they are turned round. */
@@ -25,6 +29,11 @@ const riding = (owner: Owner, time: number) => {
 export function buildSurf(ground: (x: number, z: number) => number) {
   const [way, next] = [new THREE.Vector3(), new THREE.Vector3()];
   const away = ({ x, z }: { x: number; z: number }) => Math.hypot(x - ROOM.x, z - ROOM.z);
+  /** The nearest to the middle they are passed along. */
+  const nearest = (x: number, z: number) => {
+    const turn = Math.atan2(z - ROOM.z, x - ROOM.x) - STAIRS.way;
+    return EDGE - 0.2 + STAIRS.past * (1 - ramp(Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn))), STAIRS.half, STAIRS.half + 0.2));
+  };
   const among = (owner: Owner) => away(owner.at) > EDGE - 0.4;
   return {
     riding,
@@ -67,7 +76,7 @@ export function buildSurf(ground: (x: number, z: number) => number) {
       const [vx, vz] = [THREE.MathUtils.lerp(velocity.x, way.x * SPEED, pull), THREE.MathUtils.lerp(velocity.z, way.z * SPEED, pull)];
       next.set(at.x + vx * dt, 0, at.z + vz * dt);
       const far = away(next);
-      const kept = THREE.MathUtils.clamp(far, EDGE - 0.2, FURTHEST) / far;
+      const kept = THREE.MathUtils.clamp(far, Math.max(EDGE - 0.2, Math.min(nearest(next.x, next.z), far + ASIDE * dt)), FURTHEST) / far;
       next.x = ROOM.x + (next.x - ROOM.x) * kept;
       next.z = ROOM.z + (next.z - ROOM.z) * kept;
       const age = since(on, cue);

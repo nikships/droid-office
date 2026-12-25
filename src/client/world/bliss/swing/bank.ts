@@ -279,8 +279,7 @@ void main() {
   gl_FragColor = vec4(c, 1.0);
 }`,
   });
-  const mesh = new THREE.InstancedMesh(ball, material, COUNT);
-  const m = new THREE.Matrix4();
+  const poses: THREE.Matrix4[] = [];
   const q = new THREE.Quaternion();
   const euler = new THREE.Euler();
   for (let i = 0; i < COUNT; i++) {
@@ -288,13 +287,32 @@ void main() {
     const along = (a - 0.5) * 2;
     const across = (b - 0.5) * 2;
     const size = (13 + 15 * c) * (1 - 0.45 * Math.abs(along) ** 2) * (1 - 0.3 * Math.abs(across));
-    m.compose(
-      new THREE.Vector3(across * 46, y + size * 0.36 + 14 * d * (1 - along * along) * (1 - across * across), z + along * 96),
-      q.setFromEuler(euler.set(a * 6, b * 6, 0)),
-      new THREE.Vector3(size * 1.25, size * (0.62 + 0.3 * d), size * 1.25),
+    poses.push(
+      new THREE.Matrix4().compose(
+        new THREE.Vector3(across * 46, y + size * 0.36 + 14 * d * (1 - along * along) * (1 - across * across), z + along * 96),
+        q.setFromEuler(euler.set(a * 6, b * 6, 0)),
+        new THREE.Vector3(size * 1.25, size * (0.62 + 0.3 * d), size * 1.25),
+      ),
     );
-    mesh.setMatrixAt(i, m);
   }
-  mesh.frustumCulled = false;
-  return mesh;
+  return drifts(ball, material, poses);
+}
+
+/** A whole bank spans the view even when nearly every billow is behind the eyes, or above the mirror. */
+export function drifts(geometry: THREE.BufferGeometry, material: THREE.ShaderMaterial, poses: THREE.Matrix4[]) {
+  const group = new THREE.Group();
+  const patches = new Map<string, THREE.Matrix4[]>();
+  for (const pose of poses) {
+    const key = `${Math.floor(pose.elements[12] / 40)},${Math.floor(pose.elements[14] / 40)}`;
+    const patch = patches.get(key) ?? [];
+    patch.push(pose);
+    patches.set(key, patch);
+  }
+  for (const patch of patches.values()) {
+    const mesh = new THREE.InstancedMesh(geometry, material, patch.length);
+    patch.forEach((pose, i) => mesh.setMatrixAt(i, pose));
+    mesh.computeBoundingSphere();
+    group.add(mesh);
+  }
+  return group;
 }

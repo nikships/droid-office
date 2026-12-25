@@ -267,9 +267,16 @@ export function buildCanal(sky: { tDusk: THREE.IUniform }, soft: boolean, park =
   const group = new THREE.Group();
   const plane = water(uniforms, soft);
   const mirror = plane.onBeforeRender;
+  const view = new THREE.Frustum();
+  const clip = new THREE.Matrix4();
+  plane.geometry.computeBoundingBox();
   let unseen: readonly THREE.Object3D[] = [];
   plane.onBeforeRender = (...given) => {
     if (uniforms.uMirror.value <= 0) return;
+    // A sphere round this long strip reaches hundreds of metres up the sky. Only draw a reflection for the strip itself.
+    const camera = given[2];
+    clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(plane.matrixWorld);
+    if (plane.frustumCulled && !view.setFromProjectionMatrix(clip).intersectsBox(plane.geometry.boundingBox!)) return;
     const shown = unseen.filter(({ visible }) => visible);
     for (const node of shown) node.visible = false;
     mirror.apply(plane, given);

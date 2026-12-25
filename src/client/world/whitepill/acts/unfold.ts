@@ -8,13 +8,14 @@ import { footprint } from '../../concert/owner';
 import { breathe } from '../../concert/turns';
 import type { Venue } from '../../concert/venue';
 import { look, type MakeAct, release, unculled } from '../act';
+import { buildFigurehead, HAULS } from '../colony/figurehead';
 import { buildFlotilla, FLEET_CREW } from '../colony/flotilla';
 import { buildPlough, pressure } from '../colony/plough';
 import { buildRush } from '../colony/rush';
 import { buildSplash } from '../colony/splash';
 import { buildSpray, SOIL } from '../colony/spray';
 import { TITLE_SHOWS, titleAt, titlePill, titleShade } from '../colony/title';
-import { aboard, ADRIFT, daylight, digs, drenched, heightAt, LAKE, ploughed, reach, ROAD, sailed, shine, skidded, skidOf, skims, SKIPS, SPINS, STOPPED, swung, touched, wave } from '../colony/voyage';
+import { aboard, ADRIFT, daylight, digs, drenched, heightAt, LAKE, ploughed, reach, ROAD, sailed, shine, skidded, skidOf, skims, SKIPS, SPINS, STOPPED, STRAIGHT, swung, touched, wave } from '../colony/voyage';
 import { buildWonders, FALLS, WHALE_SHOWS, WHALE_SIZE, whaleAt, whaleEye } from '../colony/wonders';
 import { AWAY, blown, borrowCargo, LEAVES } from '../office/cargo';
 import { isJukebox, onBoard, onDeck, SILL } from '../office/places';
@@ -41,11 +42,13 @@ const sunk = (time: number) => mix(-2.4, -0.3, ramp(time, BREAK.joins - 0.9, BRE
 /** Two of somebody else's crew stand on each piece that is not ours. */
 const STRAYS = ISLANDS.flatMap(({ piece, stray }, i) => (stray === undefined ? [] : [-1, 1].map((side) => ({ i, x: piece.x + side * 0.9, z: piece.z + side * 0.5 }))));
 const UP = new THREE.Vector3(0, 1, 0);
+/** The furthest the bank of earth moves anybody in a frame, in metres. */
+const LED = 0.15;
 /** Metres outside the edge of the deck, negative on it. */
 const over = ({ x, z }: THREE.Vector3) => Math.max(FLOOR.minX - x, x - FLOOR.maxX, FLOOR.minZ - z, z - FLOOR.maxZ);
 
 export const unfold: MakeAct = async (kit) => {
-  const { soft, host, colony } = kit;
+  const { soft, host, colony, performer } = kit;
   const set = await borrowSet(kit);
   const { scene } = set;
   const gone = walls(set);
@@ -67,6 +70,7 @@ export const unfold: MakeAct = async (kit) => {
   await breathe();
   const rush = buildRush();
   const plough = buildPlough(colony.air);
+  const figurehead = buildFigurehead(performer, BOW);
   await breathe();
   const pill = titlePill(TITLE, PILL.radius, PILL.length);
   const shade = titleShade(PILL.radius, PILL.length);
@@ -140,8 +144,10 @@ export const unfold: MakeAct = async (kit) => {
     if (over(at) > SILL + 0.7) return;
     const inset = (lead: number) => mix(-SILL, 1.5, bank * ramp(lead, 0.35, 0.8));
     const [ahead, aside] = [Math.cos(round), Math.sin(round)];
-    at.x = THREE.MathUtils.clamp(at.x, FLOOR.minX + inset(ahead), FLOOR.maxX - inset(-ahead));
-    at.z = THREE.MathUtils.clamp(at.z, FLOOR.minZ + inset(aside), FLOOR.maxZ - inset(-aside));
+    // Whoever drifts back in over an edge that has turned to the front is some way outside it, and is not put back in one go.
+    const led = (from: number, low: number, high: number) => from + THREE.MathUtils.clamp(THREE.MathUtils.clamp(from, low, high) - from, -LED, LED);
+    at.x = led(at.x, FLOOR.minX + inset(ahead), FLOOR.maxX - inset(-ahead));
+    at.z = led(at.z, FLOOR.minZ + inset(aside), FLOOR.maxZ - inset(-aside));
   };
   const adrift: Venue = { ...raft, ground: () => -Infinity };
   const weight = (time: number) => mix(ADRIFT, 1, ramp(time, BAR.ploughs, STOPPED)) * mix(1, 0.45, ramp(time, BAR.dive, BAR.dive + 0.8) * (1 - ramp(time, BAR.skims - 0.5, BAR.skims)));
@@ -169,9 +175,9 @@ export const unfold: MakeAct = async (kit) => {
   /** What there is to see on the way: the headliner, the river that goes up, the whale's eye as it comes alongside, the river as they go through it, and the lake. */
   const sights = (time: number, at: THREE.Vector3, eye: THREE.Vector3, out: THREE.Vector3) => {
     const deck = afloat.copy(aboard(time, soft, ship)).invert();
-    out.copy(BOW).setY(1.6);
+    figurehead.face(time, at, STRAIGHT, out);
     // Right up beside them there is more to see over the bow.
-    turnTo(out, sight.set(-90, 4, 0), 1 - ramp(Math.hypot(at.x - BOW.x, at.z - BOW.z), 2.5, 6), eye);
+    turnTo(out, sight.set(-90, 4, 0), (1 - ramp(Math.hypot(at.x - BOW.x, at.z - BOW.z), 2.5, 6)) * (1 - ramp(time, HAULS.jumps, HAULS.comes)), eye);
     const river = (up: number) => sight.set(FALLS.x, heightAt(time) + up, FALLS.z).applyMatrix4(deck);
     turnTo(out, river(-6), ramp(time, SIGHTS.river, SIGHTS.river + 0.8), eye);
     if (time > SIGHTS.whale && time < SIGHTS.through + 1) {
@@ -180,7 +186,9 @@ export const unfold: MakeAct = async (kit) => {
       turnTo(out, whaleEye(side, sight).applyMatrix4(whale), ramp(time, SIGHTS.whale, SIGHTS.whale + 0.7), eye);
       turnTo(out, river(-10), ramp(time, SIGHTS.through, SIGHTS.through + 0.6), eye);
     }
-    return turnTo(out, sight.set(-70, -6, 0), ramp(time, SIGHTS.lake, SIGHTS.lake + 0.6), eye);
+    turnTo(out, figurehead.face(time, at, STRAIGHT, sight), ramp(time, SIGHTS.lake, SIGHTS.lake + 0.6), eye);
+    turnTo(out, sight.set(-70, -6, 0), ramp(time, HAULS.slips, HAULS.slips + 0.4) * (1 - ramp(time, HAULS.leaps, HAULS.leaps + 0.3)), eye);
+    return out;
   };
 
   return {
@@ -195,8 +203,9 @@ export const unfold: MakeAct = async (kit) => {
       if (time < BAR.quiet - 0.3) sights(time, at, eye, out);
       else {
         const { ahead, y } = titleAt(time, title);
-        out.set(-Math.max(150, ahead), y - 4, 0).lerp(to.set(-60, 6, 0), ramp(time, timeOfBar(15.5), timeOfBar(16)));
-        out.applyAxisAngle(UP, -skidded(time, skidOf(owner)));
+        const skid = skidOf(owner);
+        out.set(-Math.max(150, ahead), y - 4, 0).applyAxisAngle(UP, -skidded(time, skid));
+        turnTo(out, figurehead.face(time, at, skid, sight), ramp(time, timeOfBar(15.5), timeOfBar(15.8)), eye);
       }
       // Whoever fell in glances at where they will come down, and has the rest of the way up for the view.
       const lost = lifted(time, deeds);
@@ -263,6 +272,11 @@ export const unfold: MakeAct = async (kit) => {
         body.shake(0.9 * hard);
         host.sound('skipped', hard);
       }
+      for (const lands of [HAULS.grips, HAULS.slams])
+        if (time >= lands && time - dt < lands) {
+          body.shake(0.6);
+          host.sound('heavy', 1);
+        }
       if (time >= SPINS && time < SPINS + 0.4 && !deeds.last('skid')) deeds.note('skid', time, at, ahead);
       if (time >= STOPPED && time - dt < STOPPED) {
         body.shake(0.9);
@@ -361,21 +375,8 @@ export const unfold: MakeAct = async (kit) => {
         const shaded = shade.visible ? 1 - THREE.MathUtils.smoothstep(Math.abs(shade.position.z - to.z), 22, 52) : 0;
         grade.tint.multiplyScalar(1 - 0.22 * shaded);
 
-        const { performer } = kit;
         lease.add(scene, performer.group);
-        performer.group.position.copy(BOW);
-        if (broken(time)) performer.group.position.applyMatrix4(islands.under(BOW.x, BOW.z));
-        performer.group.rotation.set(0, Math.PI / 2, 0);
-        performer.group.scale.setScalar(1);
-        const [move, was, since] =
-          time < BAR.dive + 0.6
-            ? (['groove', 'groove', BAR.sets] as const)
-            : time < BAR.skims
-              ? (['float', 'groove', BAR.dive + 0.6] as const)
-              : time < BAR.quiet
-                ? (['groove', 'float', BAR.skims] as const)
-                : (['present', 'groove', BAR.quiet] as const);
-        performer.update(cue, { move, was, blend: ramp(time, since, since + 0.5), energy: 0.8, gaze: owner.eye });
+        figurehead.show(cue, owner, skid, broken(time) ? islands.under : null);
         // The colony's sun, through the office's own lamp.
         sunward.copy(colony.sun.position).sub(colony.sun.target.position).transformDirection(afloat);
         splash.update(time, ship, sunward, soft);
@@ -395,7 +396,10 @@ export const unfold: MakeAct = async (kit) => {
         crew.end();
       });
     },
-    drawn: () => set.end(),
+    drawn() {
+      set.end();
+      performer.group.scale.setScalar(1);
+    },
     dispose() {
       set.dispose();
       colony.group.removeFromParent();

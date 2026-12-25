@@ -2,8 +2,9 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { WALL_HEIGHT } from '../../../../shared/layout';
 import { MONO, SANS } from '../../../fonts';
-import { beveledBox, toonUnique } from '../../toon';
+import { beveledBox } from '../../toon';
 import type { Stand } from './places';
+import { buildTin } from './tin';
 
 export const CARD = { width: 5, height: 3.1, depth: 0.2 } as const;
 
@@ -118,7 +119,7 @@ export class EndingCard {
   readonly card = new THREE.Group();
   private readonly gloss = { map: { value: face() }, sweep: { value: -1 }, light: { value: new THREE.Color(1, 1, 1) } };
   private readonly hole: THREE.Mesh;
-  private readonly strips: THREE.Mesh;
+  private readonly tin: ReturnType<typeof buildTin>;
   private readonly rubble: THREE.InstancedMesh;
   private readonly dust: THREE.Mesh;
   private readonly struts: THREE.Mesh;
@@ -180,24 +181,8 @@ export class EndingCard {
       return new THREE.Vector2(Math.cos(a) * r * 1.15, Math.sin(a) * r * 2.95);
     });
     const jag = new THREE.Shape(rim);
-    // What was in the way hangs down all round it, each strip still joined at the edge.
-    const strips: number[] = [];
-    for (let i = 0; i < TEARS; i++) {
-      const [p, q] = [rim[i], rim[(i + 1) % TEARS]];
-      const [mx, mz] = [(p.x + q.x) / 2, (p.y + q.y) / 2];
-      const long = 0.35 + hash(i, 8) * 0.85;
-      const lean = 0.82 + hash(i, 9) * 0.3;
-      const twist = (hash(i, 10) - 0.5) * 0.35;
-      const knee = [mx * 0.95 + twist * 0.3, -long * 0.55, mz * 0.97 + twist * 0.3] as const;
-      const tip = [mx * lean + twist, -long, mz * lean + twist] as const;
-      strips.push(p.x, 0, p.y, q.x, 0, q.y, ...knee, p.x * 0.99, -long * 0.3, p.y * 0.99, ...knee, ...tip, q.x * 0.99, -long * 0.25, q.y * 0.99, ...tip, ...knee);
-    }
-    const torn = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(strips, 3));
-    torn.computeVertexNormals();
-    const steel = toonUnique('#707783', 'metal');
-    steel.side = THREE.DoubleSide;
-    this.strips = new THREE.Mesh(torn, steel);
-    this.strips.position.y = WALL_HEIGHT - 0.72;
+    this.tin = buildTin(rim);
+    this.tin.mesh.position.y = WALL_HEIGHT - 0.72;
     this.hole = new THREE.Mesh(
       new THREE.ShapeGeometry(jag).rotateX(Math.PI / 2),
       new THREE.ShaderMaterial({
@@ -274,12 +259,12 @@ export class EndingCard {
     );
     this.dust.frustumCulled = false;
     this.dust.renderOrder = 4;
-    this.group.add(this.card, this.hole, this.strips, this.rubble, this.dust);
+    this.group.add(this.card, this.hole, this.tin.mesh, this.rubble, this.dust);
   }
 
   private readonly pose = new THREE.Object3D();
-  /** `since` seconds from the instant it touches the floor at `spot`; negative while it falls. `lift` is how far the floor has risen there, `roofed` whether there is still a ceiling to have a hole in, and `lean` how far it has been pushed over. */
-  show(since: number, spot: Stand, light: THREE.Color, lift: number, roofed: boolean, lean = 0) {
+  /** `since` seconds from the instant it touches the floor at `spot`; negative while it falls. `lift` is how far the floor has risen there, `head` where the owner's is while there is still a ceiling to come up through, and `lean` how far it has been pushed over. */
+  show(since: number, spot: Stand, light: THREE.Color, lift: number, head: THREE.Vector3 | null, lean = 0) {
     this.group.position.set(spot.x, 0, spot.z);
     // Built facing +x.
     this.group.rotation.y = spot.yaw - Math.PI / 2;
@@ -290,7 +275,9 @@ export class EndingCard {
     const drop = Math.max(0, -since / fall);
     // Lands on a corner, rocks once and settles.
     const rock = Math.exp(-6.5 * t) * Math.cos(t * 19);
-    this.hole.visible = this.strips.visible = roofed;
+    this.hole.visible = this.tin.mesh.visible = head !== null;
+    if (head) this.tin.uniforms.head.value.copy(head);
+    this.tin.uniforms.light.value.copy(light);
     this.card.position.y = drop * WALL_HEIGHT + lift;
     this.card.rotation.set(0, Math.PI / 2, rock * 0.055 + 0.012, 'YXZ');
     this.card.rotateX(-lean + (lean ? 0 : -0.05 + Math.exp(-5 * t) * Math.sin(t * 14) * 0.06));
