@@ -9,7 +9,7 @@ import { bearing, newOwner, watch, type Owner } from './owner';
 import { Post } from './post';
 import { drained, rehearsal } from './rehearsal';
 import { ramp, type Cue, type Score } from './score';
-import { depth, flip, framed, link, newGate, shape, type Arrival, type Link, type Seam } from './seam';
+import { depth, flip, framed, link, newGate, opening, shape, type Arrival, type Link, type Seam } from './seam';
 import { buildSelf } from './self';
 import { company, Squad, type Casting } from './squad';
 import { buildFigures } from './squad/figures';
@@ -641,7 +641,17 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
         eyes.near = Math.max(eyes.near, depth(gate, eyes) - 0.01 * gate.radius);
         eyes.updateProjectionMatrix();
       }
-      post.plates[0].crop(renderer, hull);
+      // The owner's own plate supplies depth even outside the opening, for the names over friends.
+      const through = to && joined && progress > 0 && progress < 1 ? opening(seam!, gate, eyes, part) : null;
+      const other = through === (home === from ? 0 : 1) ? null : through;
+      if (other !== null) {
+        // The five levels of bloom reach outside the opening. Leave three texels per level down and two back up.
+        const dx = 224 / width;
+        const dy = 224 / height;
+        part.set(Math.max(0, part.x - dx), Math.max(0, part.y - dy), Math.min(1, part.z + dx), Math.min(1, part.w + dy));
+      }
+      post.plates[0].crop(renderer, other === 0 ? part : hull);
+      post.plates[1].crop(renderer, other === 1 ? part : null);
       shoot(from, now, 0, eyes, deep, over(from));
       if (to) shoot(to, now, 1, ahead, deep, over(to));
       hands.copy(from.act.look.hands);
