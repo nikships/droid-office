@@ -328,6 +328,49 @@ test('the view never leaves its place by much, and not at all in reduced motion'
   assert.ok(soft.drop < 0.02 && soft.rise < 0.04 && soft.bank === 0 && soft.nod === 0, JSON.stringify(soft));
 });
 
+test('being pushed over a stair by a moving boundary does not make still ground throw the owner', () => {
+  const body = new Body();
+  body.place(new THREE.Vector3(-0.1, 0, 0));
+  let edge = -0.1;
+  const venue: Venue = {
+    ground: (x) => (x < 0 ? 0 : 0.5),
+    keep(at) {
+      at.x = Math.max(at.x, edge);
+    },
+  };
+  body.step(DT, STILL, venue);
+  edge = 0.1;
+  live(body, venue, 1, STILL, () => {
+    assert.ok(body.grounded, `left the stair at ${body.velocity.y} m/s`);
+    assert.equal(body.pos.x, edge);
+  });
+  assert.equal(body.pos.y, 0.5);
+});
+
+test('a yielding floor has the rest of the landing frame to give under the feet', () => {
+  for (const dt of [1 / 60, 1 / 120]) {
+    const body = new Body();
+    body.place(new THREE.Vector3(0, 0.05, 0));
+    body.launch(0, -24, 0);
+    let floor = 0;
+    let hits = 0;
+    const venue: Venue = {
+      ground: () => floor,
+      impact(_at, speed, left) {
+        hits++;
+        assert.ok(left > 0 && left < dt);
+        floor -= speed * left * 0.95;
+      },
+    };
+    body.step(dt, STILL, venue);
+    assert.equal(hits, 1);
+    assert.ok(body.grounded && body.pos.y === floor && body.velocity.y < -22);
+    body.step(dt, STILL, venue);
+    assert.equal(hits, 1);
+    assert.ok(body.grounded && body.velocity.y === 0);
+  }
+});
+
 test('ground that heaves up throws whoever stands on it, and only when it stops', () => {
   const body = new Body();
   body.place(new THREE.Vector3(0, 0, 0));

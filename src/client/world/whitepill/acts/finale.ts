@@ -1,233 +1,251 @@
 import * as THREE from 'three';
-import { lens, look, PALETTE, release, type MakeAct } from '../act';
-import { ramp, sung, timeOfBar, type Cue } from '../score';
-import { adrift } from '../stage/adrift';
-import { capsule } from '../stage/capsule';
-import { coins } from '../stage/coins';
-import { endingBoard } from '../stage/flap';
-import { flock } from '../stage/flock';
-import { clamp01, mix, pop, reflections, seeded } from '../stage/kit';
-import { outcome } from '../stage/outcome';
-import { perform, type Routine } from '../stage/routine';
-import { vessel } from '../stage/vessel';
+import { footprint, lately, type Owner } from '../../concert/owner';
+import { whereabouts } from '../../concert/thrown';
+import { breathe } from '../../concert/turns';
+import type { Venue } from '../../concert/venue';
+import { look, release, type MakeAct } from '../act';
+import { buildChart, chartAt, chartTop } from '../flight/chart';
+import { afloat, courseAt, course } from '../flight/current';
+import { buildFlock, CALLED, CALLS, type Called } from '../flight/flock';
+import { GIANT, leadAt, newLead, outOf } from '../flight/lead';
+import { buildRings } from '../flight/rings';
+import { buildTreasures, type Perch } from '../flight/treasures';
+import { F } from '../flight/when';
+import { measure } from '../night/palms';
+import { ramp, type Cue } from '../score';
+import { clamp01, reflected } from '../stage/kit';
 
-/** As tall as the sky is deep. */
-const GIANT = 150 / 1.8;
-const AXIS = 260;
-/** In the last shot the headliner is this tall instead, and the colony is something it can hold. */
-const HOLDER = 60;
+/** Metres from the middle of the current that nobody minds, and how hard it draws them back in past that. */
+const EASY = 62;
+const DRAWS = 0.55;
+/** When its hands have them. */
+const HELD = F.love - 0.2;
+/** How far they get from the middle of its hands, in metres. */
+const PALM = 6.5;
 
-const T = {
-  start: timeOfBar(99),
-  skynet: sung('Skynet woke', 'Skynet', 3),
-  folding: sung('Skynet woke', 'folding', 3),
-  wake: sung('Wake up, babe', 'Wake', 3),
-  ending: sung('Wake up, babe', 'ending', 3),
-  dropped: sung('Wake up, babe', 'dropped', 3),
-  universal: sung('Universal', 'Universal', 3),
-  high: sung('Universal', 'high', 3),
-  most: sung('The most', 'most', 3),
-  likely: sung('The most', 'likely', 3),
-  outcome: sung('The most', 'outcome', 3),
-  out: timeOfBar(107),
-  red: sung('Red pill', 'Red', 2),
-  blue: sung('Red pill', 'blue', 2),
-  im: sung("I'm the white", "I'm", 2),
-  white: sung("I'm the white", 'white', 2),
-  smarter: sung('Smarter', 'Smarter', 2),
-  you: sung('Smarter', 'you,', 2),
-  love: sung('Smarter', 'love', 2),
-  still: sung('Smarter', 'still', 2),
-  end: timeOfBar(111),
-};
-const INSIDE: Routine = [
-  [0, 'float', 0.9],
-  [T.wake, 'groove', 1],
-  [T.universal, 'present', 1],
-  [T.most - 0.3, 'groove', 1],
-  [T.outcome - 0.2, 'jump', 1],
-];
-
+/** The hook, everything. Weightless down the middle of the colony with everybody and all there has been. The current is at rest and the world goes by. */
 export const finale: MakeAct = async (kit) => {
-  const { soft, host } = kit;
+  const { host, colony, performer, crowd } = kit;
   const scene = new THREE.Scene();
-  const env = reflections(host.renderer, { sky: '#6fb6e2', horizon: '#ffe0a8', ground: '#c47a30', key: '#fff3dc' });
+  const env = await reflected(host, { sky: '#6fb6e2', horizon: '#ffe0a8', ground: '#c47a30', key: '#fff3dc' });
   scene.environment = env.texture;
+  const flock = await buildFlock(host.workers);
+  await breathe();
+  const palms = measure(performer);
+  await breathe();
+  const chart = buildChart();
+  const rings = buildRings();
+  const treasures = await buildTreasures(host);
+  await breathe();
+  scene.add(flock.mesh, chart.mesh, rings.mesh, treasures.group);
+  const singer = performer.group;
+  const grade = look({ bloom: 0.55, bloomThreshold: 1, vignette: 0.3 });
 
-  // Inside: everything the song promised, adrift along the axis.
-  const inside = new THREE.Group();
-  const colors = host.workers.length ? host.workers.map((w) => w.color) : [PALETTE.poppy, PALETTE.sky, PALETTE.wheat, PALETTE.mint];
-  const birds = flock(colors, soft ? 30 : 64, 4.2);
-  const board = endingBoard(120);
-  board.group.position.set(0, AXIS + 14, 60);
-  const income = coins(soft ? 700 : 3400, { inner: 48, outer: 210, rise: 520, size: 3.4 }, 11);
-  income.mesh.rotation.x = Math.PI / 2;
-  income.mesh.position.set(0, AXIS, -240);
-  const bell = outcome(21, 420, 28, 56);
-  bell.group.position.set(0, 0, -470);
-  const random = seeded(99);
-  const loose = Array.from({ length: 14 }, (_, i) => {
-    const pill = capsule(i % 2 ? PALETTE.blue : PALETTE.red, i % 2 ? '303' : '101');
-    pill.group.scale.setScalar(5 + random() * 7);
-    const a = (i / 14) * Math.PI * 2 * 3;
-    // The far ones keep wide of the line from the camera to the headliner.
-    const r = 60 + 60 * random() + i * 7;
-    pill.group.position.set(Math.cos(a) * r, AXIS - 60 - i * 3 + Math.sin(a) * r * 0.8, 170 - i * 34);
-    inside.add(pill.group);
-    return { group: pill.group, turn: new THREE.Vector3(random() * 6, random() * 6, random() * 6), rate: 0.1 + 0.25 * random() };
-  });
-  const past = await adrift(host.renderer, host.workers, AXIS - 60, 30, -400);
-  inside.add(past.group, birds.mesh, board.group, income.mesh, bell.group);
-
-  // Outside: the colony was the white pill all along.
-  const outside = new THREE.Group();
-  const ship = vessel();
-  const others = [capsule(PALETTE.red, '101'), capsule(PALETTE.blue, '303')];
-  const stars = new THREE.Points(
-    new THREE.BufferGeometry().setAttribute(
-      'position',
-      new THREE.Float32BufferAttribute(Array.from({ length: 5000 }, () => new THREE.Vector3(random() - 0.5, random() - 0.5, random() - 0.5).normalize().multiplyScalar(1800).toArray()).flat(), 3),
-    ),
-    new THREE.PointsMaterial({ color: '#ffe9cf', size: 1.7, sizeAttenuation: false, transparent: true, opacity: 0.85, depthWrite: false }),
-  );
-  const key = new THREE.DirectionalLight('#ffe3b8', 1.7);
-  key.position.set(-40, 50, 60);
-  const rim = new THREE.DirectionalLight('#6fb0ff', 1.6);
-  rim.position.set(60, 10, -50);
-  const fill = new THREE.HemisphereLight('#49508a', '#a8542e', 0.4);
-  outside.add(ship.group, ...others.map((o) => o.group), stars, key, rim, fill);
-  scene.add(inside, outside);
-
-  const night = new THREE.Color('#0b0a1c');
-  const grade = look({ bloom: 0.6, bloomThreshold: 1, vignette: 0.3 });
-  const from = new THREE.Vector3();
+  const lead = newLead();
+  const print = footprint();
+  const way = course();
+  const world = new THREE.Matrix4();
+  const them = new THREE.Vector3();
+  const under = new THREE.Vector3();
   const at = new THREE.Vector3();
-  const gaze = new THREE.Vector3();
-  const pill = new THREE.Vector3();
-  const aim = new THREE.Vector3();
-  const flight = (time: number) => mix(60, -235, clamp01((time - T.start + 0.6) / (T.out - T.start + 0.6)));
+  const sun = new THREE.Vector3();
 
-  function update(cue: Cue) {
-    const { time } = cue;
-    const within = time < T.out;
-    inside.visible = within;
-    outside.visible = !within;
-    scene.add(kit.performer.group, kit.pyro.group);
-    if (within) {
-      scene.add(kit.colony.group, kit.crowd.group);
-      scene.background = null;
-      scene.fog = kit.colony.fog;
-      kit.colony.update(cue, { day: 0.72, gold: 0.5 + 0.3 * ramp(time, T.most, T.out), wind: 0.8, path: 0, clouds: 0.35, haze: 0.45 });
-      scene.environmentIntensity = 0.95;
-      const z = flight(time);
-      birds.mesh.position.set(0, AXIS - 58, 0);
-      // They overtake the camera, then stream away towards the headliner.
-      birds.update(cue, z - mix(10, 330, ramp(time, T.start, T.universal)), 52);
-      const swing = pop(clamp01((time - T.wake) / 1));
-      board.group.visible = time > T.wake && time < timeOfBar(103.5);
-      board.group.scale.setScalar(Math.max(0.001, swing));
-      board.group.rotation.set(0, (1 - swing) * 1.4, 0.05 * Math.sin(cue.beat * Math.PI * 0.5));
-      board.group.position.z = z - 112;
-      // It is a hoop by the time you reach it: the board lifts off the flight line after the flap falls.
-      board.group.position.y = AXIS - 58 + 210 * ramp(time, T.dropped + 0.5, T.dropped + 1.6);
-      board.update(clamp01((time - T.dropped + 0.35) / 0.4));
-      past.update(cue, z);
-      income.update(time, T.universal - 0.6, T.out);
-      for (const { group, turn, rate } of loose) group.rotation.set(turn.x + time * rate, turn.y + time * rate * 0.7, turn.z);
-      const climb = 0.3 * ramp(time, T.most - 0.1, T.most + 0.35) + 0.25 * ramp(time, T.likely - 0.1, T.likely + 0.35) + 0.45 * ramp(time, T.outcome - 0.1, T.outcome + 0.5);
-      const lift = bell.update(climb, cue.kick * (soft ? 0 : 3));
-      kit.performer.group.scale.setScalar(GIANT);
-      kit.performer.group.position.set(0, mix(56, 0, ramp(time, T.most - 0.1, T.outcome + 0.5)) + lift, -470);
-      kit.performer.group.rotation.set(0, 0, 0);
-      gaze.set(0, AXIS - 60, z);
-      kit.performer.update(cue, { ...perform(INSIDE, time, 0.7), gaze });
-      // While the board is up they keep off the line to it, then off the line to the headliner.
-      const facing = board.group.visible ? swing * (1 - ramp(time, T.dropped + 0.5, T.dropped + 1.6)) : 0;
-      aim.set(0, 105, -470).lerp(board.group.position, facing);
-      kit.crowd.update(cue, { shape: 'float', present: 0.5, hype: 1, lights: 0.5, center: at.set(0, AXIS - 62, 0), clear: 6, tube: 240, lane: { to: aim, radius: 4.5, wide: mix(110, 66, facing) } });
-      kit.pyro.update(cue, {
-        beams: 0.7,
-        lasers: 0.35,
-        confetti: 0.35,
-        light: 0.9,
-        since: T.start,
-        burst: ramp(time, T.outcome - 1.3, T.outcome - 1),
-        colors: [PALETTE.gold, PALETTE.poppy, PALETTE.white, PALETTE.sky],
-        center: pill.set(0, 20, -500),
-        span: 260,
-        sky: { center: at.set(0, 40, z - 300), span: 165 },
-        land: false,
-      });
-      grade.exposure = 0.92 + 0.08 * cue.kick;
-      return;
-    }
-    kit.colony.group.removeFromParent();
-    kit.crowd.group.removeFromParent();
-    kit.pyro.group.removeFromParent();
-    scene.background = night;
-    scene.fog = null;
-    scene.environmentIntensity = 0.32;
-    kit.performer.group.scale.setScalar(HOLDER);
-    kit.performer.group.position.set(0, 0, 0);
-    kit.performer.group.rotation.set(0, 0, 0);
-    // The headliner studies it, and on "love you" looks up at whoever is watching.
-    const up = ramp(time, T.love - 0.15, T.love + 0.35);
-    gaze.copy(kit.performer.pill).lerp(at.set(0, 1.6 * HOLDER, 5 * HOLDER), up);
-    kit.performer.update(cue, { move: 'present', energy: 0.35, gaze, pill: false });
-    pill.copy(kit.performer.pill);
-    const size = 0.022 * HOLDER;
-    ship.group.position.copy(pill);
-    ship.group.scale.setScalar(size);
-    ship.group.rotation.set(0.35, 0, -0.5);
-    ship.update((time - T.out) * 0.35, 1.5 + 1.4 * ramp(time, T.im, T.white + 0.2));
-    others.forEach((other, i) => {
-      const side = i ? 1 : -1;
-      const hit = ramp(time, (i ? T.blue : T.red) - 0.12, (i ? T.blue : T.red) + 0.12) * (1 - ramp(time, T.im, T.white + 0.3));
-      other.group.scale.setScalar(size * 0.8);
-      other.group.position.set(pill.x + side * size * mix(i ? 4.9 : 3.6, i ? 13 : 9, ramp(time, T.im, T.you)), pill.y - size * (2.2 + 9 * ramp(time, T.white, T.you)), pill.z - size * 1.5);
-      other.group.rotation.set(0.3, side * 0.4, side * -0.35);
-      other.cap.position.y = 2.75 + 0.7 * hit;
-      other.glow.color.set(i ? '#4aa8ff' : '#ff5a3c').multiplyScalar(0.4 + 3.2 * hit);
-    });
-    grade.exposure = 1 + 2.2 * (soft ? 0 : 1 - ramp(time, T.out, T.out + 0.45));
+  /** The headliner as it is for an owner: it comes to about where they are, and then its hands come up from far below, a little late, until they have them. */
+  function fly(time: number, owner: Owner) {
+    them.set(0, 0, 0);
+    lately(Math.min(time, HELD), 0.8, (moment, weight) => void them.addScaledVector(owner.trail.seen(moment, print)?.at ?? owner.at, weight));
+    if (time > HELD) under.copy(owner.trail.seen(HELD, print)?.at ?? owner.at);
+    else under.copy(them).lerp(owner.at, ramp(time, HELD - 0.7, HELD));
+    under.y -= 90 * (1 - ramp(time, F.smarter, HELD - 0.05));
+    return leadAt(time, palms, them, under, lead);
+  }
+  /** The floor its hands make at a point in the air. */
+  function handsAt(x: number, z: number) {
+    const wrists = palms.wrists(0);
+    return lead.at.y + (wrists.y + palms.floor((x - lead.at.x) / GIANT, (z - lead.at.z) / GIANT - wrists.z)) * GIANT;
+  }
+  /** Height of the land over the middle of the current, straight under a point, while it is anywhere near. */
+  function landAt(time: number, x: number, z: number) {
+    const { x: cx, y: cy, z: cz, roll } = courseAt(time, way);
+    return cy > 130 || roll !== 0 ? -120 : colony.height(x + cx, z + cz) - cy;
   }
 
+  const called: Called[] = [];
+  function update(cue: Cue, owner: Owner) {
+    const { time } = cue;
+    scene.add(colony.group, singer, crowd.group);
+    scene.fog = colony.fog;
+    colony.update(cue, { day: 0.86, gold: 1, wind: 0.8, path: 0, clouds: 0.3, haze: 0.5, afloat: afloat(time, world) });
+    fly(time, owner);
+    singer.position.copy(lead.at);
+    singer.quaternion.copy(lead.turn);
+    singer.scale.setScalar(GIANT);
+    performer.update(cue, { move: lead.move, was: lead.was, blend: lead.blend, energy: lead.energy, gaze: owner.eye });
+
+    const low = landAt(time, 0, 0);
+    crowd.update(cue, {
+      shape: 'float',
+      present: 0.55,
+      hype: 1,
+      lights: 0.4,
+      center: at.set(0, 2 + 40 * ramp(low, -70, -20), 9 * (time - F.start)),
+      clear: 6,
+      tube: 240,
+      lane: { to: lead.head, radius: 5, wide: 34 },
+      owner,
+    });
+    called.length = 0;
+    for (const deed of owner.deeds.all('throw'))
+      if (deed.thrown && time > deed.thrown.burst && time < deed.thrown.burst + CALLED.fades) called.push({ at: whereabouts(deed.thrown, deed.thrown.burst - deed.thrown.at, new THREE.Vector3()), time: deed.thrown.burst });
+    called.splice(0, called.length - CALLS);
+    chart.update(time, cue.kick);
+    rings.update(cue, owner);
+    treasures.update(cue, low, owner);
+    const { keyDir, keyColor, shadeColor, axisColor } = colony.air;
+    flock.update({
+      time,
+      beat: cue.beat,
+      kick: cue.kick,
+      owner: owner.at,
+      twist: -owner.at.x * 0.012,
+      lead: { feet: lead.at, head: lead.head, room: 30 },
+      floor: low,
+      chart: chartAt(time),
+      called,
+      fog: colony.fog,
+      sun: sun.copy(keyDir.value).applyAxisAngle(AXIS, -courseAt(time, way).roll),
+      key: keyColor.value,
+      shade: axisColor.value.clone().add(shadeColor.value),
+      bright: 1,
+      here: 1,
+    });
+    scene.environmentIntensity = 0.95;
+    grade.exposure = 0.95 + 0.05 * cue.kick;
+  }
+
+  const venue: Venue = { ground: NOWHERE, lens: 68, far: 4200, footing: 'floor' };
+  const drift = new THREE.Vector3();
+  const off = new THREE.Vector3();
+  const carried = new THREE.Vector3();
+  /** What is right under their boots, or will be in a moment: something loose, or a bar of the chart. */
+  function footholdOf(time: number, owner: Owner) {
+    const { x, y, z } = owner.at;
+    const bar = chartTop(time, x, z);
+    const loose = treasures.under(time, landAt(time, 0, 0), owner, x, y, z);
+    return loose && !(bar > loose.top && bar < y + 0.5) ? loose : bar < y + 0.5 && bar > -Infinity ? Object.assign(onBar, { top: bar }) : null;
+  }
+  const onBar: Perch = { name: 'chart', springs: 0, footing: 'glass', moves: new THREE.Vector3(), top: 0 };
   return {
     id: 'finale',
     scene,
     look: grade,
     update,
-    camera(cue, camera) {
+    spawn: () => ({ at: new THREE.Vector3(), yaw: 0 }),
+    /** The way they went through the door is down the axis. */
+    arrive(_cue, owner) {
+      const { velocity } = owner;
+      const yaw = Math.hypot(velocity.x, velocity.z) > 0.5 ? Math.atan2(-velocity.x, -velocity.z) : owner.yaw;
+      return { at: new THREE.Vector3(), yaw: 0, from: { at: owner.at.clone().addScaledVector(velocity, 0.1), yaw } };
+    },
+    play(cue, owner, dt) {
       const { time } = cue;
-      if (time < T.out) {
-        const z = flight(time);
-        // Weightless: the horizon rolls once with the socks and is level again before there is anything to read.
-        const roll = soft ? 0 : Math.PI * 2 * ramp(time, T.start - 0.5, T.wake + 0.2);
-        const sway = soft ? 0 : 1;
-        camera.position.set(sway * 16 * Math.sin(cue.beat * 0.2), AXIS - 62 + sway * 9 * Math.sin(cue.beat * 0.13), z);
-        camera.up.set(Math.sin(roll), Math.cos(roll), 0);
-        at.set(0, mix(158, 140, ramp(time, T.most, T.outcome)), -470);
-        lens(camera, mix(58, 46, ramp(time, T.wake, T.outcome)));
-        camera.lookAt(at);
+      const { body, deeds, velocity, ahead, at: pos } = owner;
+      if (time > HELD) return;
+      const ring = rings.through(cue, owner);
+      if (ring !== null) {
+        host.sound(ring % 4 ? 'chime' : 'whoosh', ring % 4 ? 0.3 : 0.6);
+        // Whoever steers through one is thrown on by it. Nobody else is moved.
+        const speed = velocity.length();
+        if (speed > 6) {
+          off.copy(velocity).setLength(Math.min(46, speed + 12));
+          body.launch(off.x, off.y, off.z);
+        }
+      }
+      const hold = footholdOf(time, owner);
+      const last = deeds.log.findLast(({ kind }) => kind === 'perch' || kind === 'kick' || kind === 'off');
+      const on = last?.kind === 'perch';
+      if (!hold || pos.y - hold.top > 2) {
+        if (on) deeds.note('off', time, pos, off.copy(carried).normalize(), carried.length());
         return;
       }
-      // One pull-back: the pill fills the frame, then the hand that holds it, then the face.
-      const size = 0.022 * HOLDER;
-      const reveal = ramp(time, T.im + 0.5, T.love + 0.2);
-      const near = mix(4.4, 11, ramp(time, T.out, T.im)) * size;
-      from.set(pill.x + near * 0.12, pill.y + near * 0.06, pill.z + near);
-      from.lerp(at.set(HOLDER * 0.16, HOLDER * 1.6, HOLDER * mix(1.5, 1.12, ramp(time, T.love, T.end))), soft ? ramp(time, T.im + 0.5, T.im + 0.6) : reveal);
-      at.copy(pill).lerp(gaze.set(-HOLDER * 0.04, HOLDER * 1.53, 0), reveal * 0.9);
-      lens(camera, 38);
-      camera.position.copy(from);
-      camera.lookAt(at);
+      carried.copy(hold.moves);
+      if (body.wish.hop && pos.y - hold.top < 0.6) {
+        off.copy(ahead).multiplyScalar(0.85);
+        off.y = Math.max(off.y, -0.1) + 0.55;
+        off.normalize();
+        deeds.note('kick', time, pos, off, 17, hold.name);
+        body.launch(off.x * 32 + hold.moves.x, off.y * 32 + hold.moves.y, off.z * 32 + hold.moves.z);
+        host.sound('launch', 0.9);
+      } else if (!(on && last.what === hold.name) && pos.y + (velocity.y - hold.moves.y) * dt * 1.5 < hold.top + 0.15) {
+        deeds.note('perch', time, pos, undefined, THREE.MathUtils.clamp(hold.moves.y - velocity.y, 3, 30), hold.name);
+        host.sound(hold.name === 'bed' ? 'squeak' : 'thud', 0.6);
+      }
     },
-    standing: () => null,
+    prompt(cue, owner) {
+      const last = owner.deeds.last('perch');
+      if (!last || cue.time > HELD || owner.deeds.all('kick').length > 1) return null;
+      const hold = footholdOf(cue.time, owner);
+      return hold && owner.at.y - hold.top < 0.6 ? 'Space to kick off' : null;
+    },
+    focus({ time }, out, owner) {
+      const { head, at: soles } = fly(time, owner);
+      return out.copy(head).lerp(soles, 0.2);
+    },
+    wide: () => 20,
+    venue({ time }, owner) {
+      const { at: pos } = owner;
+      fly(time, owner);
+      if (time > HELD) {
+        venue.mode = 'walk';
+        venue.keep = undefined;
+        venue.ground = handsAt;
+        venue.gravity = 0.45;
+        venue.bounds = { x: under.x, z: under.z, radius: PALM };
+        venue.drift = venue.between = undefined;
+        venue.footing = 'soft';
+        return venue;
+      }
+      venue.mode = 'fly';
+      venue.keep = time < F.smarter ? (body) => outOf(lead, body) : undefined;
+      venue.pace = 1.7;
+      venue.bounds = undefined;
+      const land = landAt(time, pos.x, pos.z);
+      venue.between = [Math.max(-150, land + 1.6), 150];
+      // The further out they get, the harder it draws them back, and whoever is low over the land is borne up by the air in front of it.
+      const away = pos.length();
+      drift.set(0, 0, 0);
+      const hold = footholdOf(time, owner);
+      const gap = hold ? pos.y - hold.top : Infinity;
+      if (hold && gap < 1.3) {
+        // Boots stay on what they are on, wherever it goes.
+        drift.copy(hold.moves);
+        drift.y -= owner.velocity.y - hold.moves.y < 4 ? 2 + 3 * gap : 0;
+      } else {
+        // Whoever slips off something keeps the way it had for a while.
+        const left = owner.deeds.last('off');
+        const keeps = left ? Math.exp(-2.5 * (time - left.time)) : 0;
+        if (left) drift.addScaledVector(left.toward, left.strength * keeps);
+        if (away > EASY) drift.addScaledVector(pos, (-DRAWS * (away - EASY) * (1 - keeps)) / away);
+      }
+      venue.bounce = hold?.springs;
+      venue.footing = hold?.footing;
+      drift.y += 14 * clamp01(1 - (pos.y - land) / 9);
+      // Whoever the curve comes up through goes up with it, and stands on it in the end.
+      const top = chartTop(time, pos.x, pos.z);
+      if (top > pos.y) drift.y += Math.min(48, 7 * (top - pos.y));
+      venue.ground = time > HELD - 0.8 ? handsAt : floor(hold?.top ?? -Infinity);
+      venue.drift = drift;
+      return venue;
+    },
     dispose() {
-      scene.remove(kit.colony.group, kit.performer.group, kit.crowd.group, kit.pyro.group);
-      past.dispose();
+      scene.remove(colony.group, singer, crowd.group);
+      singer.quaternion.identity();
       env.dispose();
       release(scene);
     },
   };
 };
+const NOWHERE = () => -Infinity;
+/** Up onto something it is a quick step and not a jolt. */
+const floor = (top: number) => (_x: number, _z: number, y: number) => Math.min(top, y + 0.14);
+const AXIS = new THREE.Vector3(0, 0, 1);

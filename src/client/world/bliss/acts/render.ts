@@ -1,12 +1,14 @@
 import * as THREE from 'three';
-import { footprint, lately, type Owner } from '../../concert/owner';
+import type { Spot } from '../../concert/act';
+import { bearing, footprint, lately, type Owner } from '../../concert/owner';
 import { look, release, type MakeAct } from '../act';
 import { feet } from '../hill/feet';
 import { heightAt } from '../hill/shape';
 import { breathe } from '../../concert/turns';
 import { buildAlive } from '../render/alive';
+import { unfinishedArms } from '../render/arms';
 import { buildCountry } from '../render/country';
-import { beatenAt, BROW, Course, type Detail, DOUBLINGS, floorAt, FOLD, FOOT, LIGHT, lightAt, newDetail, spread, STOP } from '../render/course';
+import { beatenAt, BROW, Course, type Detail, DOUBLINGS, floorAt, FOLD, FOOT, LIFT, LIGHT, lightAt, newDetail, spread, STOP } from '../render/course';
 import { buildField } from '../render/field';
 import { buildFold } from '../render/fold';
 import { ITSELF, unfinished } from '../render/hero';
@@ -21,6 +23,13 @@ const LAST = DOUBLINGS[7];
 /** Corners of the crowd are snapped to a grid this wide at each level. */
 const COARSE = [0.2, 0.2, 0.13, 0.085, 0.05, 0.022] as const;
 const SHOVED = 0.42;
+/** Where they fly on the way up: how far round from the headliner, in radians to the right, how far off and how high. */
+const WINGS = [
+  [0.66, 5, 0.5],
+  [-0.64, 5.4, -0.3],
+  [1, 4.4, -0.7],
+  [-1.04, 4.6, 0.9],
+] as const;
 
 export const render: MakeAct = async ({ host, performer, crowd, hill }) => {
   hill.useShadows(host.renderer);
@@ -32,11 +41,12 @@ export const render: MakeAct = async ({ host, performer, crowd, hill }) => {
   await breathe();
   const rough = unfinished(performer.group, country.light);
   await breathe();
+  const arms = unfinishedArms();
   const sun = buildSun();
   const course = new Course();
   const fold = await buildFold(host);
   const grade = look();
-  world.add(country.group, alive.group, rough.group, sun.group, fold.group);
+  world.add(country.group, alive.group, rough.group, sun.group, fold.group, arms.linked);
   const [ground, grass, heaven] = hill.group.children;
 
   const near = new THREE.Vector3();
@@ -50,6 +60,7 @@ export const render: MakeAct = async ({ host, performer, crowd, hill }) => {
   const stopped = footprint();
   const plain = newDetail();
   const black = new THREE.Color(0);
+  const wings = WINGS.map((): Spot => ({ at: new THREE.Vector3(), yaw: 0, settled: 0, pose: 'fly' }));
   const shoved = ({ time }: Cue, { deeds }: Owner) => deeds.log.some((deed) => (deed.kind === 'shove' || deed.kind === 'shut') && time >= deed.time && time - deed.time < SHOVED);
 
   /** Come on! And once the sun is up: look at that! */
@@ -96,9 +107,10 @@ export const render: MakeAct = async ({ host, performer, crowd, hill }) => {
     light.glowColor.value.multiplyScalar(lit);
     light.sunColor.value.multiplyScalar(0.62 + 0.38 * lit);
     toSun.copy(hill.sun.position).sub(hill.sun.target.position).normalize();
-    sun.update(then, cue.beat, course, owner, toSun);
+    sun.update(then, cue.beat, course, owner, toSun, field.uniforms.sunBar.value);
     // From the brow it would fill the picture, so there it is on the horizon.
     sun.group.position.set(0, layer ? 5 : 0, layer ? -70 : 0);
+    if (layer) field.uniforms.sunBar.value.z -= 70;
 
     const level = layer ? detail.level : course.levelAt(hero.at.x, hero.at.z);
     const itself = level >= ITSELF;
@@ -207,11 +219,25 @@ export const render: MakeAct = async ({ host, performer, crowd, hill }) => {
     focus(cue, out, owner) {
       out.set(FOOT.x, heightAt(0, 0), BROW - 8);
       if (cue.time < DOUBLINGS[0]) return out;
-      const { at } = course.at(held(cue), owner).hero;
+      const { at, hop } = course.at(held(cue), owner).hero;
       // Nobody is to turn round for it while it is behind them.
-      return out.lerp(near.copy(at).setY(at.y + 1.2), 1 - ramp(beatenAt(cue.time), 0, 0.5));
+      return out.lerp(near.copy(at).setY(at.y + hop + 1.2), 1 - ramp(beatenAt(cue.time), 0, 0.5));
     },
-    squad: ({ time }) => (time < GREEN ? 'away' : null),
+    squad(cue, owner) {
+      if (cue.time < GREEN) return 'away';
+      if (cue.time < LIFT.at) return null;
+      // Everything is about to stop for good with whoever is in front of the headliner still there.
+      const { at: star } = course.at(held(cue), owner).hero;
+      const show = bearing(owner.at, star);
+      for (const [i, spot] of wings.entries()) {
+        const [round, away, high] = WINGS[i];
+        const [x, z] = [owner.at.x - Math.sin(show - round) * away, owner.at.z - Math.cos(show - round) * away];
+        spot.at.set(x, Math.max(owner.at.y + high, course.groundAt(x, z) + 0.4), z);
+        spot.yaw = show - 0.5 * round;
+        spot.settled = ramp(cue.time, LIFT.at, LIFT.at + 0.55);
+      }
+      return wings;
+    },
     grip: (cue, owner) => (shoved(cue, owner) ? 'push' : null),
     // They leave the two of them room to run in.
     wide: () => 11,
@@ -223,6 +249,12 @@ export const render: MakeAct = async ({ host, performer, crowd, hill }) => {
     play({ time }, owner) {
       // Everything stops, their own feet and whatever jump they were in the middle of.
       if (time >= STOP) owner.body.hold(owner.trail.seen(STOP, stopped)?.at ?? owner.at);
+      if (time >= LIFT.at && time < STOP - 0.5 && !owner.deeds.last('lift')) {
+        const { velocity } = owner.body;
+        owner.deeds.note('lift', time, owner.at);
+        owner.body.launch(velocity.x, LIFT.speed, velocity.z);
+        host.sound('launch');
+      }
       // The first real step on real grass.
       if (time > LAST + 0.15 && time < STOP && owner.grounded && !owner.deeds.last('grass')) {
         owner.deeds.note('grass', time, owner.at);
@@ -247,14 +279,18 @@ export const render: MakeAct = async ({ host, performer, crowd, hill }) => {
       const { detail } = course.at(cue, owner);
       const lit = pose(cue, owner, detail, cue.time, 0);
 
+      // One step a bar, however far ahead the ground at their feet is.
+      grade.handsOf = arms.at(detail.level + Math.min(1, detail.since / 0.2));
       const step = detail.since > 0 ? Math.exp(-detail.since * 6) : 0;
       const away = live.time < FOLD.close ? 0 : awayAt(live.time, owner);
       const left = lightLeft(live.time, away);
-      grade.exposure = 1 + 0.12 * step;
       grade.bloom = 0.35 + 0.25 * lit;
       grade.vignette = 0.2 * lit * left;
       grade.grain = 0.03 * lit * left;
-      grade.saturation = 1.1;
+      // What the show's film does to a colour is undone for as long as there is only one, so it is the very one the desk's picture ended on.
+      const graded = ramp(live.time, DOUBLINGS[0], DOUBLINGS[0] + 0.5);
+      grade.saturation = 1 + 0.1 * graded;
+      grade.exposure = 1.103 - 0.103 * graded + 0.12 * step;
       grade.split = 3 * step;
       // Out there the windows are the only lamp. Whoever is left in the dark can still just make out their own hands.
       grade.hands.setRGB(0.1 + 0.9 * left, 0.13 + 0.87 * left, 0.22 + 0.78 * left);

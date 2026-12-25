@@ -13,6 +13,7 @@ export const ROW = 128;
 // A joint only turns the vertices below it, so the chain is walked tip to root.
 export const poseGlsl = (ground: Ground) => /* glsl */ `${ground.lawn ? '#define LAWN\n' : ''}${ground.glsl}
 uniform sampler2D uPeople, uSeats;
+uniform vec4 uCrest;
 uniform float uBeat, uTime, uGroove, uHype, uWave, uLights, uPresent, uFloat, uSway;
 uniform vec3 uCenter, uEye;
 uniform vec2 uSurge;
@@ -142,6 +143,7 @@ vec3 pose(vec3 p, inout vec3 n, float joint, int who) {
   float pulse = pow(0.5 + 0.5 * cos(2.0 * PI * b), 2.0);
   float bob = pulse * (1.0 - jumping) * (0.25 + energy) * uGroove * standing;
   float crest = pow(max(0.0, cos(atan(seat.x, seat.z) - uBeat * PI / 8.0)), 14.0) * uWave * standing;
+  if (uCrest.w > 0.0) crest = max(crest, uCrest.w * exp(-pow((distance(seat.xz, uCrest.xy) - uCrest.z) / 4.5, 2.0)) * standing);
   float height = air * (beats > 1.5 ? 0.42 : 0.2) * (0.6 + 0.9 * dice.w) + crest * 0.22;
   height = max(height, withYou * 0.9);
   vec3 struck = uFloat > 0.0 ? vec3(0.0) : staggered(home, dice.y) * minds;

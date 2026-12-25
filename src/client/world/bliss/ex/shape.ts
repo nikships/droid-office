@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { breathe } from '../../concert/turns';
 
 /** The toy at rest, in its own frame: the tip at the origin, the spine down -y, the front facing +z. */
 export const LENGTH = 1;
@@ -68,7 +69,7 @@ function settle(x: number, y: number, depth = 0): P {
 }
 
 /** Air pressure under a skin that is pinned at the outline: a membrane, solved on a grid. */
-function inflate() {
+async function inflate() {
   const cell = 0.008;
   const [w, h] = [96, 140];
   const [left, top] = [(-w / 2) * cell, -0.05];
@@ -93,6 +94,7 @@ function inflate() {
       }
     }
   for (let pass = 0; pass < 260; pass++) {
+    if (pass % 32 === 0) await breathe();
     for (let j = 1; j < h - 1; j++)
       for (let i = 1; i < w - 1; i++) {
         const at = j * w + i;
@@ -218,7 +220,10 @@ function valve(height: (x: number, y: number) => number) {
   return skin(geometry);
 }
 
-export function buildShape() {
-  const height = inflate();
-  return { cushion: cushion(height), bumper: bumper(), valve: valve(height) };
+export async function buildShape() {
+  const height = await inflate();
+  await breathe();
+  const body = cushion(height);
+  await breathe();
+  return { cushion: body, bumper: bumper(), valve: valve(height) };
 }

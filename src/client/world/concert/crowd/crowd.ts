@@ -24,6 +24,8 @@ export type Assembly = {
   clear?: number;
   /** A stadium wave running round the crowd, 0 to 1. Left out, one passes every eight bars. */
   wave?: number;
+  /** One that starts from a point instead: a ring of people on their toes, `radius` metres out from `at`, `high` from 0 to 1. */
+  crest?: { at: THREE.Vector3; radius: number; high: number };
   /** The beat travels out from the centre: how many beats later it is a metre further out, and how many early everyone's dance begins. */
   surge?: { delay: number; lead: number };
   /** Follow the ground. True unless said otherwise; false is a flat floor. */
@@ -221,6 +223,8 @@ export function gather({ workers, strangers, glow, kicks, ground, lamp: held, bu
     uGroove: { value: 0 },
     uHype: { value: 0 },
     uWave: { value: 0 },
+    /** x and z of a wave's middle over the level floor, its radius, and how high they go. */
+    uCrest: { value: new THREE.Vector4() },
     /** Beats later for each metre from the centre, and beats early. */
     uSurge: { value: new THREE.Vector2() },
     uSway: { value: 1 },
@@ -592,6 +596,7 @@ void main() {
         clear = 9,
         land = true,
         wave,
+        crest,
         lane,
         tube = 0,
         escort = ESCORT,
@@ -638,6 +643,7 @@ void main() {
       uniforms.uGroove.value = on * (calm ? 0.35 : 1);
       uniforms.uHype.value = calm ? Math.min(0.4, hype) : hype;
       uniforms.uWave.value = calm ? 0 : (wave ?? Math.sin(Math.PI * eight) ** 2 * ramp(hype, 0.3, 0.7));
+      uniforms.uCrest.value.set((crest?.at.x ?? 0) - uniforms.uCenter.value.x, (crest?.at.z ?? 0) - uniforms.uCenter.value.z, crest?.radius ?? 0, crest?.high ?? 0);
       // Left out, sound takes a moment to reach the back rows.
       uniforms.uSurge.value.set(gathering.surge?.delay ?? 0.007, gathering.surge?.lead ?? 0);
       uniforms.uSway.value = calm ? 0.5 : 1;

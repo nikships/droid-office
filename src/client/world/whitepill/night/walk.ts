@@ -9,6 +9,7 @@ import { FALL, ROW } from './drawings';
 import { coinAt, fireflies, HANDFULS, LOOSE, PALM, RING, type Stood } from './fireflies';
 import { BELOW, buildLantern, held } from './lantern';
 import { T } from './shot';
+import { buildSleepers } from './sleepers';
 import { stroller } from './stroll';
 
 /** The crook is in the owner's hands from here. */
@@ -71,8 +72,9 @@ export function buildWalk(kit: Kit, lights: readonly Lamp[], lamp: THREE.PointLi
   const { soft } = kit;
   const flies = fireflies(soft);
   const lantern = buildLantern();
+  const sleepers = buildSleepers(kit.colony.height);
   const group = new THREE.Group();
-  group.add(flies.points, lantern.group);
+  group.add(flies.points, lantern.group, sleepers.mesh);
 
   const print = footprint();
   const { middle, at: stroll } = stroller();
@@ -269,6 +271,7 @@ export function buildWalk(kit: Kit, lights: readonly Lamp[], lamp: THREE.PointLi
       const did = owner.deeds.log.findLast(({ kind }) => kind === 'land' || kind === 'jump' || kind === 'throw' || kind === 'lift');
       if (did) waves[1].set(did.at.x, did.at.z, 14 * (time - did.time), Math.exp(-1.1 * (time - did.time)));
       else waves[1].setW(0);
+      sleepers.update(time, owner.at, waves[1], ramp(time, T.start - 1.6, T.start - 0.8) * (1 - charge));
       const called = calls(time, owner);
       flies.update(cue, { from, to: row, k: drawn, stood }, { middle, eye, palm, home }, called, waves, 1 - charge, ramp(time, T.start - 1.6, T.start - 0.8) * (1 + 1.2 * charge), pixels);
 

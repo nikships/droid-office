@@ -161,8 +161,11 @@ export type Runner = {
 
 const BEAT = timeOfBeat(1) - timeOfBeat(0);
 /** When it turns to the owner and when it turns away again: to fetch them, to run backwards in front of them, to see their face in the sun, and in the air at the very end. */
-const LEAP = STOP - 0.42;
+const LEAP = timeOfBeat((76 - 1) * 4 + 1);
 const TURN = 0.5;
+/** On the second beat of the last bar the light that has just gone out from under them lifts them both, and it all stops at the top of that. */
+const HIGH = 5.6;
+export const LIFT = { at: LEAP, speed: (2 * HIGH) / (STOP - LEAP), gravity: (2 * HIGH) / (STOP - LEAP) ** 2 / 18 } as const;
 const TURNS = [
   [START - 9, DOUBLINGS[0] + 0.3],
   [DOUBLINGS[2] + BEAT, DOUBLINGS[3] + 1.5 * BEAT],
@@ -245,19 +248,27 @@ export class Course {
     return high;
   }
 
+  /** A step against the fence asks for the ground behind it before it is turned back, and that can be the next block. */
+  private underfoot(x: number, z: number) {
+    const [ox, oz] = [x - ROOM.x, z - ROOM.z];
+    const pull = Math.min(1, (ROOM.radius - 0.01) / (Math.hypot(ox, oz) || 1));
+    return this.groundAt(ROOM.x + ox * pull, ROOM.z + oz * pull);
+  }
+
   /** Whoever keeps running gets to the brow with the song, however often they stopped to jump. */
   venue(cue: Pick<Cue, 'time'>, owner: Owner): Venue {
     this.at(cue, owner);
     const left = Math.max(0.4, STOP - cue.time);
     const stopped = cue.time >= STOP;
     return {
-      ground: (x, z) => this.groundAt(x, z),
+      ground: (x, z) => this.underfoot(x, z),
       solids: cue.time >= START ? [this.solid] : [],
       footing: this.levelAt(owner.at.x, owner.at.z) > 5.5 ? 'grass' : 'floor',
       bounds: ROOM,
       drift: this.shoulder(owner.at, cue.time),
       pace: stopped ? 0 : clamp((owner.at.z - BROW) / (SPRINT * left), 0.62, 1.3),
-      jump: stopped ? 0 : 1,
+      jump: cue.time >= LEAP ? 0 : 1,
+      gravity: cue.time >= LEAP ? LIFT.gravity : 1,
     };
   }
 
@@ -282,10 +293,14 @@ export class Course {
     });
     const moving = ramp(Math.hypot(vx, vz), 0.8, 4.4);
     const round = (time - START) * 0.85;
-    const loose = 1 - turnedAt(time + AHEAD);
+    // No more weaving about once it has shown them the sun: the jump is next, and a friend may be standing to one side.
+    const loose = (1 - turnedAt(time + AHEAD)) * (1 - ramp(time, LIGHT, LIGHT + 0.5));
     const [ex, ez] = [5.2 * loose * Math.sin(round + 0.3), -5.6 - loose * (1.4 + 2.4 * Math.cos(round * 2 + 0.6))];
+    // On its way past it goes round the outside of the owner's friends.
     const beaten = beatenAt(time);
-    out.set(x + vx * AHEAD + lerp(ex, 2 + 1.2 * beaten + 0.5 * ramp(time, LIGHT, DOUBLINGS[7]), moving), 0, z + vz * AHEAD + lerp(ez, -4.6 + 6.2 * beaten, moving));
+    // Once past, it gets well out in front, or it would jump at the very edge of a runner's view.
+    const front = ramp(time, PASSES + 0.4, LEAP - 0.6);
+    out.set(x + vx * AHEAD + lerp(ex, 2 + 2.6 * beaten - 1.1 * front, moving), 0, z + vz * AHEAD + lerp(ez, -4.6 + 6.2 * beaten - 4.4 * front, moving));
     // It is the first to the brow, and waits there for the owner's last step.
     out.z = WAITS + 0.8 * Math.log(1 + Math.exp((out.z - WAITS) / 0.8));
     return out;
@@ -314,7 +329,7 @@ export class Course {
     hero.steps = this.stepsAt(Math.min(time, LEAP));
     hero.leap = ramp(time, LEAP, LEAP + 0.2);
     const up = clamp((time - LEAP) / (STOP - LEAP), 0, 1);
-    hero.hop = 0.7 * up * (2 - up);
+    hero.hop = 0.82 * HIGH * up * (2 - up);
     if (up > 0) {
       // The jump is at its widest on every other beat of its own, so the clock is hurried on to the next of those.
       const goal = hero.steps + 0.5 + ((((WIDEST - hero.steps - 0.5) % 2) + 2) % 2);

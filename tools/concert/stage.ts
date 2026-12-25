@@ -146,7 +146,7 @@ window.stage = {
     body.yaw = y;
     body.pitch = p;
     if (turn || tilt) return;
-    hands.setTint(show.hands);
+    hands.setTint(show.hands, show.handsOf);
     const { autoClear } = renderer;
     renderer.autoClear = false;
     renderer.render(hands.scene, hands.camera);

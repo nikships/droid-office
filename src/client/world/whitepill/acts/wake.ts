@@ -216,7 +216,8 @@ export const wake: MakeAct = async (kit) => {
     stood(owner, T.most, from);
     bell.x = THREE.MathUtils.clamp(from.x, FLOOR.minX + 2.5, FLOOR.maxX - 2.5);
     bell.z = THREE.MathUtils.clamp(from.z, FLOOR.minZ + 2.5, FLOOR.maxZ - 2.5);
-    if (bell.x > LOFT.minX - 7 && bell.z > LOFT.minZ - 2) bell.z = LOFT.minZ - 2;
+    // Keep even the shoulder of the rising pile below headroom under the loft until its walls leave.
+    if (bell.x > LOFT.minX - 7) bell.z = Math.min(bell.z, LOFT.minZ - 2 * bell.sigma);
     bell.height = curve(time);
     return bell;
   };

@@ -17,7 +17,10 @@ import { buildFigures } from './squad/figures';
 import { inFlight, RELEASE, toss, whereabouts, type Throwable } from './thrown';
 import { breathe } from './turns';
 
-/** `from` is the bar the owner's body arrives on. The seam into a place runs from `lead` beats before that bar to `tail` beats after it. */
+/**
+ * `from` is the bar the owner's body arrives on. The seam into a place runs from `lead` beats before that bar to `tail`
+ * beats after it. Without a `title` a place belongs to the last one that has one.
+ */
 export type Slot<K> = { id: string; title: string; from: number; make: MakeAct<K>; seam: Seam; lead: number; tail: number };
 
 export function billing(order: readonly Slot<never>[], cue: Cue): { on: number; next: number | null; progress: number } {
@@ -122,11 +125,14 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
   const beyond = camera.clone();
   const gate = newGate();
   const hands = new THREE.Color();
+  let handsOf: THREE.Material | null = null;
   const places: Place<K>[] = [];
   await readyDroid();
   const kit = await production.kit(host, soft);
+  await breathe();
   const squad = new Squad(company(host.workers, production.squad), production.score, soft);
   const figures = buildFigures(squad.friends, squad.bones, production.squad?.trim ?? '#ee6018');
+  await breathe();
   const self = buildSelf(host.shirt ?? '#35c6e6', production.squad?.trim ?? '#ee6018');
   // Wherever the friends are drawn, so is the owner.
   figures.group.add(self.group);
@@ -323,6 +329,8 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
 
   let where: Place<K> | null = null;
   let joined: Link | null = null;
+  /** The place that link leads into. One seam can begin in the very frame the last one ends. */
+  let joins: Place<K> | null = null;
   /** The owner has come in from the office, and the first place has not closed round them yet. */
   let entering = false;
   /** `held` is where they wait for the office to reach them, unless they are standing in it. */
@@ -411,6 +419,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     return (entering ? 0 : timeOfBar(to.slot.from)) - cue.time;
   }
   function join(from: Place<K>, to: Place<K>, cue: Cue): Link {
+    joins = to;
     to.owner.deeds.clear();
     // Until the two are joined it has never seen the owner, so it gets them as if they had just appeared.
     const here = { at: body.pos.clone(), yaw: body.yaw };
@@ -438,8 +447,11 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     body,
     /** The owner's eyes, in the metres of the place they are in. */
     camera,
-    /** Light on their hands. */
+    /** Light on their hands, and what those are made of if it is not the usual. */
     hands,
+    get handsOf() {
+      return handsOf;
+    },
     /** What they are doing, for `Hands`. */
     doing: doing as Readonly<HandsOn>,
     dispose,
@@ -533,8 +545,8 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
         }
       }
       where = home;
-      if (!to) joined = null;
-      else {
+      if (joins !== to) joined = null;
+      if (to) {
         watch(from === home ? from.owner : to.owner, body);
         // Dropped into the middle of a seam, the place already left has to be joined on backwards.
         if (!joined && home === to) scene = { from: to, to: null, home: to, progress: 0, seam: 'cut' };
@@ -612,6 +624,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       if (to) shoot(to, now, 1, ahead, deep, over(to));
       hands.copy(from.act.look.hands);
       if (to) hands.lerp(to.act.look.hands, progress);
+      ({ handsOf } = (to && progress > 0.5 ? to : from).act.look);
       post.compose(from.act.look, to?.act.look ?? null, to && joined && { seam: seam!, progress, gate, camera: eyes, next: ahead, scale: joined.scale }, now.time, remaster.settings.exposure);
       const paused = remaster.gi.paused;
       remaster.gi.paused = true;

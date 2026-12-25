@@ -51,7 +51,7 @@ export async function buildEx(_soft: boolean): Promise<Ex> {
   const body = new THREE.Group();
   body.rotation.z = TILT;
   group.add(body);
-  const shape = buildShape();
+  const shape = await buildShape();
   const vinyl = buildVinyl();
   const bones = Array.from({ length: LINKS }, (_, i) => {
     const bone = new THREE.Bone();
