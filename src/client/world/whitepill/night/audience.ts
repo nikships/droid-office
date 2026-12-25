@@ -95,11 +95,12 @@ export async function buildAudience(soft: boolean) {
   const word = new Float32Array(count * 3);
   const love = new Float32Array(count * 3);
   const dice = new Float32Array(count * 4);
+  await breathe();
   const letters = ink(paint('words'));
   await breathe();
   const outline = ink(paint('pill'));
-  await breathe();
   for (let i = 0; i < count; i++) {
+    if (i % 1024 === 0) await breathe();
     const from = i < inWords ? letters : i < inWords + inPill ? outline : null;
     if (from) {
       const k = Math.floor(random() * (from.length / 2)) * 2;

@@ -2,14 +2,17 @@ import * as THREE from 'three';
 import { LIGHT_GLSL, SHADOW_GLSL, type LightUniforms } from './light';
 import { landGeometry } from './shape';
 
-const vertex = /* glsl */ `
+const vertex = /* glsl */ `#define IN_VERTEX
 uniform mat4 shadowMatrix;
 varying vec3 vWorld, vUp;
 varying vec4 vShade;
+${LIGHT_GLSL}
 void main() {
-  vWorld = position; vUp = normal;
-  vShade = shadowMatrix * vec4(position + normal * 0.06, 1.0);
-  gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0);
+  vec3 lift = moundAt(position.xz);
+  vWorld = position + vec3(0.0, lift.x, 0.0);
+  vUp = normalize(normal + normal.y * vec3(lift.y, 0.0, lift.z));
+  vShade = shadowMatrix * vec4(vWorld + vUp * 0.06, 1.0);
+  gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
 }`;
 const fragment = /* glsl */ `
 varying vec3 vWorld, vUp;
@@ -63,6 +66,9 @@ export async function buildLand(u: LightUniforms): Promise<THREE.Group> {
   const group = new THREE.Group();
   const material = new THREE.ShaderMaterial({ vertexShader: vertex, fragmentShader: fragment, uniforms: u });
   for (const geometry of await landGeometry()) {
+    // Room for a mound to come up in.
+    geometry.boundingBox!.max.y += 40;
+    geometry.boundingBox!.getBoundingSphere(geometry.boundingSphere!);
     const mesh = new THREE.Mesh(geometry, material);
     mesh.renderOrder = 1;
     group.add(mesh);
