@@ -6,6 +6,7 @@ import { poseAt, type Move } from './performer/moves';
 import { buildPixels, type Pixels } from './performer/pixels';
 import { assemble, GLOBE, hire } from './performer/rig';
 import type { Cue } from './score';
+import { breathe } from '../concert/turns';
 
 export { buildCopies, type Copies, type Copy } from './performer/copies';
 export { DESK, RUN, STRIDE, type Move } from './performer/moves';
@@ -77,9 +78,11 @@ const FAN_TURNS = 0.32;
 export async function buildPerformer(soft: boolean): Promise<Performer> {
   const [cast, release] = await hire();
   const group = new THREE.Group();
+  await breathe();
   const materials = buildMaterials(cast.finish);
   const rig = assemble(cast, materials);
   group.add(rig.body);
+  await breathe();
   const cubes = buildPixels(rig.body);
   group.add(cubes.mesh);
   const { sky, candy, lamp } = materials;

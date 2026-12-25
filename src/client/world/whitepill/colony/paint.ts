@@ -32,7 +32,7 @@ const pick = <T>(list: readonly T[], random: Random) => list[Math.floor(random()
 const wrap = (s: number) => ((((s + AROUND / 2) % AROUND) + AROUND) % AROUND) - AROUND / 2;
 
 /** Paint the whole hull unrolled: patchwork, rivers, lanes and towns, and note where to stand trees and houses. */
-export function paintSurvey(anisotropy: number): Survey {
+export async function paintSurvey(anisotropy: number): Promise<Survey> {
   const random = seeded(214);
   const make = (size: number) => {
     const canvas = document.createElement('canvas');
@@ -163,6 +163,7 @@ export function paintSurvey(anisotropy: number): Survey {
 
   for (let j = 0; j < rows; j++)
     for (let i = 0; i < cols; i++) {
+      await breathe();
       const quad = [corner(i, j), corner(i + 1, j), corner(i + 1, j + 1), corner(i, j + 1)] as [number, number][];
       const s = wrap(quad.reduce((sum, p) => sum + p[0], 0) / 4);
       const z = quad.reduce((sum, p) => sum + p[1], 0) / 4;
@@ -188,6 +189,7 @@ export function paintSurvey(anisotropy: number): Survey {
       }
     }
 
+  await breathe();
   // Hedges and lanes between fields, drawn once for each side of the seam.
   for (let j = 0; j <= rows; j++)
     for (let i = 0; i <= cols; i++)
@@ -230,6 +232,7 @@ export function paintSurvey(anisotropy: number): Survey {
     data.ctx.fill();
   }
 
+  await breathe();
   for (const side of [-1, 1])
     for (const edge of [-1, 1]) {
       // Stone quays hold the land back from the glass, stepping down in terraces.

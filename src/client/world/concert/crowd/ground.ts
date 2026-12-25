@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { inTurns, soon } from '../turns';
 
 /** What a crowd stands on, told twice: once to the shaders and once to the culling. */
 export type Ground = {
@@ -30,18 +31,32 @@ const CELLS = 512;
 const SPAN = 512;
 type Survey = { texture: THREE.DataTexture; heights: Float32Array; version: number };
 
+const measured = new WeakMap<HeightAt, { heights: Float32Array; half: Uint16Array }>();
+function* measure(heightAt: HeightAt): Generator<void, { heights: Float32Array; half: Uint16Array }> {
+  const known = measured.get(heightAt);
+  if (known) return known;
+  const heights = new Float32Array(CELLS * CELLS);
+  const half = new Uint16Array(CELLS * CELLS);
+  for (let j = 0; j < CELLS; j++) {
+    for (let i = 0; i < CELLS; i++) {
+      const y = heightAt(((i + 0.5) / CELLS - 0.5) * SPAN, ((j + 0.5) / CELLS - 0.5) * SPAN);
+      half[j * CELLS + i] = THREE.DataUtils.toHalfFloat(y);
+      heights[j * CELLS + i] = THREE.DataUtils.fromHalfFloat(half[j * CELLS + i]);
+    }
+    yield;
+  }
+  const made = { heights, half };
+  measured.set(heightAt, made);
+  return made;
+}
+/** Measures a ground between the office's frames, so that the crowd built on it afterwards needn't stop for it. */
+export const readyGround = (heightAt: HeightAt) => inTurns(measure(heightAt));
+
 /** A ground given by a height function. `use` swaps in another; each is surveyed once, the first time it is used. */
 export function surveyed(first: HeightAt): Ground & { use(heightAt: HeightAt): void } {
   const maps = new Map<HeightAt, Survey>();
   const survey = (heightAt: HeightAt): Survey => {
-    const heights = new Float32Array(CELLS * CELLS);
-    const half = new Uint16Array(CELLS * CELLS);
-    for (let j = 0; j < CELLS; j++)
-      for (let i = 0; i < CELLS; i++) {
-        const y = heightAt(((i + 0.5) / CELLS - 0.5) * SPAN, ((j + 0.5) / CELLS - 0.5) * SPAN);
-        half[j * CELLS + i] = THREE.DataUtils.toHalfFloat(y);
-        heights[j * CELLS + i] = THREE.DataUtils.fromHalfFloat(half[j * CELLS + i]);
-      }
+    const { heights, half } = soon(measure(heightAt));
     const texture = new THREE.DataTexture(half, CELLS, CELLS, THREE.RedFormat, THREE.HalfFloatType);
     texture.minFilter = texture.magFilter = THREE.LinearFilter;
     texture.needsUpdate = true;
@@ -77,8 +92,8 @@ vec2 slopeAt(vec2 p) { return uLand * vec2(heightOn(p + vec2(0.6, 0.0)) - height
     version: () => map.version,
     use(next) {
       if (next === heightAt) return;
-      heightAt = next;
       map = maps.get(next) ?? survey(next);
+      heightAt = next;
       maps.set(next, map);
       uHeights.value = map.texture;
     },

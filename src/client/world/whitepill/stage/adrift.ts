@@ -4,6 +4,7 @@ import { makeKeepsakes } from '../endings/keepsakes';
 import { buildMonuments } from '../monuments';
 import { cueAt, type Cue } from '../score';
 import { clamp01, pop, seeded } from './kit';
+import { breathe } from '../../concert/turns';
 
 /** Metres ahead at which a piece appears. */
 const SIGHT = 250;
@@ -17,7 +18,9 @@ export async function adrift(renderer: THREE.WebGLRenderer, workers: readonly { 
   const group = new THREE.Group();
   const { race, zero, conjecture } = monuments.each;
   const { castle, car, schoolhouse, bed, nineToFive } = abundance;
+  await breathe();
   const { shapes, materials, dispose: discard } = makeKeepsakes();
+  await breathe();
   const still = (geometry: THREE.BufferGeometry, material: THREE.Material) => ({ group: new THREE.Group().add(new THREE.Mesh(geometry, material)), pose() {} });
   const pieces = [
     { piece: zero, size: 56 },

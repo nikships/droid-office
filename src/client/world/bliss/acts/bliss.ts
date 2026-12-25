@@ -12,6 +12,7 @@ import { buildOffice } from '../toys/office';
 import { buildSeedling } from '../toys/seedling';
 import { buildSlide } from '../toys/slide';
 import { buildSwing } from '../wire/swing';
+import { breathe } from '../../concert/turns';
 
 const T = {
   start: timeOfBar(79),
@@ -42,7 +43,7 @@ const SWAY = 0.62;
 const PUSHER = 1.55;
 const HOST = 1.9;
 
-export const bliss: MakeAct = (kit) => {
+export const bliss: MakeAct = async (kit) => {
   const { hill, host, soft, performer, ex, crowd } = kit;
   const scene = new THREE.Scene();
   const { heightAt } = hill;
@@ -54,6 +55,7 @@ export const bliss: MakeAct = (kit) => {
   scene.fog = hill.fog;
   hill.useShadows(host.renderer);
 
+  await breathe();
   const slide = buildSlide([on(-20, -4, 6.5), on(-13, 1, 6), on(-6, 3, 4.6), on(-3, 10, 3.6), on(-9, 17, 2.8), on(-6, 25, 2), on(2, 31, 1.2)], heightAt);
   // The wind takes them up the hill, and none of them flies between a camera and what it is looking at.
   const sights = [
@@ -72,6 +74,7 @@ export const bliss: MakeAct = (kit) => {
     }),
   ].map(([from, to]) => new THREE.Line3(from, to));
   const near = new THREE.Vector3();
+  await breathe();
   const kites = buildKites(
     flyers(120, new THREE.Vector3(3, 0, 16), 36, heightAt)
       .map((kite) => ({ ...kite, bearing: -1.2 + kite.bearing * 0.7, line: kite.line * 0.8, scale: kite.scale * 1.25 }))
@@ -82,11 +85,14 @@ export const bliss: MakeAct = (kit) => {
       .slice(0, 26),
     soft,
   );
+  await breathe();
   const ball = buildBall(1.7);
   const swing = buildSwing({ heightAt });
   swing.group.position.copy(on(20, 15));
   swing.group.rotation.y = -0.25;
+  await breathe();
   const flowers = buildFlowers(soft ? 2600 : 5200, new THREE.Vector3(3, 0, 18), 27, heightAt);
+  await breathe();
   const seedling = buildSeedling();
   const office = buildOffice();
   office.group.position.copy(on(-6, 3, 0.05));
