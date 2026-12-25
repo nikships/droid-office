@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
+import { Prompts, READ } from '../src/client/runtime/concert-hints.js';
 import type { Act } from '../src/client/world/concert/act.js';
 import type { Owner } from '../src/client/world/concert/owner.js';
+import { promptText, samePrompt } from '../src/client/world/concert/prompt.js';
 import { host, visit, workers } from './helpers/concert.js';
 import { loadModelsFromDisk } from './helpers/models.js';
 
@@ -53,6 +55,29 @@ function frame(act: Act, owner: Owner, kit: Kit, time: number) {
 const HEADLESS = ['help', 'saver', 'happy', 'city', 'yellowstone', 'bliss'];
 
 const built = buildKit();
+
+test('BLISS help: the button named on screen follows the eyes, even on the way down', async () => {
+  const { help } = await import('../src/client/world/bliss/acts/help.js');
+  const { T } = await import('../src/client/world/bliss/wire/sketch.js');
+  const { act, owner, enter, live } = await visit(help, await built, false);
+  const prompts = new Prompts();
+  const from = timeOfBar(20.5) - READ - 0.04;
+  enter(cueAt(from));
+  const look = (time: number, side: number) => {
+    owner.ahead.set(side, 0, -1).normalize();
+    const wanted = act.prompt!(cueAt(time), owner);
+    const lasts = () => samePrompt(wanted, act.prompt!(cueAt(time + READ), owner));
+    return promptText(prompts.step(wanted, lasts, () => false, 1 / 60));
+  };
+  assert.equal(look(from, -1), 'Click to jump on Yes');
+  assert.equal(look(from + 1 / 60, 1), 'Click to jump on Also yes');
+  live(cueAt(T.leaps), 1 / 60);
+  assert.ok(owner.deeds.last('flung'));
+  assert.equal(look(T.leaps, -1), 'Click to jump on Yes');
+  assert.equal(look(T.leaps + 1 / 60, 1), 'Click to jump on Also yes');
+  act.dispose();
+});
+
 for (const id of HEADLESS)
   test(`BLISS ${id}: the same moment and the same owner always make the same picture`, async () => {
     const kit = await built;

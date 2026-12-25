@@ -22,6 +22,7 @@ import { PAGE, pages, SAFE } from '../office/screens';
 import { Blade, RealBlade, SPROUT, TALL } from '../office/blade';
 import { Sunrise } from '../office/sunrise';
 import { collapse, Switches } from '../office/switches';
+import { Threshold } from '../office/threshold';
 import { indoors, openBalcony, wayFrom, wayIn } from '../office/way-in';
 import { type Cue, ramp, sung, timeOfBar } from '../score';
 
@@ -79,9 +80,13 @@ export const shutdown: MakeAct = async (kit) => {
   const lawn = set.desks.map(({ laptop }) => ({ at: laptop.localToWorld(gap.clone()), yaw: spin.setFromRotationMatrix(laptop.matrixWorld, 'YXZ').y }));
   const others = new Blade(lawn);
   const real = new RealBlade();
+  const threshold = new Threshold();
   await breathe();
   const ink = pages(maps);
+  // What is left of the black glass at the end is seen through, before whatever glass stands in front of it.
+  ink.transparent = true;
   const screens = new Screens(set, ink, true);
+  for (const part of screens.group.children) part.renderOrder = -9;
   await breathe();
   const shift = new Shift(set, undefined, host.workers);
   await breathe();
@@ -91,7 +96,7 @@ export const shutdown: MakeAct = async (kit) => {
   const hush = quiet(set);
   const switches = new Switches(screens.list, boss, BOARD, NOTES, WHOLE + READ, LAST);
   const guests = new THREE.Group();
-  guests.add(outside, sunrise.group, screens.group, mirrored.mesh, keys.group, shift.droids.group, blade.group, others.group, real.group);
+  guests.add(outside, sunrise.group, screens.group, mirrored.mesh, keys.group, shift.droids.group, blade.group, others.group, real.group, threshold.mesh);
   const seen = unculled(host, guests);
   /** Whoever was only lent to an empty desk goes the way dew does. */
   const lent = new Set<THREE.MeshToonMaterial | THREE.MeshBasicMaterial>([shift.droids.eyes]);
@@ -115,14 +120,18 @@ export const shutdown: MakeAct = async (kit) => {
   const sunFrom = new THREE.Vector3();
   const to = new THREE.Vector3();
   const spots: Spot[] = Array.from({ length: 16 }, () => ({ at: new THREE.Vector3(), toward: new THREE.Vector3(), reach: 3.8, color: blue, power: 0 }));
+  const SUN = new THREE.Vector3(17.2, 4.9, 10.5);
   const lamps: Lamp[] = [
-    { at: new THREE.Vector3(17.2, 4.9, 10.5), reach: 7, color: new THREE.Color(), power: 0 },
+    { at: SUN.clone(), reach: 7, color: new THREE.Color(), power: 0 },
     { at: new THREE.Vector3(), reach: 6, color: new THREE.Color(), power: 0 },
     { at: new THREE.Vector3(-3, 2.6, 12), reach: 18, color: new THREE.Color(), power: 0 },
     { at: new THREE.Vector3(-12, 2.6, 12), reach: 18, color: new THREE.Color(), power: 0 },
   ];
   const DOORWAY = new THREE.Vector3(-4, 1.8, 12.3);
   const WINDOW = new THREE.Vector3(11, 4.8, 12.4);
+  /** Over the stairs, and what the sentence on every screen makes of the wall there. */
+  const STAIRS = new THREE.Vector3(7.8, 4.1, 10.4);
+  const amber = new THREE.Color(1, 0.36, 0.07);
   const view = new THREE.Frustum();
   const projection = new THREE.Matrix4();
   const sphere = new THREE.Sphere();
@@ -235,13 +244,19 @@ export const shutdown: MakeAct = async (kit) => {
         lamp.power = Math.max(morning, i > 1 ? 0.22 * ramp(t, T.its + 0.4, T.computer) : 0) * [4.5, 2.6, 2.4, 2.4][i] * setting;
       }
       // Until the sun is up, one of them is the day they have just come in out of, shining past them through the door.
-      const [, by] = lamps;
+      const [loft, by] = lamps;
       by.at.copy(up > 0 ? WINDOW : DOORWAY);
       by.reach = up > 0 ? 6 : 13;
       if (up <= 0) {
         by.color.copy(outdoors);
         by.power = 10 * ramp(t, T.home - 1.6, T.home - 0.9) * (1 - ramp(t, T.home + 0.7, T.computer - 0.4));
       }
+      threshold.show(up > 0 ? 0 : Math.min(1, by.power / 4), owner.trail.seen(t, step) ?? step);
+      // Until then the words light the wall by the stairs, one after another, for whoever climbs them with their back to every screen.
+      const first = ramp(morning, 0, 0.12);
+      loft.at.lerpVectors(STAIRS, SUN, first);
+      loft.color.lerpColors(amber, tint.copy(loft.color), first);
+      loft.power = mix(4.2 * (typed / SAFE.words.length), loft.power, first);
       // Each light runs on every surface. The actual lens, including the crop at the door, is known only at draw time.
       const before = scene.onBeforeRender;
       set.lease.set(scene, 'onBeforeRender', (...args) => {
@@ -346,9 +361,10 @@ export const shutdown: MakeAct = async (kit) => {
       host.sound('chime', 0.35);
       return true;
     },
+    hints: false,
     prompt(cue, owner) {
-      if (inReach(owner, cue)) return 'Touch the grass';
-      return switches.aimed(cue, owner) >= 0 ? 'Switch it off' : null;
+      if (inReach(owner, cue)) return 'Click to touch the grass';
+      return switches.aimed(cue, owner) >= 0 ? 'Click to switch it off' : null;
     },
     // The ones who came along are sitting at their desks.
     squad: () => 'away',

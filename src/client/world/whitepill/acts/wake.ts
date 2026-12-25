@@ -26,6 +26,7 @@ import { type Cue, ramp, sung, timeOfBar } from '../score';
 import { clamp01, mix } from '../stage/kit';
 import { ADRIFT } from '../colony/voyage';
 
+const PUSH = { text: 'Click to push it over', above: true };
 const LIKELY = 'The most likely';
 const T = {
   ...HUNT,
@@ -594,7 +595,7 @@ export const wake: MakeAct = async (kit) => {
     prompt(cue, owner) {
       if (cue.time > T.socks - 0.3 && cue.time < T.back && !hidden(washing.sheets, EYES[eyeFor(owner)], owner.at)) return 'Hide behind the washing';
       if (cue.time > T.back && within(cue, owner) !== null) return 'Click to kick';
-      return shoveable(cue, owner) ? 'Click to push it over' : null;
+      return shoveable(cue, owner) ? PUSH : null;
     },
     update(cue, owner) {
       seen();

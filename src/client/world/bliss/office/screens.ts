@@ -88,7 +88,7 @@ function atlas() {
 
 /**
  * The hill is drawn live under the same clouds as the roof. A panel's `typed` is how many words are lit on the last page, and how far it has switched
- * off on the others: 0 on, 1 a line, 2 a dot, 3 gone. Once it is gone, `gain` is how much of the black glass is left.
+ * off on the others: 0 on, 1 a line, 2 a dot, 3 gone. Once it is gone, `gain` is how much of the black glass is left, for a material that is made transparent.
  */
 export const pages = (maps: CloudMaps) =>
   new THREE.ShaderMaterial({
@@ -143,7 +143,8 @@ export const pages = (maps: CloudMaps) =>
         float page = floor(vState.x + 0.5), age = vState.y;
         if (page < 0.0 || age < 0.0) discard;
         float off = page == 2.0 ? max(-vState.z, 0.0) : vState.z;
-        if (off >= 3.0 && fract(52.9829 * fract(dot(gl_FragCoord.xy, vec2(0.06711, 0.00584)))) >= vState.w) discard;
+        float glass = off >= 3.0 ? vState.w : 1.0;
+        if (glass <= 0.0) discard;
         vec2 p = vUv - 0.5;
         // The picture is squeezed to a line, the line to a dot, and the dot goes out.
         float flat_ = clamp(off, 0.0, 1.0), narrow = clamp(off - 1.0, 0.0, 1.0), gone = clamp(off - 2.0, 0.0, 1.0);
@@ -175,6 +176,6 @@ export const pages = (maps: CloudMaps) =>
           vec2 pane = smoothstep(vec2(0.42, 0.24), vec2(0.36, 0.18), abs(g)) * vec2(smoothstep(0.008, 0.022, abs(g.x)), 1.0);
           ink += dawn * (0.018 + 0.04 * (0.5 - p.y) + 0.2 * pane.x * pane.y) * (page == 2.0 ? 1.0 : gone);
         }
-        gl_FragColor = vec4(ink * power * vState.w, 1.0);
+        gl_FragColor = vec4(ink * power * vState.w, glass);
       }`,
   });

@@ -212,7 +212,7 @@ export function buildFlight(rise: Rise, face: THREE.Sphere) {
     prompt(cue: Cue, owner: Owner): string | null {
       for (const [i, rail] of rails.entries()) {
         if (riding(rail, owner, cue.time)) return 'Space to let go';
-        if (flies(cue.time, i) && owner.grounded && since(owner.deeds.last(`kite-${i}-off`), cue) > BACK && owner.at.distanceTo(rail.line.at(0, bar)) < 3.1) return 'Jump to grab the kite';
+        if (flies(cue.time, i) && owner.grounded && since(owner.deeds.last(`kite-${i}-off`), cue) > BACK && owner.at.distanceTo(rail.line.at(0, bar)) < 3.1) return 'Space to grab the kite';
       }
       return null;
     },

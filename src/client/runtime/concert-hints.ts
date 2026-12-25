@@ -1,5 +1,6 @@
 import { type HintId, takeApart } from '../ui/concert';
 import type { Input } from '../world/concert/body';
+import { type Prompt, samePrompt } from '../world/concert/prompt';
 
 /** What could be true of them this frame. */
 export type Doing = {
@@ -65,8 +66,8 @@ const PUSHED: Record<string, (input: Input, clicked: boolean) => boolean> = {
   D: ({ right }) => right > 0,
 };
 /** Whether they are doing what a prompt says. One that names no key is answered by any of them. */
-export function answers(prompt: string, input: Input, clicked: boolean): boolean {
-  const named = takeApart(prompt).flatMap(({ word, control }) => (control ? word : []));
+export function answers(prompt: Prompt, input: Input, clicked: boolean): boolean {
+  const named = takeApart(typeof prompt === 'string' ? prompt : prompt.text).flatMap(({ word, control }) => (control ? word : []));
   return (named.length ? named : Object.keys(PUSHED)).some((name) => PUSHED[name](input, clicked));
 }
 
@@ -74,16 +75,20 @@ export function answers(prompt: string, input: Input, clicked: boolean): boolean
 export const READ = 1.2;
 /** What the place asks of them, for long enough to be read. */
 export class Prompts {
-  showing: string | null = null;
+  showing: Prompt | null = null;
   private left = 0;
   private answered = false;
 
   /** `wanted` is what the place asks for now, and `lasts` whether it would still ask for it in `READ` seconds. */
-  step(wanted: string | null, lasts: () => boolean, answered: (prompt: string) => boolean, dt: number): string | null {
+  step(wanted: Prompt | null, lasts: () => boolean, answered: (prompt: Prompt) => boolean, dt: number): Prompt | null {
     this.left -= dt;
     if (this.showing) {
       this.answered ||= answered(this.showing);
-      if (wanted === this.showing || (this.left > 0 && !this.answered)) return this.showing;
+      if (samePrompt(wanted, this.showing)) {
+        this.showing = wanted;
+        return wanted;
+      }
+      if (this.left > 0 && !this.answered) return this.showing;
       this.showing = null;
     }
     if (wanted && lasts()) [this.showing, this.left, this.answered] = [wanted, READ, false];
