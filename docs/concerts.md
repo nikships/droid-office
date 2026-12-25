@@ -201,7 +201,7 @@ Outside a ring the near picture still gets light at every surface. The far pictu
 
 An act can give `enclosure` while all six sides of a room write depth, even at windows and doors. Once the ring contains every corner and neither clip plane cuts the room open, every ray reaches a wall before it leaves the ring. Only names in view can still need the old place's depth.
 
-When a `level` turns like a page exactly about the eye, a ray can only see the page it points into. Draw only the visible part of each, with room for bloom. As with any opening, keep the owner's whole picture if a name over a friend is in view: it can need depth even beyond the fold.
+When a `level` turns like a page exactly about the eye, a ray can only see the page it points into. Draw only the visible part of each, with room for bloom. As with any opening, keep the owner's whole picture if a name over a friend is in view: it can need depth even beyond the fold. Check the actual name rectangle in camera space, not the sprite sphere: its unused depth scale can reach into the picture after the letters are gone.
 
 ### Time
 
