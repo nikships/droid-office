@@ -13,6 +13,11 @@ const TURNS = 36;
 const inside = (x: number, z: number, box: { minX: number; maxX: number; minZ: number; maxZ: number }, room: number) => x > box.minX - room && x < box.maxX + room && z > box.minZ - room && z < box.maxZ + room;
 const stairs = { minX: STAIRS.fromX, maxX: STAIRS.toX, minZ: STAIRS.minZ, maxZ: STAIRS.maxZ };
 
+/** The slab reaches under the old walls. Neither the street nor the loft goes with it when it leaves. */
+export const SILL = 0.3;
+export const onDeck = (x: number, z: number) => inside(x, z, FLOOR, SILL);
+export const onBoard = ({ x, z, top }: Solid) => top > 0.05 && top < 2.9 && inside(x, z, FLOOR, 0) && !(x > LOFT.minX - 6 && z > LOFT.minZ);
+
 /** How much of a person's width somebody at `star` takes out of what is `wide` across and `away` metres off, from 0 to 1. */
 export function covered(from: { x: number; z: number }, way: number, away: number, wide: number, star: { x: number; z: number }): number {
   const [dx, dz] = [star.x - from.x, star.z - from.z];

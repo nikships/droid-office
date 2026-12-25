@@ -5,7 +5,7 @@ import { ramp } from './score';
 import { officeVenue, type Venue } from './venue';
 
 /** The hands' own light, which the office turns down indoors. */
-const shade = (level: number) => 0.25 + 0.75 * level;
+export const shade = (level: number) => 0.25 + 0.75 * level;
 
 /** The live office as it is, for the moments either side of a show. Nothing in it is borrowed or changed. */
 export function lobby(office: NonNullable<Host['office']>, opens: number) {

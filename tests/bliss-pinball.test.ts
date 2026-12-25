@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
-import { BALL, DRAIN, FORK, HITS, JACKPOT, LAUNCH, ringing, rolled, room, TOWERS, type Branch } from '../src/client/world/bliss/pinball/path.js';
+import { BALL, DRAIN, FLIP, FORK, HITS, JACKPOT, LAUNCH, ringing, rolled, room, TOWERS, type Branch } from '../src/client/world/bliss/pinball/path.js';
 import { ride } from '../src/client/world/bliss/pinball/ride.js';
 import { barAt, timeOfBeat } from '../src/client/world/bliss/score.js';
 import { Body } from '../src/client/world/concert/body.js';
@@ -40,6 +40,8 @@ for (const branch of ['loop', 'leap'] as const)
   });
 
 test('the BLISS pinball eases whoever leans all the way out back in, and never snatches them', () => {
+  const frame = STEP / (60 * SECONDS);
+  assert.ok(room(FLIP - frame) - 2 * room(FLIP) + room(FLIP + frame) < 0.3);
   for (let beat = LAUNCH; beat < DRAIN; beat += STEP) {
     const speed = (room(beat) - room(beat + STEP)) / SECONDS;
     assert.ok(speed < 25, `beat ${beat}: the edge comes in at ${speed.toFixed(0)} m/s`);

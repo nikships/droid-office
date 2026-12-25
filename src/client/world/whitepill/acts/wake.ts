@@ -14,7 +14,7 @@ import { CARD } from '../office/card';
 import { facing, HUNT, lines, type Marcher, marcher, paced, PAIRS, stood, sweep } from '../office/hunt';
 import { type Bell, bellAt, DEEP, STEPS } from '../office/money';
 import { Haunted, SAYS } from '../office/haunted';
-import { inTheWay, landing, type Stand } from '../office/places';
+import { inTheWay, landing, onBoard, onDeck, type Stand } from '../office/places';
 import { beside, cardSolids, fallen, leaning, pushed, type Tip } from '../office/topple';
 import { LID, WASHER } from '../office/rotary';
 import { PAGE } from '../office/screens';
@@ -216,15 +216,15 @@ export const wake: MakeAct = async (kit) => {
     stood(owner, T.most, from);
     bell.x = THREE.MathUtils.clamp(from.x, FLOOR.minX + 2.5, FLOOR.maxX - 2.5);
     bell.z = THREE.MathUtils.clamp(from.z, FLOOR.minZ + 2.5, FLOOR.maxZ - 2.5);
-    if (bell.x > LOFT.minX - 7 && bell.z > LOFT.minZ - 2) bell.z = LOFT.minZ - 2;
+    // Keep even the shoulder of the rising pile below headroom under the loft until its walls leave.
+    if (bell.x > LOFT.minX - 7) bell.z = Math.min(bell.z, LOFT.minZ - 2 * bell.sigma);
     bell.height = curve(time);
     return bell;
   };
   const beneath = (x: number, z: number, y: number) => (x > FLOOR.minX && x < FLOOR.maxX && z > FLOOR.minZ && z < FLOOR.maxZ ? bellAt(bell, x, z) : set.venue.ground(x, z, y));
-  const aboard = (x: number, z: number) => x > FLOOR.minX && x < FLOOR.maxX && z > FLOOR.minZ && z < FLOOR.maxZ;
-  const adrift = (x: number, z: number) => (aboard(x, z) ? bellAt(bell, x, z) : -Infinity);
+  const adrift = (x: number, z: number) => (onDeck(x, z) ? bellAt(bell, x, z) : -Infinity);
   // Feet that kept to the curve as it dropped would be pulled down with it.
-  const bare = (x: number, z: number) => (aboard(x, z) ? 0 : -Infinity);
+  const bare = (x: number, z: number) => (onDeck(x, z) ? 0 : -Infinity);
   const washer: Solid = { x: 0, z: 0, radius: WASHER, top: LID };
   /** What has turned up in the room since the lights went, on top of what was there. */
   function furnished(room: Venue, owner: Owner, time: number): Venue {
@@ -238,7 +238,7 @@ export const wake: MakeAct = async (kit) => {
   const dark: Venue = { ...set.venue, keep };
   const indoors: Venue = { ...dark, ground: beneath };
   // With the walls go everything that hung on them, and the street.
-  const raft: Venue = { ...set.venue, ground: adrift, solids: solids.filter((solid) => solid.top < 2.9 && Math.abs(solid.x) < FLOOR.maxX && Math.abs(solid.z) < FLOOR.maxZ && !(solid.x > LOFT.minX - 6 && solid.z > LOFT.minZ)) };
+  const raft: Venue = { ...set.venue, ground: adrift, solids: solids.filter(onBoard) };
 
   const mark = footprint();
   /** The last few seconds of their way through the money, and the last few times they landed in it. */
