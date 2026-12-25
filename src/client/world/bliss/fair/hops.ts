@@ -12,10 +12,10 @@ import { GRAVITY } from '../../../player';
 import type { Rise } from './rise';
 import { land, PERCH, springs, T } from './way';
 
-/** Clouds that came down to be stood on: where each is, how high its top is over the grass, and the way it lies. The first is a jump up. */
+/** Clouds that came down to be stood on: where each is, how high its top is over the grass, and the way it lies. The first is a jump up. The low ones stay clear of the crowd, which passes people along right behind them. */
 const CLOUDS: readonly (readonly [x: number, z: number, high: number, yaw: number])[] = [
-  [-10, 76.5, 0.75, 0.2],
-  [-18.5, 72.5, 3.3, 0.7],
+  [-9.6, 75.4, 0.75, 0.2],
+  [-17.7, 71.2, 3.3, 0.7],
   [-26.5, 66, 5.6, 1],
   [-33, 57, 7.6, 1.3],
   [-37.5, 47.5, 9.4, 1.5],

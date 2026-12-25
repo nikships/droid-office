@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { bend, type Drawing, GAUGE, POINTS, STEP } from './bend';
+import { type Drawing, GAUGE, POINTS, STEP } from './bend';
 import { FLOOR as F, Pen } from './pen';
 import { buildSilver } from './silver';
 
@@ -79,10 +79,10 @@ export function buildSwing(options: { heightAt?: (x: number, z: number) => numbe
   silver.line.castShadow = true;
   group.add(silver.line);
   const seat = new THREE.Vector3();
-  const still = { from: shape, to: shape, turn: new Float32Array(POINTS), at: () => 0 };
   const at = new THREE.Vector3();
   let settled = '';
-  let ground = new Float32Array(POINTS);
+  /** The wire hanging still, with its ends down on the ground there. */
+  const rest = new Float32Array(POINTS * 3);
   return {
     group,
     /** Where to sit, in the group's own space, after `update`. */
@@ -91,20 +91,19 @@ export function buildSwing(options: { heightAt?: (x: number, z: number) => numbe
     update(angle: number, day = 1) {
       group.updateWorldMatrix(true, false);
       const pose = group.matrixWorld.elements.join();
-      bend(silver.places, still);
       if (pose !== settled) {
         settled = pose;
-        ground = new Float32Array(POINTS);
+        rest.set(shape.places);
         const base = at.setFromMatrixPosition(group.matrixWorld).y;
         const size = group.matrixWorld.getMaxScaleOnAxis();
         for (let i = 0; i < POINTS; i++) {
-          at.set(silver.places[i * 3], 0, silver.places[i * 3 + 2]).applyMatrix4(group.matrixWorld);
-          const out = Math.min(1, Math.max(0, Math.abs(silver.places[i * 3]) - SWING.wide - 0.2) / 0.6);
-          ground[i] = ((heightAt(at.x, at.z) - base) / size) * out;
+          at.set(rest[i * 3], 0, rest[i * 3 + 2]).applyMatrix4(group.matrixWorld);
+          const out = Math.min(1, Math.max(0, Math.abs(rest[i * 3]) - SWING.wide - 0.2) / 0.6);
+          rest[i * 3 + 1] += ((heightAt(at.x, at.z) - base) / size) * out;
         }
       }
+      silver.places.set(rest);
       push(silver.places, shape, angle);
-      for (let i = 0; i < POINTS; i++) silver.places[i * 3 + 1] += ground[i];
       const hang = SWING.high - SWING.seat;
       seat.set(0, SWING.high - hang * Math.cos(angle) + GAUGE, hang * Math.sin(angle));
       silver.line.material.uniforms.uDay.value = day;
