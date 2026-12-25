@@ -112,8 +112,10 @@ export function levelAt({ level, since, from, discs, discCount, shoves, gone, sh
     one = Math.max(one, inside + 1.5);
     two = Math.max(two, inside);
   }
-  return Math.min(WHOLE, level + clamp((since - arrives(off)) / settles(off), 0, 1) + clamp(one, 0, 1) + clamp(two, 0, 1));
+  return Math.min(most(level), level + clamp((since - arrives(off)) / settles(off), 0, 1) + clamp(one, 0, 1) + clamp(two, 0, 1));
 }
+/** Nothing is brought to life early: the last step is the ring's alone. */
+const most = (level: number) => (level > WHOLE - 1.5 ? WHOLE : WHOLE - 1);
 const wide = (along: number) => 1.1 + 0.15 * along;
 /** The ring's share of a level at a point, for a shader. */
 export const RING_GLSL = /* glsl */ `
@@ -327,7 +329,8 @@ export class Course {
     const began = trail.seen(set, step)?.at ?? at;
     const theirs = way[Math.min(way.length - 1, Math.round((set - START) / GRID))];
     detail.from.set(began.x, began.z, theirs.x, theirs.z);
-    if (last < 0) return;
+    // Whatever they did before, the last ring goes over all of it.
+    if (last < 0 || last === WHOLE - 1) return;
 
     // Newest first: what the owner has just done is never what there is no room for.
     this.disc(at.x, at.z, 1.7 * ramp(time, DOUBLINGS[0], DOUBLINGS[0] + 0.3), 0);
