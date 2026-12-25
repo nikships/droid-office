@@ -3,6 +3,7 @@ import { footprint, lately, type Owner } from '../../concert/owner';
 import { look, release, type MakeAct } from '../act';
 import { heightAt } from '../hill/shape';
 import { breathe } from '../../concert/turns';
+import { buildAlive } from '../render/alive';
 import { buildCountry } from '../render/country';
 import { BROW, Course, type Detail, DOUBLINGS, floorAt, FOLD, FOOT, LIGHT, lightAt, newDetail, spread, STOP } from '../render/course';
 import { buildField } from '../render/field';
@@ -14,6 +15,7 @@ import { cueAt, ramp, timeOfBeat, type Cue } from '../score';
 
 /** Friends wait until there is ground of another colour to stand on. */
 const GREEN = DOUBLINGS[0] + 0.7;
+const LAST = DOUBLINGS[7];
 /** Corners of the crowd are snapped to a grid this wide at each level. */
 const COARSE = [0.2, 0.2, 0.13, 0.085, 0.05, 0.022] as const;
 const SHOVED = 0.42;
@@ -24,6 +26,7 @@ export const render: MakeAct = async ({ host, performer, crowd, hill }) => {
   const field = buildField();
   await breathe();
   const country = await buildCountry(hill, field);
+  const alive = await buildAlive(country.light, field);
   await breathe();
   const rough = unfinished(performer.group, country.light);
   await breathe();
@@ -31,7 +34,7 @@ export const render: MakeAct = async ({ host, performer, crowd, hill }) => {
   const course = new Course();
   const fold = await buildFold(host);
   const grade = look();
-  world.add(country.group, rough.group, sun.group, fold.group);
+  world.add(country.group, alive.group, rough.group, sun.group, fold.group);
   const [ground, grass, heaven] = hill.group.children;
 
   const near = new THREE.Vector3();
@@ -55,11 +58,12 @@ export const render: MakeAct = async ({ host, performer, crowd, hill }) => {
     ground.visible = grass.visible = heaven.visible = false;
     world.fog = detail.level >= 5 ? hill.fog : null;
     country.show(detail.level, detail.since);
+    alive.show(time, detail.level, detail.from, owner.at.y);
 
     // The day only gets going once the sun is loaded.
     const lit = ramp(then, LIGHT + 0.25, LIGHT + 0.9);
     hill.update(cue, {
-      hour: 0.1 + 0.34 * ramp(then, LIGHT + 0.2, STOP - 0.2),
+      hour: 0.1 + 0.13 * ramp(then, LIGHT + 0.2, LIGHT + 1.1) + 0.22 * ramp(then, LAST, LAST + 1.1),
       wind: 0.9,
       clouds: 0.62,
       shadow: detail.level >= 5 ? { at: owner.at, reach: 38 } : undefined,
@@ -118,7 +122,7 @@ export const render: MakeAct = async ({ host, performer, crowd, hill }) => {
     hidden.length = 0;
   };
   /** What the owner sees of themselves is nearer than any window. Everybody else is in the picture. */
-  const guests = () => world.children.filter((node) => ![country.group, rough.group, sun.group, fold.group, hill.group, crowd.group, performer.group].includes(node as THREE.Group));
+  const guests = () => world.children.filter((node) => ![country.group, alive.group, rough.group, sun.group, fold.group, hill.group, crowd.group, performer.group].includes(node as THREE.Group));
 
   // The owner's friends are only in the scene while it is drawn, and so is the camera, so this is where the pictures are taken.
   world.onBeforeRender = (renderer, _scene, camera) => {
@@ -164,6 +168,8 @@ export const render: MakeAct = async ({ host, performer, crowd, hill }) => {
     focus: (cue, out, owner) => (cue.time < DOUBLINGS[0] ? out.set(FOOT.x, heightAt(0, 0), BROW - 8) : out.copy(course.at(held(cue), owner).hero.at).setY(course.hero.at.y + 1.2)),
     squad: ({ time }) => (time < GREEN ? 'away' : null),
     grip: (cue, owner) => (shoved(cue, owner) ? 'push' : null),
+    // They leave the two of them room to run in.
+    wide: () => 11,
     instant: held,
     prompt({ time }, { deeds }) {
       if (time > DOUBLINGS[1] && time < DOUBLINGS[4] && !deeds.last('shove')) return 'Click to finish the ground ahead with both hands';

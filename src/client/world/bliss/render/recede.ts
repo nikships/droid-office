@@ -3,11 +3,11 @@ import { ramp } from '../score';
 import { DOUBLINGS, FOLD, STOP, WHOLE } from './course';
 
 /** What each window has in it, from the inside out: the world as it is, and then as it was before each doubling, down to its one colour. */
-export const LAYERS = [WHOLE, 6, 5, 4, 2, 1, 0] as const;
+export const LAYERS = [WHOLE, 6, 5, 4, 3, 2, 1, 0] as const;
 /** The moment of the song each of them is a picture of. */
 export const moments = LAYERS.map((level) => (level === WHOLE ? STOP : level ? DOUBLINGS[level - 1] + 1.2 : 0));
 /** How many times larger the next window out is. */
-export const RATIO = 2.35;
+export const RATIO = 2.1;
 
 /** The glass goes dark: the last window falls to a line, the line to a dot, and the dot goes out. */
 const SHUTS = FOLD.end - 1.62;
