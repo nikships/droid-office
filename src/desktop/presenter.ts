@@ -26,7 +26,7 @@ const PAGE_PRELOAD = fileURLToPath(new URL('./page-preload.cjs', import.meta.url
 const FIRST_TEXTURE_MS = 10_000;
 export type DisplayState = { type: 'display'; maxFps: number; edr: number; edrPotential: number; scale: number; screen: string; visible: boolean };
 type NativePresenter = {
-  submit(id: number, ioSurface: Buffer, frameCount?: number, percent?: number, outputHeight?: number): void;
+  submit(id: number, ioSurface: Buffer, frameCount?: number, percent?: number, outputHeight?: number, concert?: boolean): void;
   setPacing(options: { fps?: number; followDisplay?: boolean }): void;
   setHdr(on: boolean): void;
   setDisplaySync(on: boolean): void;
@@ -76,6 +76,8 @@ export class PresenterWindow {
   private closed = false;
   private hdr = false;
   private renderScale: RenderScale = 100;
+  private concert = false;
+  private expectedWidth = 0;
   private readonly surfaceScale: number;
   private outputHeight = 0;
   private expectedHeight = 0;
@@ -174,12 +176,12 @@ export class PresenterWindow {
     if (!surface || surface.length < 8) return texture.release(), this.noTexture(`the shared texture has no IOSurface handle (pixel format ${info.pixelFormat})`);
     if (info.widgetType !== 'frame') return texture.release();
     // Resizing the page is asynchronous. Never interpret an old layout as two new layers.
-    if (this.expectedHeight && info.codedSize.height !== this.expectedHeight) return texture.release();
+    if (this.expectedHeight && (info.codedSize.height !== this.expectedHeight || info.codedSize.width !== this.expectedWidth)) return texture.release();
     void ((this.gotTexture = true), this.stall.painted(), this.timers.clear('stall'), this.gpu.painted(), this.timers.clear('gpu'));
     if (this.mode === 'link') this.firstDrawn();
     const id = this.ledger.hold(texture);
     try {
-      this.native.submit(id, surface, info.metadata.frameCount ?? 0, this.renderScale, this.outputHeight);
+      this.native.submit(id, surface, info.metadata.frameCount ?? 0, this.renderScale, this.outputHeight, this.concert);
     } catch (err) {
       void (this.ledger.release(id), this.noTexture(`the Metal presenter refused a frame: ${failureReason(err)}`, err));
     }
@@ -206,24 +208,27 @@ export class PresenterWindow {
       if (!(err instanceof StartupAborted)) throw err;
     }
   }
-  setRenderScale(percent: RenderScale) {
-    if (this.renderScale === percent) return;
+  setRenderScale(percent: RenderScale, concert = false) {
+    if (this.renderScale === percent && this.concert === concert) return;
     this.renderScale = percent;
+    this.concert = concert;
     this.resizePage();
   }
   private resizePage() {
     if (this.gone()) return;
     const [w, h] = this.base.getContentSize();
-    const size = pageSize({ width: w!, height: h! }, this.renderScale);
+    const size = pageSize({ width: w!, height: h! }, this.renderScale, this.concert);
+    this.expectedWidth = Math.round(size.width * this.surfaceScale);
     this.outputHeight = Math.round(h! * this.surfaceScale);
     this.expectedHeight = Math.round(size.height * this.surfaceScale);
     this.page.setContentSize(size.width, size.height);
   }
   private nativeState(state: Record<string, unknown>) {
     if (state.type === 'display') this.applyDisplay(state as unknown as DisplayState);
-    else if (state.type === 'scalerFailed' && state.percent === this.renderScale) {
+    else if (state.type === 'scalerFailed' && state.percent === this.renderScale && state.concert === this.concert) {
+      const event = this.concert ? 'office:concert-scale-failed' : 'office:scale-failed';
       this.setRenderScale(100);
-      this.onPage((page) => void page.executeJavaScript("window.dispatchEvent(new Event('office:scale-failed'))").catch(() => undefined));
+      this.onPage((page) => void page.executeJavaScript(`window.dispatchEvent(new Event('${event}'))`).catch(() => undefined));
     } else if (state.type === 'firstDrawn') this.firstDrawn();
     else if (state.type === 'importFailed' && typeof state.count === 'number' && this.gate.importFailed(state.count)) this.noTexture(`the Metal presenter could not import ${state.count} shared textures in a row and has drawn no frame`);
   }

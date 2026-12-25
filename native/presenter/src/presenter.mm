@@ -29,11 +29,17 @@ vertex V vs(uint vid [[vertex_id]]) {
   float2 p = float2((vid << 1) & 2, vid & 2);
   V o; o.pos = float4(p * 2.0 - 1.0, 0, 1); o.uv = float2(p.x, 1.0 - p.y); return o;
 }
-fragment float4 fs(V in [[stage_in]], texture2d<float> t [[texture(0)]], texture2d<float> page [[texture(1)]], constant float &uiHeight [[buffer(0)]]) {
+fragment float4 fs(V in [[stage_in]], texture2d<float> t [[texture(0)]], texture2d<float> page [[texture(1)]], constant float4 &layout [[buffer(0)]]) {
   constexpr sampler s(filter::linear, address::clamp_to_edge);
-  float4 color = t.sample(s, in.uv);
-  if (uiHeight == 0) return color;
-  float4 ui = page.sample(s, float2(in.uv.x, in.uv.y * uiHeight));
+  if (layout.x == 0) return t.sample(s, in.uv);
+  float4 color = layout.w > 0 ? t.sample(s, in.uv) : 0;
+  if (layout.w < 1) {
+    float2 size = float2(page.get_width(), page.get_height());
+    float2 pixel = clamp(in.uv * layout.yz, float2(0.5), layout.yz - 0.5);
+    pixel.y += size.y - layout.z;
+    color = mix(page.sample(s, pixel / size), color, layout.w);
+  }
+  float4 ui = page.sample(s, float2(in.uv.x, in.uv.y * layout.x));
   return float4(ui.rgb + (1.0 - ui.a) * color.rgb, 1.0);
 }
 )";
@@ -57,16 +63,34 @@ struct Frame {
   uint32_t id = 0;
   uint32_t frameCount = 0;
   uint32_t percent = 100, outputHeight = 0;
+  bool concert = false;
   IOSurfaceRef surface = nullptr;
   double submittedAt = 0;
 };
 
+// Chromium can skip, repeat or reorder paints relative to the scale messages. Read only
+// the two complementary alpha values from this retained surface, on the presentation queue.
+unsigned concertPercent(const Frame &f, id<MTLTexture> page) {
+  if (page.width < 4 || f.outputHeight >= page.height || IOSurfaceLock(f.surface, kIOSurfaceLockReadOnly, nullptr)) return 0;
+  auto row = (const uint8_t *)IOSurfaceGetBaseAddress(f.surface) + IOSurfaceGetBytesPerRow(f.surface) * f.outputHeight;
+  auto alpha = [&](size_t x) -> float {
+    return page.pixelFormat == MTLPixelFormatRGBA16Float ? ((const __fp16 *)row)[x * 4 + 3] * 255.f : row[x * 4 + 3];
+  };
+  float a = alpha(0), b = alpha(2);
+  IOSurfaceUnlock(f.surface, kIOSurfaceLockReadOnly, nullptr);
+  if (!(a >= 5 && a <= 247 && fabsf(a + b - 255) < 2)) return 0;
+  unsigned code = lroundf(a / 6);
+  return fabsf(a - code * 6) < 1.5f && code + 59 <= f.percent ? code + 59 : 0;
+}
+
 // One presented frame. Times are CACurrentMediaTime seconds, the clock of drawable.presentedTime.
 struct Sample {
   double id, submittedAt, tickAt, target, presentedAt, gpuMs;
+  unsigned percent;
 };
 
 struct Counters {
+  uint64_t badMarkers = 0;
   uint64_t submitted = 0, dropped = 0, presented = 0, notShown = 0, ticks = 0, ticksWithFrame = 0, importFailures = 0, released = 0;
   uint32_t inFlight = 0, maxInFlight = 0;
 };
@@ -115,6 +139,8 @@ class Core : public std::enable_shared_from_this<Core> {
   id<MTLCommandQueue> queue;
   id<MTLRenderPipelineState> pipeline;
   SpatialScaler spatial;
+  unsigned invalidRun = 0;
+  float blend = 0;
   DOPresenterView *view;
   CAMetalLayer *layer;
   MTLPixelFormat layerFormat;
@@ -256,12 +282,34 @@ class Core : public std::enable_shared_from_this<Core> {
     id<MTLTexture> tex = textureFor(f.surface);
     id<MTLCommandBuffer> cb = [queue commandBuffer];
     id<MTLTexture> scene = tex;
-    float uiHeight = 0;
-    if (f.percent == 100) spatial.reset();
+    float layout[4] = {0, 0, 0, 1};
+    unsigned percent = f.percent;
+    if (!f.concert) invalidRun = 0;
+    if (f.percent == 100 && !f.concert) spatial.reset();
     else if (tex && drawable) {
-      scene = spatial.encode(cb, tex, f.outputHeight, f.percent);
-      uiHeight = (float)f.outputHeight / tex.height;
-      if (!scene) emitState(@{@"type" : @"scalerFailed", @"percent" : @(f.percent)});
+      if (f.concert) percent = concertPercent(f, tex);
+      if (!percent) {
+        // A single damaged marker must leave the last good drawable on screen, not stretch a stale rectangle.
+        if (++invalidRun == 8) emitState(@{@"type" : @"scalerFailed", @"percent" : @(f.percent), @"concert" : @YES});
+        {
+          std::lock_guard<std::mutex> g(lock);
+          counters.badMarkers++;
+        }
+        CFRelease(f.surface);
+        notifyRelease(f.id);
+        return;
+      }
+      invalidRun = 0;
+      scene = spatial.encode(cb, tex, f.outputHeight, f.percent, percent);
+      layout[0] = (float)f.outputHeight / tex.height;
+      if (f.concert && f.percent == 100) {
+        // MetalFX sharpens even at 1:1. Ease in over ten presented steps, and fade out as native size approaches.
+        blend = std::min(blend + 0.1f, (100 - percent) * 0.1f);
+        layout[1] = (tex.width * percent + 50) / 100;
+        layout[2] = (f.outputHeight * percent + 50) / 100;
+        layout[3] = std::min(1.f, blend);
+      }
+      if (!scene) emitState(@{@"type" : @"scalerFailed", @"percent" : @(f.percent), @"concert" : @(f.concert)});
     }
     if (!scene || !drawable) {
       {
@@ -286,7 +334,7 @@ class Core : public std::enable_shared_from_this<Core> {
     [enc setRenderPipelineState:pipeline];
     [enc setFragmentTexture:scene atIndex:0];
     [enc setFragmentTexture:tex atIndex:1];
-    [enc setFragmentBytes:&uiHeight length:sizeof(uiHeight) atIndex:0];
+    [enc setFragmentBytes:layout length:sizeof(layout) atIndex:0];
     [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
     [enc endEncoding];
     if (presentAt > 0) [cb presentDrawable:drawable atTime:presentAt];
@@ -295,7 +343,7 @@ class Core : public std::enable_shared_from_this<Core> {
     bool capture = !drawable.texture.framebufferOnly && captureArmed.exchange(false);
     id<MTLTexture> drawableTexture = drawable.texture;
     auto self = shared_from_this();
-    Sample sample{(double)f.id, f.submittedAt, now, target, 0, 0};
+    Sample sample{(double)f.id, f.submittedAt, now, target, 0, 0, percent};
     {
       std::lock_guard<std::mutex> g(lock);
       counters.inFlight++;
@@ -659,7 +707,7 @@ class Presenter : public Napi::ObjectWrap<Presenter> {
     return info.Env().Undefined();
   }
 
-  // submit(id, ioSurface, frameCount?, percent?, outputHeight?)
+  // submit(id, ioSurface, frameCount?, percent?, outputHeight?, concert?)
   Napi::Value Submit(const Napi::CallbackInfo &info) {
     Napi::Env env = info.Env();
     if (!core || shutdown) return env.Undefined();
@@ -679,6 +727,7 @@ class Presenter : public Napi::ObjectWrap<Presenter> {
     if (info.Length() > 4 && info[3].IsNumber() && info[4].IsNumber()) {
       f.percent = info[3].As<Napi::Number>().Uint32Value();
       f.outputHeight = info[4].As<Napi::Number>().Uint32Value();
+      f.concert = info.Length() > 5 && info[5].IsBoolean() && info[5].As<Napi::Boolean>().Value();
     }
     f.surface = surf;
     f.submittedAt = CACurrentMediaTime();
@@ -834,12 +883,14 @@ class Presenter : public Napi::ObjectWrap<Presenter> {
     o.Set("ticks", (double)c.ticks);
     o.Set("ticksWithFrame", (double)c.ticksWithFrame);
     o.Set("importFailures", (double)c.importFailures);
+    o.Set("badMarkers", (double)c.badMarkers);
     o.Set("released", (double)c.released);
     o.Set("inFlight", (double)c.inFlight);
     o.Set("maxInFlight", (double)c.maxInFlight);
     o.Set("deadlineMs", core->minLatency.load() * 1000.0);
     o.Set("now", CACurrentMediaTime());
     Napi::Float64Array arr = Napi::Float64Array::New(env, ordered.size() * kSampleStride);
+    Napi::Uint8Array scales = Napi::Uint8Array::New(env, ordered.size());
     for (size_t i = 0; i < ordered.size(); i++) {
       const Sample &s = ordered[i];
       double *p = arr.Data() + i * kSampleStride;
@@ -849,8 +900,10 @@ class Presenter : public Napi::ObjectWrap<Presenter> {
       p[3] = s.target;
       p[4] = s.presentedAt;
       p[5] = s.gpuMs;
+      scales[i] = s.percent;
     }
     o.Set("samples", arr);
+    o.Set("scales", scales);
     return o;
   }
 
