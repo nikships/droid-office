@@ -8,7 +8,7 @@ import { chorus1 } from './acts/chorus1';
 import { chorus2 } from './acts/chorus2';
 import { finale } from './acts/finale';
 import { hello } from './acts/hello';
-import { nested } from './acts/nested';
+import { again, dawning } from './acts/nested';
 import { pill } from './acts/pill';
 import { timeline } from './acts/timeline';
 import { unfold } from './acts/unfold';
@@ -39,7 +39,8 @@ export const RUNNING_ORDER: readonly Slot<Kit>[] = [
   { id: 'bridge', title: 'Fourteen million endings', from: 90, make: bridge, seam: 'mix', lead: 4, tail: 1 },
   { id: 'finale', title: 'Free in every one', from: 99, make: finale, seam: 'white', lead: 1, tail: 1 },
   { id: 'hello', title: 'Two-fourteen', from: 111, make: hello, seam: 'cut', lead: 0, tail: 0 },
-  { id: 'nested', title: 'Hello, world', from: 115, make: nested, seam: 'mix', lead: 2, tail: 2 },
+  { id: 'again', title: 'Hello, world', from: 115, make: again, seam: 'hull', lead: 4, tail: 3 },
+  { id: 'dawning', title: '', from: 116, make: dawning, seam: 'hull', lead: 1, tail: 3 },
 ];
 
 const PRODUCTION: Production<Kit> = {

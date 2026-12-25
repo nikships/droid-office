@@ -88,13 +88,13 @@ export function basketMesh(geo: THREE.BufferGeometry) {
   return new THREE.Mesh(geo, plastic);
 }
 
-/** A flip clock reading `2:13`, whose last leaf falls to `2:14`. Faces +z. */
+type Hour = readonly [hour: string, minute: string];
+/** A flip clock with one more leaf to fall on each side. Faces +z. */
 export class FlipClock {
   readonly group = new THREE.Group();
-  private readonly leaf: THREE.Mesh;
-  private readonly after: THREE.Mesh;
+  private readonly leaves: { leaf: THREE.Mesh; after: THREE.Mesh }[] = [];
 
-  constructor(shell: THREE.BufferGeometry) {
+  constructor(shell: THREE.BufferGeometry, before: Hour = ['2', '13'], then: Hour = ['2', '14']) {
     const enamel = toonUnique('#ffffff', 'paint');
     enamel.vertexColors = true;
     this.group.add(new THREE.Mesh(shell, enamel));
@@ -131,26 +131,26 @@ export class FlipClock {
       mat.emissiveIntensity = 0.85;
       return new THREE.Mesh(geo, mat);
     };
-    const place = (mesh: THREE.Object3D, right: boolean, z: number) => {
-      mesh.position.set(right ? 0.106 : -0.106, 0.129, z);
-      this.group.add(mesh);
-    };
-    place(half('2', true), false, 0.04);
-    place(half('2', false), false, 0.04);
-    place(half('14', true), true, 0.04);
-    place(half('13', false), true, 0.04);
-    this.leaf = half('13', true);
-    this.after = half('14', false);
-    place(this.leaf, true, 0.0415);
-    place(this.after, true, 0.0415);
+    for (const i of [0, 1] as const) {
+      const place = (mesh: THREE.Mesh, z: number) => {
+        mesh.position.set(i ? 0.106 : -0.106, 0.129, z);
+        this.group.add(mesh);
+        return mesh;
+      };
+      place(half(then[i], true), 0.04);
+      place(half(before[i], false), 0.04);
+      if (before[i] !== then[i]) this.leaves.push({ leaf: place(half(before[i], true), 0.0415), after: place(half(then[i], false), 0.0415) });
+    }
   }
 
-  /** `turn` 0 reads 2:13, 1 reads 2:14. */
+  /** `turn` goes from 0, the time before, to 1, the time after. */
   show(turn: number) {
-    this.leaf.rotation.x = Math.min(1, turn * 2) * (Math.PI / 2);
-    this.after.rotation.x = -(1 - Math.max(0, turn * 2 - 1)) * (Math.PI / 2);
-    this.leaf.visible = turn < 0.5;
-    this.after.visible = turn >= 0.5;
+    for (const { leaf, after } of this.leaves) {
+      leaf.rotation.x = Math.min(1, turn * 2) * (Math.PI / 2);
+      after.rotation.x = -(1 - Math.max(0, turn * 2 - 1)) * (Math.PI / 2);
+      leaf.visible = turn < 0.5;
+      after.visible = turn >= 0.5;
+    }
   }
 }
 
