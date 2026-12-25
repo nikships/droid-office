@@ -189,7 +189,7 @@ export class Body {
     this.yaw = yaw;
     this.size = size;
     this.rise = this.air = this.smooth = this.bob = this.knock = this.lift = this.grip = 0;
-    this.sliding = this.kicks = this.steep = this.climb = this.heavy = this.turn = 0;
+    this.sliding = this.kicks = this.steep = this.climb = this.heavy = this.turn = this.rose = this.heaved = this.sinks = 0;
     this.asked = this.rolled = this.wall.ago = Infinity;
     this.leapt = this.slipped = false;
     this.facing = yaw;
@@ -222,6 +222,8 @@ export class Body {
     for (const speed of [this.legs, this.floor, this.left, this.push, this.glide, this.velocity, this.carried]) speed.applyAxisAngle(UP, turn).multiplyScalar(scale);
     this.rise *= scale;
     this.climb *= scale;
+    this.rose *= scale;
+    this.sinks *= scale;
     this.smooth *= scale;
     this.size *= scale;
     this.under = Number.NaN;
