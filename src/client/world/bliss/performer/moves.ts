@@ -2,7 +2,7 @@ import { choreograph, MOVES, relaxed, still, STRIDE as LONG_STRIDE, type Beat, t
 import { blendTree, ease, mirrorArm, mix, reacher, sink, swing, track, wrap, type Arm, type ArmPose, type Pose } from '../../concert/performer/pose';
 import { beatAt } from '../score';
 
-export type Move = Shared | 'sit' | 'type' | 'ride' | 'lie' | 'haul' | 'run' | 'twirl' | 'call';
+export type Move = Shared | 'sit' | 'type' | 'ride' | 'lie' | 'watch' | 'haul' | 'run' | 'twirl' | 'call';
 
 /** Where `type` expects the chair and the keys, at scale 1. The chair's middle is over the origin. */
 export const DESK = { seat: 0.36, keys: { y: 0.6, z: 0.4 } } as const;
@@ -227,6 +227,33 @@ function lie({ time, beat, energy }: Beat): Pose {
   return p;
 }
 
+/** On its belly, chin in its hands, looking at something small in front of it, and its feet in the air keep time. It lies along z with the globe towards +z, on y = 0 and with its middle over the origin. */
+function watch({ time, beat, energy }: Beat): Pose {
+  const p = still();
+  const breath = Math.sin(time * 1.05);
+  const sway = Math.sin((TAU * beat) / 8);
+  p.root = [0, 0.19, -0.86];
+  p.pitch = Math.PI / 2;
+  p.spine = [-0.2, 0, 0.03 * sway];
+  p.chest = [-0.24 - 0.015 * breath, 0, 0.04 * sway];
+  p.neck = [-0.34, 0, 0];
+  p.head = [-0.42 + 0.05 * sink(beat) * energy, 0, 0.09 * sway];
+  const leg = (late: number) => {
+    const up = 1.3 + 0.5 * energy * Math.sin(Math.PI * beat + late);
+    return { y: 0.3 - 0.27 * Math.cos(up), z: -0.27 * Math.sin(up), heel: up };
+  };
+  const [l, r] = [leg(0), leg(Math.PI)];
+  p.legL = { ball: [0.12, l.y, l.z], yaw: 0.06, heel: l.heel, knee: 0 };
+  p.legR = { ball: [-0.12, r.y, r.z], yaw: -0.06, heel: r.heel, knee: 0 };
+  // Elbows on the ground, and the heels of the hands under the globe.
+  const arm: ArmPose = { upper: [0.12, -0.45, 0.88], fore: [-0.3, 0.86, 0.42], fingers: [0.25, 0.9, 0.3], thumb: [-0.5, 0.5, 0.7], curl: 0.25, point: 0, pinch: 0 };
+  p.left = arm;
+  p.right = mirrorArm(arm);
+  p.wide = 0.5;
+  p.joy = 0.3;
+  return p;
+}
+
 /**
  * Flat out, in place: a foot lands on every beat and on every half beat, with both off the ground in between.
  * A planted foot moves back at exactly `RUN`, 2.3 m a beat, so carry the group forwards along +z at that speed. To run
@@ -286,5 +313,5 @@ function run({ beat, energy, soft }: Beat): Pose {
 }
 
 const shared = Object.fromEntries(Object.entries(MOVES).map(([name, move]) => [name, (at: Beat) => shorten(move(at))])) as Record<Shared, (at: Beat) => Pose>;
-export const STAGED: Record<Move, (at: Beat) => Pose> = { ...shared, spin, sit, type, ride, sleep, lie, haul, run, twirl, call };
+export const STAGED: Record<Move, (at: Beat) => Pose> = { ...shared, spin, sit, type, ride, sleep, lie, watch, haul, run, twirl, call };
 export const poseAt = choreograph(STAGED, beatAt);
