@@ -104,3 +104,57 @@ test('a place can put them on a seat, or leave them out', () => {
   pose.follow(cue, owner, { ground: () => 0 }, { pose: 'away' });
   assert.equal(pose.shown, false);
 });
+
+test('what throws their shadow is as low as they are in a roll, and as high as before once they are out of it', () => {
+  const high = 6;
+  const venue: Venue = { ground: (_, z) => (z > -1 ? high : 0), edge: 'fall' };
+  let [low, after, curled] = [Infinity, 0, 0];
+  outing(
+    venue,
+    5,
+    () => ({ ahead: 1, run: true }),
+    ({ owner, pose }) => {
+      if (!owner.grounded || owner.at.y > 1) return;
+      const head = pose.head.y - pose.floor;
+      assert.ok(head > pose.chest.y - pose.floor && pose.chest.y > pose.hips.y, `head ${pose.head.y}, chest ${pose.chest.y}, hips ${pose.hips.y}`);
+      curled = Math.max(curled, pose.curled);
+      low = Math.min(low, head);
+      after = head;
+    },
+    new THREE.Vector3(0, high, 0),
+  );
+  assert.ok(curled > 0.95, `${curled}`);
+  assert.ok(low < 0.75, `${low}`);
+  assert.ok(after > 1.3, `${after}`);
+});
+
+test('on a seat near the ground their feet are on the ground, and stay there while they lean out of it', () => {
+  const venue: Venue = { ground: () => 0 };
+  const seat = new THREE.Vector3(0, -0.44, 0);
+  let last!: { pose: Pose; owner: Owner; body: Body };
+  outing(
+    venue,
+    1,
+    () => ({}),
+    (now) => (last = now),
+  );
+  const { pose, owner, body } = last;
+  const feet = (at: THREE.Vector3) => {
+    for (let n = 0; n < 60; n++) {
+      body.hold(at);
+      body.step(dt, STILL, venue);
+    }
+    watch(owner, body);
+    pose.follow(cueAt(41), owner, venue, { pose: 'sit', seat });
+    for (const { sole, knee, hip } of pose.legs) {
+      assert.ok(Math.abs(sole.y) < 0.02, `sole at ${sole.y}`);
+      assert.ok(hip.y > 0.1 && hip.y < 0.35, `hip at ${hip.y}`);
+      assert.ok(knee.y > hip.y, `knee at ${knee.y}`);
+    }
+    return pose.legs.map(({ sole }) => sole.clone());
+  };
+  const upright = feet(seat.clone());
+  const leaning = feet(new THREE.Vector3(0.2, -0.49, -0.66));
+  for (const [i, sole] of leaning.entries()) assert.ok(sole.distanceTo(upright[i]) < 0.02, `${sole.distanceTo(upright[i])}`);
+  assert.ok(pose.head.z < pose.hips.z - 0.5);
+});

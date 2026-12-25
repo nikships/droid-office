@@ -5,7 +5,7 @@ import { footprint, type Owner } from '../owner';
 import { ramp, type Cue } from '../score';
 import { DARKENS, SHELL } from '../squad/figures';
 import { under, type Footing, type Solid, type Venue } from '../venue';
-import { HIP, Pose } from './pose';
+import { Pose } from './pose';
 
 const { lerp } = THREE.MathUtils;
 const TROUSERS = '#2b2b31';
@@ -20,6 +20,8 @@ const GLOSS = { cloth: 0.05, leather: 0.32, rubber: 0.25 } as const;
 const LANDINGS = 3;
 const PUFFS = 14;
 const LASTS = 0.95;
+/** How long a shadow is, for as high as whatever throws it. */
+const LONG = 0.92;
 /** Slower than this, in owner sizes a second, nothing flies up. */
 const SOFT = 4.5;
 const DUST: Record<Footing, readonly [color: string, much: number]> = {
@@ -48,8 +50,14 @@ function part(geometry: THREE.BufferGeometry, side: number, kind: number, color:
   return plain;
 }
 
-/** A tube round a leg that is bent on the card: x and z are round it, y is how far down it. */
-const trouser = () => new THREE.CylinderGeometry(1, 1, 1, 36, 32, true).translate(0, 0.5, 0);
+/** A tube round a leg that is bent on the card: x and z are round it, y is how far down it, and less than 0 for its round top. */
+const trouser = () => {
+  const [rows, top] = [36, 4];
+  const tube = new THREE.CylinderGeometry(1, 1, 1, 36, rows, true).translate(0, 0.5, 0);
+  const at = tube.getAttribute('position');
+  for (let i = 0; i < at.count; i++) at.setY(i, (Math.round(at.getY(i) * rows) - top) / (at.getY(i) * rows < top - 0.5 ? top : rows - top));
+  return tube;
+};
 
 /** Round the edge of a sole, from the heel: narrow there, wide over the toes, and leaning in to the big one. */
 function edge(turn: number, side: number, out: number): [x: number, z: number] {
@@ -194,7 +202,7 @@ void main() {
   vGlow = uTrim * aPart.w * (0.35 + 0.9 * uKick);
   vec3 p, n;
   if (aPart.y < 0.5) {
-    float t = position.y;
+    float t = max(0.0, position.y), over = max(0.0, -position.y) * 1.5708;
     vec3 hip = uHip[side], knee = uKnee[side], ankle = uAnkle[side];
     // Round the knee in a curve.
     const float E = 0.13;
@@ -212,8 +220,9 @@ void main() {
     r += 0.006 * gathers * sin(fold);
     // The seam down the outside.
     float seam = exp(-pow(position.z / 0.09, 2.0)) * step(0.0, position.x * aPart.x);
-    n = round - way * 0.34 * gathers * cos(fold);
-    p = middle + round * r * uSize;
+    // Closed at the top, inside the jumper: a thigh out to one side would show its end.
+    n = round * cos(over) - way * (0.34 * gathers * cos(fold) + sin(over));
+    p = middle + (round * cos(over) - way * sin(over)) * r * uSize;
     vDeep = 1.0 - 0.45 * (1.0 - smoothstep(0.0, 0.3, t)) - 0.25 * gathers * (0.5 - 0.5 * sin(fold)) - 0.2 * max(0.0, -position.x * aPart.x) * (1.0 - t) - 0.3 * seam;
   } else {
     mat4 bone = aPart.y < 1.5 ? uFoot[side] : uHips;
@@ -249,8 +258,13 @@ void main() {
     uLong: { value: new THREE.Vector2(1, 0) },
     uSlope: { value: new THREE.Vector2() },
     uSize: uniforms.uSize,
-    /** The feet and the hips in it: across, and how high. */
+    /** Who throws it: each foot and hip, the hips and the chest, and the head. Across, and how far along. */
     uStance: { value: [new THREE.Vector4(), new THREE.Vector4()] },
+    uTrunk: { value: new THREE.Vector4() },
+    /** And how far they are curled up. */
+    uHead: { value: new THREE.Vector3() },
+    /** Where all of that starts and ends, and how far it gets to either side. */
+    uRoom: { value: new THREE.Vector3() },
   };
   const shade = new THREE.Mesh(
     flat(4),
@@ -263,7 +277,7 @@ void main() {
       vertexShader: /* glsl */ `
 uniform vec4 uPrint[3];
 uniform float uWide[3], uSize;
-uniform vec3 uFeet;
+uniform vec3 uFeet, uRoom;
 uniform vec2 uAway, uLong, uSlope;
 varying vec2 vAt; varying float vDark, vCast;
 void main() {
@@ -275,8 +289,8 @@ void main() {
     p = at.xyz + vec3(off.x, dot(off, uSlope), off.y);
   } else {
     vCast = 1.0; vDark = uLong.y;
-    vAt = vec2(position.x * 1.3, mix(-0.12, 1.62, position.y + 0.5));
-    vec2 off = (uAway * vAt.y * 0.92 + vec2(-uAway.y, uAway.x) * vAt.x) * uSize;
+    vAt = vec2(position.x * 2.0 * uRoom.z, mix(uRoom.x, uRoom.y, position.y + 0.5));
+    vec2 off = (uAway * vAt.y * ${LONG} + vec2(-uAway.y, uAway.x) * vAt.x) * uSize;
     p = uFeet + vec3(off.x, dot(off, uSlope), off.y);
   }
   p.y += 0.012 * uSize;
@@ -284,7 +298,8 @@ void main() {
 }`,
       fragmentShader: /* glsl */ `
 uniform vec2 uLong;
-uniform vec4 uStance[2];
+uniform vec3 uHead;
+uniform vec4 uStance[2], uTrunk;
 varying vec2 vAt; varying float vDark, vCast;
 float limb(vec2 a, vec2 b, float r) {
   vec2 d = b - a, q = vAt - a;
@@ -298,9 +313,12 @@ void main() {
     dark = d * d;
   } else {
     float far = min(limb(uStance[0].xy, uStance[0].zw, 0.075), limb(uStance[1].xy, uStance[1].zw, 0.075));
-    far = min(far, limb(vec2(0.0, 0.8), vec2(0.0, 1.12), 0.19));
-    far = min(far, length(vAt - vec2(0.0, 1.43)) - 0.12);
-    far = min(far, min(limb(vec2(-0.2, 1.14), vec2(-0.27, 0.78), 0.05), limb(vec2(0.2, 1.14), vec2(0.27, 0.78), 0.05)));
+    vec2 chest = uTrunk.zw;
+    far = min(far, limb(uTrunk.xy, chest, 0.19));
+    far = min(far, min(length(vAt - uHead.xy) - 0.12, limb(chest, uHead.xy, 0.055)));
+    // Arms hang at their sides, and are round their knees in a roll.
+    vec2 hand = vec2(mix(0.27, 0.17, uHead.z), -0.34);
+    far = min(far, min(limb(chest + vec2(-0.2, 0.02), chest + vec2(-hand.x, hand.y), 0.05), limb(chest + vec2(0.2, 0.02), chest + hand, 0.05)));
     // Sharp at the feet, and softer the further off the part that throws it.
     float soft = 0.022 + 0.05 * clamp(vAt.y, 0.0, 1.5);
     dark = (1.0 - smoothstep(-soft, soft, far)) * (1.0 - 0.3 * smoothstep(0.3, 1.5, vAt.y)) * (1.0 - smoothstep(uLong.x - 0.12, uLong.x, vAt.y));
@@ -395,10 +413,10 @@ void main() {
 
   /** How far off a shadow can lie flat before the ground does something else, in owner sizes. */
   function room(x: number, z: number, most: number) {
-    const { floor, slope, size } = pose;
+    const { at, floor, slope, size } = pose;
     const fits = (far: number) => {
       const [dx, dz] = [x * far * size, z * far * size];
-      return Math.abs(under(venue!, who!.at.x + dx, who!.at.z + dz, Math.max(floor, who!.at.y), size, foot).y - floor - slope.x * dx - slope.z * dz) < 0.09 * size;
+      return Math.abs(under(venue!, at.x + dx, at.z + dz, Math.max(floor, at.y), size, foot).y - floor - slope.x * dx - slope.z * dz) < 0.09 * size;
     };
     let [good, bad] = [0, most];
     for (let far = most / 6; far <= most + 1e-6; far += most / 6) {
@@ -456,34 +474,41 @@ void main() {
       // In the dark a line this bright would be all there is to see of them.
       uniforms.uTrim.value.copy(lit).multiplyScalar(0.16 + 0.84 * Math.min(1, 0.2126 * light.r + 0.7152 * light.g + 0.0722 * light.b));
       flown.uDust.value.copy(tint.set(DUST[who?.body.footing ?? 'floor'][0])).multiply(light);
-      const { size, floor, up, slope, legs } = pose;
-      const on = pose.shown && Number.isFinite(floor) && !!who && !!venue;
+      const { at, size, floor, up, slope, legs } = pose;
+      const on = pose.shown && Number.isFinite(floor) && !!venue;
       const near = 1 / (1 + 1.6 * up);
       cast.uSlope.value.set(slope.x, slope.z);
-      if (!on || !who) {
+      if (!on) {
         for (const print of cast.uPrint.value) print.w = 0;
         cast.uLong.value.y = 0;
         return;
       }
-      cast.uPrint.value[0].set(who.at.x, floor, who.at.z, 0.42 * near);
+      cast.uPrint.value[0].set(at.x, floor, at.z, 0.42 * near);
       cast.uWide.value[0] = size * (0.85 + 0.35 * Math.min(4, up));
       legs.forEach(({ sole, down }, i) => {
         const high = Math.max(0, (sole.y - floor) / size);
-        cast.uPrint.value[i + 1].set(sole.x, Math.min(sole.y, floor + slope.x * (sole.x - who!.at.x) + slope.z * (sole.z - who!.at.z)), sole.z, (0.55 * down) / (1 + 9 * high));
+        cast.uPrint.value[i + 1].set(sole.x, Math.min(sole.y, floor + slope.x * (sole.x - at.x) + slope.z * (sole.z - at.z)), sole.z, (0.55 * down) / (1 + 9 * high));
         cast.uWide.value[i + 1] = size * (0.27 + 0.5 * Math.min(1, high));
       });
       const level = Math.hypot(from.x, from.z);
       const [ax, az] = level > 1e-3 ? [-from.x / level, -from.z / level] : [0, 1];
       cast.uAway.value.set(ax, az);
       // Off the ground it slides away from the feet, along the light.
-      const gone = Math.min(3, up) * 0.92;
-      cast.uFeet.value.set(who.at.x + ax * gone * size, floor + (slope.x * ax + slope.z * az) * gone * size, who.at.z + az * gone * size);
+      const gone = Math.min(3, up) * LONG;
+      cast.uFeet.value.set(at.x + ax * gone * size, floor + (slope.x * ax + slope.z * az) * gone * size, at.z + az * gone * size);
       const long = room(ax, az, gone + 1.5) - gone;
-      cast.uLong.value.set(Math.max(0.01, long / 0.92), long > 0.05 && up < 3 ? 0.42 * near : 0);
+      cast.uLong.value.set(Math.max(0.01, long / LONG), long > 0.05 && up < 3 ? 0.42 * near : 0);
+      const base = Math.max(at.y, floor);
+      const side = (p: THREE.Vector3) => ((p.x - at.x) * -az + (p.z - at.z) * ax) / size;
+      const along = (p: THREE.Vector3) => (((p.x - at.x) * ax + (p.z - at.z) * az) / LONG + Math.max(0, p.y - base)) / size;
+      const { hips, chest, head } = pose;
+      cast.uTrunk.value.set(side(hips), along(hips), side(chest), along(chest));
+      cast.uHead.value.set(side(head), along(head), pose.curled);
+      const ends = cast.uRoom.value.set(along(chest) - 0.4, along(head) + 0.22, Math.max(0.38, 0.25 + Math.abs(side(hips)), 0.38 + Math.abs(side(chest))));
       legs.forEach(({ sole, hip }, i) => {
-        const side = (p: THREE.Vector3) => ((p.x - who!.at.x) * -az + (p.z - who!.at.z) * ax) / size;
-        const along = ((sole.x - who!.at.x) * ax + (sole.z - who!.at.z) * az) / size;
-        cast.uStance.value[i].set(side(sole), along + Math.max(0, (sole.y - who!.at.y) / size), 0.7 * side(hip), (HIP * (hip.y - who!.at.y)) / (HIP * size));
+        const [x, y] = [side(sole), along(sole)];
+        cast.uStance.value[i].set(x, y, 0.7 * side(hip), along(hip));
+        ends.set(Math.min(ends.x, y - 0.12), Math.max(ends.y, y + 0.12), Math.max(ends.z, Math.abs(x) + 0.12));
       });
     },
     dispose() {
