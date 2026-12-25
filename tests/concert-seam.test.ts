@@ -3,6 +3,22 @@ import test from 'node:test';
 import * as THREE from 'three';
 import { newGate, opening } from '../src/client/world/concert/seam.js';
 
+test('a ring left behind cannot show the next place, but a grazing ray can still see the glow', () => {
+  const eyes = new THREE.PerspectiveCamera(90, 2);
+  const gate = newGate();
+  gate.radius = 1;
+  gate.at.set(0, 0, 3);
+  const bounds = new THREE.Vector4();
+  assert.equal(opening('ring', gate, eyes, bounds), 1);
+  assert.ok(bounds.x >= bounds.z || bounds.y >= bounds.w);
+  gate.at.x = 3;
+  assert.equal(opening('ring', gate, eyes, bounds), 1);
+  assert.ok(bounds.x < 0.75 && bounds.x > 0.74);
+  assert.equal(bounds.z, 1);
+  gate.at.set(0, 0, 0.9);
+  assert.equal(opening('ring', gate, eyes, bounds), null);
+});
+
 test('the door limits the view on the far side whichever way the owner goes through it', () => {
   const eyes = new THREE.PerspectiveCamera(90, 2);
   const gate = newGate();

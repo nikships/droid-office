@@ -9,14 +9,15 @@ import { ON } from '../src/client/world/whitepill/gifts/times';
 import * as THREE from 'three';
 
 const { PI, abs, atan2, cos, hypot, sin } = Math;
-const at: Stance = { x: 0, z: 0, yaw: 0, scale: 1, gate: false };
+const at: Stance = { x: 0, z: 0, yaw: 0, scale: 1, gate: false, air: 0, landed: 0 };
 
-/** Somebody who stands or runs about in the castle until a moment, and never looks round. */
-function somebody(from: { x: number; z: number; yaw: number }, pace: number, way: number, until: number) {
+/** Somebody who stands or runs about in the castle until a moment, and turns at an even rate or never looks round. */
+function somebody(from: { x: number; z: number; yaw: number }, pace: number, way: number, until: number, turning = 0) {
   const owner = newOwner(new Body(false));
   owner.at.set(from.x, 0, from.z);
   owner.yaw = from.yaw;
   for (let time = ON.start; time <= until; time += 1 / 30) {
+    owner.yaw += turning / 30;
     owner.at.x -= (sin(way) * pace) / 30;
     owner.at.z -= (cos(way) * pace) / 30;
     const out = hypot(owner.at.x, owner.at.z);
@@ -84,4 +85,47 @@ test('the road goes out between its feet', () => {
 test('every gap between the towers can be the one', () => {
   const gaps = new Set(looks.map((yaw) => ((Math.round((gapSeen(0, 0, yaw) / (2 * PI)) * 8) % 8) + 8) % 8));
   assert.equal(gaps.size, 8);
+});
+
+test('somebody who keeps turning has it before them as it lowers the crown and as it bows', () => {
+  for (const turning of [-1.6, -1.2, -0.7, 0.7, 1.2, 1.6])
+    for (const { x, z } of spots.slice(0, 10))
+      for (const yaw of looks)
+        for (const time of [RITE.lowers + 0.45, RITE.bows + 0.2]) {
+          const owner = somebody({ x, z, yaw }, 0, 0, time, turning);
+          stance(owner, time, at);
+          const aside = abs(wrap(atan2(owner.at.x - at.x, owner.at.z - at.z) - owner.yaw));
+          // Half of what a wide window shows, and half of what is as broad as it is.
+          assert.ok(aside < 1.15, `turning ${turning} from ${yaw.toFixed(2)} at ${x.toFixed()}, ${z.toFixed()} has it ${aside.toFixed(2)} to one side`);
+        }
+});
+
+test('it goes round by jumping, never through the wall, and is down again before it touches anything', () => {
+  let jumps = 0;
+  for (const yaw of looks) {
+    const owner = somebody({ x: 0, z: 0, yaw }, 0, 0, RITE.rises, 1.2);
+    let [high, was] = [0, 0];
+    for (let time = RITE.comes; time < RITE.rises; time += 1 / 60) {
+      stance(owner, time, at);
+      assert.ok(hypot(at.x, at.z) > CASTLE.radius - 7.5, `${hypot(at.x, at.z)} from the middle`);
+      assert.ok(at.air >= 0 && at.air <= 1);
+      if (at.air > 0.05 && was <= 0.05) jumps++;
+      was = at.air;
+      high = Math.max(high, at.air);
+      if (time > RITE.lowers + 0.4 && time < RITE.on) assert.ok(at.air < 1e-6, `still in the air at ${time.toFixed(2)}`);
+    }
+    assert.ok(high > 0.5);
+  }
+  assert.ok(jumps >= looks.length);
+});
+
+test('somebody who only looks about a little does not make it jump', () => {
+  for (const yaw of looks) {
+    const from = gapSeen(0, 0, yaw);
+    for (const turning of [-0.1, 0, 0.1]) {
+      const owner = somebody({ x: 0, z: 0, yaw: -from }, 0, 0, RITE.rises, turning);
+      stance(owner, RITE.rises - 0.02, at);
+      assert.equal(at.landed, RITE.comes);
+    }
+  }
 });

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
+import type { Remaster } from '../remaster';
 import type { Look } from './act';
 import type { Gate, Seam } from './seam';
 
@@ -71,7 +72,6 @@ const composite = /* glsl */ `
 ${region}
 uniform vec4 halo;
 uniform float detail;
-varying vec2 vUv;
 uniform sampler2D tFrom, tTo, tBloomFrom, tBloomTo, zFrom, zTo;
 uniform float progress, time, vignette, grain, split, outputExposure;
 uniform int seam;
@@ -84,7 +84,7 @@ uniform float gateRadius, gateWidth, gateFill, gateShut, pixel;
 uniform vec2 gateHalf;
 ${grade}
 uniform Grade from, to;
-float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233)) + time) * 43758.5453); }
+float grainAt(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233)) + time) * 43758.5453); }
 vec3 picture(sampler2D t, vec2 uv) {
   vec3 c = texture2D(t, insidePlate(uv, area)).rgb;
   if (detail <= 0.0) return c;
@@ -138,7 +138,8 @@ vec3 stretch(vec3 ray, float left, float next) {
 }
 vec3 meet() {
   vec3 ray = forward + across * (vUv.x * 2.0 - 1.0) + upward * (vUv.y * 2.0 - 1.0);
-  float a = metres(zFrom, clipFrom), b = metres(zTo, clipTo) / scaleTo;
+  float a = metres(zFrom, clipFrom);
+  float b = seam == 5 && dot(eye - gateAt, gateNormal) > 0.0 ? FAR : metres(zTo, clipTo) / scaleTo;
   vec3 span = stretch(ray, a, b);
   bool there = gateShut < 1.0 && span.y > span.x && a >= span.x && !(a > span.y && b > span.y);
   vec3 c = there ? frame(tTo, tBloomTo, vUv, to) : frame(tFrom, tBloomFrom, vUv, from);
@@ -234,8 +235,8 @@ void main() {
   }
   vec2 q = vUv - 0.5;
   c *= 1.0 - vignette * smoothstep(0.12, 0.62, dot(q, q));
-  c += (hash(vUv * 1024.0) - 0.5) * grain * (0.3 + dot(c, vec3(0.333))) * 0.6;
-  gl_FragColor = vec4(max(c, 0.0), 1.0);
+  c += (grainAt(vUv * 1024.0) - 0.5) * grain * (0.3 + dot(c, vec3(0.333))) * 0.6;
+  gl_FragColor = vec4(developPixel(max(c, 0.0)), 1.0);
 }`;
 
 const SEAMS: Record<Seam, number> = { cut: 0, mix: 1, white: 2, ring: 3, level: 4, door: 5, hull: 6 };
@@ -315,50 +316,44 @@ export class Post {
   });
   private readonly finish: THREE.ShaderMaterial;
 
-  constructor(samples: number) {
-    this.plates = [new Plate(samples), new Plate(samples)];
+  constructor(remaster: Remaster) {
+    this.plates = [new Plate(remaster.settings.msaa), new Plate(remaster.settings.msaa)];
     const [a, b] = this.plates;
-    this.finish = new THREE.ShaderMaterial({
-      vertexShader: vertex,
-      fragmentShader: composite,
-      depthTest: false,
-      depthWrite: false,
-      uniforms: {
-        area: { value: new THREE.Vector4() },
-        halo: { value: new THREE.Vector4() },
-        detail: { value: 0 },
-        tFrom: { value: a.color.texture },
-        tTo: { value: b.color.texture },
-        tBloomFrom: { value: a.chain[0].texture },
-        tBloomTo: { value: b.chain[0].texture },
-        zFrom: { value: a.color.depthTexture },
-        zTo: { value: b.color.depthTexture },
-        progress: { value: 0 },
-        seam: { value: 0 },
-        time: { value: 0 },
-        vignette: { value: 0 },
-        grain: { value: 0 },
-        split: { value: 0 },
-        outputExposure: { value: 1 },
-        eye: { value: new THREE.Vector3() },
-        across: { value: new THREE.Vector3() },
-        upward: { value: new THREE.Vector3() },
-        forward: { value: new THREE.Vector3() },
-        clipFrom: { value: new THREE.Vector2() },
-        clipTo: { value: new THREE.Vector2() },
-        scaleTo: { value: 1 },
-        gateAt: { value: new THREE.Vector3() },
-        gateNormal: { value: new THREE.Vector3() },
-        gateGlow: { value: new THREE.Color() },
-        gateRadius: { value: 0 },
-        gateWidth: { value: 1 },
-        gateFill: { value: -1 },
-        gateShut: { value: 0 },
-        pixel: { value: 0.001 },
-        gateHalf: { value: new THREE.Vector2() },
-        from: { value: gradeUniform() },
-        to: { value: gradeUniform() },
-      },
+    this.finish = remaster.composite(vertex, composite, {
+      area: { value: new THREE.Vector4() },
+      halo: { value: new THREE.Vector4() },
+      detail: { value: 0 },
+      tFrom: { value: a.color.texture },
+      tTo: { value: b.color.texture },
+      tBloomFrom: { value: a.chain[0].texture },
+      tBloomTo: { value: b.chain[0].texture },
+      zFrom: { value: a.color.depthTexture },
+      zTo: { value: b.color.depthTexture },
+      progress: { value: 0 },
+      seam: { value: 0 },
+      time: { value: 0 },
+      vignette: { value: 0 },
+      grain: { value: 0 },
+      split: { value: 0 },
+      outputExposure: { value: 1 },
+      eye: { value: new THREE.Vector3() },
+      across: { value: new THREE.Vector3() },
+      upward: { value: new THREE.Vector3() },
+      forward: { value: new THREE.Vector3() },
+      clipFrom: { value: new THREE.Vector2() },
+      clipTo: { value: new THREE.Vector2() },
+      scaleTo: { value: 1 },
+      gateAt: { value: new THREE.Vector3() },
+      gateNormal: { value: new THREE.Vector3() },
+      gateGlow: { value: new THREE.Color() },
+      gateRadius: { value: 0 },
+      gateWidth: { value: 1 },
+      gateFill: { value: -1 },
+      gateShut: { value: 0 },
+      pixel: { value: 0.001 },
+      gateHalf: { value: new THREE.Vector2() },
+      from: { value: gradeUniform() },
+      to: { value: gradeUniform() },
     });
     const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.finish);
     quad.frustumCulled = false;

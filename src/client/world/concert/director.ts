@@ -114,11 +114,12 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     // What a place paints while it is built must not pile up on the card, where the office's own frames wait behind it.
     await settle();
   };
-  const post = new Post(remaster.settings.msaa);
+  const post = new Post(remaster);
   const throwable = production.throwable(soft);
   const body = new Body(soft);
   const camera = new THREE.PerspectiveCamera(60, 1, 0.05, 4000);
   const beyond = camera.clone();
+  const projection = new THREE.Matrix4();
   const gate = newGate();
   const hands = new THREE.Color();
   let handsOf: THREE.Material | null = null;
@@ -203,7 +204,24 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       // The office shades its walls with sky uniforms that every toon material shares.
       if (host.office && !live) host.office.sky.shading(false);
       // Even out of sight the act still sets the grade, the light on the hands and the names over friends.
-      if (through) remaster.renderInto(post.plates[plate].color, act.scene, through, live);
+      if (through) {
+        const target = post.plates[plate].color;
+        if (target.scissorTest && act.windowed) {
+          // Cull at the jambs as well as the edges of the screen. Keep the height for the office's point sizes.
+          const { x, z } = target.scissor;
+          const { z: width, w: height } = target.viewport;
+          projection.makeScale(width / z, 1, 1).setPosition((width - 2 * x - z) / z, 0, 0);
+          through.projectionMatrix.premultiply(projection);
+          through.projectionMatrixInverse.copy(through.projectionMatrix).invert();
+          target.viewport.set(x, 0, z, height);
+          try {
+            remaster.renderInto(target, act.scene, through, live);
+          } finally {
+            target.viewport.set(0, 0, width, height);
+            through.updateProjectionMatrix();
+          }
+        } else remaster.renderInto(target, act.scene, through, live);
+      }
     } finally {
       shadowMap.enabled = shadowed;
       remaster.gi.paused = paused;
@@ -321,15 +339,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       await settle();
     }
     post.compose(look(), null, null, 0, 1);
-    // Remaster draws the composite into a linear target. Compiling for the screen links a different shader.
-    renderer.setRenderTarget(post.plates[0].color);
-    let composite: ReturnType<typeof renderer.compileAsync>;
-    try {
-      composite = renderer.compileAsync(post.scene, post.camera);
-    } finally {
-      renderer.setRenderTarget(null);
-    }
-    await composite;
+    await renderer.compileAsync(post.scene, post.camera);
     await renderer.compileAsync(figures.names, camera);
     // Drawing only queues work, and the song must not start with a second of it still ahead of the first frame.
     await settle();
@@ -692,21 +702,17 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       if (to) {
         // Inside the glass only the first room supplies depth. Leave both resolves on near the skin for shader precision.
         const inside = hull && outside(gate, eyes.position) < -0.001 * gate.radius;
-        shoot(to, now, 1, unseen === 1 ? null : ahead, deep && !inside, over(to));
+        // Before crossing a door, only a surface on this side can cover the opening or its edge.
+        const door = seam === 'door' && spot.subVectors(eyes.position, gate.at).dot(gate.normal) > 0.001;
+        shoot(to, now, 1, unseen === 1 ? null : ahead, deep && !inside && !door, over(to));
       }
       hands.copy(from.act.look.hands);
       if (to) hands.lerp(to.act.look.hands, progress);
       ({ handsOf } = (to && progress > 0.5 ? to : from).act.look);
       post.compose(from.act.look, to?.act.look ?? null, to && joined && { seam: seam!, progress, gate, camera: eyes, next: ahead, scale: joined.scale }, now.time, remaster.settings.exposure, remaster.concert ? 0 : 1 - width / render.width);
-      const paused = remaster.gi.paused;
-      remaster.gi.paused = true;
-      try {
-        remaster.draw(post.scene, post.camera, percent);
-        remaster.concertForeground(percent);
-        figures.drawNames(renderer, camera, post.plates[home === from ? 0 : 1].color);
-      } finally {
-        remaster.gi.paused = paused;
-      }
+      remaster.finish(post, percent);
+      remaster.concertForeground(percent);
+      figures.drawNames(renderer, camera, post.plates[home === from ? 0 : 1].color);
     },
   };
 }
