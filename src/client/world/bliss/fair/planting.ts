@@ -7,6 +7,7 @@ import type { Mound } from '../hill/shape';
 import type { Performer, Touch } from '../performer';
 import { ramp, timeOfBar, type Cue } from '../score';
 import { buildSeedling } from '../toys/seedling';
+import { buildClods } from './clods';
 import { land, on, STAGE, START, T } from './way';
 
 /** Times its own size, the headliner is a hundred metres tall. */
@@ -37,10 +38,10 @@ const THROWN = [6.8, 9, 12] as const;
 const EX = on(54, -106, GIANT * 1.42);
 /** On its knees behind the crest it has its chin on the brow: metres from the owner, to the right of where they look, and over the grass there. */
 const FAR = 66;
-const ASIDE = 15;
+const ASIDE = 16;
 const CHIN = 12.7;
 /** Where its hand comes down from there, back towards the middle and nearer to them, and how far that is lifted first, and out to its side. */
-const SLAP = [-20, 2] as const;
+const SLAP = [-17.5, 4] as const;
 const LIFTED = 25;
 const OUT = 9;
 /** Metres from the middle of its globe within which nobody flies while it is down with them. */
@@ -50,7 +51,8 @@ const ROUND = 20;
 export function buildPlanting(scene: THREE.Scene, performer: Performer, ex: Ex) {
   const seedling = buildSeedling();
   const group = new THREE.Group();
-  group.add(seedling.hill, seedling.glass, seedling.clouds);
+  const clods = buildClods(T.stomps.slice(1));
+  group.add(seedling.hill, seedling.glass, seedling.clouds, clods.group);
   // Every place shares the one headliner, so its globe is only gone while this one draws.
   const globe = performer.group.getObjectByName('globe');
   let hollow = false;
@@ -63,7 +65,7 @@ export function buildPlanting(scene: THREE.Scene, performer: Performer, ex: Ex) 
 
   const seen = footprint();
   const where = (owner: Owner | undefined, time: number, out: THREE.Vector3) => out.copy(owner?.trail.seen(time, seen)?.at ?? START);
-  const [knelt, toward, held, spot, hand, gaze, bowed, base, laid, brow] = Array.from({ length: 10 }, () => new THREE.Vector3());
+  const [knelt, toward, held, spot, hand, gaze, bowed, base, laid, brow, struck] = Array.from({ length: 11 }, () => new THREE.Vector3());
   /** Level, from somebody to where the headliner stands. */
   const facing = (from: THREE.Vector3, out: THREE.Vector3) => out.copy(STAGE).sub(from).setY(0).normalize();
   const set = new THREE.Vector3();
@@ -180,6 +182,7 @@ export function buildPlanting(scene: THREE.Scene, performer: Performer, ex: Ex) 
         palms[1].at.copy(laid);
         palms[1].amount = lies;
       }
+      clods.update(time, slap(owner, struck));
       const stomps = ramp(time, T.dance - BAR, T.dance - 0.6 * BAR);
       const kneels = Math.max(lean, down);
       const moves = kneels > 0 ? ({ move: 'kneel', was: 'stomp', blend: kneels } as const) : ({ move: 'stomp', was: 'groove', blend: stomps } as const);
@@ -213,6 +216,7 @@ export function buildPlanting(scene: THREE.Scene, performer: Performer, ex: Ex) 
       if (globe) globe.visible = true;
       performer.group.rotation.order = 'XYZ';
       seedling.dispose();
+      clods.dispose();
     },
   };
 }
