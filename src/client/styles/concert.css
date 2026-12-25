@@ -6,6 +6,7 @@
 .concert { position: absolute; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; color: #fff8ea; user-select: none; }
 .concert { transition: opacity 500ms ease; }
 .concert.leaving { opacity: 0; }
+.concert.encore > :not(.concert-call) { opacity: 0; transition: opacity 500ms ease; }
 .concert-call { position: absolute; top: max(var(--space-5), env(safe-area-inset-top)); right: max(var(--space-5), env(safe-area-inset-right)); display: flex; align-items: center; gap: var(--space-2); max-width: min(320px, 40vw); padding: 5px 6px 5px 14px; border-radius: 999px; background: #120d14b8; font: 500 var(--text-body)/1.4 var(--font-sans); opacity: 0; transition: opacity 400ms ease; }
 .concert-call > span:first-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .concert-call.on { opacity: 1; }
