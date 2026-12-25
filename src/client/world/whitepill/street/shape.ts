@@ -106,7 +106,7 @@ function work(owner: Owner, time: number) {
   const hung = string?.at ?? here;
   const stage = hung ? { x: min(12, max(-12, hung.x)), z: hung.z - RIDE.far - RIDE.short } : null;
 
-  return { all, fittings: furnish(all), find, tape, tapeAt: burst?.at, plinth, hopped: Boolean(hop) || keeps, zero, sunk, cup, kick, topple, office, stage, string, dropped: deeds.last('let go') };
+  return { all, fittings: furnish(all), find, tape, tapeAt: burst?.at, plinth, hopped: Boolean(hop) || keeps, zero, sunk, cup, kick, topple, office, stage, string, dropped: deeds.last('let go'), bowled: deeds.last('bowled') };
 }
 export type Street = ReturnType<typeof work>;
 
@@ -193,6 +193,19 @@ export function aimOf({ find, office }: Pick<Street, 'find' | 'office'>): Aim {
   return { x, z: z - CLOCK_Z };
 }
 
+/** Metres from the middle of a fallen number to its rim. */
+const NUMBER = 1.7;
+/** The numbers on the ground, in the clock's own metres, and how fast they roll through the land. */
+function rolling(street: Street, time: number, found: (at: THREE.Vector3, name: string, since: number, moves: THREE.Vector3) => void) {
+  const { yaw } = street.find('clock')!;
+  const aim = aimOf(street);
+  bowling(time, aim, (at, name, since) => {
+    bowling(time - 0.02, aim, (before, other) => {
+      if (name === other) found(at.clone().setZ(at.z + CLOCK_Z), name, since, turned(yaw, at.clone().sub(before).divideScalar(0.02).setY(0)));
+    });
+  });
+}
+
 /** The ride to the festival: how high the string is, how far it has gone on by itself, and how far short of the stage it lets go. */
 export const RIDE = { far: 78, high: 26, end: 14, short: 90 };
 export function ride(time: number) {
@@ -255,11 +268,10 @@ export function rubble(street: Street, time: number, out: Rubble): Rubble {
     if (site.name === 'clock' && time < AT.tonight + 0.4) {
       out.box(0, CLOCK_Z, 9, 6, 28 * ease(time, site.since, 0.75));
       if (time > AT.absolutely - 0.05 && time < AT.office - 0.3) out.box(BUBBLE.x, BUBBLE.z, 12.5, 1.5, 12.4);
-      const aim = aimOf(street);
-      bowling(time, aim, (at, name, since) => {
-        bowling(time - 0.02, aim, (before, other) => {
-          if (name === other) out.post(at.x, at.z + CLOCK_Z, 1.7, mix(3.8, 1, ease(since, 0.7, 0.5)), { moves: turned(site.yaw, at.clone().sub(before).divideScalar(0.02).setY(0)) });
-        });
+      // Whoever one of them has just sent flying is out of its way, and not pushed aside by it as well.
+      const hit = street.bowled && time - street.bowled.time < 1.2 ? street.bowled.what : null;
+      rolling(street, time, (at, name, since, moves) => {
+        if (name !== hit) out.post(at.x, at.z, NUMBER, mix(3.8, 1, ease(since, 0.7, 0.5)), { moves });
       });
     }
   }
@@ -272,7 +284,8 @@ export function rubble(street: Street, time: number, out: Rubble): Rubble {
     if (isLamp) out.post(0, 0, 0.2, 4.6, { footing: 'metal' });
     else {
       out.box(0, 0.55, STALL.half, 0.5, 1.05);
-      out.box(0, 0, STALL.half, STALL.deep, STALL.top - 0.2, { bottom: STALL.top - 0.6, footing: 'soft' });
+      // Going down it would come down on the head of whoever is under it.
+      if (time < at.folds) out.box(0, 0, STALL.half, STALL.deep, STALL.top - 0.2, { bottom: STALL.top - 0.6, footing: 'soft' });
       for (const crate of STALL.crates) out.box(crate.x, crate.z, 0.49, 0.49, crate.top);
     }
   }
@@ -408,8 +421,18 @@ export function touch(owner: Owner, street: Street, time: number, sound: Host['s
 
   const clock = street.find('clock');
   if (clock && time > AT.office - 0.35 && time < AT.nine && !deeds.last('office')) deeds.note('office', time, at, owner.ahead);
-  if (clock && street.office)
-    bowling(time, aimOf(street), (_, name, since) => {
+  if (clock && street.office && time < AT.tonight)
+    rolling(street, time, (number, name, since, moves) => {
+      // Somebody in the way of one goes over like a pin, on along with it and off to their own side.
+      const pace = moves.length();
+      world(clock, number);
+      const away = flat(new THREE.Vector3().subVectors(at, number));
+      if (pace > 7 && at.y < 3 && hypot(number.x - at.x, number.z - at.z) < NUMBER + 0.4 + pace / 50 && deeds.last('bowled')?.what !== name) {
+        deeds.note('bowled', time, at, away, 1, name);
+        body.launch(away.x * 7 + (moves.x / pace) * 6, 7, away.z * 7 + (moves.z / pace) * 6);
+        body.shake(1);
+        sound('thud', 1);
+      }
       if (since < 0 || deeds.all('thump').some((deed) => deed.what === name)) return;
       deeds.note('thump', time, at, owner.ahead, 1, name);
       sound('thud', 1);
