@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { RADIUS } from '../colony/survey';
 import type { Place } from './growing';
-import { HELD, HULL } from './nesting';
+import { LAST } from './keepsake';
+import { GROWS, HELD, HULL } from './nesting';
+import { ENDS, GROWN } from './orbit';
 import { DESK, FLOORED } from './rooms';
 
 /** A giant for whom the whole colony is the pill round the room: the glass lies just outside its hull, clear of the flat valley floor. */
@@ -15,5 +17,13 @@ const VALLEY: Place = {
   fill: -1,
 };
 
-/** Where the ending goes, from the innermost outwards: the office four times over with the colony in between, and then nothing but the Earth. */
-export const PLACES: readonly Place[] = [{ room: FLOORED, stand: DESK }, { room: FLOORED, stand: DESK }, { room: FLOORED, stand: DESK }, VALLEY, { room: FLOORED, stand: DESK }, { room: FLOORED, stand: DESK }];
+/** Over the Earth, where they grow until it is a ball in front of them, and the pill that hangs over it is the one they are in. */
+export const SPACE: Place = {
+  room: { size: GROWN, floor: { x: 0, z: 0, half: [0, 0] }, hull: { at: new THREE.Vector3(), yaw: 0, radius: LAST.radius * GROWS, half: LAST.half * GROWS } },
+  stand: { size: 1, pill: new THREE.Vector3(0, HELD.up, -HELD.away), yaw: 0 },
+  fill: -1,
+  ends: ENDS,
+};
+
+/** Where the ending goes, from the innermost outwards: the office four times over with the colony in between, then nothing but the Earth, and home. Where the pill is at home, `openHome` says. */
+export const PLACES: readonly Place[] = [{ room: FLOORED, stand: DESK }, { room: FLOORED, stand: DESK }, { room: FLOORED, stand: DESK }, VALLEY, { room: FLOORED, stand: DESK }, SPACE, { room: FLOORED, stand: DESK }];

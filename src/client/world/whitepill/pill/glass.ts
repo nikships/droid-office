@@ -361,7 +361,22 @@ export function nextPill({ x, y, z }: { x: number; y: number; z: number }, radiu
   return Math.hypot(along - THREE.MathUtils.clamp(along, -HALF * r, HALF * r), up, z) - r;
 }
 
-const painted = new WeakMap<Kit, { panorama: Panorama; uses: number }>();
+const painted = new WeakMap<Kit, { panorama: Promise<Panorama>; uses: number }>();
+/** The painted land and clouds, one set for the whole show. Give them back with `close`. */
+export async function borrowPanorama(kit: Kit): Promise<{ panorama: Panorama; close(): void }> {
+  const share = painted.get(kit) ?? { panorama: paintInTurns(kit.host.renderer, paintPanorama), uses: 0 };
+  painted.set(kit, share);
+  share.uses++;
+  const panorama = await share.panorama;
+  return {
+    panorama,
+    close() {
+      if (--share.uses) return;
+      panorama.dispose();
+      painted.delete(kit);
+    },
+  };
+}
 
 export type Glass = {
   scene: THREE.Scene;
@@ -379,10 +394,7 @@ export type Glass = {
 
 /** Capsules inside capsules, for ever, in one screen-filling shader. */
 export async function buildGlass(kit: Kit, rolls: (level: number) => number): Promise<Glass> {
-  let share = painted.get(kit);
-  if (!share) painted.set(kit, (share = { panorama: await paintInTurns(kit.host.renderer, paintPanorama), uses: 0 }));
-  share.uses++;
-  const { panorama } = share;
+  const { panorama, close } = await borrowPanorama(kit);
   const colors = () => Array.from({ length: DEPTH }, () => new THREE.Color());
   const sky: Rolled = { zenith: colors(), horizon: colors(), light: colors(), cloud: colors(), shade: colors() };
   const uniforms: Record<string, THREE.IUniform> = {
@@ -461,9 +473,7 @@ export async function buildGlass(kit: Kit, rolls: (level: number) => number): Pr
     dispose() {
       quad.geometry.dispose();
       material.dispose();
-      if (--share.uses) return;
-      panorama.dispose();
-      painted.delete(kit);
+      close();
     },
   };
 }
