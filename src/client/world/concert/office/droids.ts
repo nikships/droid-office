@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { loadPropManifest, preloadProps, propScene } from '../../props';
 import { applyWorkerLegs } from '../../character/worker-motion';
-import { buildProceduralWorkerRig, EYE_LOCAL_L, fillWorkerModel, getWorkerMats, getWorkerModel, setWorkerModel, WORKER_PIVOTS } from '../../character/worker-model';
+import { buildProceduralWorkerRig, EYE_LOCAL_L, fillWorkerModel, getWorkerMats, getWorkerModel, setWorkerModel } from '../../character/worker-model';
 import { toonUnique } from '../../toon';
 
 const JOINTS = 'body chassis rotor head headShell armL armR upperArmL upperArmR forearmL forearmR thighL thighR upperLegL upperLegR shinL shinR lowerLegL lowerLegR footL footR'.split(' ');
@@ -208,4 +208,3 @@ export class Droids {
       .multiply(turn.makeRotationFromEuler(e.set(head.pitch ?? 0, head.yaw ?? 0, head.roll ?? 0, 'YXZ')));
   }
 }
-export const NECK_HEIGHT = WORKER_PIVOTS.neck.y;

@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { atOnce } from '../../concert/turns';
 
 /** The number of endings the song counts, and how many of them are drawn. */
 export const ENDINGS = 14_000_605;
@@ -354,4 +353,3 @@ void main() {
     },
   };
 }
-export const makeTree = (leavesPerTip?: number) => atOnce(treeInTurns(leavesPerTip));

@@ -13,6 +13,8 @@ export type Figure = {
   floor: number;
   /** Top of the head. */
   crown: number;
+  /** How much of their name shows. */
+  named: number;
 };
 
 const TAG = { bg: 'rgba(10, 10, 10, .75)', color: '#ffffff', size: 30, border: 'rgba(0, 0, 0, 0)', weight: 500 } as const;
@@ -142,6 +144,8 @@ void main() { float d = 1.0 - dot(vAt, vAt); if (d <= 0.0) discard; gl_FragColor
   group.add(droids, shadows);
 
   const names = new THREE.Scene();
+  const view = new THREE.Frustum();
+  const label = new THREE.Box3();
   const depth = { value: null as THREE.DepthTexture | null };
   const portion = { value: new THREE.Vector2() };
   const tags = friends.map(({ name }) => {
@@ -167,6 +171,21 @@ void main() { float d = 1.0 - dot(vAt, vAt); if (d <= 0.0) discard; gl_FragColor
   return {
     group,
     names,
+    /** Three's sphere includes the unused z scale. A name just off screen can keep a whole hidden plate alive. */
+    needsDepth(camera: THREE.PerspectiveCamera | null) {
+      if (camera) view.setFromProjectionMatrix(camera.projectionMatrix);
+      return tags.some(({ tag }) => {
+        if (!tag?.visible) return false;
+        if (!camera) return true;
+        // Names face the camera and stand on the middle of their bottom edge.
+        label.min.copy(tag.position).applyMatrix4(camera.matrixWorldInverse);
+        label.min.x -= tag.scale.x / 2;
+        label.max.copy(label.min);
+        label.max.x += tag.scale.x;
+        label.max.y += tag.scale.y;
+        return view.intersectsBox(label.expandByScalar(0.001 * tag.scale.z));
+      });
+    },
     drawNames(renderer: THREE.WebGLRenderer, camera: THREE.Camera, plate: THREE.WebGLRenderTarget) {
       if (!names.children.some((tag) => tag.visible)) return;
       depth.value = plate.depthTexture;
@@ -184,7 +203,7 @@ void main() { float d = 1.0 - dot(vAt, vAt); if (d <= 0.0) discard; gl_FragColor
       uniforms.uLight.value.copy(light);
       uniforms.uFrom.value.copy(from).transformDirection(group.matrix);
       uniforms.uKick.value = kick;
-      figures.forEach(({ friend, floor, crown }, i) => {
+      figures.forEach(({ friend, floor, crown, named }, i) => {
         const { at, size, present, solid } = friend;
         uniforms.uSolid.value[i] = solid;
         const up = (at.y - floor) / size;
@@ -197,7 +216,7 @@ void main() { float d = 1.0 - dot(vAt, vAt); if (d <= 0.0) discard; gl_FragColor
         tag.position.set(at.x, crown + (0.03 + 0.12 * (1 - ramp(far, 1.8, 4.5))) * size, at.z);
         // A little smaller on the glass with every step away, and fainter: a name is for whoever is close.
         tag.scale.copy(wide).multiplyScalar(size * Math.min(0.62, 0.3 + far / 12));
-        const shown = ramp(far, GONE, READ) * (1 - 0.5 * ramp(far, 4, 9)) * present * solid;
+        const shown = ramp(far, GONE, READ) * (1 - 0.5 * ramp(far, 4, 9)) * present * solid * named;
         tag.material.opacity = shown;
         tag.visible = shown > 0.01;
       });

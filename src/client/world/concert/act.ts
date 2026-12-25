@@ -55,6 +55,8 @@ export type Spot = {
   size?: number;
   /** 0 still running along with the owner, 1 there. Ramp it, and they get in and out by themselves. 1 unless given. */
   settled?: number;
+  /** How much of their name shows over them, for somebody who is hiding or has something behind them worth seeing. 1 unless given. */
+  named?: number;
   /**
    * 'stand' dances, 'sit' is on something with their feet off the ground, 'floor' cross-legged on the ground, 'lie' on their back on it, 'hang' has both hands on something overhead, 'hold' on something in front. 'cling' has them on
    * whatever is at `at`, with the rest streaming out behind like a flag. 'kneel' is on one knee before somebody, a hand on their heart.
@@ -136,6 +138,8 @@ export type Act = {
   scene: THREE.Scene;
   /** Can be drawn through a narrow, off-centre lens. Not for a scene that samples the full view, such as a mirror. */
   windowed?: boolean;
+  /** A view to warm on one of the two full-size plates if this place opens the show. */
+  preview?: { time: number; yaw: number };
   /** An unbroken box of depth-writing walls, floor and ceiling, while the place has one. */
   enclosure?(cue: Cue): THREE.Box3 | null;
   look: Look;

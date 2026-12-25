@@ -148,7 +148,7 @@ export type Perch = { name: string; springs: number; footing: Footing; moves: TH
 export async function buildTreasures({ renderer, workers }: Host) {
   const monuments = await buildMonuments(renderer, ['race', 'zero', 'conjecture']);
   await breathe();
-  const abundance = await buildAbundance(renderer, workers, true);
+  const abundance = await buildAbundance(renderer, workers);
   await breathe();
   const { shapes, materials, dispose: discard } = makeKeepsakes();
   await breathe();

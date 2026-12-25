@@ -14,13 +14,6 @@ export function whereabouts({ trail }: Owner, time: number, otherwise: Stand): S
   return step ? { x: step.at.x, z: step.at.z, yaw: step.yaw } : otherwise;
 }
 
-/** Where the owner will be `ahead` seconds after a moment if they keep going as they are. */
-export function heading(owner: Owner, time: number, otherwise: Stand, ahead: number): Stand {
-  const now = whereabouts(owner, time, otherwise);
-  const was = whereabouts(owner, time - 0.1, now);
-  return { ...now, x: now.x + (now.x - was.x) * 10 * ahead, z: now.z + (now.z - was.z) * 10 * ahead };
-}
-
 /** A stand that puts the drawing's own point (x, z) where somebody is, facing them. */
 export function before({ x, z, yaw }: Stand, own: readonly [x: number, z: number]): Stand {
   const c = Math.cos(yaw);
@@ -33,31 +26,6 @@ export function shift(a: Stand, b: Stand, k: number): Stand {
   const turn = Math.atan2(Math.sin(b.yaw - a.yaw), Math.cos(b.yaw - a.yaw));
   return { x: a.x + (b.x - a.x) * k, z: a.z + (b.z - a.z) * k, yaw: a.yaw + turn * k };
 }
-
-const STEP = 1 / 30;
-/**
- * A drawing that will not be looked away from. It stays where it was put, `away` metres off, while it is in view, and
- * slides round after somebody who turns their back or walks off. Worked out afresh from their trail each time.
- */
-export function attend(owner: Owner, first: Stand, own: readonly [x: number, z: number], since: number, until: number): Stand {
-  let stand = before(first, own);
-  if (!owner.trail.steps.length) return stand;
-  for (let time = since + STEP; time <= until; time += STEP) {
-    const { x, z, yaw } = whereabouts(owner, time, first);
-    const wanted = before({ x, z, yaw }, own);
-    const dx = stand.x - x;
-    const dz = stand.z - z;
-    const off = Math.abs(Math.atan2(Math.sin(Math.atan2(-dx, -dz) - yaw), Math.cos(Math.atan2(-dx, -dz) - yaw)));
-    const far = Math.abs(Math.hypot(dx, dz) - Math.hypot(...own));
-    const pull = Math.max(ramp(off, 0.35, 1), ramp(far, 1.5, 4));
-    stand = shift(stand, wanted, 1 - Math.exp(-STEP * 9 * pull));
-    const face = Math.atan2(x - stand.x, z - stand.z);
-    stand = shift(stand, { ...stand, yaw: face }, 1 - Math.exp(-STEP * 5));
-  }
-  return stand;
-}
-
-export const matrixOf = ({ x, z, yaw }: Stand, out: THREE.Matrix4) => out.makeRotationY(yaw).setPosition(x, 0, z);
 
 /** Past this far from the middle, what is left of the wire curls round behind the owner instead of running off. */
 const STRAIGHT = 3.5;

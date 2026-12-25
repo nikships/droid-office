@@ -8,7 +8,7 @@ import { dice, level, Take } from './take';
 import { whitepill } from './whitepill';
 
 /** How loud a full part of either song is next to these takes, with both volumes where they are out of the box. */
-export const SONG = -21;
+export const SONG = -24.5;
 
 export type Part = { kind: Sound; footing?: Footing; which: number };
 

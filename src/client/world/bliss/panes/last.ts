@@ -22,7 +22,6 @@ const DROP = 0.17;
 /** The meeting in it is held by people this many times the size of anybody. */
 const GIANT = 6.2;
 const CHAIRS = 4;
-export const SITTERS = CHAIRS * 2 + 1;
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
 /** Down with its own weight, and one short bounce off whatever stopped it. */
