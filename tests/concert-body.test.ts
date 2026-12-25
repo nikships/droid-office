@@ -640,6 +640,42 @@ test('a floor opening under a falling owner meets their feet and stays down when
   }
 });
 
+test('the eyes stay over the feet of whoever leans on the fence beside a stair', () => {
+  const stair: Venue = { ground: (x) => (x < 27 ? 1.04 : 0.735), bounds: { x: 0, z: 50, radius: 45 } };
+  const eye = new THREE.Vector3();
+  for (let yaw = 0.3; yaw < 1.6; yaw += 0.02) {
+    const body = new Body();
+    body.place(new THREE.Vector3(26.8, 1.04, 13.85), yaw);
+    live(body, stair, 3, go({ right: 1, run: true, yaw }), () => {
+      const over = body.eye(eye).y - body.pos.y;
+      assert.ok(over > 1.2 && over < 2.1, `yaw ${yaw.toFixed(2)}: eyes ${over.toFixed(2)} m over the feet at x ${body.pos.x.toFixed(3)}`);
+    });
+  }
+});
+
+test('whoever comes down just under an edge is put up on it, and the eyes glide there', () => {
+  const body = new Body();
+  const eye = new THREE.Vector3();
+  body.place(new THREE.Vector3(0, 3, 0), 0);
+  body.grounded = false;
+  let ground = 0;
+  let was = body.eye(eye).y;
+  live(
+    body,
+    () => ({ ground: () => ground }),
+    1.5,
+    go(),
+    () => {
+      // The edge is there from one frame to the next, as it is for somebody who drifts in over it.
+      if (body.pos.y < 0.7 && !body.grounded) ground = 1;
+      const { y } = body.eye(eye);
+      assert.ok(y - was < 0.12, `up ${(y - was).toFixed(2)} m in a frame`);
+      was = y;
+    },
+  );
+  assert.equal(body.pos.y, 1);
+});
+
 test('the way they came can be walked back, also from the far side of a seam', () => {
   const trail = new Trail();
   for (let i = 0; i <= 120; i++) trail.note({ time: 10 + i / 60, at: new THREE.Vector3(i / 60, 0, 0), yaw: 0, size: 1, grounded: true });

@@ -110,9 +110,15 @@ type Alive = (u: number, v: number) => number;
 const ALIVE: Partial<Record<FormName, (time: number) => Alive>> = {
   bits(time) {
     const half = beatAt(time) * 2;
-    const k = smooth(half - Math.floor(half), 0, 0.45);
+    const since = half - Math.floor(half);
     const grown = smooth(time, W.number, W.number + 0.6);
-    for (let j = -ACROSS, n = 0; j <= ACROSS; j++) for (let i = -ACROSS; i <= ACROSS; i++, n++) pillars[n] = grown * (0.35 + mix(bitAt(i, j, half - 1), bitAt(i, j, half), k) * mix(1.9, 4.2, smooth(Math.hypot(i, j), 2, 9)));
+    for (let j = -ACROSS, n = 0; j <= ACROSS; j++)
+      for (let i = -ACROSS; i <= ACROSS; i++, n++) {
+        const far = Math.hypot(i, j);
+        // Those they can get to stay under their eyes and take their time, or they would be a wall in front of them, and shoot up whoever lands on one.
+        const k = smooth(since, 0, mix(0.8, 0.45, smooth(far, 5, 7)));
+        pillars[n] = grown * (0.35 + mix(bitAt(i, j, half - 1), bitAt(i, j, half), k) * mix(0.95, 4.2, smooth(far, 4, 9)));
+      }
     pillars[(pillars.length - 1) / 2] = CLICKS.reduce((sum, at) => sum + 1.05 * smooth(time, at, at + 0.24), 0);
     return (u, v) => {
       const [i, j] = [Math.round(u / BIT), Math.round(v / BIT)];
