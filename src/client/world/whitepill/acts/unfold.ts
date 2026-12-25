@@ -9,7 +9,7 @@ import { breathe } from '../../concert/turns';
 import type { Venue } from '../../concert/venue';
 import { look, type MakeAct, release, unculled } from '../act';
 import { buildFlotilla, FLEET_CREW } from '../colony/flotilla';
-import { buildPlough, piled } from '../colony/plough';
+import { buildPlough, pressure } from '../colony/plough';
 import { buildRush } from '../colony/rush';
 import { buildSplash } from '../colony/splash';
 import { buildSpray, SOIL } from '../colony/spray';
@@ -191,7 +191,7 @@ export const unfold: MakeAct = async (kit) => {
       const gravity = weight(time);
       // Only a jump of their own takes them over an edge, and none does in the dive, where the deck throws everybody.
       const free = !body.grounded && leapt(deeds) && time < BREAK.closes;
-      bank = piled(time);
+      bank = pressure(time);
       if (!broken(time)) return { ...raft, edge: free ? 'fall' : 'stop', keep: bank > 0 ? behind : undefined, solids: [...solids, ...cargo.solids(time)], ground: time < STOPPED ? deck : landed, gravity };
       sail(time);
       const under = islands.solids(at, 11);
