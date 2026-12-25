@@ -1,7 +1,28 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
-import { newGate, opening } from '../src/client/world/concert/seam.js';
+import { enclosed, newGate, opening } from '../src/client/world/concert/seam.js';
+
+test('a ring covers the entire room only after its furthest corner passes and neither clip plane can cut it open', () => {
+  const next = new THREE.PerspectiveCamera(90, 2, 0.1, 60);
+  const room = new THREE.Box3(new THREE.Vector3(-2, -2, -2), new THREE.Vector3(2, 2, 2));
+  const gate = newGate();
+  const to = new THREE.Matrix4().makeScale(2, 2, 2).setPosition(-6, 0, 0);
+  const link = { to, back: to.clone().invert(), turn: 0, scale: 2, began: { at: new THREE.Vector3(), yaw: 0, size: 1 } };
+  gate.at.x = 3;
+  gate.radius = 1.7;
+  assert.equal(enclosed(gate, link, next, room), false);
+  gate.radius = 1.8;
+  assert.ok(enclosed(gate, link, next, room));
+  gate.at.x = 3.5;
+  assert.equal(enclosed(gate, link, next, room), false);
+  gate.at.x = 3;
+  next.position.x = 1.8;
+  assert.equal(enclosed(gate, link, next, room), false);
+  next.position.x = 0;
+  next.far = 3;
+  assert.equal(enclosed(gate, link, next, room), false);
+});
 
 test('a ring left behind cannot show the next place, but a grazing ray can still see the glow', () => {
   const eyes = new THREE.PerspectiveCamera(90, 2);
@@ -58,6 +79,19 @@ test('the door limits the view on the far side whichever way the owner goes thro
   eyes.updateMatrixWorld();
   assert.equal(opening('door', gate, eyes, bounds), 1);
   assert.equal(bounds.z - bounds.x, 0);
+});
+
+test('a page turning about the eye only needs the opposite half on either side of the beat', () => {
+  const eyes = new THREE.PerspectiveCamera(90, 2);
+  const gate = newGate();
+  const bounds = new THREE.Vector4();
+  gate.normal.set(1, 0, 0);
+  assert.equal(opening('level', gate, eyes, bounds, 0), 1);
+  assert.ok(bounds.x === 0 && bounds.z >= 0.5 && bounds.z < 0.501);
+  assert.equal(opening('level', gate, eyes, bounds, 1), 0);
+  assert.ok(bounds.x <= 0.5 && bounds.x > 0.499 && bounds.z === 1);
+  gate.at.x = 0.00001;
+  assert.equal(opening('level', gate, eyes, bounds), null);
 });
 
 test('the horizon never cuts off a ray into the other place, even looking down a slope while banking', () => {

@@ -5,6 +5,8 @@ import { Vector3 } from 'three';
 import { Body, STILL, type Input } from '../src/client/world/concert/body.js';
 import { newOwner, type Owner } from '../src/client/world/concert/owner.js';
 import { company } from '../src/client/world/concert/squad.js';
+import { clear } from '../src/client/world/concert/venue.js';
+import { HEIGHT } from '../src/client/player.js';
 import { host, visit, workers } from './helpers/concert.js';
 import { loadModelsFromDisk } from './helpers/models.js';
 
@@ -23,7 +25,7 @@ const { buildPerformer } = await import('../src/client/world/bliss/performer.js'
 
 const RATE = 60;
 type Way = readonly [x: number, z: number];
-type Frame = { time: number; at: THREE.Vector3; grounded: boolean; face: number };
+type Frame = { time: number; at: THREE.Vector3; grounded: boolean; face: number; inside: boolean };
 
 async function festival() {
   const hill = await buildHill(false);
@@ -49,7 +51,9 @@ async function festival() {
       } else Object.assign(input, keys(time, owner));
       live(cueAt(time), 1 / RATE, input);
       if (press?.(time, owner)) act.press?.(cueAt(time), owner);
-      frames.push({ time, at: owner.at.clone(), grounded: owner.grounded, face: act.focus(cueAt(time), spot, owner).distanceTo(owner.eye) });
+      const { x, y, z } = owner.at;
+      const inside = clear(act.venue(cueAt(time), owner), x, z, y, HEIGHT, 0.9).touched;
+      frames.push({ time, at: owner.at.clone(), grounded: owner.grounded, face: act.focus(cueAt(time), spot, owner).distanceTo(owner.eye), inside });
     }
     const did = (kind: string) => owner.deeds.all(kind).map(({ time }) => time);
     const { at } = act.doorstep!(cueAt(from + seconds), owner);
@@ -68,6 +72,31 @@ test('the BLISS clover can be walked on to from the grass, and its leaves throw 
   const left = go(T.grass + 0.4, 5, [[CLOVER.x - 1.6, CLOVER.z + 1.6]]);
   assert.equal(left.did('leaf-3').length, 1);
   assert.ok(left.did('net').length >= 2, 'the net throws them up again');
+});
+
+test('the BLISS clover still throws people clear of the grass once the planted hill is under it', async () => {
+  const go = await visiting;
+  const ways: Way[][] = [
+    [[CLOVER.x + 1.6, CLOVER.z + 1.6]],
+    [
+      [8, 66],
+      [CLOVER.x + 1.6, CLOVER.z - 1.6],
+    ],
+    [
+      [-5, 66],
+      [-3.5, 60],
+      [CLOVER.x - 1.6, CLOVER.z - 1.6],
+    ],
+    [[CLOVER.x - 1.6, CLOVER.z + 1.6]],
+  ];
+  for (const from of [T.plant + 0.1, T.plant + 1.5])
+    for (const [i, way] of ways.entries()) {
+      const { did, frames } = go(from, 7, way);
+      const [thrown] = did(`leaf-${i}`);
+      assert.ok(thrown, `leaf ${i} throws nobody`);
+      const down = frames.find(({ time, grounded }) => time > thrown + 0.02 && grounded)?.time ?? Infinity;
+      assert.ok(down - thrown > 0.6, `leaf ${i} drops them after ${(down - thrown).toFixed(2)} s`);
+    }
 });
 
 test('the BLISS kites are a jump away, and each carries people up over the crest', async () => {
@@ -167,6 +196,28 @@ test('the BLISS crowd catches whoever jumps on it, passes them along on its hand
   assert.ok(carried[0].at.distanceTo(carried.at(-1)!.at) > 8);
 });
 
+test('the BLISS crowd passes people round the clouds and the card stairs, never through them', async () => {
+  const go = await visiting;
+  const middle = { x: 3, z: 40 };
+  // Along the inner row, past the two low clouds and under the stairs.
+  const { did, frames } = go(T.grass + 0.4, 20, [[-1, 82]], (_, owner) => {
+    const [x, z] = [owner.at.x - middle.x, owner.at.z - middle.z];
+    return owner.deeds.last('surf') ? { yaw: Math.atan2(z + 0.15 * x, -x + 0.15 * z) } : jump(0, owner);
+  });
+  assert.equal(did('surf-off').length, 0);
+  const carried = frames.filter(({ time }) => time > did('surf')[0]);
+  assert.ok(carried.at(-1)!.at.z < 10, 'all the way past the stairs');
+  assert.deepEqual(
+    carried
+      .filter(({ inside }) => inside)
+      .map(({ time, at }) => `${time.toFixed(2)} s at ${at.toArray().map((v) => v.toFixed(1))}`)
+      .slice(0, 5),
+    [],
+  );
+  const aside = carried.slice(1).map(({ at }, i) => Math.hypot(at.x - carried[i].at.x, at.z - carried[i].at.z));
+  assert.ok(Math.max(...aside) < 0.2, `${Math.max(...aside).toFixed(2)} m in a frame`);
+});
+
 test('the office comes to everybody on the BLISS hill, so that they cross on its doorstep wherever they are', async () => {
   const go = await visiting;
   const seconds = 7;
@@ -193,7 +244,7 @@ test('the BLISS clouds take people from the grass to the duck and on to the slid
   const go = await visiting;
   const steps = ['cloud-0', 'cloud-1', 'cloud-2', 'cloud-3', 'cloud-4', 'duck'];
   const next = [
-    [-18.5, 72.5],
+    [-17.7, 71.2],
     [-26.5, 66],
     [-33, 57],
     [-37.5, 47.5],
@@ -204,7 +255,7 @@ test('the BLISS clouds take people from the grass to the duck and on to the slid
     const { did } = go(T.grass + 0.6, 14, [[-6.5, 76.5]], (time, owner) => {
       const on = steps.findLastIndex((kind) => owner.deeds.last(kind));
       // Thrown by one, they are already looking past where they will land.
-      const [x, z] = on < 0 ? [-10, 76.5] : next[Math.min(on + 1, next.length - 1)];
+      const [x, z] = on < 0 ? [-9.6, 75.4] : next[Math.min(on + 1, next.length - 1)];
       return { yaw: Math.atan2(owner.at.x - x, owner.at.z - z), ahead: on < 0 ? 1 : ahead, run: true, jump: on < 0 && time % 0.8 < 0.4 };
     });
     const times = steps.map((kind) => did(kind)[0]);

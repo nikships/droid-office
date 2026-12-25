@@ -166,7 +166,7 @@ Up to four of the owner's real workers come along, by colour and name (strangers
 They run at the owner's shoulders, a different moment late each, and gather round when the owner stops. **Nobody is within 2.5 of the owner's sizes and 25° of where the owner looks**, on foot, in the air or just arrived, and nobody fades to manage it while there is room: they stand further off, find room further round the owner in a tight place, and back away or slip aside when the owner turns to them close up. Only with an edge or a wall behind them and no room to either side does the owner see through them until there is some. Nobody stands between the owner and `focus` either: each friend keeps to their own side of it, 26° or more from the line to it (up to 38° where `wide` says it is big). Put `focus` on what matters right now, or they will stand in front of it. They jump when the owner jumps, cheer when they are launched, feel a landing in their knees, copy an emote, wave when they are looked at, point at `focus` now and then and dance while the drums are in. Where there is no room beside the owner (a wall, a ledge, a bridge) they follow in single file in the owner's own steps, and whoever has nowhere to stand waits out of sight. While the owner flies, falls or rides they fly in formation.
 
 - `owner.friends` says where they are right now, for a place that wants to answer them too: a tile that lights under them, a crowd that makes room.
-- Return spots from `squad(cue, owner)` to seat them on a ride or stand them on a stage: `{ at, yaw, size, pose, settled, tip }` each, in order, `null` for whoever still runs along. Ramp `settled` from 0 to 1 and they climb in by themselves, round the view and not through it. Whoever sits, hangs, holds on or clings stays exactly where you say, so **keep those seats out of the owner's view yourself**; whoever stands or flies still backs out of it. `check` says who is in the way for longer than a third of a second. `pose` is `kneel` (on one knee, a hand on the heart, with `tip` for how low they bow), `stand`, `sit` (on something), `floor` (cross-legged on the ground, and seen through when the owner is right in front of them), `lie` (on their back in the grass; `tip`, in radians, rolls them over), `hang`, `hold`, `cling` or `fly`; whoever clings has both hands on `at` and streams out behind it like a flag. Return `'away'` while nobody can come.
+- Return spots from `squad(cue, owner)` to seat them on a ride or stand them on a stage: `{ at, yaw, size, pose, settled, tip }` each, in order, `null` for whoever still runs along. Ramp `settled` from 0 to 1 and they climb in by themselves, round the view and not through it. Whoever sits, hangs, holds on or clings stays exactly where you say, so **keep those seats out of the owner's view yourself**; whoever stands or flies still backs out of it, or slips to one side with something at their back. `check` says who is in the way for longer than a third of a second. `pose` is `kneel` (on one knee, a hand on the heart, with `tip` for how low they bow), `stand`, `sit` (on something), `floor` (cross-legged on the ground, and seen through when the owner is right in front of them), `lie` (on their back in the grass; `tip`, in radians, rolls them over), `hang`, `hold`, `cling` or `fly`; whoever clings has both hands on `at` and streams out behind it like a flag. Return `'away'` while nobody can come.
 - An owner who is thrown at a friend, or has them against a wall, is quicker than anyone can step aside. Within 2.5 m in the middle of the view a friend is seen through, more the nearer they are (`friend.solid`), and is all there again as soon as there is room. A seat is the exception: whoever sits, hangs, holds on or clings is always solid.
 - Indoors they stay on the owner's side of any box solid longer than 3.6 m, so give a room its walls as long boxes and not as rows of short ones. Furniture up to 1.25 m high is hopped over, not walked round. Both limits grow and shrink with the owner.
 - A fence (`bounds`) tighter than 3.8 m holds only the owner. If friends must stay in as well, say so with solids, ground or `keep`.
@@ -185,6 +185,8 @@ A crowd (`concert/crowd/`, dressed by each show's own `buildCrowd`) treats the o
 - Whoever falls on them gets a landing spot, and a hard landing goes out through the crowd as a ring that knocks people off their feet.
 - An emote is copied a moment later, spreading outward. Dancing or jumping on one spot opens a circle to do it in.
 
+Pass `behold: { at, amount }` for something nobody can take their eyes off: they all turn to it and half of them point. It leads the eye of an owner who looks the other way.
+
 All of it comes from the trail, the deeds and the clock (`regard.ts`), so it survives a seek and looks the same twice. Leave the centre of the owner's path walkable: people step aside, but solids and fences are the venue's. The crowd stands wherever its `ground` says, so give the venue the same height. From inside it, the nearest twenty are the whole office droid and look right at half a metre.
 
 `stepAside(known, at)` does the same sums as the shader for anything else that has to get out of the way.
@@ -196,6 +198,10 @@ The seam into a slot runs from `lead` beats before its bar to `tail` beats after
 No second of a show flashes a quarter of the picture more than three times.
 
 Outside a ring the near picture still gets light at every surface. The far picture and its depth are only needed on rays going towards the centre. Keep that entire half-space, not just the sphere: the luminous edge can still be hidden by something on the far side.
+
+An act can give `enclosure` while all six sides of a room write depth, even at windows and doors. Once the ring contains every corner and neither clip plane cuts the room open, every ray reaches a wall before it leaves the ring. Only names in view can still need the old place's depth.
+
+When a `level` turns like a page exactly about the eye, a ray can only see the page it points into. Draw only the visible part of each, with room for bloom. As with any opening, keep the owner's whole picture if a name over a friend is in view: it can need depth even beyond the fold.
 
 ### Time
 
@@ -268,6 +274,7 @@ The owner goes on working while a show is built, so nothing may hold the page fo
 - `play` prints a URL to walk through it yourself.
 - `--show yard` is a place no show has: plain ground with one of everything the engine offers, to try it out and to copy from (`tools/concert/yard.ts`). Its acts are `yard`, `rides` (one of each, a bar apart), `tiny` and `giant` (the yard at 0.02 and 50 times the size) and `crush`, the middle of a crowd.
 - `--grip hang` puts the owner's hands in a grip in any place.
-- `--act help,windows` loads two neighbours and shows the seam. `--soft` is reduced motion. `--bot "W@0-2,Space@1,Click@2"` plays exact keys.
+- `--act help,windows` loads two neighbours and shows the seam. `--soft` is reduced motion. `--bot "W@0-2,Space@1,Click@2"` plays exact keys, and `--bot away` is somebody who turned their back on `focus` as they came in and stays like that: whatever matters has to reach them as well.
+- `--beside 60,20,30` takes the picture from 60 m to the right of the owner, 20 m up and 30 m on, to see how something is done.
 
 Outside an office the places set in it play in a stand-in built from the same room. Check on a clone that the real one is left as it was found.

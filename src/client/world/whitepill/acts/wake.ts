@@ -397,7 +397,7 @@ export const wake: MakeAct = async (kit) => {
         const under = Math.abs((x - spot.x) * Math.sin(spot.yaw) + (z - spot.z) * Math.cos(spot.yaw)) < 0.25 && Math.hypot(x - spot.x, z - spot.z) < CARD.width / 2 ? ramp(lands, -0.02, 0.03) : 0;
         socks.place(i, x, y + hop * (1 - under), z, way, stride || 0.5, fold, 1.3, tumble - lean * 0.5, under);
       }
-    card.show(lands, spot, light.setRGB(1, 0.93, 0.84).multiplyScalar(mix(0.9, 1.15, ramp(cashAt, 0, 0.5))), bellAt(bellFor(owner, t), spot.x, spot.z), t < T.open, leaning(tip, t));
+    card.show(lands, spot, light.setRGB(1, 0.93, 0.84).multiplyScalar(mix(0.9, 1.15, ramp(cashAt, 0, 0.5))), bellAt(bellFor(owner, t), spot.x, spot.z), t < T.open ? owner.eye : null, leaning(tip, t));
 
     const gold = ramp(t, T.open, T.bar9);
     money.group.visible = cashAt > 0;
