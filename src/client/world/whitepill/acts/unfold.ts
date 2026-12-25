@@ -272,7 +272,8 @@ export const unfold: MakeAct = async (kit) => {
           sail(time);
           to.copy(caught.toward);
           if (parted) to.applyMatrix4(islands.under(to.x, to.z));
-          const e = k * k * (3 - 2 * k);
+          // A stray can leave them eighty metres from the deck. Hold cruising speed longer without changing either end of the catch.
+          const e = 1.25 * k - 0.125 * ((2 * k - 1) ** 5 + 1);
           return body.hold(to.set(mix(caught.at.x, to.x, e), mix(caught.at.y, to.y + 0.05, e) + 13 * k * (1 - k), mix(caught.at.z, to.z, e)));
         }
       }
