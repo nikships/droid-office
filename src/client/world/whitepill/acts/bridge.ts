@@ -17,7 +17,7 @@ import { washi } from '../paper/washi';
 import { W } from '../paper/when';
 import type { Move } from '../performer';
 import { envelope, ramp, type Cue } from '../score';
-import { clamp01, mix, reflections } from '../stage/kit';
+import { clamp01, mix, reflected } from '../stage/kit';
 
 /** Where the neighbours come down on the deck, from the middle of the owner's basket: right and ahead. */
 const LANDS = [
@@ -61,13 +61,13 @@ export const bridge: MakeAct = async (kit) => {
   light.uniforms.uDusk.value = 2;
   const flat = new THREE.DataTexture(new Float32Array(1), 1, 1, THREE.RedFormat, THREE.FloatType);
   flat.needsUpdate = true;
-  const shared = { ...light.uniforms, tFibre: { value: washi() }, tGlyph: { value: letters.texture } };
+  const shared = { ...light.uniforms, tFibre: { value: await washi() }, tGlyph: { value: letters.texture } };
   await breathe();
   const own = buildOwn(shared, flat, { value: new THREE.Vector3() });
   await breathe();
   const fleet = buildFleet(shared);
   await breathe();
-  const env = reflections(host.renderer, { sky: '#1a2a55', horizon: '#6a3a34', ground: '#06080f', key: '#ffcf9a', strength: 0.9 });
+  const env = await reflected(host, { sky: '#1a2a55', horizon: '#6a3a34', ground: '#06080f', key: '#ffcf9a', strength: 0.9 });
   scene.environment = env.texture;
   const moon = new THREE.DirectionalLight('#8fb0ff', 0.6);
   moon.position.set(120, 150, -190);

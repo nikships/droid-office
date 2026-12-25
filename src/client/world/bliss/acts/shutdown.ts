@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { look, release, type MakeAct } from '../act';
 import { droidsReady } from '../../concert/office/droids';
+import { paintInTurns } from '../../concert/paint';
 import { ride, type Key } from '../../concert/office/rail';
 import { Screens } from '../../concert/office/screens';
 import { borrowSet, type Lamp, type Spot } from '../../concert/office/set';
@@ -53,7 +54,7 @@ export const shutdown: MakeAct = async (kit) => {
   const set = await borrowSet(kit);
   await droidsReady();
   const { scene } = set;
-  const maps = bakeClouds(kit.host.renderer);
+  const maps = await paintInTurns(kit.host.renderer, bakeClouds);
   const dome = skyDome(maps);
   const outside = windows(dome);
   const sunrise = new Sunrise();

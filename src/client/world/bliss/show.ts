@@ -77,7 +77,7 @@ const PRODUCTION: Production<Kit> = {
       const atlas = cloudAtlas();
       atOnce(atlas.make(renderer));
       atlas.dispose();
-      bakeClouds(renderer).dispose();
+      atOnce(bakeClouds(renderer)).dispose();
       cloudscape(renderer).dispose();
       buildHeavens(renderer, {}).dispose();
       buildSpring(renderer, new THREE.Texture()).dispose();
