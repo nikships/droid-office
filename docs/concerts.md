@@ -197,6 +197,8 @@ No second of a show flashes a quarter of the picture more than three times.
 
 Outside a ring the near picture still gets light at every surface. The far picture and its depth are only needed on rays going towards the centre. Keep that entire half-space, not just the sphere: the luminous edge can still be hidden by something on the far side.
 
+When a `level` turns like a page exactly about the eye, a ray can only see the page it points into. Keep the owner's whole page for the names over friends and draw only the visible part of the other, with room for bloom.
+
 ### Time
 
 Everything lands on the song: `sung('line start', 'word', occurrence)`, `timeOfBar`, `timeOfBeat`, `cue.kick`, `cue.clap`, `cue.voice`. Never type in seconds.

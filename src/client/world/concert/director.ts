@@ -687,8 +687,9 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
         eyes.updateProjectionMatrix();
       }
       // The owner's own plate supplies depth even outside the opening, for the names over friends.
-      const through = to && joined && progress > 0 && progress < 1 ? opening(seam!, gate, eyes, part) : null;
-      const other = through === (home === from ? 0 : 1) ? null : through;
+      const own = home === from ? 0 : 1;
+      const through = to && joined && progress > 0 && progress < 1 ? opening(seam!, gate, eyes, part, own) : null;
+      const other = through === own ? null : through;
       const unseen = other !== null && (part.x >= part.z || part.y >= part.w) ? other : null;
       if (other !== null && unseen === null) {
         // The five levels of bloom reach outside the opening. Leave three texels per level down and two back up.

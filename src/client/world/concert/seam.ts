@@ -131,7 +131,7 @@ const side = new THREE.Vector3();
 /** The plate on the other side of a seam is only sampled through its opening. Returns that plate's index
  * and writes the bounds in picture coordinates, empty for an opening wholly out of sight. Close to crossing,
  * let the shader settle which side we're on. */
-export function opening(seam: Seam, gate: Gate, eyes: THREE.PerspectiveCamera, out: THREE.Vector4): 0 | 1 | null {
+export function opening(seam: Seam, gate: Gate, eyes: THREE.PerspectiveCamera, out: THREE.Vector4, home: 0 | 1 = 0): 0 | 1 | null {
   if (seam !== 'door' && seam !== 'level' && seam !== 'ring') return null;
   const { at, normal, half } = gate;
   side.setFromMatrixPosition(eyes.matrixWorld).sub(at);
@@ -140,8 +140,11 @@ export function opening(seam: Seam, gate: Gate, eyes: THREE.PerspectiveCamera, o
   const ring = seam === 'ring';
   const distance = ring ? side.length() - gate.radius : side.dot(normal);
   if (ring && distance <= 0) return null;
-  if (Math.abs(distance) < 0.001) return null;
-  const other = distance > 0 ? 1 : 0;
+  // A page turning exactly about the eye splits the view by direction alone. Even a tiny offset
+  // could round to the other side in the shader, so only trust identical points here.
+  const fold = seam === 'level' && side.lengthSq() === 0;
+  if (!fold && Math.abs(distance) < 0.001) return null;
+  const other = (fold ? home === 0 : distance > 0) ? 1 : 0;
   let left = -1;
   let right = 1;
   let low = -1;
