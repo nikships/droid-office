@@ -587,6 +587,8 @@ void main() {
     group,
     rocket,
     steam,
+    /** Who is on deck, for whatever else the fire throws their shadows on. */
+    stands: uniforms.uStands,
     update(pose: LandingPose) {
       const { height, drift, burn, legs: open, time, tilt, yaw, hatch, swell } = pose;
       const live = 0.94 + 0.06 * Math.sin(time * 41) * Math.sin(time * 17);

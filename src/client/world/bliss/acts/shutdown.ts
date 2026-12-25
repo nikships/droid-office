@@ -293,6 +293,7 @@ export const shutdown: MakeAct = async (kit) => {
   return {
     id: 'shutdown',
     scene,
+    windowed: true,
     look: grade,
     spawn: ({ time }) => ({ at: wayIn.at(time, new THREE.Vector3()), yaw: wayIn.yaw }),
     focus({ time }, out, owner) {

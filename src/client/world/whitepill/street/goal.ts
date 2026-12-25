@@ -108,12 +108,12 @@ export function buildFlags(quarry: Quarry, count = FLAGS) {
   }
   geometry.setAttribute('aSeat', new THREE.InstancedBufferAttribute(seat, 4));
   geometry.setAttribute('aColor', new THREE.InstancedBufferAttribute(color, 3));
-  const uniforms = { uAge: { value: -1 }, uDown: { value: 0 }, uClock: { value: 0 }, uKeep: { value: new THREE.Vector3() }, uLane: { value: new THREE.Vector4(0, 1e4, 0, 1) } };
+  const uniforms = { uAge: { value: -1 }, uDown: { value: 0 }, uClock: { value: 0 }, uKeep: { value: new THREE.Vector3() }, uRing: { value: new THREE.Vector3() } };
   const material = quarry.keep(new THREE.MeshStandardMaterial({ roughness: 0.75, side: THREE.DoubleSide }));
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aCloth; attribute vec4 aSeat; attribute vec3 aColor; uniform float uAge, uDown, uClock; uniform vec3 uKeep; uniform vec4 uLane; varying vec3 vDye;')
+      .replace('#include <common>', '#include <common>\nattribute float aCloth; attribute vec4 aSeat; attribute vec3 aColor; uniform float uAge, uDown, uClock; uniform vec3 uKeep; uniform vec3 uRing; varying vec3 vDye;')
       .replace(
         '#include <begin_vertex>',
         `float late = length(aSeat.xy) / 75.0 + aSeat.z * 0.25;
@@ -122,10 +122,8 @@ export function buildFlags(quarry: Quarry, count = FLAGS) {
         rise *= 1.0 - smoothstep(0.0, 1.0, uDown * 1.4 - aSeat.z * 0.4);
         // Nobody plants a flag on the pitch the owner is standing on.
         rise *= smoothstep(uKeep.z, uKeep.z + 1.5, distance(aSeat.xy, uKeep.xy));
-        // Nor in the way of the dominoes, which widen as they go.
-        vec2 off = aSeat.xy - uLane.xy;
-        float along = dot(off, uLane.zw);
-        rise *= along < -3.0 ? 1.0 : smoothstep(1.6, 2.6, abs(off.x * uLane.w - off.y * uLane.z) - 0.02 * along);
+        // Nor where the dominoes run.
+        rise *= smoothstep(uRing.z, uRing.z + 1.5, distance(aSeat.xy, uRing.xy));
         vec3 p = position;
         float fly = uClock * (6.0 + 3.0 * aSeat.z) + aSeat.z * 40.0;
         p.z += aCloth * sin(p.x * 5.0 - fly) * 0.17 * p.x;
@@ -145,14 +143,13 @@ export function buildFlags(quarry: Quarry, count = FLAGS) {
   mesh.frustumCulled = false;
   return {
     mesh,
-    /** `age` is seconds since the goal; `down` puts them away again. The keep and the lane are bare ground, in the goal's own metres. */
-    show(time: number, age: number, down: number, keep: { x: number; z: number; r: number }, lane?: { x: number; z: number; ahead: THREE.Vector3 }) {
+    /** `age` is seconds since the goal; `down` puts them away again. The keep and the ring are bare ground, in the goal's own metres. */
+    show(time: number, age: number, down: number, keep: { x: number; z: number; r: number }, ring?: { x: number; z: number; r: number }) {
       uniforms.uAge.value = age;
       uniforms.uDown.value = down;
       uniforms.uClock.value = time;
       uniforms.uKeep.value.set(keep.x, keep.z, keep.r);
-      if (lane) uniforms.uLane.value.set(lane.x, lane.z, lane.ahead.x, lane.ahead.z);
-      else uniforms.uLane.value.set(0, 1e4, 0, 1);
+      uniforms.uRing.value.set(ring?.x ?? 0, ring?.z ?? 0, ring?.r ?? -2);
       mesh.visible = age > 0 && down < 1;
     },
   };

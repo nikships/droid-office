@@ -10,7 +10,7 @@ import { clamp01, mix, seeded } from '../stage/kit';
 import { football } from './ball';
 import { buildFlags, buildGoal } from './goal';
 import { PANICKED, panic } from './panic';
-import { goalFor, local, turned, type Frame } from './plan';
+import { goalFor, local, turned, world, type Frame } from './plan';
 import { BALL, fallsIn, flight, type Street } from './shape';
 import { buildStadium } from './stadium';
 import { ON } from './times';
@@ -146,8 +146,8 @@ export function buildCup(assets: Assets, audience: Parameters<typeof buildStadiu
       flags.mesh.position.set(net.x, 0, net.z);
       flags.mesh.rotation.y = net.yaw;
       const years = street.find('dominoes');
-      const lane = years && { ...local(net, spot.set(years.x, 0, years.z)).clone(), ahead: turned(years.yaw - net.yaw, new THREE.Vector3(0, 0, -1)) };
-      flags.show(time, scored, ease(time, ON.last + 0.3, 1.2), { x: feet.x, z: feet.z, r: 4 }, lane);
+      const { x, z } = local(net, years ? world(years, spot.set(1.5, 0, -15)) : spot);
+      flags.show(time, scored, ease(time, ON.last + 0.3, 1.2), { x: feet.x, z: feet.z, r: 4 + 8 * ease(time, ON.last, 1.2) }, years && { x, z, r: 19 * ease(time, years.since, 0.6) });
     },
     dispose: () => troupe.dispose(),
   };

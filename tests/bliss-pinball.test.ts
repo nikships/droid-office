@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
 import { BALL, DRAIN, FLIP, FORK, HITS, JACKPOT, LAUNCH, ringing, rolled, room, TOWERS, type Branch } from '../src/client/world/bliss/pinball/path.js';
+import { LANDS, piled, standing } from '../src/client/world/bliss/pinball/piles.js';
 import { ride } from '../src/client/world/bliss/pinball/ride.js';
 import { barAt, timeOfBeat } from '../src/client/world/bliss/score.js';
 import { Body } from '../src/client/world/concert/body.js';
@@ -62,6 +63,25 @@ test('a BLISS pinball tower rings when it is hit, and the jackpot rings them all
     assert.ok(ringing(beat + 1, rings)[tower] < 0.2);
   }
   assert.ok(ringing(JACKPOT, rings).every((ring) => ring > 0.7));
+});
+
+test('the pages the friends throw land on the beat, never less often, and are as solid as they look', () => {
+  for (const [side, lands] of LANDS.entries()) {
+    for (const [i, land] of lands.entries()) {
+      assert.ok(Number.isInteger(land * 16), `${land} is on no beat`);
+      if (i > 1) assert.ok(land - lands[i - 1] <= lands[i - 1] - lands[i - 2], `the pile on side ${side} slows down at beat ${land}`);
+      assert.ok(piled(side, land + 0.08) > piled(side, land - 0.02));
+    }
+    const [low, high] = [piled(side, 3.2), piled(side, 5.59)];
+    assert.ok(low < 0.4 && high > 1.4, `from ${low} m to ${high} m`);
+  }
+  assert.equal(standing(1).length, 0);
+  assert.deepEqual(
+    standing(4.7).map(({ top }) => top),
+    [piled(0, 4.7), piled(1, 4.7)],
+  );
+  // Stamped, they are in the air, and nobody walks into where they were.
+  assert.equal(standing(5.6).length, 0);
 });
 
 test('nobody who rides the BLISS pinball is thrown, whichever keys they hold and however fast their screen is', () => {

@@ -57,10 +57,10 @@ export type Spot = {
   settled?: number;
   /**
    * 'stand' dances, 'sit' is on something with their feet off the ground, 'floor' cross-legged on the ground, 'lie' on their back on it, 'hang' has both hands on something overhead, 'hold' on something in front. 'cling' has them on
-   * whatever is at `at`, with the rest streaming out behind like a flag.
+   * whatever is at `at`, with the rest streaming out behind like a flag. 'kneel' is on one knee before somebody, a hand on their heart.
    */
-  pose?: 'stand' | 'sit' | 'floor' | 'lie' | 'hang' | 'hold' | 'cling' | 'fly';
-  /** For 'cling': how far their feet are thrown up above level, in radians. For 'lie': how far they have rolled over, to the left. */
+  pose?: 'stand' | 'sit' | 'floor' | 'lie' | 'hang' | 'hold' | 'cling' | 'fly' | 'kneel';
+  /** For 'cling': how far their feet are thrown up above level, in radians. For 'lie': how far they have rolled over, to the left. For 'kneel': how low they bow their head, 0 to 1. */
   tip?: number;
 };
 
@@ -134,6 +134,8 @@ export const look = (over: Partial<Look> = {}): Look => ({
 export type Act = {
   id: string;
   scene: THREE.Scene;
+  /** Can be drawn through a narrow, off-centre lens. Not for a scene that samples the full view, such as a mirror. */
+  windowed?: boolean;
   look: Look;
   /** Where somebody stands who comes from nowhere: the first frame of the show, or a jump in the set list. */
   spawn(cue: Cue): Arrival;

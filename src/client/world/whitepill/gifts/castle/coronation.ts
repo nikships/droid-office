@@ -9,6 +9,7 @@ import type { Cue } from '../../score';
 import { clamp01, mix, pop } from '../../stage/kit';
 import { ON } from '../times';
 import { closed, lowered, RITE, stance, type Stance } from './rite';
+import { buildShadow } from './shadow';
 
 const { sin, cos, PI, abs, exp, max, min } = Math;
 const TAU = PI * 2;
@@ -103,6 +104,9 @@ function goldsmith(): THREE.BufferGeometry {
 }
 const PILLS = { gold: ['#ffb93e', 0.2, 1, 0, 0], red: ['#d8201c', 0.16, 0, 0, 0], blue: ['#2468c8', 0.16, 0, 0, 0], white: ['#fff6e6', 0.16, 0, 0, 0] } as const;
 
+/** How high it jumps on its way round the castle, against its own size. */
+const LEAP = 0.42;
+
 /** What it does and since when. */
 const PART: readonly (readonly [from: number, move: Move, over: number])[] = [
   [0, 'bear', 1],
@@ -117,10 +121,11 @@ export function buildCoronation(box: PaintBox, performer: Performer) {
   const crown = new THREE.Mesh(goldsmith(), box.paint(undefined, true));
   crown.castShadow = true;
   const earth = dust({ keep: (material) => (box.shared.add(material), material), sky: box.room.texture }, 1, 1, 60, 71, 2.6, '#e6c07a');
-  group.add(crown, earth.mesh);
+  const shadow = buildShadow(box);
+  group.add(crown, earth.mesh, shadow.mesh);
   const giant = performer.group;
   const bones = ['handL', 'middle0L', 'handR', 'middle0R'].map((name) => giant.getObjectByName(name)!);
-  const at: Stance = { x: 0, z: 0, yaw: 0, scale: 1, gate: false };
+  const at: Stance = { x: 0, z: 0, yaw: 0, scale: 1, gate: false, air: 0, landed: 0 };
   const [left, right, spare, held, worn, off] = Array.from({ length: 6 }, () => new THREE.Vector3());
   const [facing, turned] = [new THREE.Quaternion(), new THREE.Quaternion()];
   const view = new THREE.Euler(0, 0, 0, 'YXZ');
@@ -134,8 +139,11 @@ export function buildCoronation(box: PaintBox, performer: Performer) {
       stance(owner, time, at);
       return out.set(at.x + sin(at.yaw) * 0.2 * at.scale, owner.eye.y + mix(0.17, 0.1, ease(time, RITE.bows, 0.5)) * at.scale, at.z + cos(at.yaw) * 0.2 * at.scale);
     },
-    show(cue: Cue, owner: Owner, scene: THREE.Scene) {
+    /** When it last came down on its feet outside the wall. */
+    landed: (owner: Owner, time: number) => stance(owner, time, at).landed,
+    show(cue: Cue, owner: Owner, scene: THREE.Scene, floor: number, sun: THREE.DirectionalLight) {
       const { time } = cue;
+      shadow.show(owner, time, floor, sun);
       const here = time > RITE.comes && time < RITE.done;
       if (here !== (giant.parent === scene)) {
         if (here) scene.add(giant);
@@ -152,6 +160,7 @@ export function buildCoronation(box: PaintBox, performer: Performer) {
         giant.scale.setScalar(at.scale);
         giant.rotation.set(0, at.yaw, 0);
         giant.position.set(at.x - sin(at.yaw) * 0.2 * admires, mix(owner.eye.y - 0.9 * at.scale * (1 - over) - 0.17 * admires, 0, stands), at.z - cos(at.yaw) * 0.2 * admires);
+        giant.position.y += LEAP * at.scale * at.air;
         let n = PART.length - 1;
         while (time < PART[n][0]) n--;
         const [from, move, takes] = PART[n];
@@ -175,7 +184,7 @@ export function buildCoronation(box: PaintBox, performer: Performer) {
         crown.scale.setScalar(wide);
         crown.position.copy(held).y -= 0.3 * wide;
         crown.rotation.set(0, at.yaw, 0);
-        earth.set(time - RITE.comes - 0.05);
+        earth.set(time - at.landed - 0.05);
         earth.mesh.position.set(at.x, 0, at.z);
         earth.mesh.scale.setScalar(0.55 * at.scale);
       }
