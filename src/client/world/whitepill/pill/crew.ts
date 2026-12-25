@@ -3,7 +3,7 @@ import { DESKS, type DeskDef, deskSeat, FLOOR } from '../../../../shared/layout'
 import { Droids, type Pose, seated } from '../../concert/office/droids';
 import type { DeskSpot, OfficeSet } from '../../concert/office/set';
 import { gazeAt } from '../../concert/office/shift';
-import { type Deed, type Owner, wrap } from '../../concert/owner';
+import { type Deed, footprint, lately, type Owner, wrap } from '../../concert/owner';
 import { clear, distance, type Solid, type Venue } from '../../concert/venue';
 import { syncTaskChairs } from '../../task-chair';
 import { ramp } from '../score';
@@ -133,7 +133,9 @@ export const all = (rides: readonly Ride[]) => rides.reduce((most, ride) => Math
 const one = new THREE.Vector3();
 const two = new THREE.Vector3();
 function meets(ride: Ride, other: Ride) {
-  for (let ago = 0; ago < Math.max(there(ride), there(other)) + 0.05; ago += 0.05) if (along(ride, under(ride, ago), one).distanceTo(along(other, under(other, ago), two)) < WIDE) return true;
+  // Two who wait side by side are no nearer to each other for setting off.
+  const wide = Math.min(WIDE, ride.way[0].distanceTo(other.way[0]) - 0.02);
+  for (let ago = 0; ago < Math.max(there(ride), there(other)) + 0.05; ago += 0.05) if (along(ride, under(ride, ago), one).distanceTo(along(other, under(other, ago), two)) < wide) return true;
   return false;
 }
 
@@ -154,14 +156,25 @@ export function gather(crew: readonly number[], owner: Point, yaw: number, solid
     })
     .sort((a, b) => a.far - b.far)
     .slice(0, COMPANY);
+  return settle(coming, owner, yaw, solids);
+}
+
+/** Somebody on their way: how they get near the owner, how far to the left of the owner's view that is, and how far they have to go. */
+type Comer = { desk: number; way: readonly Point[]; side: number; far: number };
+/** Gives everybody, the nearest first, a place in front of somebody who looks along `yaw`. Whoever finds theirs taken by a wall may try so many more. */
+function settle(coming: readonly Comer[], owner: Point, yaw: number, solids: readonly Solid[], tries = 1): Ride[] {
   const lefts = coming.filter(({ side }) => side > 0).length;
   const middle = Math.floor(coming.length / 2) - 0.5;
   const taken = { left: 0, right: 0 };
   const rides: Ride[] = [];
   for (const { desk, way, side } of coming) {
-    const place = side > 0 ? lefts - 1 - taken.left++ : lefts + taken.right++;
-    const to = (middle - place) * APART;
-    const far = CLOSE.find((far) => room(solids, off(owner, yaw + to, far)) > STOPS);
+    let to = 0;
+    let far: number | undefined;
+    for (let n = 0; n < tries && !far; n++) {
+      const place = side > 0 ? lefts - 1 - taken.left++ : lefts + taken.right++;
+      to = (middle - place) * APART;
+      far = CLOSE.find((far) => room(solids, off(owner, yaw + to, far)) > STOPS);
+    }
     if (!far) continue;
     const points = [...way];
     // Round the owner and not through them.
@@ -184,6 +197,69 @@ export function gather(crew: readonly number[], owner: Point, yaw: number, solid
   }
   return rides;
 }
+
+/** How everybody who has a way gets from behind somebody's back into their view, where the middle of them then is, and how far they can go on round the owner to either side before one is in a wall. */
+export type Round = { rides: Ride[]; faces: number; least: number; most: number };
+/** Turned by so many places, if a wall is in the way, and past the owner on so many sides. */
+const TURNED = [0, 0.5, -0.5, 1, -1, 1.5, -1.5, 2, -2, 2.5, -2.5];
+const SIDES = [0, 1, -1];
+const MINDS = 1;
+/** Radians to either side in which somebody is well in the picture, and how many of them fill it. */
+const IN_VIEW = 0.6;
+const FULL = 4;
+export function rounds(rides: readonly Ride[], from: readonly THREE.Vector3[], owner: Point, yaw: number, solids: readonly Solid[]): Round {
+  let best: Ride[] = [];
+  let most = 0;
+  for (const turned of TURNED)
+    for (const by of SIDES) {
+      if (most >= Math.min(FULL, rides.length)) break;
+      const to = yaw + turned * APART;
+      const coming = rides.map(({ desk }, n) => {
+        const near = wrap(bearing(owner, from[n]) - to);
+        const side = by && Math.sign(near) !== by ? near + by * Math.PI * 2 : near;
+        return { desk, way: [from[n]], side, far: Math.hypot(from[n].x - owner.x, from[n].z - owner.z) + Math.abs(side) * CLOSE[0] };
+      });
+      coming.sort((a, b) => a.far - b.far);
+      const found = settle(coming, owner, to, solids, 3);
+      const seen = found.filter(({ way }) => Math.abs(wrap(bearing(owner, way.at(-1)!) - yaw)) < IN_VIEW).length + found.length / 10;
+      if (seen > most) [best, most] = [found, seen];
+    }
+  const ends = best.map(({ way }) => way.at(-1)!);
+  const angles = ends.map((end) => wrap(bearing(owner, end) - yaw));
+  const goes = (way: number) => {
+    let far = 0;
+    while (far < MINDS && ends.every((end, n) => room(solids, off(owner, yaw + angles[n] + way * (far + 0.05), Math.hypot(end.x - owner.x, end.z - owner.z))) > STOPS - 0.05)) far += 0.05;
+    return way * far;
+  };
+  return { rides: best, faces: yaw + (best.length ? (Math.min(...angles) + Math.max(...angles)) / 2 : 0), least: goes(-1), most: goes(1) };
+}
+/** How much quicker than over from their desks they come round, and in how many seconds they notice where somebody looks. */
+const NIMBLE = 1.5;
+const NOTICES = 0.5;
+export const roundIn = ({ rides }: Round) => all(rides) / NIMBLE;
+const step = footprint();
+/** Takes everybody from where they waited behind somebody round to the front of them, and on with their eyes. */
+export function comesRound({ rides, faces, least, most }: Round, all: readonly Ride[], time: number, ago: number, chase: Chase, owner: Owner, venue: Venue, at: readonly THREE.Vector3[]) {
+  const { round } = chase;
+  if (!round || ago <= 0) return;
+  let looks = 0;
+  lately(time, NOTICES, (when, weight) => {
+    looks += weight * wrap(owner.trail.seen(Math.max(when, round.time), step)!.yaw - faces);
+  });
+  const turned = THREE.MathUtils.clamp(looks, least, most);
+  for (const ride of rides) {
+    const to = at[all.findIndex(({ desk }) => desk === ride.desk)];
+    const k = under(ride, ago * NIMBLE);
+    to.add(along(ride, k, one)).sub(ride.way[0]);
+    const [dx, dz] = [to.x - round.at.x, to.z - round.at.z];
+    const [sin, cos] = [Math.sin(turned * k), Math.cos(turned * k)];
+    to.set(round.at.x + dx * cos + dz * sin, 0, round.at.z - dx * sin + dz * cos);
+  }
+  for (let pass = 0; pass < PASS; pass++) apart(all, chase, venue, at);
+}
+/** Seconds somebody stands and looks the same way before anybody comes round, and what counts as that. */
+const STANDS = 0.3;
+const STILL = { metres: 0.15, turn: 0.2 } as const;
 
 /** Later than any song. */
 const NEVER = 1e4;
@@ -238,6 +314,8 @@ export class Crew {
   private moved = false;
   /** The rides are worked out once for each time somebody is come to. */
   private plan: { key: string; rides: Ride[] } = { key: '', rides: [] };
+  private swing: { key: string; round: Round } = { key: '', round: { rides: [], faces: 0, least: 0, most: 0 } };
+  private readonly ends = Array.from({ length: COMPANY }, () => new THREE.Vector3());
 
   constructor(
     private readonly set: OfficeSet,
@@ -251,25 +329,61 @@ export class Crew {
     });
   }
 
+  /** The desks whose workers turn round, and whether those are the owner's own. */
+  private staff() {
+    const { desks } = this.set;
+    const real = desks.flatMap((desk, i) => (workersAt(desk).length ? [i] : []));
+    return { real: real.length > 0, crew: real.length || !this.lent ? real : this.table.desks.map(({ id }) => desks.findIndex(({ def }) => def.id === id)) };
+  }
+  private coming(crew: readonly number[], called: Deed | undefined): Ride[] {
+    if (called) {
+      const key = `${called.time} ${crew}`;
+      if (this.plan.key !== key) this.plan = { key, rides: gather(crew, called.at, Math.atan2(-called.toward.x, -called.toward.z), this.set.venue.solids ?? []) };
+    }
+    return this.plan.rides;
+  }
+
+  /** Whether somebody they went after has stopped, and stands there looking at neither them nor the pill. */
+  missed(time: number, owner: Owner, called: Deed, chase: Chase, pill: THREE.Vector3) {
+    const { ends, set } = this;
+    chase.follow(time, owner, called);
+    if (chase.round || !chase.gone || !owner.trail.when(time - STANDS, step)) return false;
+    const { at, yaw } = owner;
+    if (Math.hypot(step.at.x - at.x, step.at.z - at.z) > STILL.metres || Math.abs(wrap(step.yaw - yaw)) > STILL.turn) return false;
+    const sees = (it: Point) => Math.abs(wrap(bearing(at, it) - yaw)) < IN_VIEW;
+    const rides = this.coming(this.staff().crew, called);
+    comes(rides, time - called.time, chase, set.venue, ends);
+    if (!rides.length || sees(pill) || ends.slice(0, rides.length).some(sees)) return false;
+    return TURNED.some((turned) => room(set.venue.solids ?? [], off(at, yaw + turned * APART, CLOSE[0])) > STOPS);
+  }
+
   show(time: number, owner: Owner, called: Deed | undefined, { seen, leave, over, cheer, chase, pill, drawn }: Homecoming) {
     const { set, lent } = this;
     const { lease, desks } = set;
-    const real = desks.flatMap((desk, i) => (workersAt(desk).length ? [i] : []));
-    const crew = real.length || !lent ? real : this.table.desks.map(({ id }) => desks.findIndex(({ def }) => def.id === id));
-    if (lent) lent.group.visible = !real.length;
-    if (called) {
-      const key = `${called.time} ${crew}`;
-      if (this.plan.key !== key) this.plan = { key, rides: gather(crew, called.at, Math.atan2(-called.toward.x, -called.toward.z), set.venue.solids ?? []) };
-    }
-    const { rides } = this.plan;
+    const { real, crew } = this.staff();
+    if (lent) lent.group.visible = !real;
+    const rides = this.coming(crew, called);
     chase.follow(Math.min(time, leave), owner, called);
-    const takes = rides.reduce((most, ride, n) => Math.max(most, there(ride) + hurries(rides, n, chase)), 0);
+    const { round } = chase;
+    let takes = rides.reduce((most, ride, n) => Math.max(most, there(ride) + hurries(rides, n, chase)), 0);
+    if (called && round) {
+      const key = `${round.time} ${this.plan.key}`;
+      if (this.swing.key !== key) {
+        comes(rides, NEVER, chase, set.venue, this.ends);
+        const from = this.ends.slice(0, rides.length).map((end) => end.clone());
+        this.swing = { key, round: rounds(rides, from, round.at, Math.atan2(-round.toward.x, -round.toward.z), set.venue.solids ?? []) };
+      }
+      takes = Math.max(takes, round.time - called.time + roundIn(this.swing.round));
+    }
     // Nothing has weighed much for a while: they float up to whoever looks at the ceiling.
-    const high = called ? Math.min(1.4, CLOSE[0] * Math.max(0, called.toward.y - 0.05)) : 0;
+    const floats = (toward: THREE.Vector3) => Math.min(1.4, CLOSE[0] * Math.max(0, toward.y - 0.05));
+    let high = called ? floats(called.toward) : 0;
     // They go the way they came, only quicker.
     const back = over - 0.3;
     const ago = called ? Math.min(time - called.time, ((back - time) * takes) / (back - leave)) : -1;
     if (called) comes(rides, ago, chase, set.venue, this.rolled);
+    if (called && round) comesRound(this.swing.round, rides, Math.min(time, leave), ago - (round.time - called.time), chase, owner, set.venue, this.rolled);
+    if (called && round) high = mix(high, floats(round.toward), ramp(ago, round.time - called.time, round.time - called.time + 0.9));
     this.moved = false;
     for (const mesh of this.seats) lease.set(mesh, 'frustumCulled', false);
     for (const [n, i] of crew.entries()) {
@@ -302,7 +416,7 @@ export class Crew {
       const shows = (from: number, till: number) => ramp(time, from, from + 0.25) * (1 - ramp(time, till - 0.35, till));
       const up = turns * Math.max(shows(seen + 0.35 + 0.1 * n, called ? called.time + 0.35 : NEVER), shows(pulls - 0.2, pulls + 1.9), shows(cheer + 0.02 * Math.max(0, nth), cheer + 1.3), shows(leave - 0.95 + 0.07 * n, leave + 0.3));
       this.gaze.copy(owner.eye).lerp(pill, drawn);
-      if (real.length) this.greet(desk, by, turns, k, up, time - seen + n, ramp(time, over - 0.6, over));
+      if (real) this.greet(desk, by, turns, k, up, time - seen + n, ramp(time, over - 0.6, over));
       else {
         const body = by.multiply(desk.seat.matrixWorld);
         const ducks = 1 - ramp(time, over - 0.5 + 0.06 * n, over - 0.2 + 0.06 * n);
@@ -311,7 +425,7 @@ export class Crew {
         lent!.place(n, body, { yaw: yaw * turns, pitch: mix(0.2, pitch, turns) + 0.03 * Math.sin(time * 7 + n * 2) * up, roll: 0.09 * Math.sin(time * 5 + n) * up }, 1, this.eyes);
       }
     }
-    if (lent) lent.count = real.length ? 0 : crew.length;
+    if (lent) lent.count = real ? 0 : crew.length;
     if (this.moved) syncTaskChairs();
   }
   /** The empty chairs of a borrowed crew, too, roll along under them. */
