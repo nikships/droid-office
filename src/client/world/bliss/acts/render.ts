@@ -7,7 +7,7 @@ import { breathe } from '../../concert/turns';
 import { buildAlive } from '../render/alive';
 import { unfinishedArms } from '../render/arms';
 import { buildCountry } from '../render/country';
-import { beatenAt, BROW, Course, type Detail, DOUBLINGS, floorAt, FOLD, FOOT, LIGHT, lightAt, newDetail, spread, STOP } from '../render/course';
+import { beatenAt, BROW, Course, type Detail, DOUBLINGS, floorAt, FOLD, FOOT, LIFT, LIGHT, lightAt, newDetail, spread, STOP } from '../render/course';
 import { buildField } from '../render/field';
 import { buildFold } from '../render/fold';
 import { ITSELF, unfinished } from '../render/hero';
@@ -98,9 +98,10 @@ export const render: MakeAct = async ({ host, performer, crowd, hill }) => {
     light.glowColor.value.multiplyScalar(lit);
     light.sunColor.value.multiplyScalar(0.62 + 0.38 * lit);
     toSun.copy(hill.sun.position).sub(hill.sun.target.position).normalize();
-    sun.update(then, cue.beat, course, owner, toSun);
+    sun.update(then, cue.beat, course, owner, toSun, field.uniforms.sunBar.value);
     // From the brow it would fill the picture, so there it is on the horizon.
     sun.group.position.set(0, layer ? 5 : 0, layer ? -70 : 0);
+    if (layer) field.uniforms.sunBar.value.z -= 70;
 
     const level = layer ? detail.level : course.levelAt(hero.at.x, hero.at.z);
     const itself = level >= ITSELF;
@@ -209,9 +210,9 @@ export const render: MakeAct = async ({ host, performer, crowd, hill }) => {
     focus(cue, out, owner) {
       out.set(FOOT.x, heightAt(0, 0), BROW - 8);
       if (cue.time < DOUBLINGS[0]) return out;
-      const { at } = course.at(held(cue), owner).hero;
+      const { at, hop } = course.at(held(cue), owner).hero;
       // Nobody is to turn round for it while it is behind them.
-      return out.lerp(near.copy(at).setY(at.y + 1.2), 1 - ramp(beatenAt(cue.time), 0, 0.5));
+      return out.lerp(near.copy(at).setY(at.y + hop + 1.2), 1 - ramp(beatenAt(cue.time), 0, 0.5));
     },
     squad: ({ time }) => (time < GREEN ? 'away' : null),
     grip: (cue, owner) => (shoved(cue, owner) ? 'push' : null),
@@ -225,6 +226,12 @@ export const render: MakeAct = async ({ host, performer, crowd, hill }) => {
     play({ time }, owner) {
       // Everything stops, their own feet and whatever jump they were in the middle of.
       if (time >= STOP) owner.body.hold(owner.trail.seen(STOP, stopped)?.at ?? owner.at);
+      if (time >= LIFT.at && time < STOP - 0.5 && !owner.deeds.last('lift')) {
+        const { velocity } = owner.body;
+        owner.deeds.note('lift', time, owner.at);
+        owner.body.launch(velocity.x, LIFT.speed, velocity.z);
+        host.sound('launch');
+      }
       // The first real step on real grass.
       if (time > LAST + 0.15 && time < STOP && owner.grounded && !owner.deeds.last('grass')) {
         owner.deeds.note('grass', time, owner.at);
