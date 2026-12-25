@@ -8,6 +8,8 @@ import { buildChart, chartAt, chartTop } from '../flight/chart';
 import { afloat, courseAt, course } from '../flight/current';
 import { buildFlock, CALLED, CALLS, type Called } from '../flight/flock';
 import { GIANT, leadAt, newLead, outOf } from '../flight/lead';
+import { buildRings } from '../flight/rings';
+import { buildTreasures, type Perch } from '../flight/treasures';
 import { F } from '../flight/when';
 import { measure } from '../night/palms';
 import { ramp, type Cue } from '../score';
@@ -32,7 +34,10 @@ export const finale: MakeAct = async (kit) => {
   const palms = measure(performer);
   await breathe();
   const chart = buildChart();
-  scene.add(flock.mesh, chart.mesh);
+  const rings = buildRings();
+  const treasures = await buildTreasures(host);
+  await breathe();
+  scene.add(flock.mesh, chart.mesh, rings.mesh, treasures.group);
   const singer = performer.group;
   const grade = look({ bloom: 0.55, bloomThreshold: 1, vignette: 0.3 });
 
@@ -48,7 +53,7 @@ export const finale: MakeAct = async (kit) => {
   /** The headliner as it is for an owner: it comes to about where they are, and then its hands come up from far below, a little late, until they have them. */
   function fly(time: number, owner: Owner) {
     them.set(0, 0, 0);
-    if (time > F.im - 0.4) lately(Math.min(time, HELD), 0.7, (moment, weight) => void them.addScaledVector(owner.trail.seen(moment, print)?.at ?? owner.at, weight));
+    lately(Math.min(time, HELD), 0.8, (moment, weight) => void them.addScaledVector(owner.trail.seen(moment, print)?.at ?? owner.at, weight));
     if (time > HELD) under.copy(owner.trail.seen(HELD, print)?.at ?? owner.at);
     else under.copy(them).lerp(owner.at, ramp(time, HELD - 0.7, HELD));
     under.y -= 90 * (1 - ramp(time, F.smarter, HELD - 0.05));
@@ -94,6 +99,8 @@ export const finale: MakeAct = async (kit) => {
       if (deed.thrown && time > deed.thrown.burst && time < deed.thrown.burst + CALLED.fades) called.push({ at: whereabouts(deed.thrown, deed.thrown.burst - deed.thrown.at, new THREE.Vector3()), time: deed.thrown.burst });
     called.splice(0, called.length - CALLS);
     chart.update(time, cue.kick);
+    rings.update(cue, owner);
+    treasures.update(cue, low, owner);
     const { keyDir, keyColor, shadeColor, axisColor } = colony.air;
     flock.update({
       time,
@@ -116,8 +123,18 @@ export const finale: MakeAct = async (kit) => {
     grade.exposure = 0.95 + 0.05 * cue.kick;
   }
 
-  const venue: Venue = { ground: NOWHERE, lens: 68, far: 4200 };
+  const venue: Venue = { ground: NOWHERE, lens: 68, far: 4200, footing: 'floor' };
   const drift = new THREE.Vector3();
+  const off = new THREE.Vector3();
+  const carried = new THREE.Vector3();
+  /** What is right under their boots, or will be in a moment: something loose, or a bar of the chart. */
+  function footholdOf(time: number, owner: Owner) {
+    const { x, y, z } = owner.at;
+    const bar = chartTop(time, x, z);
+    const loose = treasures.under(time, landAt(time, 0, 0), owner, x, y, z);
+    return loose && !(bar > loose.top && bar < y + 0.5) ? loose : bar < y + 0.5 && bar > -Infinity ? Object.assign(onBar, { top: bar }) : null;
+  }
+  const onBar: Perch = { name: 'chart', springs: 0, footing: 'glass', moves: new THREE.Vector3(), top: 0 };
   return {
     id: 'finale',
     scene,
@@ -129,6 +146,46 @@ export const finale: MakeAct = async (kit) => {
       const { velocity } = owner;
       const yaw = Math.hypot(velocity.x, velocity.z) > 0.5 ? Math.atan2(-velocity.x, -velocity.z) : owner.yaw;
       return { at: new THREE.Vector3(), yaw: 0, from: { at: owner.at.clone().addScaledVector(velocity, 0.1), yaw } };
+    },
+    play(cue, owner, dt) {
+      const { time } = cue;
+      const { body, deeds, velocity, ahead, at: pos } = owner;
+      if (time > HELD) return;
+      const ring = rings.through(cue, owner);
+      if (ring !== null) {
+        host.sound(ring % 4 ? 'chime' : 'whoosh', ring % 4 ? 0.3 : 0.6);
+        // Whoever steers through one is thrown on by it. Nobody else is moved.
+        const speed = velocity.length();
+        if (speed > 6) {
+          off.copy(velocity).setLength(Math.min(46, speed + 12));
+          body.launch(off.x, off.y, off.z);
+        }
+      }
+      const hold = footholdOf(time, owner);
+      const last = deeds.log.findLast(({ kind }) => kind === 'perch' || kind === 'kick' || kind === 'off');
+      const on = last?.kind === 'perch';
+      if (!hold || pos.y - hold.top > 2) {
+        if (on) deeds.note('off', time, pos, off.copy(carried).normalize(), carried.length());
+        return;
+      }
+      carried.copy(hold.moves);
+      if (body.wish.hop && pos.y - hold.top < 0.6) {
+        off.copy(ahead).multiplyScalar(0.85);
+        off.y = Math.max(off.y, -0.1) + 0.55;
+        off.normalize();
+        deeds.note('kick', time, pos, off, 17, hold.name);
+        body.launch(off.x * 32 + hold.moves.x, off.y * 32 + hold.moves.y, off.z * 32 + hold.moves.z);
+        host.sound('launch', 0.9);
+      } else if (!(on && last.what === hold.name) && pos.y + (velocity.y - hold.moves.y) * dt * 1.5 < hold.top + 0.15) {
+        deeds.note('perch', time, pos, undefined, THREE.MathUtils.clamp(hold.moves.y - velocity.y, 3, 30), hold.name);
+        host.sound(hold.name === 'bed' ? 'squeak' : 'thud', 0.6);
+      }
+    },
+    prompt(cue, owner) {
+      const last = owner.deeds.last('perch');
+      if (!last || cue.time > HELD || owner.deeds.all('kick').length > 1) return null;
+      const hold = footholdOf(cue.time, owner);
+      return hold && owner.at.y - hold.top < 0.6 ? 'Space to kick off' : null;
     },
     focus({ time }, out, owner) {
       const { head, at: soles } = fly(time, owner);
@@ -157,12 +214,26 @@ export const finale: MakeAct = async (kit) => {
       // The further out they get, the harder it draws them back, and whoever is low over the land is borne up by the air in front of it.
       const away = pos.length();
       drift.set(0, 0, 0);
-      if (away > EASY) drift.addScaledVector(pos, (-DRAWS * (away - EASY)) / away);
+      const hold = footholdOf(time, owner);
+      const gap = hold ? pos.y - hold.top : Infinity;
+      if (hold && gap < 1.3) {
+        // Boots stay on what they are on, wherever it goes.
+        drift.copy(hold.moves);
+        drift.y -= owner.velocity.y - hold.moves.y < 4 ? 2 + 3 * gap : 0;
+      } else {
+        // Whoever slips off something keeps the way it had for a while.
+        const left = owner.deeds.last('off');
+        const keeps = left ? Math.exp(-2.5 * (time - left.time)) : 0;
+        if (left) drift.addScaledVector(left.toward, left.strength * keeps);
+        if (away > EASY) drift.addScaledVector(pos, (-DRAWS * (away - EASY) * (1 - keeps)) / away);
+      }
+      venue.bounce = hold?.springs;
+      venue.footing = hold?.footing;
       drift.y += 14 * clamp01(1 - (pos.y - land) / 9);
       // Whoever the curve comes up through goes up with it, and stands on it in the end.
       const top = chartTop(time, pos.x, pos.z);
       if (top > pos.y) drift.y += Math.min(48, 7 * (top - pos.y));
-      venue.ground = time > HELD - 0.8 ? handsAt : top < pos.y + 0.5 ? () => top : NOWHERE;
+      venue.ground = time > HELD - 0.8 ? handsAt : floor(hold?.top ?? -Infinity);
       venue.drift = drift;
       return venue;
     },
@@ -175,4 +246,6 @@ export const finale: MakeAct = async (kit) => {
   };
 };
 const NOWHERE = () => -Infinity;
+/** Up onto something it is a quick step and not a jolt. */
+const floor = (top: number) => (_x: number, _z: number, y: number) => Math.min(top, y + 0.14);
 const AXIS = new THREE.Vector3(0, 0, 1);
