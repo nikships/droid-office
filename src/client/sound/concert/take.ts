@@ -471,4 +471,3 @@ export function level(take: Take, to: number): Take {
   return take;
 }
 export const decibels = (x: number) => 20 * Math.log10(max(1e-9, x));
-export const gainOf = (db: number) => 10 ** (db / 20);

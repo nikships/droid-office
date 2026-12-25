@@ -227,10 +227,3 @@ export function wrap(places: Float32Array, across: Float32Array) {
     across[i * 4 + 2] = nz;
   }
 }
-
-/** Drawn length, for checks. */
-export function lengthOf(places: Float32Array): number {
-  let sum = 0;
-  for (let i = 1; i < POINTS; i++) sum += Math.hypot(places[i * 3] - places[i * 3 - 3], places[i * 3 + 1] - places[i * 3 - 2], places[i * 3 + 2] - places[i * 3 - 1]);
-  return sum;
-}

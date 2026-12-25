@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Cue } from '../score';
 import { GUSTS, type PaneLight, paneMaterial } from './material';
-import { type Baked, lettering, library, type Room, ROOMS, roomIndex, roomLight, TITLES } from './rooms';
+import { type Baked, library, type Room, ROOMS, roomIndex, roomLight, TITLES } from './rooms';
 import { type Detail, paneGeometry, TRIM } from './shape';
 import { BREAKS, type Way, WAYS } from './ways';
 
@@ -173,124 +173,6 @@ export async function buildPanes(specs: readonly PaneSpec[], detail: Detail, opt
       cards?.material.dispose();
       cards?.dispose();
       books.release();
-    },
-  };
-}
-
-export type DialogSpec = {
-  width: number;
-  height: number;
-  title: string;
-  /** One entry a line; the first is set large. */
-  text: readonly string[];
-  /** Up to four, left to right. */
-  buttons: readonly string[];
-  /** Drawn in a gel disc beside the text. */
-  sign?: '?' | '!' | 'i' | '✓';
-  count?: number;
-};
-export type Dialog = Omit<Panes, 'specs' | 'button' | 'opening' | 'schedule' | 'asCards'> & {
-  /** Push a button in, 0 to 1. It turns green under the finger. */
-  press(button: number, amount: number): void;
-  /** The middle of a button's face, in the dialog's own space. */
-  button(button: number, into: THREE.Vector3): THREE.Vector3;
-};
-
-/** A dialog box: the same slab and frame, a white enamel face, and real buttons that go in when pressed. */
-export async function buildDialog({ width, height, title, text, buttons, sign, count = 1 }: DialogSpec): Promise<Dialog> {
-  const unit = Math.min(height / 11, width / 17);
-  const canvas = document.createElement('canvas');
-  canvas.width = 1024;
-  const opening = { width: width - 2 * TRIM.border * unit, height: height - (TRIM.border + TRIM.title) * unit };
-  canvas.height = Math.min(2048, Math.round((1024 * opening.height) / opening.width));
-  const c = canvas.getContext('2d')!;
-  const px = 1024 / (opening.width / unit);
-  const wash = c.createLinearGradient(0, 0, 0, canvas.height);
-  wash.addColorStop(0, '#ffffff');
-  wash.addColorStop(1, '#dfe8f6');
-  c.fillStyle = wash;
-  c.fillRect(0, 0, 1024, canvas.height);
-  let left = px * 1.1;
-  const middle = (canvas.height - px * 3) / 2;
-  if (sign) {
-    const r = px * 1.7;
-    const gel = c.createRadialGradient(left + r * 0.8, middle - r * 0.5, r * 0.1, left + r, middle, r);
-    gel.addColorStop(0, '#a9dcff');
-    gel.addColorStop(0.5, sign === '!' ? '#ffd23e' : '#2e74ea');
-    gel.addColorStop(1, sign === '!' ? '#c88a00' : '#0b2f94');
-    c.fillStyle = gel;
-    c.beginPath();
-    c.arc(left + r, middle, r, 0, 7);
-    c.fill();
-    c.fillStyle = '#ffffff';
-    c.textAlign = 'center';
-    lettering(c, r * 1.5, 700);
-    c.fillText(sign, left + r, middle + r * 0.08);
-    c.textAlign = 'left';
-    left += r * 2 + px * 0.9;
-  }
-  c.fillStyle = '#0c1c46';
-  text.forEach((line, i) => {
-    lettering(c, px * (i ? 1 : 1.25), i ? 500 : 700);
-    c.fillText(line, left, middle + (i - (text.length - 1) / 2) * px * 1.65, 1024 - left - px * 0.8);
-  });
-  const face = new THREE.CanvasTexture(canvas);
-  face.colorSpace = THREE.SRGBColorSpace;
-  face.anisotropy = 8;
-
-  // The buttons' labels and the title share a second sheet: sixteen rows, the first four for buttons.
-  const labels = document.createElement('canvas');
-  labels.width = 512;
-  labels.height = 64 * 16;
-  const l = labels.getContext('2d')!;
-  l.textAlign = 'center';
-  l.fillStyle = '#0c1c46';
-  buttons.forEach((label, i) => {
-    lettering(l, 40, 700);
-    l.fillText(label, 256, labels.height - (i + 0.5) * 64 + 2, 440);
-  });
-  l.textAlign = 'left';
-  lettering(l, 34);
-  l.fillStyle = 'rgba(6, 20, 80, 0.75)';
-  l.fillText(title, 10, 35.5, 494);
-  l.fillStyle = '#ffffff';
-  l.fillText(title, 8, 33, 494);
-  const sheet = new THREE.CanvasTexture(labels);
-  sheet.colorSpace = THREE.SRGBColorSpace;
-  sheet.premultiplyAlpha = true;
-  sheet.anisotropy = 8;
-
-  const wide = Math.min(6.4, (width / unit - 2) / buttons.length - 0.7);
-  const across = (i: number) => (i - (buttons.length - 1) / 2) * (wide + 0.8);
-  const panes = await buildPanes(
-    Array.from({ length: count }, () => ({ width, height, unit, room: 'picture' as const })),
-    count > 12 ? 'mid' : 'hero',
-    { picture: face, choices: buttons.map((_, i) => ({ x: across(i), width: wide })) },
-  );
-  const { material } = panes.mesh;
-  material.uniforms.tLabels = { value: sheet };
-  material.uniforms.span.value = wide / 12.8;
-  material.fragmentShader = material.fragmentShader
-    .replace('uniform sampler2D tTitles,', 'uniform sampler2D tLabels, tTitles,')
-    .replace('texture2D(tPicture, vec2((q.x', 'texture2D(tLabels, vec2((q.x')
-    .replace(/texture2D\(tTitles, vec2\(t\.x, .*\)\);/, 'texture2D(tLabels, vec2(t.x, (15.0 + t.y) / 16.0));');
-  const extra = panes.mesh.geometry.getAttribute('extra');
-  for (let i = 0; i < count; i++) extra.setX(i, 0);
-  const { mesh, place, close, light, gusts, spill: lit, update } = panes;
-  return {
-    mesh,
-    place,
-    close,
-    light,
-    gusts,
-    spill: lit,
-    update,
-    press: (button, amount) => void (material.uniforms.choice.value[button] = amount),
-    button: (button, into) => into.set(across(button) * unit, -height / 2 + 2.1 * unit, 0.5 * unit),
-    dispose() {
-      face.dispose();
-      sheet.dispose();
-      panes.dispose();
     },
   };
 }
