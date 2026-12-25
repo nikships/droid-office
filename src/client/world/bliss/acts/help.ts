@@ -464,10 +464,9 @@ export const help: MakeAct = async ({ host, soft }) => {
     prompt({ time }, owner) {
       if (time > T.on + 0.25 && time < T.out && !owner.deeds.last('hop')) return 'Lean left and right, and hop';
       if (time < ASKS || time > LATEST) return null;
-      // Whoever was thrown at one hasn't said yet that they want it.
-      const going = leapt(owner);
-      if (going && (!owner.deeds.last('flung') || owner.deeds.last('swap'))) return null;
-      return (going ? !which(going) : aimed(owner)) ? 'Click to jump on Also yes' : 'Click to jump on Yes';
+      // Once they are on their way there is no time left to read about the other one.
+      if (leapt(owner)) return null;
+      return aimed(owner) ? 'Click to jump on Also yes' : 'Click to jump on Yes';
     },
     grip({ time }, owner) {
       if (flying(owner, time)) return 'fall';
