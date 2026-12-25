@@ -499,7 +499,7 @@ export class Islands {
   }
 
   /** Whoever the deck throws up comes down on it again, though it slides away under them. */
-  readonly over = (at: THREE.Vector3) => void at.add(this.landing(at, 0.6, 0.02, this.back));
+  readonly over = (at: THREE.Vector3) => void at.add(this.landing(at, 0.6, 0.02, this.back).clampLength(0, 0.1));
 
   /** Which way the nearest landing is for somebody over a gap, in metres a second. */
   draught(near: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {

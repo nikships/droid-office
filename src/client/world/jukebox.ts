@@ -6,7 +6,27 @@ import { mesh, roundedBox, textSprite, toon, toonUnique } from './toon';
 import { MONO } from '../fonts';
 import { track } from './toon';
 import type { Collider, Interactable } from './office';
-export type JukeboxView = { group: THREE.Group; collider: Collider; interactable: Interactable; show(on: boolean, title: string): void; setModel(source: THREE.Object3D): boolean; update(t: number, dt: number, beat: number): void };
+/** What it puts up around a concert, in place of whatever it was doing. */
+export type Marquee = {
+  over: string;
+  text: string;
+  /** One big thing on the whole of the screen, like the last beats of a count in. */
+  big?: boolean;
+  /** How many of the lamps under the words are on, 0 to 1. Left out, there are none. */
+  ready?: number;
+  /** How bright the tubes burn. A tune takes them from 0.45 to 1.35 and back with every beat. */
+  glow: number;
+};
+const LAMPS = 16;
+export type JukeboxView = {
+  group: THREE.Group;
+  collider: Collider;
+  interactable: Interactable;
+  show(on: boolean, title: string): void;
+  announce(marquee: Marquee | null): void;
+  setModel(source: THREE.Object3D): boolean;
+  update(t: number, dt: number, beat: number): void;
+};
 const NOTES = ['♪', '♫', '♪', '♬', '♫'];
 export function buildJukebox(): JukeboxView {
   const { width: W, depth: D, height: H } = JUKEBOX;
@@ -44,32 +64,45 @@ export function buildJukebox(): JukeboxView {
   const interactable: Interactable = { kind: 'jukebox', x: JUKEBOX.x - 1.3, z: JUKEBOX.z, radius: 1.6 };
   group.userData.interact = interactable;
   let on = false;
+  let title = '';
+  let marquee: Marquee | null = null;
   let shown = '';
-  const paint = (title: string) => {
+  const paint = ({ over, text, big, lit, lamps }: { over: string; text: string; big?: boolean; lit: boolean; lamps: number | null }) => {
     const g = canvas.getContext('2d')!;
     g.setTransform(2, 0, 0, 2, 0, 0);
     void ((g.fillStyle = SCREEN_BLACK), g.fillRect(0, 0, 512, 256), (g.strokeStyle = 'rgba(255, 255, 255, .18)'), (g.lineWidth = 3), g.strokeRect(1.5, 1.5, 509, 253), (g.textAlign = 'left'), (g.textBaseline = 'middle'));
-    void ((g.fillStyle = on ? '#ee6018' : '#3a3a3a'), g.fillRect(36, 60, 18, 18), (g.fillStyle = on ? '#eeeeee' : '#8c8c8c'), (g.font = `600 32px ${MONO}`), track(g, 5), g.fillText(on ? 'NOW PLAYING' : 'JUKEBOX', 72, 70));
-    void (track(g, 0), (g.fillStyle = 'rgba(255, 255, 255, .12)'), g.fillRect(36, 104, 440, 2), (g.textAlign = 'center'), (g.fillStyle = on ? '#eeeeee' : '#8c8c8c'));
-    let size = 58;
-    const text = on ? title : 'press E to play';
-    do g.font = `500 ${size--}px ${MONO}`;
-    while (g.measureText(text).width > 470 && size > 26);
-    void (g.fillText(text, 256, 160, 470), (tex.needsUpdate = true));
-  };
-  const show = (playing: boolean, title: string) => {
-    const k = `${playing}|${title}`;
-    if (k === shown) return;
-    void ((shown = k), (on = playing), paint(title), neon.color.set(on ? '#2a1206' : '#3a3a3a'));
-    if (!on) {
-      void (neon.emissive.set('#ff7837'), (neon.emissiveIntensity = 0.32));
-      for (const n of notes) n.visible = false;
+    if (big) void ((g.textAlign = 'center'), (g.fillStyle = '#ee6018'), (g.font = `700 230px ${MONO}`), g.fillText(text, 256, 140));
+    else {
+      void ((g.fillStyle = lit ? '#ee6018' : '#3a3a3a'), g.fillRect(36, 60, 18, 18), (g.fillStyle = lit ? '#eeeeee' : '#8c8c8c'), (g.font = `600 32px ${MONO}`), track(g, 5), g.fillText(over, 72, 70));
+      void (track(g, 0), (g.fillStyle = 'rgba(255, 255, 255, .12)'), g.fillRect(36, 104, 440, 2), (g.textAlign = 'center'), (g.fillStyle = lit ? '#eeeeee' : '#8c8c8c'));
+      let size = 58;
+      do g.font = `500 ${size--}px ${MONO}`;
+      while (g.measureText(text).width > 470 && size > 26);
+      g.fillText(text, 256, 160, 470);
+      if (lamps !== null) for (let i = 0; i < LAMPS; i++) void ((g.fillStyle = i < lamps ? '#ee6018' : 'rgba(255, 255, 255, .14)'), g.fillRect(37 + i * 27.6, 214, 22, 10));
     }
+    tex.needsUpdate = true;
   };
+  const refresh = () => {
+    const lamps = marquee?.ready === undefined ? null : Math.floor(marquee.ready * LAMPS + 1e-6);
+    const k = marquee ? `${marquee.over}|${marquee.text}|${marquee.big}|${lamps}` : `${on}|${title}`;
+    if (k === shown) return;
+    shown = k;
+    if (marquee) paint({ ...marquee, lit: true, lamps });
+    else paint({ over: on ? 'NOW PLAYING' : 'JUKEBOX', text: on ? title : 'press E to play', lit: on, lamps: null });
+    const lit = on || !!marquee;
+    neon.color.set(lit ? '#2a1206' : '#3a3a3a');
+    neon.emissive.set(lit ? '#ee6018' : '#ff7837');
+    if (!lit) neon.emissiveIntensity = 0.32;
+    for (const note of notes) note.visible = false;
+  };
+  const show = (playing: boolean, name: string) => void ((on = playing), (title = name), refresh());
+  const announce = (next: Marquee | null) => void ((marquee = next), refresh());
   show(false, '');
   const update = (t: number, _dt: number, beat: number) => {
-    if (!on) return;
-    void (neon.emissive.set('#ee6018'), (neon.emissiveIntensity = 0.45 + 0.9 * beat));
+    if (!on && !marquee) return;
+    neon.emissiveIntensity = marquee?.glow ?? 0.45 + 0.9 * beat;
+    if (marquee) return;
     notes.forEach((n, i) => {
       const k = (t * 0.35 + i / notes.length) % 1;
       void ((n.visible = true), n.position.set(Math.sin(t * 1.3 + i * 2.1) * 0.35, H + 0.1 + k * 1.3, 0.1), (n.material.opacity = Math.min(1, k * 5) * (1 - k)));
@@ -80,6 +113,7 @@ export function buildJukebox(): JukeboxView {
     collider,
     interactable,
     show,
+    announce,
     update,
     setModel(source) {
       const body = source.getObjectByName('JukeboxCabinet');

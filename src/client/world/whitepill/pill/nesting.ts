@@ -19,11 +19,11 @@ export const HULL = { radius: PILL.radius * GROWS, half: PILL.half * GROWS } as 
 export const HELD = { away: 1, up: 1.2 } as const;
 
 /** Bars on which the eyes go through a wall. */
-export const WALLS = [115, 116, 117, 118, 119] as const;
+export const WALLS = [115, 116, 117, 118, 119, 122.25] as const;
 /** Bars after a wall in which the pill they came out of goes white again. */
 export const SHUTS = 0.62;
 /** Bars they grow for before the glass and after it. The first time it comes on slowly. */
-const BEFORE = [0.6, 0.25, 0.25, 0.25, 0.25] as const;
+const BEFORE = [0.6, 0.25, 0.25, 0.25, 0.25, 0.4] as const;
 const AFTER = 0.45;
 /** The share of the growing behind somebody in front of the pill as their eyes go through the glass. */
 const THROUGH = 0.357;
@@ -63,18 +63,34 @@ export type Room = {
   floor: { x: number; z: number; half: readonly [x: number, z: number] };
   /** For a place that is a pill already: its middle, and the yaw of somebody who looks down the length of it. */
   shell?: { at: THREE.Vector3; yaw: number };
+  /** For a place whose pill hangs in it already, to be seen: the middle of the hull, the way somebody looks at it, and its shape in sizes. */
+  hull?: { at: THREE.Vector3; yaw: number; radius: number; half: number };
 };
 /** Where the pill is in a room, and the way somebody faces who has come to rest in front of it. */
-export type Stand = { size: number; pill: THREE.Vector3; yaw: number };
+export type Stand = {
+  size: number;
+  pill: THREE.Vector3;
+  yaw: number;
+  /** `HELD` unless given. */
+  held?: { away: number; up: number };
+  /** How far it is turned from lying straight across their view. */
+  lies?: number;
+  /** The ground they may come to rest on, in their own sizes: how far to the right of it, and how far back. */
+  lands?: { aside: readonly [number, number]; back: readonly [number, number] };
+};
+/** The hull round a room, in the sizes of whoever stands in it. */
+export const hullOf = ({ hull }: Room): { radius: number; half: number } => hull ?? HULL;
 
 /** The soles of somebody at rest in front of a pill. */
-export const before = ({ size, pill, yaw }: Stand, out = new THREE.Vector3()) => out.set(pill.x + Math.sin(yaw) * HELD.away * size, pill.y - HELD.up * size, pill.z + Math.cos(yaw) * HELD.away * size);
+export const before = ({ size, pill, yaw, held = HELD }: Stand, out = new THREE.Vector3()) => out.set(pill.x + Math.sin(yaw) * held.away * size, pill.y - held.up * size, pill.z + Math.cos(yaw) * held.away * size);
+/** The way something lies that is across the view of somebody who looks along `yaw`. */
+const across = (yaw: number) => new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
 
 /** How far from the middle line of the hull somebody may stand, as a share of its radius. */
 const WELL_IN = 0.7;
 /** Lays the hull round somebody at `at`, looking along `yaw`, with as much of it over the floor as there is room for without leaving them outside. */
 export function hullRound({ size, floor }: Room, at: THREE.Vector3, yaw: number): Pick<Wall, 'at' | 'along'> {
-  const along = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+  const along = across(yaw);
   const within = (value: number, middle: number, half: number, lies: number) => {
     const spare = Math.max(0, half - (HULL.radius + HULL.half * Math.abs(lies)) * size);
     return THREE.MathUtils.clamp(value, middle - spare, middle + spare);
@@ -90,10 +106,10 @@ export function hullRound({ size, floor }: Room, at: THREE.Vector3, yaw: number)
 
 /** The way out for somebody standing at `at` in one room and looking along `yaw`, to where they come to rest in the next. */
 export function wayOut(room: Room, at: THREE.Vector3, looks: number, stand: Stand): Wall & { arrival: Arrival } {
-  const { shell } = room;
+  const { shell, hull } = room;
   // They leave by one round end or the other, whichever is behind them.
-  const yaw = !shell ? looks : Math.cos(looks - shell.yaw) < 0 ? shell.yaw + Math.PI : shell.yaw;
-  const { at: middle, along } = shell ? { at: shell.at, along: new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)) } : hullRound(room, at, yaw);
+  const yaw = hull ? hull.yaw : !shell ? looks : Math.cos(looks - shell.yaw) < 0 ? shell.yaw + Math.PI : shell.yaw;
+  const { at: middle, along } = hull ? { at: hull.at, along: across(yaw) } : shell ? { at: shell.at, along: new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)) } : hullRound(room, at, yaw);
   const share = 1 / GROWS;
   // Their feet, as seen from the next room before they grow.
   const start = new THREE.Vector3()
@@ -118,8 +134,10 @@ const eye = new THREE.Vector3();
 const nose = new THREE.Vector3();
 const lies = new THREE.Vector2();
 /** The share of the growing after which the eyes of somebody standing at `at` are out of the glass. */
-export function share({ size }: Room, { at: middle, along, from }: Pick<Wall, 'at' | 'along' | 'from'>, at: THREE.Vector3): number {
-  const hull = { at: middle, normal: along, radius: HULL.radius * size, half: lies.set(HULL.half * size, 0) };
+export function share(room: Room, { at: middle, along, from }: Pick<Wall, 'at' | 'along' | 'from'>, at: THREE.Vector3): number {
+  const { size } = room;
+  const { radius, half } = hullOf(room);
+  const hull = { at: middle, normal: along, radius: radius * size, half: lies.set(half * size, 0) };
   eye.copy(at).setY(at.y + EYE_HEIGHT * size);
   let [inside, out] = [0, 1];
   for (let i = 0; i < 24; i++) {

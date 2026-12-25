@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { fortyTwo } from './forty-two';
 import { DECK, LEG, legs, stage, vessel } from './ship';
-import { makeTree } from './tree';
 
 /** The booster standing on its ship with its legs down; the deck is DECK.height above y = 0. Colours are per vertex. */
 function landed() {
@@ -22,18 +21,14 @@ function landed() {
   return geometry;
 }
 
-/** Light copies of the bridge and breakdown for another act to instance under its own lights. */
+/** Light copies of the bridge and breakdown for another act to put under its own lights. */
 export function makeKeepsakes() {
   const shapes = { landed: landed(), fortyTwo: fortyTwo() };
   const materials = { landed: new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), fortyTwo: new THREE.MeshLambertMaterial({ color: '#cbb285', side: THREE.DoubleSide }) };
-  const tree = makeTree(28);
   return {
-    /** Add `tree.group` and call `tree.update`. 142,884 points instead of a million. */
-    tree,
     shapes,
     materials,
     dispose() {
-      tree.dispose();
       for (const item of [...Object.values(shapes), ...Object.values(materials)]) item.dispose();
     },
   };

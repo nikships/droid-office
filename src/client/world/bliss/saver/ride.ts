@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GRAVITY } from '../../../player';
+import { GRAVITY, JUMP_V } from '../../../player';
 import type { Owner } from '../../concert/owner';
 import { LENS, type Venue } from '../../concert/venue';
 import type { Deck } from './deck';
@@ -115,6 +115,8 @@ export function ride(way: Way, deck: Deck, stairs: Stairs, shift: THREE.Vector3,
       drift.set(0, 0, 0);
       if (beat < TURNS.thrown) {
         venue.mode = 'walk';
+        // A held jump must not keep firing on alternate frames as the cap overtakes the feet.
+        if (speed.y > JUMP_V && Math.hypot(at.x, at.z) < CAP + 0.4) venue.jump = 0;
         if (beat > -0.05) venue.bounds = { x: shift.x, z: shift.z, radius: CAP - 0.5 };
       } else if (beat < TURNS.swallowed) {
         venue.mode = 'fly';
