@@ -297,7 +297,8 @@ export const finale: MakeAct = async (kit) => {
       drift.set(0, 0, 0);
       const hold = footholdOf(time, owner);
       const gap = hold ? pos.y - hold.top : Infinity;
-      if (hold && gap < 1.3) {
+      const kicked = owner.deeds.last('kick');
+      if (hold && gap < 1.3 && !(kicked && time - kicked.time < 0.4)) {
         // Boots stay on what they are on, wherever it goes.
         drift.copy(hold.moves);
         drift.y -= owner.velocity.y - hold.moves.y < 4 ? 2 + 3 * gap : 0;
