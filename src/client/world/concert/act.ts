@@ -6,7 +6,7 @@ import type { Sky } from '../sky';
 import type { FilmedAct } from './filmed';
 import type { Owner } from './owner';
 import type { Cue } from './score';
-import type { Arrival, Gate } from './seam';
+import type { Arrival, Gate, Spot as Doorstep } from './seam';
 import type { Venue } from './venue';
 
 export type { FilmedAct, Standing } from './filmed';
@@ -172,6 +172,11 @@ export type Act = {
    * are taken to go straight on at the speed they have.
    */
   leaves?(cue: Cue, owner: Owner): THREE.Vector3;
+  /**
+   * The spot here that the next place's arrival lies on, for a way out that moves: a door that comes to them. Asked every
+   * frame until they cross, and the next place goes along with it. Where they are at that moment is where they arrive.
+   */
+  doorstep?(cue: Cue, owner: Owner): Doorstep;
   /** Reshapes the seam out of this place. `gate` arrives with the usual shape for `progress`, 0 to 1. */
   gate?(cue: Cue, owner: Owner, progress: number, gate: Gate): void;
   /** Pose everything for this instant, from the cue and the owner alone. No state may survive between calls. */
