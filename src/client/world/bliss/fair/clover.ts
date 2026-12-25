@@ -1,14 +1,22 @@
 import * as THREE from 'three';
+import { GRAVITY } from '../../../player';
 import type { Host } from '../../concert/act';
+import { AIR } from '../../concert/body';
 import type { Owner } from '../../concert/owner';
 import { pad, sprung, type Pad } from '../../concert/rides';
 import { patch } from '../../whitepill/stage/kit';
 import type { Cue } from '../score';
+import { GROWS } from './planting';
 import type { Rise } from './rise';
-import { CLOVER, land } from './way';
+import { CLOVER, land, T } from './way';
 
 const LEAF = 2.25;
 const TOP = 0.52;
+/** Metres a throw goes over the second hill at most, and those of one that goes straight up as nothing else is clear of it. */
+const HIGHEST = 16;
+const UPWARDS = 8;
+const CHECKS = 20;
+const FRAME = 1 / 60;
 
 /** How far its edge is from its middle, `a` radians round from the notch: a heart in polar form. */
 const edge = (a: number) => {
@@ -42,6 +50,26 @@ function leaf(): THREE.BufferGeometry {
   made.setIndex(index);
   made.computeVertexNormals();
   return made;
+}
+
+/** How high over the higher end a throw has to go, so that no ground on the way there comes up into it. Null if it cannot. */
+function over(from: THREE.Vector3, to: THREE.Vector3, least: number, ground: (x: number, z: number) => number): number | null {
+  const { lerp } = THREE.MathUtils;
+  for (let high = least; high <= HIGHEST; high++) {
+    const top = Math.max(from.y, to.y) + high;
+    const up = Math.sqrt(2 * GRAVITY * (top - from.y));
+    const lasts = up / GRAVITY + Math.sqrt((2 * (top - to.y)) / GRAVITY);
+    const passes = (time: number) => {
+      // A body goes along before it goes up, so it meets the ground of this frame at the height it had in the last one.
+      const was = Math.max(0, time - FRAME);
+      const share = (1 - Math.exp(-AIR * time)) / (1 - Math.exp(-AIR * lasts));
+      return from.y + up * was - (GRAVITY * was * was) / 2 + 0.3 > ground(lerp(from.x, to.x, share), lerp(from.z, to.z, share));
+    };
+    let clear = true;
+    for (let n = 1; n <= CHECKS && clear; n++) clear = passes(n * FRAME) && passes((n / CHECKS) * lasts);
+    if (clear) return high;
+  }
+  return null;
 }
 
 /** A clover as big as a room. Each leaf throws whoever stands on it somewhere else on the next kick. */
@@ -89,7 +117,7 @@ export function buildClover(rise: Rise, to: readonly { to: (cue: Cue) => THREE.V
     mesh.castShadow = mesh.receiveShadow = true;
     group.add(mesh);
     const spring: Pad = { kind: `leaf-${i}`, at: new THREE.Vector3(x, 0, z), radius: LEAF * 0.86, to: new THREE.Vector3(), high };
-    return { mesh, pressed, spring, aim, turn };
+    return { mesh, pressed, spring, aim, high, turn };
   });
   /** Metres of leaf over the grass at x, z. */
   const thick = (x: number, z: number) => {
@@ -102,6 +130,7 @@ export function buildClover(rise: Rise, to: readonly { to: (cue: Cue) => THREE.V
     }
     return most * up;
   };
+  const underfoot = (x: number, z: number) => land(x, z) + rise.at(x, z) + thick(x, z);
   return {
     group,
     /** Where its middle is. */
@@ -110,10 +139,16 @@ export function buildClover(rise: Rise, to: readonly { to: (cue: Cue) => THREE.V
     /** Call before anything stands on it. */
     set: ({ time }: Cue) => void (up = rise.up(CLOVER.x, CLOVER.z, time)),
     play(cue: Cue, owner: Owner, host: Host) {
-      if (up < 0.9) return;
-      for (const { spring, aim } of leaves) {
+      // Off ground that is still coming up nobody gets away: it is under their feet again in the next frame.
+      if (up < 0.9 || (cue.time > T.plant && cue.time < T.plant + GROWS)) return;
+      for (const { spring, aim, high } of leaves) {
+        if (Math.hypot(owner.at.x - spring.at.x, owner.at.z - spring.at.z) > spring.radius) continue;
         spring.to.copy(aim(cue));
-        spring.at.y = land(spring.at.x, spring.at.z) + TOP + rise.at(spring.at.x, spring.at.z);
+        const raised = rise.at(spring.at.x, spring.at.z);
+        spring.at.y = land(spring.at.x, spring.at.z) + TOP + raised;
+        const clear = raised > 0 ? over(owner.at, spring.to, high, underfoot) : high;
+        spring.high = clear ?? UPWARDS;
+        if (clear === null) spring.to.copy(owner.at);
         if (pad(spring, cue, owner)) host.sound('bounce', 1);
       }
     },

@@ -59,10 +59,10 @@ export type Spot = {
   named?: number;
   /**
    * 'stand' dances, 'sit' is on something with their feet off the ground, 'floor' cross-legged on the ground, 'lie' on their back on it, 'hang' has both hands on something overhead, 'hold' on something in front. 'cling' has them on
-   * whatever is at `at`, with the rest streaming out behind like a flag.
+   * whatever is at `at`, with the rest streaming out behind like a flag. 'kneel' is on one knee before somebody, a hand on their heart.
    */
-  pose?: 'stand' | 'sit' | 'floor' | 'lie' | 'hang' | 'hold' | 'cling' | 'fly';
-  /** For 'cling': how far their feet are thrown up above level, in radians. For 'lie': how far they have rolled over, to the left. */
+  pose?: 'stand' | 'sit' | 'floor' | 'lie' | 'hang' | 'hold' | 'cling' | 'fly' | 'kneel';
+  /** For 'cling': how far their feet are thrown up above level, in radians. For 'lie': how far they have rolled over, to the left. For 'kneel': how low they bow their head, 0 to 1. */
   tip?: number;
 };
 

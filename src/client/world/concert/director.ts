@@ -120,6 +120,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
   const camera = new THREE.PerspectiveCamera(60, 1, 0.05, 4000);
   const beyond = camera.clone();
   const projection = new THREE.Matrix4();
+  const view = new THREE.Frustum();
   const gate = newGate();
   const hands = new THREE.Color();
   let handsOf: THREE.Material | null = null;
@@ -184,7 +185,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     act.scene.add(group);
   }
 
-  function shoot(place: Place<K>, cue: Cue, plate: 0 | 1, through: THREE.PerspectiveCamera | null, deep = false, into: THREE.Matrix4 | null = null) {
+  function shoot(place: Place<K>, cue: Cue, plate: 0 | 1, through: THREE.PerspectiveCamera, deep = false, into: THREE.Matrix4 | null = null, bounds: THREE.Vector4 | null = null) {
     const { act, owner } = place;
     const { shadowMap } = renderer;
     const shadowed = shadowMap.enabled;
@@ -197,14 +198,22 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     throwable.show(inFlight(owner.deeds, cue), cue.time);
     act.scene.add(throwable.group);
     enlist(place, cue, into);
-    post.plates[plate].deep(deep || (owner.here && figures.names.children.some((tag) => tag.visible)));
+    // A name can need depth beyond the fold, but not if the renderer will cull it.
+    if (owner.here && bounds) {
+      view.setFromProjectionMatrix(projection.multiplyMatrices(through.projectionMatrix, through.matrixWorldInverse));
+      figures.names.updateMatrixWorld();
+    }
+    const names = owner.here && figures.names.children.some((tag) => tag.visible && (!bounds || !tag.frustumCulled || tag.intersectsFrustum(view)));
+    const draw = !bounds || names || (bounds.x < bounds.z && bounds.y < bounds.w);
+    post.plates[plate].deep(deep || names);
     remaster.gi.paused = true;
     shadowMap.enabled = production.shadows ?? shadowed;
     try {
       // The office shades its walls with sky uniforms that every toon material shares.
       if (host.office && !live) host.office.sky.shading(false);
       // Even out of sight the act still sets the grade, the light on the hands and the names over friends.
-      if (through) {
+      if (draw) {
+        post.plates[plate].crop(renderer, names ? null : bounds);
         const target = post.plates[plate].color;
         if (target.scissorTest && act.windowed) {
           // Cull at the jambs as well as the edges of the screen. Keep the height for the office's point sizes.
@@ -230,7 +239,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       act.drawn?.();
       host.office?.sky.shading(true);
     }
-    if (through) post.glow(renderer, plate, act.look);
+    if (draw) post.glow(renderer, plate, act.look);
   }
 
   function clip({ act, owner }: Place<K>, cue: Cue, through: THREE.PerspectiveCamera) {
@@ -243,6 +252,14 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
 
   const spot = new THREE.Vector3();
   const part = new THREE.Vector4();
+  const reverse = new THREE.Vector4();
+  function withBloom(area: THREE.Vector4, width: number, height: number) {
+    if (area.x >= area.z || area.y >= area.w) return area;
+    // The five levels of bloom reach outside the opening. Leave three texels per level down and two back up.
+    const dx = 224 / width;
+    const dy = 224 / height;
+    return area.set(Math.max(0, area.x - dx), Math.max(0, area.y - dy), Math.min(1, area.z + dx), Math.min(1, area.w + dy));
+  }
   const eye = new THREE.Vector3();
   const bright = new THREE.Vector3();
   const sizeIn = ({ act, owner }: Place<K>, cue: Cue) => act.venue(cue, owner).size ?? 1;
@@ -686,25 +703,17 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
         eyes.near = Math.max(eyes.near, depth(gate, eyes) - 0.01 * gate.radius);
         eyes.updateProjectionMatrix();
       }
-      // The owner's own plate supplies depth even outside the opening, for the names over friends.
-      const through = to && joined && progress > 0 && progress < 1 ? opening(seam!, gate, eyes, part) : null;
-      const other = through === (home === from ? 0 : 1) ? null : through;
-      const unseen = other !== null && (part.x >= part.z || part.y >= part.w) ? other : null;
-      if (other !== null && unseen === null) {
-        // The five levels of bloom reach outside the opening. Leave three texels per level down and two back up.
-        const dx = 224 / width;
-        const dy = 224 / height;
-        part.set(Math.max(0, part.x - dx), Math.max(0, part.y - dy), Math.min(1, part.z + dx), Math.min(1, part.w + dy));
-      }
-      post.plates[0].crop(renderer, other === 0 && unseen === null ? part : hull);
-      post.plates[1].crop(renderer, other === 1 && unseen === null ? part : null);
-      shoot(from, now, 0, unseen === 0 ? null : eyes, deep, over(from));
+      const other = to && joined && progress > 0 && progress < 1 ? opening(seam!, gate, eyes, part) : null;
+      // Only a fold through the eye divides both pictures. Otherwise the near one can cover any part of the opening.
+      const fold = other === 1 && seam === 'level' && opening(seam, gate, eyes, reverse, 1) === 0;
+      const first = other === 0 ? part : fold ? reverse : null;
+      shoot(from, now, 0, eyes, deep, over(from), first ? withBloom(first, width, height) : hull);
       if (to) {
         // Inside the glass only the first room supplies depth. Leave both resolves on near the skin for shader precision.
         const inside = hull && outside(gate, eyes.position) < -0.001 * gate.radius;
         // Before crossing a door, only a surface on this side can cover the opening or its edge.
         const door = seam === 'door' && spot.subVectors(eyes.position, gate.at).dot(gate.normal) > 0.001;
-        shoot(to, now, 1, unseen === 1 ? null : ahead, deep && !inside && !door, over(to));
+        shoot(to, now, 1, ahead, deep && !inside && !door, over(to), other === 1 ? withBloom(part, width, height) : null);
       }
       hands.copy(from.act.look.hands);
       if (to) hands.lerp(to.act.look.hands, progress);

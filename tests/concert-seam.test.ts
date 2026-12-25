@@ -60,6 +60,19 @@ test('the door limits the view on the far side whichever way the owner goes thro
   assert.equal(bounds.z - bounds.x, 0);
 });
 
+test('a page turning about the eye only needs the opposite half on either side of the beat', () => {
+  const eyes = new THREE.PerspectiveCamera(90, 2);
+  const gate = newGate();
+  const bounds = new THREE.Vector4();
+  gate.normal.set(1, 0, 0);
+  assert.equal(opening('level', gate, eyes, bounds, 0), 1);
+  assert.ok(bounds.x === 0 && bounds.z >= 0.5 && bounds.z < 0.501);
+  assert.equal(opening('level', gate, eyes, bounds, 1), 0);
+  assert.ok(bounds.x <= 0.5 && bounds.x > 0.499 && bounds.z === 1);
+  gate.at.x = 0.00001;
+  assert.equal(opening('level', gate, eyes, bounds), null);
+});
+
 test('the horizon never cuts off a ray into the other place, even looking down a slope while banking', () => {
   const eyes = new THREE.PerspectiveCamera(68, 1.6);
   const bounds = new THREE.Vector4();

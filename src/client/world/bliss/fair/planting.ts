@@ -33,7 +33,7 @@ export const TOP = 25;
 /** The little hill as it leaves the globe and as it touches the grass, times its own size. */
 const [CARRIED, SMALL] = [0.42, 0.36];
 /** Seconds the ground takes to come up. Any faster and it throws whoever is on it. */
-const GROWS = 3.1;
+export const GROWS = 3.1;
 /** Up off the crest, down on its knees, both hands round the hill, and the hill out of the glass. */
 const LEAPS = T.down + 0.12;
 const LANDS = timeOfBeat(4 * 85 + 2);

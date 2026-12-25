@@ -215,8 +215,32 @@ void main() { float f = max(0.0, dot(normalize(vN), normalize(cameraPosition - v
   return meshes;
 }
 
+/** Positions go round the kerb in order. Cull short arcs without rebuilding the instance lists as the owner turns. */
+function arcs(shape: THREE.BufferGeometry, material: THREE.Material, at: number[], scale: number, slack: number, tint?: number[]) {
+  shape.computeBoundingSphere();
+  const { center, radius } = shape.boundingSphere!;
+  const group = new THREE.Group();
+  const root = new THREE.Vector3();
+  const count = at.length / 4;
+  const step = Math.ceil(count / 12);
+  for (let first = 0; first < count; first += step) {
+    const end = Math.min(first + step, count);
+    const geometry = new THREE.InstancedBufferGeometry();
+    for (const [name, attribute] of Object.entries(shape.attributes)) geometry.setAttribute(name, attribute);
+    geometry.setAttribute('aAt', new THREE.InstancedBufferAttribute(new Float32Array(at.slice(first * 4, end * 4)), 4));
+    if (tint) geometry.setAttribute('aTint', new THREE.InstancedBufferAttribute(new Float32Array(tint.slice(first * 3, end * 3)), 3));
+    const sphere = new THREE.Sphere();
+    for (let i = first; i < end; i++) sphere.expandByPoint(root.set(at[i * 4], -0.14, at[i * 4 + 1]));
+    // Each model turns about its foot, not its bounding centre. Leave room for it to fall or sway.
+    sphere.radius += (center.length() + radius) * scale + slack;
+    geometry.boundingSphere = sphere;
+    group.add(new THREE.Mesh(geometry, material));
+  }
+  return group;
+}
+
 /** Planes with their bark, boughs and a couple of thousand leaves each. */
-function trees(uniforms: Uniforms): THREE.Mesh {
+function trees(uniforms: Uniforms) {
   const random = seeded(12);
   const parts: THREE.BufferGeometry[] = [];
   const limb = (a: THREE.Vector3, b: THREE.Vector3, r0: number, r1: number) => {
@@ -277,8 +301,6 @@ function trees(uniforms: Uniforms): THREE.Mesh {
   parts.push(leaves);
   const tree = mergeGeometries(parts);
   for (const part of parts) part.dispose();
-  const geometry = new THREE.InstancedBufferGeometry();
-  for (const [name, attribute] of Object.entries(tree.attributes)) geometry.setAttribute(name, attribute);
   const at: number[] = [];
   const TREES = 40;
   for (let i = 0; i < TREES; i++) {
@@ -288,7 +310,6 @@ function trees(uniforms: Uniforms): THREE.Mesh {
     const away = KERB + 8 + random() * 7;
     at.push(Math.sin(turn) * away, Math.cos(turn) * away, random() * 6.28, 0.8 + random() * 0.55);
   }
-  geometry.setAttribute('aAt', new THREE.InstancedBufferAttribute(new Float32Array(at), 4));
   const material = new THREE.ShaderMaterial({
     uniforms,
     side: THREE.DoubleSide,
@@ -317,14 +338,12 @@ void main() {
   gl_FragColor = vec4(c, 1.0);
 }`,
   });
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.frustumCulled = false;
-  return mesh;
+  return arcs(tree, material, at, 1.35, 0.15);
 }
 
 const SHOES = 900;
 /** Everybody's, side by side along the kerb, toes to the grass. */
-function shoes(uniforms: Uniforms): THREE.Mesh {
+function shoes(uniforms: Uniforms) {
   // One trainer, lofted heel to toe: half width, sole and top at each station.
   const stations = [
     [-0.1, 0.034, 0.012, 0.13],
@@ -383,8 +402,6 @@ function shoes(uniforms: Uniforms): THREE.Mesh {
   pair.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
   pair.setAttribute('aPart', new THREE.Float32BufferAttribute(part, 1));
   pair.computeVertexNormals();
-  const geometry = new THREE.InstancedBufferGeometry();
-  for (const [name, attribute] of Object.entries(pair.attributes)) geometry.setAttribute(name, attribute);
   const random = seeded(33);
   const colors = ['#3f8fe8', '#e8eef7', '#b4e33f', '#7fe3f5', '#7b5bd6', '#ffd23e', '#d8456b', '#3c9f38', '#d9e0ea'].map((c) => new THREE.Color(c));
   const at: number[] = [];
@@ -396,8 +413,6 @@ function shoes(uniforms: Uniforms): THREE.Mesh {
     const c = colors[Math.floor(random() * colors.length)];
     tint.push(c.r, c.g, c.b);
   }
-  geometry.setAttribute('aAt', new THREE.InstancedBufferAttribute(new Float32Array(at), 4));
-  geometry.setAttribute('aTint', new THREE.InstancedBufferAttribute(new Float32Array(tint), 3));
   const material = new THREE.ShaderMaterial({
     uniforms,
     vertexShader: /* glsl */ `
@@ -428,9 +443,7 @@ void main() {
   gl_FragColor = vec4(c, 1.0);
 }`,
   });
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.frustumCulled = false;
-  return mesh;
+  return arcs(pair, material, at, 1.25, 0.36, tint);
 }
 
 /** They blink on the beat, half of them on the off beat. */

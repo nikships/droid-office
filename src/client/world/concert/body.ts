@@ -29,7 +29,7 @@ const STOP = 15;
 /** What steering in the air can add to their speed in a second, in owner sizes a second. */
 const STEER = 26;
 /** Share of its sideways speed the air takes from a thrown body in a second. */
-const AIR = 0.3;
+export const AIR = 0.3;
 /** Seconds a jump can be asked for too soon, before the feet are down, and too late, after they ran off an edge. */
 const EARLY = 0.13;
 const LATE = 0.1;

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Host } from '../../concert/act';
-import type { Deed, Owner } from '../../concert/owner';
+import { footprint, type Deed, type Owner } from '../../concert/owner';
 import { type Aim, bowling } from '../clockout/clock';
 import { DESKS } from '../clockout/office';
 import { AT, drift } from '../clockout/times';
@@ -45,6 +45,9 @@ const KEEPER = -10.8;
 /** How fast the wave of 'absolutely right' runs through the land. */
 export const WAVE = 34;
 
+/** When the 0 gets out from over whoever the string is about to lift. */
+const CLEARS = AT.tonight - 0.4;
+
 const TREADS = STAIR.days * STAIR.hours;
 
 export type Kick = { time: number; from: THREE.Vector3; way: THREE.Vector3; mine: boolean };
@@ -76,7 +79,10 @@ function work(owner: Owner, time: number) {
     zero = { x: post.x, z: post.z, yaw: net.yaw };
   }
   // Where it would stand in the way of what comes next it goes down like a lift, looking straight ahead.
-  const leaves = keeps ? FINAL_WHISTLE : hop ? Infinity : max(zeroSite?.folds ?? Infinity, ON.face + 0.1);
+  const last = hop && time > CLEARS ? owner.trail.seen(CLEARS, footprint()) : null;
+  // The string takes whoever hangs on it forwards as it takes them up, and it may have crept up on them.
+  const above = last && hypot(hop!.at.x - last.at.x, hop!.at.z - last.at.z + 2) < 7;
+  const leaves = keeps ? FINAL_WHISTLE : hop ? (above ? CLEARS : Infinity) : max(zeroSite?.folds ?? Infinity, ON.face + 0.1);
   const sunk = time < leaves ? 0 : ease(time, leaves, 0.7);
   const kicked = deeds.last('kick');
   let kick: Kick | null = null;

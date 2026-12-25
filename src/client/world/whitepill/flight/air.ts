@@ -4,12 +4,13 @@ import type { Colony } from '../colony';
 import { envelope, ramp, type Cue } from '../score';
 import { clamp01, mix, seeded } from '../stage/kit';
 import { onCourse } from './current';
+import { setSight, SIGHT_GLSL, sightUniforms, type Sight } from './sight';
 import { F } from './when';
 
 const TAU = Math.PI * 2;
 /** Columns of warm air that go along with everybody, as the middle of each. */
 export const COLUMNS: readonly (readonly [x: number, z: number])[] = [
-  [-18, -38],
+  [-33, -24],
   [19, -27],
   [-14, 27],
   [16, 40],
@@ -24,11 +25,13 @@ const BANK = { wide: 95, deep: 20 } as const;
 /** How far over the land somebody has to be before the wheat minds them. */
 const SKIMS = 10;
 
-const FLECKS = 340;
+const FLECKS = 170;
 const STRAWS = 1400;
 const PUFFS = { cap: 11, bank: 34 } as const;
 
 const airFade = (time: number) => ramp(time, F.start, F.start + 1.2) * (1 - ramp(time, F.im, F.smarter));
+/** The clouds on top of them make way for the wings, and are gone by the time there are pills to be seen. */
+const capped = (time: number) => airFade(time) * (1 - envelope(time, F.low - 0.5, F.low + 0.1, F.climb, F.climb + 0.7)) * (1 - ramp(time, F.outcome + 0.4, F.red - 0.2));
 const fog = /* glsl */ `
 uniform float uDensity;
 uniform vec3 uAir;
@@ -47,7 +50,7 @@ export function buildAir({ air, fog: haze, clouds }: Colony) {
     geometry.instanceCount = count;
     return geometry;
   };
-  const shared = { uTime: { value: 0 }, uKick: { value: 0 }, uHere: { value: 1 }, uBase: { value: 0 }, uDensity: { value: 0 }, uAir: { value: new THREE.Color() } };
+  const shared = { uTime: { value: 0 }, uKick: { value: 0 }, uHere: { value: 1 }, uCapped: { value: 1 }, uBase: { value: 0 }, uDensity: { value: 0 }, uAir: { value: new THREE.Color() } };
   const columns = COLUMNS.map(([x, z]) => `vec2(${x.toFixed(1)}, ${z.toFixed(1)})`).join(', ');
 
   const flecks = new THREE.Mesh(
@@ -171,17 +174,19 @@ void main() {
   const homes = Array.from({ length: BANKS.length + COLUMNS.length }, () => new THREE.Vector4());
   const turns = BANKS.map(() => new THREE.Matrix3());
   const { keyColor, shadeColor, axisColor } = air;
+  const seen = sightUniforms();
   const puffs = new THREE.Mesh(
     cards(offsets.length / 4, { aPuff: new THREE.InstancedBufferAttribute(new Float32Array(offsets), 4), aLook: new THREE.InstancedBufferAttribute(new Float32Array(looks), 4) }),
     new THREE.ShaderMaterial({
-      uniforms: { ...shared, keyColor, shadeColor, axisColor, cloudMap: { value: clouds }, uHomes: { value: homes }, uTurns: { value: turns } },
+      uniforms: { ...shared, ...seen, keyColor, shadeColor, axisColor, cloudMap: { value: clouds }, uHomes: { value: homes }, uTurns: { value: turns } },
       transparent: true,
       depthWrite: false,
       side: THREE.DoubleSide,
       vertexShader: /* glsl */ `
-uniform float uTime, uHere;
+uniform float uTime, uHere, uCapped;
 uniform vec4 uHomes[${homes.length}];
 uniform mat3 uTurns[${turns.length}];
+${SIGHT_GLSL}
 attribute vec4 aPuff, aLook;
 varying vec2 vUv;
 varying float vShow, vFar;
@@ -196,14 +201,14 @@ void main() {
     off += (normalize(off + vec3(0.01, 0.3, 0.0)) * 15.0 + vec3(0.0, 5.0, 0.0)) * burst;
     size *= 1.0 + 0.5 * burst;
   }
-  vec3 at = uHomes[home].xyz + off;
+  vec3 at = outOfSight(uHomes[home].xyz + off, size * 0.7);
   vec3 look = at - cameraPosition;
   vFar = length(look);
   look /= vFar;
   vec3 side = normalize(cross(look, abs(look.y) > 0.98 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0)));
   vec3 p = at + (side * position.x * aLook.z * 1.6 + cross(side, look) * position.y) * size;
   vUv = vec2((position.x * 0.96 + 0.5 + aLook.y) * 0.25, position.y + 0.5);
-  vShow = uHere * smoothstep(size * 0.12, size * 0.6, vFar) * (home < ${BANKS.length} ? smoothstep(420.0, 260.0, vFar) : 1.0 - 0.8 * burst);
+  vShow = smoothstep(size * 0.12, size * 0.6, vFar) * (home < ${BANKS.length} ? uHere * burst * smoothstep(420.0, 260.0, vFar) : uCapped * (1.0 - 0.8 * burst));
   gl_Position = vShow < 0.01 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(p, 1.0);
 }`,
       fragmentShader: /* glsl */ `
@@ -311,11 +316,13 @@ void main() {
 
   return {
     group: new THREE.Group().add(bowed, straw, shafts, flecks, puffs),
-    update({ time, kick }: Cue, { at, deeds }: Owner, low: number, land: number) {
+    update({ time, kick }: Cue, { at, deeds }: Owner, low: number, land: number, sight: Sight) {
       const here = airFade(time);
+      setSight(seen, sight);
       shared.uTime.value = time;
       shared.uKick.value = kick;
       shared.uHere.value = here;
+      shared.uCapped.value = capped(time);
       shared.uBase.value = Math.max(COLUMN.deep, low);
       shared.uDensity.value = haze.density;
       shared.uAir.value.copy(haze.color);
@@ -325,7 +332,8 @@ void main() {
         onCourse(when, time, from);
         along.sub(from).normalize();
         turns[i].setFromMatrix4(seat.makeRotationFromQuaternion(turn.setFromUnitVectors(Z, along)));
-        homes[i].set(from.x, from.y, from.z, 0);
+        // The second is not to be seen from under the wings, before they climb.
+        homes[i].set(from.x, from.y, from.z, i ? ramp(time, F.climb - 0.2, F.climb + 0.5) : 1);
       }
       for (const [n, [x, z]] of COLUMNS.entries()) {
         const last = deeds.log.findLast(({ kind, what }) => kind === 'cloud' && what === String(n));
@@ -352,7 +360,7 @@ void main() {
     within,
     /** The cloud somebody is in the middle of right now, by its column, or null. */
     clouded(time: number, { x, y, z }: THREE.Vector3): number | null {
-      if (airFade(time) < 0.5) return null;
+      if (capped(time) < 0.5) return null;
       const n = COLUMNS.findIndex(([cx, cz], i) => Math.hypot(x - cx - sway(COLUMN.top, time, i), (y - COLUMN.top) * 1.3, z - cz) < 8);
       return n < 0 ? null : n;
     },
