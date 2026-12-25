@@ -8,6 +8,8 @@ import { buildCards } from '../fair/cards';
 import { buildClover } from '../fair/clover';
 import { buildFlight } from '../fair/flight';
 import { buildFlume } from '../fair/flume';
+import { buildHome } from '../fair/home';
+import { buildPlanting } from '../fair/planting';
 import { buildPond, overWater } from '../fair/pond';
 import { buildRise } from '../fair/rise';
 import { buildVolley } from '../fair/volley';
@@ -15,11 +17,9 @@ import { land, on, PERCH, POND, ROOM, STAGE, START, START_BEAT, T } from '../fai
 import { buildWire } from '../fair/wire';
 import { waveReach } from '../hill';
 import { feet } from '../hill/feet';
-import { cueAt, type Cue } from '../score';
+import { cueAt, ramp, type Cue } from '../score';
 import { buildFlowers, type Bloom } from '../toys/flowers';
 
-/** Times its own size, the headliner is a hundred metres tall. */
-const GIANT = 56;
 /** Metres over the grass at which the sun finds them. They come down on it as the word is sung. */
 const DROP = 9;
 const FALL = T.grass - T.start;
@@ -60,10 +60,20 @@ export const bliss: MakeAct = async ({ host, hill, performer, crowd, ex }) => {
     { to: () => perch, high: 5 },
     { to: () => wire.net, high: 6 },
   ]);
+  const planting = buildPlanting(scene, performer, ex);
+  await breathe();
+  const home = buildHome(ground);
   const toys = new THREE.Group();
   toys.add(cards.mesh, flume.group, pond.mesh, clover.group, wire.group, flight.group, volley.mesh, landings.mesh, steps.mesh);
   scene.add(toys);
   rise.carry(toys);
+  scene.add(planting.group, home.group);
+  /** The ground under everything, as it is at that moment. Ask before anything is stood on, ridden or drawn. */
+  const lift = (cue: Cue, owner: Owner) => {
+    const mound = planting.mound(cue, owner);
+    rise.set(mound);
+    return mound;
+  };
 
   const grade = look({ bloom: 0.42, bloomThreshold: 1.05, vignette: 0.2, saturation: 1.1 });
   const solids: Solid[] = [];
@@ -77,7 +87,8 @@ export const bliss: MakeAct = async ({ host, hill, performer, crowd, ex }) => {
   /** Where waves have started: wherever the owner comes down hard, first of all on the grass, and from them again as the hill is planted. */
   const pulses = (cue: Cue, owner: Owner) => {
     const found: { at: THREE.Vector3; time: number; strong: number }[] = [];
-    for (const time of [T.touch2, T.plant]) if (cue.time >= time && cue.time < time + WAVE) found.push({ at: (owner.trail.seen(time, seen)?.at ?? START).clone(), time, strong: 1 });
+    if (cue.time >= T.touch2 && cue.time < T.touch2 + WAVE) found.push({ at: (owner.trail.seen(T.touch2, seen)?.at ?? START).clone(), time: T.touch2, strong: 0.8 });
+    if (cue.time >= T.plant && cue.time < T.plant + WAVE) found.push({ at: planting.landing(owner).clone(), time: T.plant, strong: 1.2 });
     for (const { kind, at, time, strength } of owner.deeds.log)
       if (time > cue.time - WAVE && time <= cue.time && (kind === 'emote' || (kind === 'land' && strength > 9))) found.push({ at, time, strong: kind === 'emote' ? 0.8 : Math.min(1, strength / 18) });
     return found.sort((a, b) => a.time - b.time);
@@ -89,6 +100,8 @@ export const bliss: MakeAct = async ({ host, hill, performer, crowd, ex }) => {
       if (kind === 'emote' || (kind === 'land' && strength > 4)) big.push({ id, at, born: time, radius: kind === 'emote' ? 1.8 : 0.8 + strength * 0.13 });
       else if (kind === 'step' && id % STRIDES === 0) small.push({ id, at, born: time + 0.12, radius: 0.34 });
     }
+    const planted = owner.deeds.last('planted');
+    if (planted) big.push({ id: planted.id, at: planted.at, born: T.plant + 0.15, radius: 11 });
     return [big, small] as const;
   };
 
@@ -100,7 +113,9 @@ export const bliss: MakeAct = async ({ host, hill, performer, crowd, ex }) => {
       const k = Math.min(1, Math.max(0, time - T.start) / FALL);
       return { at: START.clone().setY(START.y + DROP * (1 - k * k)), yaw: 0 };
     },
-    venue(cue, { at, deeds }) {
+    venue(cue, owner) {
+      const { at, deeds } = owner;
+      lift(cue, owner);
       venue.gravity = cue.time < T.grass + 0.3 && !deeds.last('land') ? DRIFTING : 1;
       const wet = overWater(at.x, at.z);
       venue.ground = wet ? afloat : underfoot;
@@ -109,11 +124,14 @@ export const bliss: MakeAct = async ({ host, hill, performer, crowd, ex }) => {
       venue.bounce = wet ? 0.64 : 0;
       wire.place();
       solids.length = 0;
-      solids.push(flume.floor(), wire.solid, ...cards.dealt(cue.time));
+      solids.push(flume.floor(), wire.solid, ...cards.dealt(cue.time), ...home.walls(cue, owner));
       return venue;
     },
-    focus: (_, out) => out.set(0, 24, -20),
+    wide: (cue) => (cue.time > T.bliss ? 6 : 0),
+    focus: (cue, out, owner) => (cue.time > T.bliss ? home.door(cue, owner, out) : out.set(0, 24, -20)),
     play(cue, owner) {
+      lift(cue, owner);
+      planting.play(cue, owner, host);
       pond.play(cue, owner);
       if (flume.play(cue, owner, host) || flight.play(cue, owner, host) || wire.play(cue, owner, host)) return;
       clover.play(cue, owner, host);
@@ -127,8 +145,13 @@ export const bliss: MakeAct = async ({ host, hill, performer, crowd, ex }) => {
       return flight.riding(owner, cue.time) >= 0 ? { pose: 'hang' } : null;
     },
     squad: (cue, owner) => flight.squad(cue, owner) ?? flume.squad(cue, owner),
+    gate: (cue, owner, _progress, gate) => {
+      lift(cue, owner);
+      home.gate(cue, owner, gate);
+    },
     update(cue, owner) {
-      scene.add(hill.group, performer.group, crowd.group);
+      const mound = lift(cue, owner);
+      scene.add(hill.group, performer.group, crowd.group, ex.group);
       const waves = pulses(cue, owner);
       hill.update(cue, {
         hour: 1,
@@ -136,6 +159,8 @@ export const bliss: MakeAct = async ({ host, hill, performer, crowd, ex }) => {
         clouds: 0.55,
         meadow: 1,
         basin: POND,
+        mound,
+        stood: home.plot(cue, owner),
         feet: feet(cue, owner, ground),
         kick: { from: STAGE, beats: cue.beat - START_BEAT + 14, strength: 0.7 },
         touches: waves.slice(-4).map(({ at, time, strong }) => ({ at, radius: 1.5, age: cue.time - time, bright: 2.6 * strong })),
@@ -152,6 +177,7 @@ export const bliss: MakeAct = async ({ host, hill, performer, crowd, ex }) => {
         clear: 40,
         sea: 200,
         ground: land,
+        mound,
         crest: last && { at: last.at, radius: waveReach(age), high: last.strong * (1 - age / WAVE) },
         wave: 0,
         owner,
@@ -165,14 +191,14 @@ export const bliss: MakeAct = async ({ host, hill, performer, crowd, ex }) => {
       const [big, small] = blooms(owner);
       landings.update(cue, big, 0.7);
       steps.update(cue, small, 0.7);
-      const { group } = performer;
-      group.position.copy(STAGE);
-      group.scale.setScalar(GIANT);
-      performer.update(cue, { move: 'groove', energy: 1, sun: 1, gaze: owner.eye });
+      planting.update(cue, owner);
+      home.update(cue, owner);
+      // Eyes that have been in the dark need a moment.
+      grade.exposure = 1 + 0.7 * (1 - ramp(cue.time, T.start, T.start + 0.8));
     },
     dispose() {
       scene.remove(hill.group, performer.group, crowd.group, ex.group);
-      for (const toy of [cards, flume, pond, clover, wire, flight, volley, landings, steps, rise]) toy.dispose();
+      for (const toy of [cards, flume, pond, clover, wire, flight, volley, landings, steps, rise, planting, home]) toy.dispose();
       env.dispose();
       release(scene);
     },

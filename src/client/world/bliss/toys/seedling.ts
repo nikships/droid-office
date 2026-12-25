@@ -14,6 +14,9 @@ const paint = (geometry: THREE.BufferGeometry, tint: (x: number, y: number, z: n
   return flat;
 };
 
+/** Blades on the little hill. It is looked at from a few metres off. */
+const BLADES = 24000;
+
 export type Seedling = {
   /** The hill out of the headliner's head: one unit across its middle, its lawn at y = 0, facing +y. */
   hill: THREE.Group;
@@ -46,15 +49,51 @@ export function buildSeedling(): Seedling {
     g.computeVertexNormals();
     return g;
   };
-  const parts = [paint(shape(lawn, true), (x, _y, z) => (Math.sin(x * 13 + z * 5) > 0.3 ? '#7cc62e' : '#5cab27')), paint(shape(root, false), (_x, y) => (y > -0.1 ? '#5cab27' : '#57a326'))];
+  const [turfy, sunny, soil, clay, stone] = ['#64b322', '#8ccc34', '#6b4327', '#8a5a34', '#b9a892'].map((c) => new THREE.Color(c));
+  const tone = new THREE.Color();
+  const parts = [
+    paint(shape(lawn, true), (x, _y, z) => tone.lerpColors(turfy, sunny, 0.5 + 0.5 * Math.sin(x * 13 + z * 5) * Math.sin(z * 17 - x * 4))),
+    // Torn out of somewhere: a hem of turf, then earth in layers.
+    paint(shape(root, false), (x, y, z) => (y > -0.022 - 0.012 * Math.sin(x * 40) * Math.sin(z * 37) ? turfy : tone.lerpColors(soil, clay, 0.5 + 0.5 * Math.sin(y * 70 + 3 * Math.sin(x * 9) + 2 * Math.sin(z * 11))))),
+  ];
+  /** Somewhere on the underside, `r` out from the middle. */
+  const under = (a: number, r: number) => {
+    const [x, z] = [Math.cos(a) * r, Math.sin(a) * r];
+    return new THREE.Vector3(x, -Math.sqrt(Math.max(0, 0.25 - r * r)) * 0.42 * (1 + 0.12 * Math.sin(x * 17 + z * 9) + 0.08 * Math.sin(z * 23 - x * 11)), z);
+  };
+  for (let i = 0; i < 46; i++) parts.push(paint(new THREE.IcosahedronGeometry(0.008 + 0.018 * random() ** 2, 1).translate(...under(random() * Math.PI * 2, 0.46 * Math.sqrt(random())).toArray()), () => stone));
+  for (let i = 0; i < 34; i++) {
+    const from = under(random() * Math.PI * 2, 0.42 * Math.sqrt(random()));
+    const long = 0.07 + 0.13 * random();
+    const [a, b] = [random() * 6.3, random() * 6.3];
+    const curve = new THREE.CatmullRomCurve3([0, 0.35, 0.7, 1].map((k) => new THREE.Vector3(from.x + 0.05 * k * Math.sin(a + 3 * k), from.y + 0.01 - long * k, from.z + 0.05 * k * Math.cos(b + 4 * k))));
+    const strand = new THREE.TubeGeometry(curve, 14, 0.0042, 6);
+    const at = strand.getAttribute('position');
+    // Thinner towards the end.
+    const [here, axis] = [new THREE.Vector3(), new THREE.Vector3()];
+    for (let v = 0; v < at.count; v++) {
+      const k = Math.floor(v / 7) / 14;
+      curve.getPointAt(k, axis);
+      here.fromBufferAttribute(at, v).lerp(axis, 0.8 * k);
+      at.setXYZ(v, here.x, here.y, here.z);
+    }
+    parts.push(paint(strand, () => '#d8c39c'));
+  }
   const blades: number[] = [];
-  for (let i = 0; i < 1500; i++) {
+  const shades: number[] = [];
+  const [foot, tip] = [new THREE.Color(), new THREE.Color()];
+  for (let i = 0; i < BLADES; i++) {
     const a = random() * Math.PI * 2;
     const r = 0.49 * Math.sqrt(random());
     const [x, z] = [Math.cos(a) * r, Math.sin(a) * r];
     const y = Math.sqrt(0.25 - r * r) * (0.52 + 0.16 * Math.sin(x * 7 + 1) + 0.08 * Math.sin(z * 9)) - 0.004;
-    const [b, tall] = [random() * Math.PI, 0.025 + random() * 0.03];
-    blades.push(x - Math.cos(b) * 0.004, y, z - Math.sin(b) * 0.004, x + Math.cos(b) * 0.004, y, z + Math.sin(b) * 0.004, x + (random() - 0.3) * 0.02, y + tall, z + (random() - 0.5) * 0.02);
+    const [b, tall] = [random() * Math.PI, 0.016 + random() * 0.022];
+    const [wx, wz] = [Math.cos(b) * 0.0014, Math.sin(b) * 0.0014];
+    blades.push(x - wx, y, z - wz, x + wx, y, z + wz, x + (random() - 0.3) * 0.018, y + tall, z + (random() - 0.5) * 0.018);
+    const dry = random();
+    foot.set('#57a01e').lerp(sunny, 0.4 * dry);
+    tip.set('#a6e043').lerp(tone.set('#e2ee7c'), dry ** 3);
+    shades.push(...foot.toArray(), ...foot.toArray(), ...tip.toArray());
   }
   const turf = new THREE.BufferGeometry();
   turf.setAttribute('position', new THREE.Float32BufferAttribute(blades, 3));
@@ -65,7 +104,19 @@ export function buildSeedling(): Seedling {
       3,
     ),
   );
-  parts.push(paint(turf, () => (random() > 0.5 ? '#8ed53a' : '#63b52a')));
+  turf.setAttribute('color', new THREE.Float32BufferAttribute(shades, 3));
+  parts.push(turf);
+  for (let i = 0; i < 420; i++) {
+    const a = random() * Math.PI * 2;
+    const r = 0.47 * Math.sqrt(random());
+    const [x, z] = [Math.cos(a) * r, Math.sin(a) * r];
+    const y = Math.sqrt(0.25 - r * r) * (0.52 + 0.16 * Math.sin(x * 7 + 1) + 0.08 * Math.sin(z * 9)) + 0.026 + 0.008 * random();
+    const petals = i % 3 ? '#ffffff' : '#ffd83a';
+    parts.push(
+      paint(new THREE.CircleGeometry(0.0085, 10).rotateX(-Math.PI / 2 + 0.3 * (random() - 0.5)).translate(x, y, z), () => petals),
+      paint(new THREE.CircleGeometry(0.003, 8).rotateX(-Math.PI / 2).translate(x, y + 0.001, z), () => '#f2b410'),
+    );
+  }
   const body = new THREE.Mesh(mergeGeometries(parts)!, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide }));
   body.castShadow = true;
   hill.add(body);
@@ -78,7 +129,7 @@ export function buildSeedling(): Seedling {
     hinge.position.y = -0.82;
     const shell = new THREE.Mesh(new THREE.SphereGeometry(1.02, 40, 40, side > 0 ? -Math.PI / 2 : Math.PI / 2, Math.PI).translate(0, 0.82, 0), pane);
     const rim = new THREE.Mesh(
-      new THREE.TorusGeometry(1.02, 0.045, 10, 80)
+      new THREE.TorusGeometry(1.02, 0.03, 12, 96)
         .rotateY(Math.PI / 2)
         .rotateY(Math.PI / 2)
         .translate(0, 0.82, 0),

@@ -1,18 +1,27 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { patch } from '../../whitepill/stage/kit';
 import { PALETTE } from '../act';
 
-export type SmallOffice = {
-  group: THREE.Group;
-  /** `door` runs 0 shut to 1 open, `lamp` is the warm light inside. */
-  update(state: { door: number; lamp: number }): void;
-  dispose(): void;
-};
 const W = 5.2;
 const D = 3.8;
 const H = 2.7;
-const DOOR = { x: 1.15, wide: 1.05, high: 2.15 };
+/** The doorway: across the front, and how wide and high it is. */
+export const DOOR = { x: 1.15, z: D / 2, wide: 1.05, high: 2.15 } as const;
+/** The walls either side of the doorway, the others, and the floor, as boxes to walk against: middle and half size. */
+export const WALLS = [
+  { x: (DOOR.x - DOOR.wide / 2 - W / 2) / 2, z: D / 2, half: [(DOOR.x - DOOR.wide / 2 + W / 2) / 2, 0.09] },
+  { x: (DOOR.x + DOOR.wide / 2 + W / 2) / 2, z: D / 2, half: [(W / 2 - DOOR.x - DOOR.wide / 2) / 2, 0.09] },
+  { x: -W / 2, z: 0, half: [0.09, D / 2] },
+  { x: W / 2, z: 0, half: [0.09, D / 2] },
+  { x: 0, z: -D / 2, half: [W / 2, 0.09] },
+] as const;
+export const EAVES = H;
+/** Half the floor, across and deep. */
+export const FLOOR = [W / 2, D / 2] as const;
+/** Where its lamp hangs. */
+const LAMP = new THREE.Vector3(0.1, 2.2, 0.1);
 
 const paint = (geometry: THREE.BufferGeometry, color: string) => {
   const flat = geometry.index ? geometry.toNonIndexed() : geometry;
@@ -24,7 +33,7 @@ const paint = (geometry: THREE.BufferGeometry, color: string) => {
 const box = (w: number, h: number, d: number, x: number, y: number, z: number, color: string, r = 0.02) => paint(new RoundedBoxGeometry(w, h, d, 2, Math.min(r, w / 2.1, h / 2.1, d / 2.1)).translate(x, y, z), color);
 
 /** The office at the end of the show: one white boarded room with a slate roof, a desk by the window and the door standing open. Faces +z, floor at y = 0. */
-export function buildOffice(): SmallOffice {
+export function buildOffice() {
   const group = new THREE.Group();
   const wall = '#f3f0e6';
   const trim = '#ffffff';
@@ -66,13 +75,42 @@ export function buildOffice(): SmallOffice {
   for (const y of [pane.y0, (pane.y0 + pane.y1) / 2, pane.y1]) parts.push(box(pane.x1 - pane.x0 + 0.1, 0.07, 0.14, (pane.x0 + pane.x1) / 2, y, front, trim));
   parts.push(box(pane.x1 - pane.x0 + 0.3, 0.07, 0.3, (pane.x0 + pane.x1) / 2, pane.y0 - 0.06, front + 0.08, trim));
   for (const x of [d0 - 0.05, d1 + 0.05]) parts.push(box(0.12, DOOR.high + 0.08, 0.16, x, DOOR.high / 2, front, trim));
-  parts.push(box(DOOR.wide + 0.22, 0.12, 0.16, DOOR.x, DOOR.high + 0.05, front, trim), box(1.6, 0.16, 0.7, DOOR.x, 0.02, front + 0.4, '#c9c4b6', 0.04), box(W + 0.1, 0.5, D + 0.1, 0, -0.24, 0, '#a7a294', 0.04));
+  parts.push(
+    box(DOOR.wide + 0.22, 0.12, 0.16, DOOR.x, DOOR.high + 0.05, front, trim),
+    box(1.6, 0.16, 0.7, DOOR.x, 0.02, front + 0.4, '#c9c4b6', 0.04),
+    box(W + 0.1, 0.5, D + 0.1, 0, -0.24, 0, '#a7a294', 0.04),
+    box(W + 0.02, 2.6, D + 0.02, 0, -1.6, 0, '#8f8a7d', 0.04),
+  );
   // Inside: a floor, a desk with a chair pushed back, and a computer that is off.
   parts.push(box(W - 0.1, 0.04, D - 0.1, 0, 0.03, 0, '#c99a62'), box(1.7, 0.06, 0.75, -1.1, 0.78, front - 0.7, '#b87d45'));
   for (const x of [-1.85, -0.35]) for (const z of [front - 1.0, front - 0.4]) parts.push(box(0.06, 0.76, 0.06, x, 0.4, z, '#8d5e33'));
   parts.push(box(0.62, 0.46, 0.4, -1.1, 1.1, front - 0.75, '#e6e1d3', 0.06), box(0.5, 0.05, 0.5, -0.4, 0.5, front - 1.55, '#3a6fd0'), box(0.5, 0.55, 0.05, -0.4, 0.82, front - 1.8, '#3a6fd0'));
 
-  const body = new THREE.Mesh(mergeGeometries(parts)!, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72 }));
+  const lit = { value: 0 };
+  const body = new THREE.Mesh(
+    mergeGeometries(parts)!,
+    patch(
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72 }),
+      'bliss-office',
+      { lit },
+      {
+        head: 'varying vec3 vRoom, vFaces;',
+        vertex: { begin_vertex: 'vRoom = position; vFaces = normal;' },
+        fragmentHead: 'uniform float lit;\nvarying vec3 vRoom, vFaces;',
+        fragment: {
+          // One lamp for one room, that costs the rest of the hill nothing.
+          emissivemap_fragment: `{
+    vec3 to = vec3(${LAMP.toArray()
+      .map((v) => v.toFixed(2))
+      .join(', ')}) - vRoom;
+    float inside = step(abs(vRoom.x), ${(W / 2 - 0.03).toFixed(2)}) * step(abs(vRoom.z), ${(D / 2 - 0.035).toFixed(3)}) * step(0.0, vRoom.y) * step(vRoom.y, ${(H + 1.2).toFixed(2)});
+    float falls = max(0.12, dot(normalize(vFaces), normalize(to)));
+    totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.66, 0.32) * inside * falls * lit / (0.6 + 0.35 * dot(to, to));
+  }`,
+        },
+      },
+    ),
+  );
   body.castShadow = body.receiveShadow = true;
   const hinge = new THREE.Group();
   hinge.position.set(d0, 0, front + 0.02);
@@ -91,17 +129,19 @@ export function buildOffice(): SmallOffice {
     new THREE.PlaneGeometry(pane.x1 - pane.x0, pane.y1 - pane.y0).translate((pane.x0 + pane.x1) / 2, (pane.y0 + pane.y1) / 2, front),
     new THREE.MeshPhysicalMaterial({ color: '#cfe8ff', roughness: 0.03, transparent: true, opacity: 0.35, depthWrite: false }),
   );
-  const lamp = new THREE.PointLight('#ffc27a', 0, 9, 1.6);
-  lamp.position.set(0.1, 2.1, 0.2);
-  group.add(body, hinge, glass, lamp);
+  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.13, 20, 14), new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffd9a0').multiplyScalar(2.4) }));
+  bulb.position.copy(LAMP);
+  group.add(body, hinge, glass, bulb);
   return {
     group,
-    update({ door, lamp: lit }) {
+    /** `door` runs 0 shut to 1 open, and `lamp` 0 off to 1 on. */
+    update({ door, lamp }: { door: number; lamp: number }) {
       hinge.rotation.y = -door * 1.92;
-      lamp.intensity = 14 * lit;
+      lit.value = 1.7 * lamp;
+      bulb.visible = lamp > 0;
     },
     dispose() {
-      for (const mesh of [body, leaf, glass]) {
+      for (const mesh of [body, leaf, glass, bulb]) {
         mesh.geometry.dispose();
         (mesh.material as THREE.Material).dispose();
       }

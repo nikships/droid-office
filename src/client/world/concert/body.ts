@@ -453,9 +453,11 @@ export class Body {
       } else if (here > this.pos.y - 1e-4 * size) {
         this.lift = speed;
         this.pos.y = here;
+        this.carried.y += here - this.under;
       } else if (speed < 0 && this.under - here <= Math.max(STEP, GIVES * dt) * size && this.pos.y - here <= (Math.max(STEP, GIVES * dt) + 0.05) * size) {
         // Ground that gives way takes the eyes down with it. Only stairs are smoothed.
         this.pos.y += here - this.under;
+        this.carried.y += here - this.under;
         this.lift = 0;
       }
     }
