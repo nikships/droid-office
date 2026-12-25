@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import type { Spot } from '../../concert/act';
 import { colourful } from '../../concert/crowd/crowd';
-import type { Owner } from '../../concert/owner';
+import { breathe } from '../../concert/turns';
+import { footprint, type Owner } from '../../concert/owner';
 import type { Venue } from '../../concert/venue';
 import { look, release, type MakeAct } from '../act';
 import { STRANGERS, unorange } from '../crowd';
@@ -11,14 +12,14 @@ import { buildHeavens } from '../city/heavens';
 import { buildShutters, darkAt, faceSeen } from '../city/hours';
 import { buildLast } from '../city/last';
 import { buildMarket, DENTS } from '../city/market';
+import { buildMeteors, type Streak } from '../city/meteors';
 import { moonlit } from '../city/moonlit';
 import { buildPark, PAVED } from '../city/park';
 import { KERB, lawnAt, towers } from '../city/plan';
-import { buildRunners } from '../city/runners';
+import { buildRunners, theirs } from '../city/runners';
 import { buildSparks } from '../city/sparks';
 import { buildSkyline } from '../city/towers';
-import { breathe } from '../../concert/turns';
-import { aboard, AVENUE, GIVES, glideAt, gliding, groundAt, hopped, inPark, KNEES, layFor, local, PALM, palmAt, palmFloor, pullFor, riding, SET, solids, STREET, T, thrownAt, TOP, wading } from '../city/way';
+import { aboard, AVENUE, beatOf, carried, GIVES, glideAt, gliding, groundAt, hopped, inPark, KNEES, layFor, local, PALM, palmAt, palmFloor, pullFor, riding, SET, solids, STREET, T, thrownAt, wading } from '../city/way';
 import { GLOBE } from '../performer/rig';
 import { cueAt, ramp, type Cue } from '../score';
 import { buildCanal } from '../swing/canal';
@@ -26,13 +27,24 @@ import { AIR, buildDusk } from '../swing/dusk';
 
 const NIGHT = { air: new THREE.Color(0.008, 0.022, 0.06), high: new THREE.Color(0.0015, 0.004, 0.015) };
 const { lerp } = THREE.MathUtils;
-/** The last lit window, held up between them and the headliner's face, and the roof it is picked off. */
-const WINDOW = new THREE.Vector3(TOP.x + 6.6, TOP.y + 5.4, TOP.z - 10);
-const PICKED_FROM = new THREE.Vector3(36, 70, -196);
-const TALL = 6;
+/** The roof the last lit window is picked off and put back on, and where it is held up to them, from where they stand. */
+const ROOF = new THREE.Vector3(36, 70, -196);
+const HELD = new THREE.Vector3(2, 1.7, -4.4);
 const WALKS = 4.6;
 /** Where they lie in the grass, and how far from there they can stroll. */
+/** A seat is as high as a chair, and there are none. */
+const IN_GRASS = 0.42;
 const GRASS = { x: 0, z: -40, radius: 26 } as const;
+/** Over his globe while they lie in the grass, and the last one down behind the hills, where the next light is. */
+const METEORS: readonly Streak[] = [
+  { from: [-52, 38], to: [-30, 24], at: beatOf(23.2), long: 0.5, size: 0.8 },
+  { from: [19, 47], to: [-12, 24], at: beatOf(26.6), long: 0.9, size: 2.6 },
+  { from: [58, 40], to: [40, 25], at: beatOf(27.8), long: 0.45, size: 0.7 },
+  { from: [-14, 62], to: [-44, 44], at: beatOf(28.7), long: 0.5, size: 0.9 },
+  { from: [21, 50], to: [11, 5], at: beatOf(29.6), long: 0.9, size: 2.2 },
+];
+/** The town only lies down on grass that nobody ran for. Seats that fall anywhere else are put well under the street. */
+const grassAt = (x: number, z: number) => (Math.hypot(x, z) < KERB - 1.5 && !theirs(x, z) ? lawnAt(x, z) : -40);
 /** Their first landing. Everything in the city spreads from there. */
 const landing = ({ deeds }: Owner) => deeds.log.find(({ kind }) => kind === 'land' || kind === 'bounce');
 const taken = ({ deeds }: Owner) => deeds.last('taken');
@@ -88,6 +100,7 @@ export const city: MakeAct = async ({ host, performer, crowd, soft }) => {
   const last = buildLast(uniforms);
   const sparks = buildSparks(uniforms);
   const runners = buildRunners(uniforms, [...host.workers.map(({ color }) => unorange(color)).filter(colourful), ...STRANGERS]);
+  const meteors = buildMeteors(METEORS);
   await breathe();
   const shell = moonlit(performer.group);
   const carry = carrier(performer, cueAt(T.lifts, true));
@@ -98,7 +111,7 @@ export const city: MakeAct = async ({ host, performer, crowd, soft }) => {
   galaxy.position.copy(heavens.heart).multiplyScalar(100);
   const candle = new THREE.PointLight('#ffc070', 0, 260, 1.1);
   const daylight = new THREE.PointLight('#cfeaff', 0, 260, 1);
-  scene.add(skyline.mesh, heavens.group, park.group, market.group, canal.group, last.window, last.spark, shell.group, sparks, runners.group, sky, galaxy, candle, daylight);
+  scene.add(skyline.mesh, heavens.group, park.group, market.group, canal.group, last.window, last.spark, shell.group, sparks, runners.group, meteors.mesh, sky, galaxy, candle, daylight);
   const grade = look({ exposure: 1, bloom: 0.75, bloomThreshold: 0.95, vignette: 0.22, saturation: 1.1 });
 
   const [spot, there, palm, before, step, feet] = Array.from({ length: 6 }, () => new THREE.Vector3());
@@ -107,11 +120,13 @@ export const city: MakeAct = async ({ host, performer, crowd, soft }) => {
   const night = { sky: new THREE.Color(0.5, 0.66, 1), ground: new THREE.Color('#20301c') };
   const middle = new THREE.Vector3();
 
+  let falling = false;
   const venue: Venue = {
     ground: groundAt,
     solids: street.all,
     keep(at) {
       if (inPark(at.x, at.z)) return;
+      if (falling) carried(at);
       if (at.z < -KERB) at.x = THREE.MathUtils.clamp(at.x, -AVENUE, AVENUE);
       at.z = Math.max(at.z, KNEES);
     },
@@ -125,10 +140,19 @@ export const city: MakeAct = async ({ host, performer, crowd, soft }) => {
     out.y += GLOBE.at.y * size;
     return size;
   };
-  const windowAt = (time: number, out: THREE.Vector3) => {
+  const stood = footprint();
+  const [on, hand] = [new THREE.Vector3(), new THREE.Vector3()];
+  const windowAt = (time: number, owner: Owner, out: THREE.Vector3) => {
     const b = local(time);
-    out.lerpVectors(PICKED_FROM, WINDOW, ramp(b, 13.4, 15.7));
-    out.y += Math.sin((b * Math.PI) / 4) * 0.25 - 70 * ramp(b, 19.8, 22.5) ** 2;
+    const held = ramp(b, 13.4, 15.6) * (1 - ramp(b, 19.7, 22));
+    // In front of wherever they stand on its hand, a moment behind them.
+    const then = Math.min(time, T.flies) - 0.25;
+    const lay = layFor(owner, time);
+    on.copy(owner.trail.seen(then, stood)?.at ?? palmAt(then, lay, hand)).sub(palmAt(then, lay, hand));
+    palmAt(time, lay, hand).add(HELD).add(on);
+    hand.y = palmAt(time, lay, before).y + PALM.floor + HELD.y;
+    out.lerpVectors(ROOF, hand, held);
+    out.y += Math.sin((b * Math.PI) / 4) * 0.12 * held + 9 * Math.sin(Math.PI * held);
     return out;
   };
   const spots: Spot[] = Array.from({ length: 12 }, () => ({ at: new THREE.Vector3(), yaw: 0 }));
@@ -153,7 +177,9 @@ export const city: MakeAct = async ({ host, performer, crowd, soft }) => {
       const size = face(time, owner, out);
       // From its chest up to its face, once all of it no longer fits.
       out.y -= 0.6 * size * (1 - ramp(local(time), 3, 6));
-      return out.lerp(windowAt(time, there), ramp(time, T.close - 0.4, T.close) * (1 - ramp(time, shut + 0.2, shut + 0.8)));
+      // And at the last up into the sky over it.
+      out.y += 11 * ramp(local(time), 25.5, 28.5);
+      return out.lerp(windowAt(time, owner, there), ramp(time, T.close - 0.4, T.close) * (1 - ramp(time, shut + 0.2, shut + 0.8)));
     },
     wide: () => 12,
     squad({ time }, owner) {
@@ -164,9 +190,9 @@ export const city: MakeAct = async ({ host, performer, crowd, soft }) => {
       const at = landed ? there.set(SET.x, 0, SET.z) : flying ? owner.at : palm;
       spots.forEach((friend, i) => {
         const turn = (i / 6) * Math.PI * 2 + 0.5 + (i > 5 ? 0.5 : 0);
-        const wide = landed ? 4.6 + (i % 2) * 1.8 : flying ? 5.5 + (i % 3) * 1.6 : 0.8;
+        const wide = landed ? 4.2 + (i % 2) * 1.4 : flying ? 5.5 + (i % 3) * 1.6 : 0.8;
         const [x, z] = flying ? [Math.sin(turn) * wide, Math.cos(turn) * wide] : [Math.sin(turn) * wide * PALM.half[0], Math.cos(turn) * wide * PALM.half[1]];
-        friend.at.set(at.x + x, landed ? lawnAt(at.x + x, at.z + z) : flying ? Math.max(at.y + 0.8 * Math.sin(turn * 3 + time * 2.1), lawnAt(at.x + x, at.z + z)) : at.y + PALM.floor + 0.4, at.z + z);
+        friend.at.set(at.x + x, landed ? lawnAt(at.x + x, at.z + z) - IN_GRASS : flying ? Math.max(at.y + 0.8 * Math.sin(turn * 3 + time * 2.1), lawnAt(at.x + x, at.z + z)) : at.y + PALM.floor + 0.4, at.z + z);
         friend.yaw = flying && !landed ? Math.PI : turn;
         friend.pose = landed ? 'sit' : flying ? 'fly' : 'stand';
         friend.settled = ramp(time, T.slap, T.lifts + 0.1);
@@ -178,6 +204,7 @@ export const city: MakeAct = async ({ host, performer, crowd, soft }) => {
       const b = local(time);
       const landed = Boolean(landing(owner));
       street.soft(landed);
+      falling = !landed && time < T.windows + 0.6;
       palmAt(time, layFor(owner, time), palm);
       venue.ground = (x, z) => Math.max(groundAt(x, z), palmFloor(palm, time, x, z));
       venue.bounds = time > T.lands && inPark(at.x, at.z) ? GRASS : undefined;
@@ -254,7 +281,7 @@ export const city: MakeAct = async ({ host, performer, crowd, soft }) => {
     press({ time }, owner) {
       const { deeds } = owner;
       if (time > T.close - 0.4 && time < T.last && !deeds.last('closed')) {
-        windowAt(time, there);
+        windowAt(time, owner, there);
         spot.subVectors(there, owner.eye).normalize();
         if (spot.dot(owner.ahead) > 0.86) {
           deeds.note('closed', time, there, owner.ahead);
@@ -343,15 +370,17 @@ export const city: MakeAct = async ({ host, performer, crowd, soft }) => {
       uniforms.uDoors.value = 1 - 0.85 * ramp(b, 12.5, 14.5);
       // Out of every door, down both quays and into the grass. The rest of the town comes in from the other sides.
       runners.update(time, owner, b > 1, time > T.slap - 0.15 && b < 13 ? palm : null);
-      middle.set(0, 0, -30);
+      middle.set(SET.x, 0, SET.z);
       crowd.update(cue, {
         shape: 'lawn',
         present: b < 10.5 ? 0 : 1,
         hype: 0,
         glow: 0,
         center: middle,
-        clear: 3,
-        ground: lawnAt,
+        clear: 6,
+        // Nobody sits up between them and it.
+        lane: b > 23 ? { to: performer.globe.center, radius: 2.2, wide: 3 } : undefined,
+        ground: grassAt,
         barefoot: 1,
         stroll: { from: 60, arrived: ramp(b, 9, 24) },
         lie: ramp(b, 19, 25),
@@ -367,8 +396,8 @@ export const city: MakeAct = async ({ host, performer, crowd, soft }) => {
       // Its right shoulder comes forward with the hand, or it could not reach that far.
       group.rotation.set(0, 0.5 * holds, 0);
       group.visible = shell.group.visible = true;
-      windowAt(time, last.window.position);
-      const picks = ramp(b, 13.2, 14.6) * (1 - ramp(b, 20.2, 21.4));
+      windowAt(time, owner, last.window.position);
+      const picks = ramp(b, 12.6, 13.6) * (1 - ramp(b, 21.8, 23));
       const rests = ramp(b, 23.8, 25.6);
       const steps = ramp(b, 5.6, 6.2) * (1 - ramp(b, 8.4, 9.2)) + ramp(b, 20.4, 21) * (1 - ramp(b, 24, 25));
       carry(
@@ -384,7 +413,7 @@ export const city: MakeAct = async ({ host, performer, crowd, soft }) => {
           sun: 0.45 * (1 - way),
           room: lerp(0.08, 0.8, evening),
           touch: [
-            { hand: 'left', at: there.copy(last.window.position).add(before.set(TALL * 0.55, -0.6, -0.6)), amount: picks, point: 0.25 },
+            { hand: 'left', at: there.copy(last.window.position).add(before.set(2.1, -1.2, -1.6)), amount: picks, point: 0.25 },
             { hand: 'left', at: step.set(RIM.x, RIM.y, RIM.z), amount: rests },
             { hand: 'right', at: spot.set(-RIM.x, RIM.y, RIM.z), amount: rests },
           ],
@@ -405,18 +434,18 @@ export const city: MakeAct = async ({ host, performer, crowd, soft }) => {
       uniforms.uGlobe.value.set(...performer.globe.center.toArray(), GLOBE.radius * size);
       uniforms.uDay.value.setRGB(lerp(0.8, 0.2, way), lerp(0.95, 0.32, way), lerp(1.1, 0.62, way)).multiplyScalar(shines);
       daylight.position.copy(performer.globe.center).add(spot.subVectors(owner.eye, performer.globe.center).setLength(0.3 * GIANT));
-      daylight.intensity = 60 * (1 - way) * ramp(b, 5, 9);
+      daylight.intensity = 22 * (1 - way) * ramp(b, 5, 9);
 
-      last.window.visible = b > 13.4 && b < 22.4;
-      last.window.scale.setScalar(TALL * lerp(0.6, 1, ramp(b, 13.4, 15.7)));
+      last.window.visible = b > 12;
       // Its room is towards them, wherever they stand.
-      last.window.lookAt(owner.eye);
+      last.window.lookAt(spot.copy(owner.eye).setY(lerp(last.window.position.y, owner.eye.y, 0.3)));
       last.window.rotateZ(0.04 * Math.sin((b * Math.PI) / 4));
-      candle.position.copy(last.window.position).add(spot.subVectors(owner.eye, last.window.position).setLength(4));
-      candle.intensity = b > 13.4 ? 40 * (1 - out) * ramp(b, 13.4, 15) : 0;
+      candle.position.copy(last.window.position).add(spot.subVectors(owner.eye, last.window.position).setLength(2.6));
+      candle.intensity = 9 * (1 - out) * ramp(b, 13.4, 15);
       const flight = ramp(time, shut + 0.05, T.real);
       last.spark.position.copy(last.window.position).lerp(spot.copy(heavens.heart).multiplyScalar(1400), flight ** 2.2);
-      last.update(1 - out, b, { size: 0.12, glow: out * 0.8 * (1 - ramp(time, T.real, T.real + 0.2)) });
+      last.update({ beat: b, time, shut: time - shut, size: 0.12, glow: out * 0.8 * (1 - ramp(time, T.real, T.real + 0.2)) });
+      meteors.update(time);
       grade.hands.setRGB(lerp(0.3, 0.86, evening), lerp(0.36, 0.66, evening), lerp(0.55, 0.72, evening));
     },
     dispose() {

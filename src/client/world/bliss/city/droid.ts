@@ -4,7 +4,7 @@ import { BONE, droidWhole } from '../../concert/crowd/droid';
 
 type Turn = readonly [x: number, y: number, z: number];
 /** Radians about each joint. The L side is at -x, and everybody faces +z. */
-export type Joints = Partial<Record<'body' | 'head' | 'armL' | 'armR' | 'foreL' | 'foreR', Turn>> & {
+export type Joints = Partial<Record<'body' | 'head' | 'armL' | 'armR' | 'foreL' | 'foreR' | 'thighL' | 'thighR' | 'shinL' | 'shinR', Turn>> & {
   /** 1 open, 0 shut. */
   lids?: number;
   /** Metres the eyes slide across the face. */
@@ -96,11 +96,14 @@ void main() {
   };
   return {
     mesh,
-    pose({ body, head, armL, armR, foreL, foreR, lids = 1, glance = [0, 0] }, beat) {
+    pose({ body, head, armL, armR, foreL, foreR, thighL, thighR, shinL, shinR, lids = 1, glance = [0, 0] }, beat) {
       const trunk = about(BONE.body, null, HIPS, body);
       const skull = about(BONE.head, trunk, PIVOT.neck, head);
       about(BONE.foreL, about(BONE.armL, trunk, PIVOT.armL, armL), PIVOT.forearmL, foreL);
       about(BONE.foreR, about(BONE.armR, trunk, PIVOT.armR, armR), PIVOT.forearmR, foreR);
+      const [left, right] = [about(BONE.shinL, about(BONE.thighL, null, PIVOT.thighL, thighL), PIVOT.shinL, shinL), about(BONE.shinR, about(BONE.thighR, null, PIVOT.thighR, thighR), PIVOT.shinR, shinR)];
+      bones[BONE.footL].copy(left);
+      bones[BONE.footR].copy(right);
       about(BONE.rotor, trunk, PIVOT.rotor, [0, 0, beat * 0.4]);
       const { y } = PIVOT.eyeL;
       bones[BONE.eye]

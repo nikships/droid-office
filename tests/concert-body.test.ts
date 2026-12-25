@@ -462,6 +462,24 @@ test('a ride takes hold of somebody a little way off without a jump, also in the
   assert.ok(cut.pos.z > -301, `let go at once they stay there, not at ${cut.pos.z}`);
 });
 
+test('a ride that catches somebody in full flight does not stop them for a frame', () => {
+  for (const size of [0.2, 1, 9]) {
+    const body = new Body();
+    const venue: Venue = { ground: () => -Infinity, size };
+    body.place(new THREE.Vector3(0, 0, 0), 0, size);
+    body.launch(0, 30 * size, 0);
+    body.step(DT, go(), venue);
+    const from = body.pos.y;
+    const speeds: number[] = [];
+    for (let i = 1; i < 20; i++) {
+      body.hold(new THREE.Vector3(0, from + 30 * size * DT * i, 0));
+      body.step(DT, go(), venue);
+      speeds.push(body.velocity.y / size);
+    }
+    assert.ok(Math.min(...speeds) > 25 && Math.max(...speeds) < 35, `size ${size} went ${speeds.map((v) => v.toFixed(1))}`);
+  }
+});
+
 test('somebody who runs into the next place from higher up or lower down stands on its ground, and their eyes follow', () => {
   for (const size of SIZES)
     for (const off of [-1, 0.8]) {

@@ -95,9 +95,9 @@ export function inView({ eye, ahead: gaze, size }: Pick<Owner, 'eye' | 'ahead' |
  * How much of somebody there is to see. An owner who is thrown at a friend, or has them against a wall, is quicker than
  * anyone can step aside, and would have a droid's back in their face for as long as it lasts.
  */
-function solidity(owner: Owner, friend: Friend) {
+function solidity(owner: Owner, friend: Friend, sooner = 0) {
   const { far, off } = inView(owner, friend);
-  return 1 - (1 - ramp(far, LENS.near - 0.6, LENS.near)) * (1 - ramp(off, LENS.wide, LENS.wide + 0.35));
+  return 1 - (1 - ramp(far - sooner, LENS.near - 0.6, LENS.near)) * (1 - ramp(off, LENS.wide, LENS.wide + 0.35));
 }
 
 export type Casting = {
@@ -335,7 +335,7 @@ export class Squad {
       if (settled > 0) this.stepBack(friend, side, 1 - fast, venue);
     }
     // A seat on a ride may be right beside the owner. Whoever sits on the floor has been walked up to, and is seen through like anybody else.
-    friend.solid = lerp(solidity(owner, friend), 1, spot?.pose === 'floor' ? 0 : fast);
+    friend.solid = spot?.pose === 'floor' ? solidity(owner, friend, 0.35) : lerp(solidity(owner, friend), 1, fast);
 
     const looked = this.lookedAt(cue.time, owner, at);
     const attention = Math.max(looked, chatty * (1 - 0.7 * moving));

@@ -15,6 +15,8 @@ vec3 globeIn(vec3 at, vec3 back) {
   float d = length(off);
   float hill = off.y + 0.12 - 0.22 * exp(-off.x * off.x * 3.0);
   vec3 c = mix(vec3(0.16, 0.5, 0.04), mix(vec3(0.62, 0.84, 1.0), vec3(0.1, 0.34, 0.95), clamp(off.y, 0.0, 1.0)), smoothstep(-0.03, 0.03, hill));
+  // By night there is only a moon in it.
+  c *= mix(0.22, 1.0, smoothstep(0.35, 0.7, uDay.r / max(uDay.b, 1e-3)));
   return uDay * (c * smoothstep(1.0, 0.94, d) + vec3(0.1, 0.2, 0.34) * exp(-max(0.0, d - 1.0) * 1.6));
 }
 // What it throws on a wall or a floor.

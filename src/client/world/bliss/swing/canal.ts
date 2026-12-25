@@ -16,7 +16,7 @@ const NOISE = /* glsl */ `
 float hash2(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float noise2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash2(i), hash2(i + vec2(1, 0)), f.x), mix(hash2(i + vec2(0, 1)), hash2(i + vec2(1, 1)), f.x), f.y); }`;
 const HAZE = /* glsl */ `
-vec3 hazed(vec3 c, float far) { return mix(c, uAir * 0.95 + vec3(0.16, 0.07, 0.04), 0.7 * (1.0 - exp(-max(0.0, far - 60.0) / 420.0))); }`;
+vec3 hazed(vec3 c, float far) { return mix(c, uAir * 0.95 + vec3(0.16, 0.07, 0.04) * min(1.0, uAir.r * 8.4), 0.7 * (1.0 - exp(-max(0.0, far - 60.0) / 420.0))); }`;
 
 /** Paving, and streets with the evening's traffic in them. */
 function streets(uniforms: Record<string, THREE.IUniform>, park: number) {
@@ -33,7 +33,7 @@ function streets(uniforms: Record<string, THREE.IUniform>, park: number) {
       fragmentShader: /* glsl */ `
 varying vec3 vAt;
 uniform vec3 uAir, uHigh;
-uniform float uTime;
+uniform float uTime, uLit;
 ${GLOBE_GLSL}
 ${NOISE}
 ${HAZE}
@@ -56,9 +56,9 @@ vec3 street(float x, float z, float id, float px) {
     float front = exp(-pow(max(abs(abs(q.x) - 0.6) - 0.0, 0.0) / wide, 2.0) - pow((q.y + 2.0) / (wide * 1.3), 2.0));
     float back = exp(-pow((abs(q.x) - 0.6) / wide, 2.0) - pow((q.y - 2.0) / (wide * 1.3), 2.0));
     float gain = min(1.0, 0.35 / wide);
-    c += vec3(1.0, 0.86, 0.6) * front * 5.0 * gain + vec3(1.0, 0.08, 0.05) * back * 3.4 * gain;
+    c += (vec3(1.0, 0.86, 0.6) * front * 5.0 * gain + vec3(1.0, 0.08, 0.05) * back * 3.4 * gain) * uLit;
     // What the headlamps throw on the road.
-    c += vec3(1.0, 0.82, 0.55) * 0.5 * exp(-abs(q.x) * 0.9) * smoothstep(-13.0, -2.4, q.y) * step(q.y, -2.0);
+    c += uLit * vec3(1.0, 0.82, 0.55) * 0.5 * exp(-abs(q.x) * 0.9) * smoothstep(-13.0, -2.4, q.y) * step(q.y, -2.0);
   }
   return c;
 }
@@ -138,7 +138,7 @@ void main() {
     slope.x += sign(vAt.x - k.x) * wave * 0.34 * sin(front * 4.2) * exp(front * 0.22);
     foam += k.w * (exp(-age * 2.6) * exp(-d * d * 5.0) * (0.5 + noise2(w * vec2(7.0, 2.0))) + 0.5 * exp(-age * 1.4) * exp(-front * front * 7.0) * noise2(w * 5.0));
   }
-  vec3 seen = vec3(0.0);
+  vec3 seen = vec3(0.0), dark = vec3(0.0);
   if (uMirror < 1.0) {
     // Without a second picture of the place: the sky, and the towers on both quays as two walls of windows.
     vec3 ray = reflect(to / far, normalize(vec3(slope.x, 1.0, slope.y)));
@@ -153,7 +153,14 @@ void main() {
     // Too small to count from further off, so there it is only a glow.
     float lit = 0.62 * mix(step(0.18, hash2(floor(pane) + side * 9.0)), 0.8, smoothstep(12.0, 50.0, far + t));
     seen = mix(seen, uAir * 0.35 + vec3(1.0, 0.66, 0.31) * lit * uLit, wall);
-    if (uDay.b > 0.0) seen += globeIn(vAt, ray);
+    if (uDay.b > 0.0) {
+      seen += globeIn(vAt, ray);
+      // At night the ripples are all there is to see of it, and the stars that come and go on them.
+      vec2 cell = floor(w * 0.9);
+      vec2 off = fract(w * 0.9) - 0.5 - 0.35 * (vec2(hash2(cell + 5.0), hash2(cell + 9.0)) - 0.5) - slope * 3.0;
+      float glint = step(0.93, hash2(cell)) * exp(-dot(off, off) * 160.0) * (0.5 + 0.5 * sin(uTime * (1.5 + 2.0 * hash2(cell + 2.0)) + hash2(cell + 3.0) * 40.0));
+      dark = (1.0 - uDusk) * vec3(0.7, 0.85, 1.1) * (glint * 1.6 + 0.05 * smoothstep(0.0, 0.035, slope.x + slope.y));
+    }
   }
   if (uMirror > 0.0) {
     vec4 uv = vUv;
@@ -162,7 +169,7 @@ void main() {
   }
   float face = max(0.05, -normalize(to + vec3(slope.x, 0.0, slope.y) * far).y);
   float mirror = 0.12 + 0.88 * pow(1.0 - face, 4.0);
-  vec3 c = mix(vec3(0.012, 0.03, 0.07), seen, mirror);
+  vec3 c = mix(vec3(0.012, 0.03, 0.07), seen, mirror) + dark;
   c += (uAir * 1.6 + vec3(1.0, 0.62, 0.32) * 0.5) * min(foam, 1.4);
   gl_FragColor = vec4(hazed(c, far), 1.0);
 }`,
@@ -251,7 +258,7 @@ export function buildCanal(sky: { tDusk: THREE.IUniform }, soft: boolean, park =
     uTime: { value: 0 },
     /** How much of what the water shows is really there. At 0 the place isn't drawn a second time. */
     uMirror: { value: 1 },
-    /** Without the mirror: how much is left of the dusk, and of the light in the windows. */
+    /** How much is left of the dusk, for the water without its mirror, and of the lights in the windows and on the cars. */
     uDusk: { value: 1 },
     uLit: { value: 1 },
     ...globeUniforms(),

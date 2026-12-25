@@ -13,6 +13,8 @@ const { clamp } = THREE.MathUtils;
 const UP = new THREE.Vector3(0, 1, 0);
 /** Seconds after getting off before the same thing takes hold of them again. */
 const AGAIN = 0.35;
+/** The same for a rope: long enough for whoever let go of it to be past it. */
+const PAST = 1;
 /** What a hop off adds, in sizes a second. */
 const HOP = 6;
 
@@ -317,7 +319,7 @@ export function swing(rope: Rope, cue: Cue, owner: Owner): 'on' | 'riding' | 'pu
   let on = swinging(rope, owner, time);
   let did: 'on' | 'riding' | 'pull' = 'riding';
   if (!on) {
-    if (owner.grounded || body.riding || since(deeds.last(`${kind}-off`), cue) < AGAIN) return null;
+    if (owner.grounded || body.riding || since(deeds.last(`${kind}-off`), cue) < PAST) return null;
     const grasp = at.y + GRASP * size;
     if (grasp > top.y - 0.5 * size || grasp < top.y - rope.length || Math.hypot(at.x - top.x, at.z - top.z) > reach * size) return null;
     const speed = velocity.length();
