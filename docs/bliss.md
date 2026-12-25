@@ -87,7 +87,8 @@ Measured from the swing to the grass at 1728×1117 and twice the pixels, on a bu
 - **The hill is the real one.** `render/country.ts` draws the hill's own land, grass, sky and clouds with a few lines of their shaders changed. It throws while it is built if one of those lines is no longer there.
 - **Nothing is alive early.** Pickups and pushes finish the ground two steps ahead, but the last step belongs to the last ring (`render/alive.ts`).
 - **The windows are photographed on the word**, one a frame, from the owner's own eyes, whichever way they look (`render/fold.ts`).
-- **It ends in the air.** They hang about 5.6 m up from the last beat of bar 76 until `bliss`, in the black for the last half second and more.
+- **It ends in the air.** They hang about 5.6 m up from the last beat of bar 76 until `bliss`, in the black for the last half second and more. Their friends fly up either side of the headliner, which gets well out in front first, so nobody is in front of it in all those pictures.
+- **The blocks are drawn twice.** Their shader leaves pixels out, so the card would shade every block behind the nearest as well, which cost 30 ms a frame. A first pass that draws no colour finds the nearest, and the second shades only those. They are in patches, so the ones out of sight are skipped.
 
 ## Acts as they were filmed
 

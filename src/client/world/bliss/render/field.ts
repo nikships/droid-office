@@ -32,10 +32,10 @@ float skyLevel(vec3 dir) {
 export const ONE = '#2b6ae0';
 const FOUR = ['#2b6ae0', '#46a526', '#f6f9ff', '#ff6a10'];
 const SIXTEEN = ['#0b2f94', '#2b6ae0', '#6aa7f5', '#b9dcff', '#0f3d12', '#25751c', '#46a526', '#86cf3c', '#f6f9ff', '#a9b4c6', '#4d5870', '#3a2413', '#ff6a10', '#ffd23e', '#7a4a24', '#d8456b'];
-const list = (name: string, colors: readonly string[]) => {
+const list = (name: string, colors: readonly string[], shape = (v: number) => v) => {
   const rows = colors.map((hex) => {
     const { r, g, b } = new THREE.Color(hex);
-    return `vec3(${[r, g, b].map((v) => v.toFixed(4)).join(', ')})`;
+    return `vec3(${[r, g, b].map((v) => shape(v).toFixed(4)).join(', ')})`;
   });
   return `const vec3 ${name}[${colors.length}] = vec3[${colors.length}](${rows.join(', ')});`;
 };
@@ -49,6 +49,9 @@ export const COLORS_GLSL = /* glsl */ `
 ${list('FOUR', FOUR)}
 ${list('SIXTEEN', SIXTEEN)}
 ${list('ONE', [ONE])}
+// As they are compared.
+${list('FOUR_SEEN', FOUR, Math.sqrt)}
+${list('SIXTEEN_SEEN', SIXTEEN, Math.sqrt)}
 float patternAt(vec2 cell) {
   ivec2 p = ivec2(mod(cell, 4.0));
   const float ORDER[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
@@ -59,15 +62,14 @@ vec3 inColors(vec3 c, float level, vec2 cell) {
   if (level < 1.5) return ONE[0];
   bool few = level < 2.5;
   vec3 want = sqrt(clamp(c, 0.0, 1.0)) + patternAt(cell) * (few ? 0.0 : 0.2);
-  vec3 best = ONE[0];
+  int best = 0;
   float least = 1e9;
   for (int i = 0; i < (few ? 4 : 16); i++) {
-    vec3 one = few ? FOUR[i] : SIXTEEN[i];
-    vec3 off = sqrt(one) - want;
+    vec3 off = (few ? FOUR_SEEN[i] : SIXTEEN_SEEN[i]) - want;
     float far = dot(off * off, vec3(0.7, 1.0, 0.55));
-    if (far < least) { least = far; best = one; }
+    if (far < least) { least = far; best = i; }
   }
-  return best;
+  return few ? FOUR[best] : SIXTEEN[best];
 }
 const vec3 LINES = vec3(0.78, 0.93, 1.25);
 /** Lines this far off, in metres, on something a pixel covers so many metres of. Too fine to tell apart, they are a haze. */

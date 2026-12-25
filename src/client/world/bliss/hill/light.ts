@@ -114,6 +114,9 @@ export function lightUniforms(noise: THREE.Texture, height: THREE.Texture) {
     mound: { value: new THREE.Vector4(0, 0, 1, 0) },
     /** The same for a hollow that has been dug, and how deep. */
     basin: { value: new THREE.Vector4(0, 0, 1, 0) },
+    /** A wave in the ground: x, z, how far out its crest is and how high, and then how wide it is to its foot. */
+    ripple: { value: new THREE.Vector4() },
+    rippleWide: { value: 1 },
     /** Something standing in the grass: x, z, how wide it is and how dark it is underneath. */
     stood: { value: new THREE.Vector4() },
     shadowOn: { value: 0 },
@@ -153,7 +156,8 @@ uniform int sprouting;
 uniform vec4 touchAt[${MAX_TOUCHES}];
 uniform vec4 touchWave[${MAX_TOUCHES}];
 uniform int touches;
-uniform vec4 stood, mist, kick, mound, basin;
+uniform vec4 stood, mist, kick, mound, basin, ripple;
+uniform float rippleWide;
 const vec2 WIND = vec2(0.93, 0.37);
 ${INDOORS_GLSL}
 #ifdef IN_VERTEX
@@ -187,8 +191,16 @@ vec3 swellAt(vec2 p, vec4 swell) {
   if (swell.w <= 0.0 || k <= 0.0) return vec3(0.0);
   return vec3(swell.w * k * k * k, swell.w * 6.0 * k * k * to / swell.z);
 }
-/** x is how much higher the ground is for the mound and the basin, and yz the lean that adds. */
-vec3 moundAt(vec2 p) { return swellAt(p, mound) - swellAt(p, basin); }
+vec3 rippleAt(vec2 p) {
+  vec2 to = p - ripple.xy;
+  float d = max(length(to), 1e-3);
+  float t = (d - ripple.z) / rippleWide;
+  float k = 1.0 - t * t;
+  if (ripple.w <= 0.0 || k <= 0.0) return vec3(0.0);
+  return vec3(ripple.w * k * k * k, ripple.w * 6.0 * k * k * t / rippleWide * to / d);
+}
+/** x is how much higher the ground is for the mound, the basin and the ripple, and yz the lean that adds. */
+vec3 moundAt(vec2 p) { return swellAt(p, mound) - swellAt(p, basin) + rippleAt(p); }
 /** Rings of wind that leave whoever stamps the beat, one a kick, ragged at the front and gone before the next. */
 float kickAt(vec2 p) {
   if (kick.w <= 0.0) return 0.0;

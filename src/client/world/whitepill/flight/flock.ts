@@ -1,8 +1,7 @@
 import * as THREE from 'three';
 import { breathe } from '../../concert/turns';
-import { PALETTE } from '../act';
 import { ramp } from '../score';
-import { seeded } from '../stage/kit';
+import { mix, seeded } from '../stage/kit';
 import { CURVE, type Chart, grownGlsl } from './chart';
 import { F } from './when';
 
@@ -15,6 +14,10 @@ export const CALLED = { speed: 95, fades: 1.9 } as const;
 /** The pill they are in the end: metres from the middle to its side, and half the straight part. */
 export const SHELL = { radius: 150, half: 70 } as const;
 
+/** The red one and the blue one: how far to either side, metres from the middle of one to its side, and half its straight part. */
+export const PILLS = { aside: 43, radius: 19, half: 21 } as const;
+/** How far ahead the two of them are. They come up from the distance and go by. */
+export const pillsCome = (time: number) => mix(-150, -24, ramp(time, F.red - 0.9, F.im - 0.1));
 /** What thirty thousand of them make in the air, in the order the shader knows it by. */
 const FORMS = ['ribbons', 'squadrons', 'curve', 'pills', 'shell'] as const;
 type Form = (typeof FORMS)[number];
@@ -34,6 +37,10 @@ export type Flown = {
   kick: number;
   /** The owner, whom they fly round. */
   owner: THREE.Vector3;
+  /** About where they are, a little behind the times. */
+  them: THREE.Vector3;
+  /** Seconds since they broke the red one and the blue one, 0 while it is whole. */
+  broke: readonly [red: number, blue: number];
   /** Radians they have rolled the formation round themselves. */
   twist: number;
   /** From the headliner's feet to its head, and how much room it takes. */
@@ -55,7 +62,9 @@ export type Flown = {
 
 const FORM_GLSL = /* glsl */ `
 #define TAU 6.2831853
-uniform float uTime, uBeat, uTwist, uFloor, uRisen, uNear, uLift;
+uniform float uTime, uBeat, uTwist, uFloor, uRisen, uNear, uLift, uCome;
+uniform vec2 uBroke;
+uniform vec3 uOwner, uThem;
 vec2 round2(float a) { return vec2(cos(a), sin(a)); }
 // A strand of them winding down the current, thin through and wide across, like starlings.
 vec3 ribbons(vec4 d, out vec3 up, out vec3 front, out float arms) {
@@ -120,7 +129,7 @@ vec3 onPill(vec4 d, float radius, float straight, out vec3 out1) {
 vec3 pills(vec4 d, out vec3 up, out vec3 front, out float arms, out float half1) {
   float side = d.w < 0.5 ? -1.0 : 1.0;
   vec3 n;
-  vec3 p = onPill(d, 26.0, 28.0, n);
+  vec3 p = onPill(d, ${PILLS.radius.toFixed(1)}, ${PILLS.half.toFixed(1)}, n);
   half1 = p.z * side;
   float lean = side * 0.5 + 0.12 * sin(uTime * 0.9 + side);
   float spin1 = uTime * 0.5 * side;
@@ -131,7 +140,17 @@ vec3 pills(vec4 d, out vec3 up, out vec3 front, out float arms, out float half1)
   up = normalize(cross(n, vec3(0.3, 0.2, 1.0)));
   front = n;
   arms = 0.55;
-  return stand * turn * p + vec3(side * 74.0, 8.0 + 4.0 * sin(uTime * 1.1 + side), -135.0);
+  vec3 at = stand * turn * p + uThem + vec3(side * ${PILLS.aside.toFixed(1)}, 4.0 + 3.0 * sin(uTime * 1.1 + side), uCome);
+  // Broken, and everybody in it goes their own way from whoever did it.
+  float broke = side < 0.0 ? uBroke.x : uBroke.y;
+  if (broke > 0.0) {
+    vec3 off = at - uOwner;
+    vec3 fling = normalize(off + n * 9.0 + (d.xyz - 0.5) * 24.0);
+    at += fling * (14.0 + 34.0 * d.z) * (1.0 - exp(-2.6 * broke)) + vec3(0.0, sin(uTime * 3.0 + d.x * 40.0), 0.0);
+    up = normalize(mix(up, fling, 0.8));
+    arms = 1.0;
+  }
+  return at;
 }
 vec3 shell(vec4 d, out vec3 up, out vec3 front, out float arms) {
   vec3 n;
@@ -157,7 +176,7 @@ const vertexShader = /* glsl */ `
 ${FORM_GLSL}
 uniform int uFrom, uTo;
 uniform float uSince, uTakes, uKick, uHere, uRoom, uDensity, uWhite, uBright;
-uniform vec3 uOwner, uFeet, uHead, uSun, uKey, uShade, uAir;
+uniform vec3 uFeet, uHead, uSun, uKey, uShade, uAir;
 uniform vec4 uCalled[${CALLS}];
 attribute vec4 aDice;
 attribute vec3 aTint;
@@ -189,6 +208,15 @@ void main() {
   vec3 off = at - uFeet - spine * clamp(dot(at - uFeet, spine) / dot(spine, spine), 0.0, 1.0);
   float near = length(off);
   at += off / max(near, 0.01) * max(0.0, uRoom - near) * (uTo == 2 ? 0.0 : 1.0);
+  // between it and the owner while it sings to them,
+  if (uTo > 2) {
+    vec3 sight = uHead - uOwner;
+    float on = clamp(dot(at - uOwner, sight) / dot(sight, sight), 0.0, 1.0);
+    vec3 beside = at - uOwner - sight * on;
+    float gap = length(beside);
+    float room = mix(9.0, 30.0, on);
+    at += beside / max(gap, 0.01) * max(0.0, room - gap) * (1.0 - smoothstep(0.96, 1.0, on));
+  }
   // into the ground,
   float low = uFloor + 7.0;
   if (uTo < 2 && at.y < low) at.y = low + (low - at.y) * 0.8;
@@ -225,6 +253,8 @@ void main() {
   vec3 pill = half1 > 0.0 ? vec3(0.95, 0.86, 0.72) : red ? vec3(0.86, 0.05, 0.035) : vec3(0.035, 0.2, 0.72);
   vTint = uTo == 3 ? mix(aTint, pill, k) : uFrom == 3 && k < 1.0 ? mix(half0 > 0.0 ? vec3(0.95, 0.86, 0.72) : red ? vec3(0.86, 0.05, 0.035) : vec3(0.035, 0.2, 0.72), aTint, k) : aTint;
   vTint = mix(vTint, vec3(1.0, 0.93, 0.82), uWhite);
+  // Packed that close, the pale half of a pill is brighter than anything is.
+  if (uTo == 3 && half1 > 0.0) vTint *= mix(1.0, 0.62, k);
   vLit = uBright * (uShade * (1.25 + 0.45 * tall.y) + uKey * vec3(max(0.0, dot(normalize(eye * 0.7 + tall * 0.45), uSun))) * 1.7);
   float thick = 1.0 - exp(-pow(away * uDensity, 2.0));
   vAir = vec4(uAir, thick);
@@ -265,7 +295,7 @@ void main() {
   LAY(slab(q - vec2(0.0, 0.56), vec2(0.185, 0.105), 0.04), mix(vec3(0.016, 0.023, 0.04) * (face ? 1.0 : 1.7), vTint, 0.75 * plain))
   LAY(slab(q - vec2(0.0, 0.58), vec2(0.25, 0.145), 0.07), vTint)
   LAY(length(p - vec2(0.0, 0.8)) - 0.05, vTint)
-  glow += vTint * (0.5 + 3.0 * uKick + 6.0 * vPose.z) * k;
+  glow += vTint * (0.5 + 3.0 * uKick * (1.0 - 0.7 * plain * uBright) + 6.0 * vPose.z) * k;
   float a = vPose.x * 1.35;
   vec2 hand = vec2(0.25 + 0.5 * cos(a), 0.3 + 0.5 * sin(a));
   vec2 bend = mix(vec2(0.25, 0.3), hand, 0.5) + vec2(0.0, -0.05);
@@ -275,7 +305,9 @@ void main() {
   LAY(limb(q, vec2(0.1, 0.0), vec2(0.15, -0.72), 0.066), p.y > -0.4 ? vTint * mix(0.62, 0.95, plain) : mix(vec3(0.075, 0.11, 0.17), vTint * 0.9, plain))
   if (ink.a < 0.3) discard;
   ink.rgb /= ink.a;
-  vec3 c = ink.rgb * vLit * (1.0 + 0.5 * p.x) + glow * mix(1.0, 0.35, uBright) + ink.rgb * vec3(1.0, 0.72, 0.4) * vPose.z * 1.6;
+  // The low sun is in all of their edges, and the far ones are little but edge.
+  float edge = smoothstep(0.0, 0.5, p.x * 0.6 + p.y * 0.5 + 0.2);
+  vec3 c = ink.rgb * vLit * (1.0 + 0.5 * p.x) + ink.rgb * uBright * (0.18 + 0.75 * plain) + vec3(1.0, 0.8, 0.5) * uBright * edge * 0.3 * (0.4 + plain) + glow * mix(2.4, 0.35, uBright) + ink.rgb * vec3(1.0, 0.72, 0.4) * vPose.z * 1.6;
   gl_FragColor = vec4(mix(c, vAir.rgb, vAir.a), ink.a);
 }`;
 
@@ -285,7 +317,8 @@ export async function buildFlock(workers: readonly { color: string }[]) {
   const random = seeded(3141);
   const dice = new Float32Array(MANY * 4);
   const tints = new Float32Array(MANY * 3);
-  const strangers = [PALETTE.orange, PALETTE.poppy, PALETTE.gold, PALETTE.wheat, PALETTE.cream, '#d9622b', '#c4141c', PALETTE.mint, PALETTE.sky, '#f7b2a0', '#3b7fd0'];
+  // None of the colours of the fields they are seen against.
+  const strangers = ['#ff3a1c', '#ff3a1c', '#ffd02e', '#ffe7bd', '#ffe7bd', '#12a9e8', '#2348ff', '#ff4b98', '#ff7a14', '#79e03e', '#9a55ff'];
   const own = workers.map(({ color }) => color);
   const color = new THREE.Color();
   for (let i = 0; i < MANY; i++) {
@@ -311,6 +344,9 @@ export async function buildFlock(workers: readonly { color: string }[]) {
     uRisen: { value: 0 },
     uNear: { value: 0 },
     uLift: { value: 0 },
+    uCome: { value: 0 },
+    uBroke: { value: new THREE.Vector2() },
+    uThem: { value: new THREE.Vector3() },
     uFrom: { value: 0 },
     uTo: { value: 0 },
     uSince: { value: 0 },
@@ -333,7 +369,7 @@ export async function buildFlock(workers: readonly { color: string }[]) {
   mesh.frustumCulled = false;
   return {
     mesh,
-    update({ time, beat, kick, owner, twist, lead, floor, chart, called, fog, sun, key, shade, bright, here }: Flown) {
+    update({ time, beat, kick, owner, them, broke, twist, lead, floor, chart, called, fog, sun, key, shade, bright, here }: Flown) {
       const n = FLIES.findLastIndex(([, from]) => time >= from);
       const [form, from, takes] = FLIES[n];
       mesh.visible = here > 0.01;
@@ -354,6 +390,9 @@ export async function buildFlock(workers: readonly { color: string }[]) {
       uniforms.uFeet.value.copy(lead.feet);
       uniforms.uHead.value.copy(lead.head);
       uniforms.uOwner.value.copy(owner);
+      uniforms.uThem.value.copy(them);
+      uniforms.uCome.value = pillsCome(time);
+      uniforms.uBroke.value.set(...broke);
       uniforms.uDensity.value = fog.density;
       uniforms.uAir.value.copy(fog.color).multiplyScalar(bright);
       uniforms.uSun.value.copy(sun);
