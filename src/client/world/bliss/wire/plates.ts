@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { floorChunk, type Studio, studioChunk } from './studio';
+import { floorChunk, type Page, pageChunk } from './page';
 
 /** How far round its middle the floor can come apart, in metres. */
 export const REACH = 17;
@@ -116,18 +116,20 @@ export type Break = {
   knocked: number;
   /** Seconds since it gave way. Negative while it holds. */
   gone: number;
+  /** What comes up through the splits. */
+  glow: THREE.Color;
 };
 
-/** The studio's own floor round one spot, cut into plates that split, let light through and fall. */
-export function buildPlates(studio: Studio, glow: string) {
+/** The page round one spot, cut into plates that split, let light through and fall. */
+export function buildPlates(page: Page) {
   const uniforms = {
-    ...studio.uniforms,
+    ...page.uniforms,
     uMiddle: { value: new THREE.Vector2() },
     uFrom: { value: new THREE.Vector2() },
     uSplit: { value: new THREE.Vector2() },
     uKnocked: { value: 99 },
     uGone: { value: -1 },
-    uGlow: { value: new THREE.Color(glow) },
+    uGlow: { value: new THREE.Color() },
   };
   const mesh = new THREE.Mesh(
     plates(),
@@ -166,7 +168,7 @@ varying vec3 vPlace, vRest, vNormal;
 varying float vEdge, vFall;
 uniform vec2 uFrom, uSplit;
 uniform vec3 uGlow;
-${studioChunk}
+${pageChunk}
 ${floorChunk}
 void main() {
   vec3 n = normalize(vNormal);
@@ -191,13 +193,14 @@ void main() {
     /** Null puts the plain floor back. */
     update(broken: Break | null) {
       mesh.visible = !!broken;
-      studio.uniforms.uHole.value.set(broken?.x ?? 0, broken?.z ?? 0, broken ? REACH * Math.cos(Math.PI / CORNERS) : -1);
+      page.uniforms.uHole.value.set(broken?.x ?? 0, broken?.z ?? 0, broken ? REACH * Math.cos(Math.PI / CORNERS) : -1);
       if (!broken) return;
       uniforms.uMiddle.value.set(broken.x, broken.z);
       uniforms.uFrom.value.set(...broken.from);
       uniforms.uSplit.value.set(broken.run, broken.bright);
       uniforms.uKnocked.value = broken.knocked;
       uniforms.uGone.value = broken.gone;
+      uniforms.uGlow.value.copy(broken.glow);
     },
     dispose() {
       mesh.geometry.dispose();
