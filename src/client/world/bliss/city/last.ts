@@ -120,7 +120,7 @@ void main() {
   vec3 ray = normalize(vRay); ray.z = -ray.z;
   vec2 size = vec2(${WIDE.toFixed(2)}, ${TALL.toFixed(2)});
   float px = fwidth(vUv.y) * size.y;
-  vec3 c = room(vec3(vUv * size, 0.0), ray, size, vec4(0.0, 0.3, 0.1, 0.1), vec4(0.2, 0.1, 0.35, 0.8), uBeat, px * 1.3);
+  vec3 c = room(vec3(vUv * size, 0.0), ray, size, vec4(0.0, 0.3, 0.1, 0.1), vec4(0.2, 0.1, 0.35, 0.8), uBeat, px * 1.3, 0.0);
   gl_FragColor = vec4(c * 1.35 * uOn + uHigh * 0.5, 1.0);
 }`,
     }),

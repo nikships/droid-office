@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Spot } from '../../concert/act';
 import { colourful } from '../../concert/crowd/crowd';
+import { breathe } from '../../concert/turns';
 import { footprint, type Owner } from '../../concert/owner';
 import type { Venue } from '../../concert/venue';
 import { look, release, type MakeAct } from '../act';
@@ -15,11 +16,10 @@ import { buildMeteors, type Streak } from '../city/meteors';
 import { moonlit } from '../city/moonlit';
 import { buildPark, PAVED } from '../city/park';
 import { KERB, lawnAt, towers } from '../city/plan';
-import { buildRunners } from '../city/runners';
+import { buildRunners, theirs } from '../city/runners';
 import { buildSparks } from '../city/sparks';
 import { buildSkyline } from '../city/towers';
-import { breathe } from '../../concert/turns';
-import { aboard, AVENUE, beatOf, GIVES, glideAt, gliding, groundAt, hopped, inPark, KNEES, layFor, local, PALM, palmAt, palmFloor, pullFor, riding, SET, solids, STREET, T, thrownAt, wading } from '../city/way';
+import { aboard, AVENUE, beatOf, carried, GIVES, glideAt, gliding, groundAt, hopped, inPark, KNEES, layFor, local, PALM, palmAt, palmFloor, pullFor, riding, SET, solids, STREET, T, thrownAt, wading } from '../city/way';
 import { GLOBE } from '../performer/rig';
 import { cueAt, ramp, type Cue } from '../score';
 import { buildCanal } from '../swing/canal';
@@ -43,8 +43,8 @@ const METEORS: readonly Streak[] = [
   { from: [-14, 62], to: [-44, 44], at: beatOf(28.7), long: 0.5, size: 0.9 },
   { from: [21, 50], to: [11, 5], at: beatOf(29.6), long: 0.9, size: 2.2 },
 ];
-/** The town only lies down on grass. Seats that fall outside it are put well under the street. */
-const grassAt = (x: number, z: number) => (Math.hypot(x, z) < KERB - 1.5 ? lawnAt(x, z) : -40);
+/** The town only lies down on grass that nobody ran for. Seats that fall anywhere else are put well under the street. */
+const grassAt = (x: number, z: number) => (Math.hypot(x, z) < KERB - 1.5 && !theirs(x, z) ? lawnAt(x, z) : -40);
 /** Their first landing. Everything in the city spreads from there. */
 const landing = ({ deeds }: Owner) => deeds.log.find(({ kind }) => kind === 'land' || kind === 'bounce');
 const taken = ({ deeds }: Owner) => deeds.last('taken');
@@ -120,11 +120,13 @@ export const city: MakeAct = async ({ host, performer, crowd, soft }) => {
   const night = { sky: new THREE.Color(0.5, 0.66, 1), ground: new THREE.Color('#20301c') };
   const middle = new THREE.Vector3();
 
+  let falling = false;
   const venue: Venue = {
     ground: groundAt,
     solids: street.all,
     keep(at) {
       if (inPark(at.x, at.z)) return;
+      if (falling) carried(at);
       if (at.z < -KERB) at.x = THREE.MathUtils.clamp(at.x, -AVENUE, AVENUE);
       at.z = Math.max(at.z, KNEES);
     },
@@ -202,6 +204,7 @@ export const city: MakeAct = async ({ host, performer, crowd, soft }) => {
       const b = local(time);
       const landed = Boolean(landing(owner));
       street.soft(landed);
+      falling = !landed && time < T.windows + 0.6;
       palmAt(time, layFor(owner, time), palm);
       venue.ground = (x, z) => Math.max(groundAt(x, z), palmFloor(palm, time, x, z));
       venue.bounds = time > T.lands && inPark(at.x, at.z) ? GRASS : undefined;
