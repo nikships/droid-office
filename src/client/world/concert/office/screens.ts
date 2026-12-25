@@ -6,17 +6,21 @@ import { propReady } from '../../props';
 import { toonUnique } from '../../toon';
 import type { OfficeSet } from './set';
 
-/** Hands the fragment shader `vUv`, the panel's `vRatio` and `vState`: page, age, typed, gain. */
+/** Hands the fragment shader `vUv`, the panel's `vRatio`, `vState` (page, age, typed, gain) and `vEye`, the way to the lens in metres: right, up and out of the panel. */
 export const PANEL_VERTEX = /* glsl */ `
   attribute vec4 state;
   varying vec2 vUv;
   varying vec4 vState;
   varying float vRatio;
+  varying vec3 vEye;
   void main() {
     vUv = uv;
     vState = state;
     vRatio = length(instanceMatrix[0].xyz) / length(instanceMatrix[1].xyz);
-    gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+    vec4 at = modelMatrix * instanceMatrix * vec4(position, 1.0);
+    vec3 right = normalize(mat3(modelMatrix) * instanceMatrix[0].xyz), up = normalize(mat3(modelMatrix) * instanceMatrix[1].xyz);
+    vEye = (cameraPosition - at.xyz) * mat3(right, up, cross(right, up));
+    gl_Position = projectionMatrix * viewMatrix * at;
   }`;
 
 /** Several places want one, and it takes a while to put together. Nobody draws this one: they get copies. */

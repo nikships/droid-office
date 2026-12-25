@@ -29,6 +29,8 @@ export type Mood = {
   unlit?: number;
   /** Sun, sky and bounce light from outside. */
   daylight?: number;
+  /** What the office's own screens and lamps throw into the room, where `light` has not replaced it. */
+  thrown?: number;
 };
 
 export type OfficeSet = {
@@ -48,8 +50,8 @@ export type OfficeSet = {
   begin(): void;
   /** Up to sixteen directed glows and four round lamps. */
   light(spots: readonly Spot[], lamps?: readonly Lamp[]): void;
-  /** Replace the office's own light. Anything left out stays as the office has it. */
-  mood(m: Mood): void;
+  /** Replace the office's own light. Anything left out stays as the office has it. `own` runs from 0, all of it as asked, to 1, all of it the office's own again. */
+  mood(m: Mood, own?: number): void;
   /** Run part of a frame. If it fails, the office is handed back before the error travels on. */
   guard(work: () => void): void;
   end(): void;
@@ -58,6 +60,7 @@ export type OfficeSet = {
 
 const box = { lo: new THREE.Vector3(), hi: new THREE.Vector3() };
 const fillAt = new THREE.Vector3();
+const mixed = new THREE.Color();
 
 /** Copies of the baked room light with the desk rows switched off one by one, from the east. */
 async function rowsOff(source: THREE.Data3DTexture) {
@@ -114,6 +117,7 @@ function findBoss(room: THREE.Object3D): THREE.Object3D {
 /** The preview stage has no office, so it gets a real one with nobody in it. */
 async function standIn(renderer: THREE.WebGLRenderer) {
   const [{ buildOffice }, { loadOfficeModels }, { Sky }, { bakeRoomLight }] = await Promise.all([import('../../office'), import('../../../runtime/prop-models'), import('../../sky'), import('../../sky/room-light')]);
+  const { Laptop } = await import('../../laptop');
   const scene = new THREE.Scene();
   scene.fog = new THREE.Fog('#0a0720', 40, 90);
   const sun = new THREE.DirectionalLight('#8f9cff', 0.18);
@@ -122,6 +126,9 @@ async function standIn(renderer: THREE.WebGLRenderer) {
   const office = buildOffice();
   scene.add(sun, hemi, ambient, office.group);
   await loadOfficeModels({ office, roof: null });
+  const own = new Laptop();
+  own.update(10, undefined);
+  office.bossLaptopAnchor.add(own.root);
   office.update(0, 0, []);
   const sky = new Sky(scene, { sun, hemi, ambient }, office.night);
   office.freezeStatics();
@@ -163,17 +170,21 @@ async function openSet(kit: Borrower): Promise<OfficeSet> {
       lease.set(u.skyInside, 'value', 1);
       lease.set(u.skyClearRooms, 'value', 1);
     },
-    mood({ overhead, rows, air, bulbs, glow, unlit, daylight }) {
+    mood({ overhead, rows, air, bulbs, glow, unlit, daylight, thrown }, own = 0) {
+      const scale = <K extends string>(target: Record<K, number>, key: K, share: number | undefined) => {
+        if (share !== undefined) lease.set(target, key, (target[key] * THREE.MathUtils.lerp(share, 1, own)) as Record<K, number>[K]);
+      };
       if (overhead !== undefined) {
-        lease.set(u.skyOverhead, 'value', overhead);
-        lease.set(u.rmGI, 'value', u.rmGI.value * Math.min(1, overhead));
+        lease.set(u.skyOverhead, 'value', THREE.MathUtils.lerp(overhead, u.skyOverhead.value, own));
+        scale(u.rmGI, 'value', Math.min(1, overhead));
       }
       if (rows !== undefined) lease.set(roomUniforms.roomVolume, 'value', volumes[rows === 'moon' ? 4 : rows]);
-      if (air) lease.copy(u.skyOffice.value, air);
-      if (bulbs !== undefined) lease.set(u.rmEmissive, 'value', u.rmEmissive.value * bulbs);
-      if (glow !== undefined) lease.set(u.rmGlow, 'value', u.rmGlow.value * glow);
-      if (unlit !== undefined) lease.set(u.rmBakeGlow, 'value', u.rmBakeGlow.value * unlit);
-      if (daylight !== undefined) for (const lamp of [parts.sun, parts.hemi, parts.ambient]) lease.set(lamp, 'intensity', lamp.intensity * daylight);
+      if (air) lease.copy(u.skyOffice.value, mixed.copy(air).lerp(u.skyOffice.value, own));
+      scale(u.rmEmissive, 'value', bulbs);
+      scale(u.rmGlow, 'value', glow);
+      scale(u.rmBakeGlow, 'value', unlit);
+      for (const lamp of [parts.sun, parts.hemi, parts.ambient]) scale(lamp, 'intensity', daylight);
+      for (const share of [u.rmScreens, u.rmLamps]) scale(share, 'value', thrown);
     },
     light(spots, lamps = []) {
       const n = Math.min(spots.length, MAX_SCREENS);
