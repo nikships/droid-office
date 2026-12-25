@@ -51,7 +51,7 @@ export function blockTop(level: number, x: number, z: number, wide: number = TIL
   return Math.round((heightAt(x, z) + lumpy(level, x, z)) / rise) * rise;
 }
 /** The ground as somebody standing on it would find it at one whole level. */
-function floorAt(level: number, x: number, z: number) {
+export function floorAt(level: number, x: number, z: number) {
   if (level >= 6) return heightAt(x, z);
   if (level === 5) return heightAt(x, z) + lumpy(5, x, z);
   const tile = TILE[level];

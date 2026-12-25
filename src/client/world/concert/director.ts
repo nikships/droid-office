@@ -134,7 +134,7 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
   /** The friends keep up with the owner, wherever that is. */
   function gather({ act, owner, film }: Place<K>, cue: Cue) {
     const venue = act.venue(cue, owner);
-    squad.follow(cue, owner, venue, act, act.squad?.(cue, owner));
+    squad.follow(act.instant?.(cue) ?? cue, owner, venue, act, act.squad?.(cue, owner));
     const held = act.grip?.(cue, owner);
     self.follow(cue, owner, venue, film ? AWAY : (act.self?.(cue, owner) ?? ((typeof held === 'object' ? held?.grip : held) === 'hang' ? SWINGS : null)));
     for (const place of [...places, office]) if (place) place.owner.friends = place.owner === owner ? squad.friends : [];
