@@ -276,6 +276,17 @@ test('on the way to a seat they go round the view, all of them there the whole w
   for (const [i, { at }] of squad.friends.entries()) assert.ok(at.distanceTo(seats[i].at) < 0.6, `${i} never got there`);
 });
 
+test('a place can hide the names of friends it has put somewhere, and they are back as soon as it lets go of them', () => {
+  const { squad, owner, place, focus, time } = outing({ ground: () => 0 }, 2, () => ({}));
+  const names = (spots: Parameters<typeof squad.follow>[4]) => {
+    squad.follow(cueAt(time), owner, place, { focus: (_, out) => out.copy(focus) }, spots);
+    return squad.figures.map(({ named }) => named);
+  };
+  const seat = { at: new THREE.Vector3(3, 0, -6), yaw: 0, settled: 0.5 };
+  assert.deepEqual(names([{ ...seat, named: 0 }, { ...seat, named: 0.5 }, seat, null]), [0, 0.5, 1, 1]);
+  assert.deepEqual(names(null), [1, 1, 1, 1]);
+});
+
 test('they jump when the owner jumps, one after another, and land again', () => {
   const high = [0, 0, 0, 0];
   const when = [0, 0, 0, 0];

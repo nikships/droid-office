@@ -144,7 +144,7 @@ export class Squad {
     private readonly score: Pick<Score, 'cueAt'>,
     private readonly soft = false,
   ) {
-    this.figures = friends.map((friend) => ({ friend, floor: 0, crown: TALL }));
+    this.figures = friends.map((friend) => ({ friend, floor: 0, crown: TALL, named: 1 }));
     this.bones = new Float32Array(friends.length * BONES * ROWS * 4);
     this.dice = friends.map(({ name, color }, i) => hash(`${name ?? color}${i}`));
   }
@@ -392,6 +392,7 @@ export class Squad {
     friend.solid = spot?.pose === 'floor' || spot?.pose === 'lie' || spot?.pose === 'sit' ? solidity(owner, friend, 0.35) : lerp(solidity(owner, friend), 1, fast);
     const figure = this.figures[i];
     figure.floor = settled > 0.5 ? spot!.at.y : floor;
+    figure.named = spot?.named ?? 1;
     figure.crown = at.y + (TALL + this.stance.get('hop') - this.stance.get('dip')) * friend.size;
   }
 
