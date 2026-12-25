@@ -138,9 +138,18 @@ export const pages = () =>
       ink = mix(ink, vec3(1.0, 0.86, 0.6), here * blink * step(typed, 13.01) * step(column, 13.86));
     }
     if (page == 3.0 && dawn > 0.0) {
-      // The night's embers go through rose to a white page with dark letters on it.
+      // The night's embers go through rose to a sun coming up over a field of wheat, with dark letters on the sky.
       float letter = smoothstep(0.30, 0.62, ink.b), middle = 1.0 - smoothstep(0.0, 0.6, length(p * vec2(1.0, 0.6)));
-      vec3 rose = mix(vec3(0.17, 0.045, 0.10), vec3(0.72, 0.20, 0.17), middle), day = mix(vec3(0.86, 0.66, 0.46), vec3(1.0, 0.90, 0.74), middle);
+      vec3 rose = mix(vec3(0.17, 0.045, 0.10), vec3(0.72, 0.20, 0.17), middle);
+      float up = length((p - vec2(0.19, -0.17)) * vec2(1.0, ${(H / W).toFixed(3)}));
+      vec3 day = mix(vec3(1.0, 0.62, 0.30), vec3(0.34, 0.60, 0.86), smoothstep(-0.26, 0.46, p.y));
+      day = mix(day, vec3(1.0, 0.88, 0.62), 0.75 * exp(-up * 9.0));
+      day = mix(day, vec3(1.0, 0.97, 0.88), smoothstep(0.062, 0.058, up));
+      float far = -0.19 + 0.035 * sin(p.x * 6.0 + 1.0) + 0.012 * sin(p.x * 17.0), close = -0.30 + 0.045 * sin(p.x * 4.0 - 1.2);
+      day = mix(day, vec3(0.56, 0.34, 0.24), smoothstep(-0.003, 0.003, far - p.y));
+      float gust = 0.5 + 0.5 * sin(p.x * 13.0 - time * 1.7 + p.y * 9.0), ears = 0.5 + 0.5 * sin((p.x + 0.010 * gust) * 330.0 + p.y * 34.0);
+      day = mix(day, mix(vec3(0.55, 0.27, 0.07), vec3(0.98, 0.66, 0.24), 0.25 + 0.45 * gust + 0.3 * ears * smoothstep(-0.5, -0.3, p.y)), smoothstep(-0.004, 0.004, close + 0.006 * ears - p.y));
+      day *= 0.86;
       vec3 page_ = dawn < 0.6 ? mix(ink, rose, dawn / 0.6) : mix(rose, day, (dawn - 0.6) / 0.4);
       ink = mix(page_, mix(vec3(1.0, 0.86, 0.66), vec3(0.11, 0.025, 0.02), smoothstep(0.6, 0.9, dawn)), letter);
     }
