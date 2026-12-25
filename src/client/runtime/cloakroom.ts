@@ -3,6 +3,7 @@ import type { CarriedIssue } from '../../shared/protocol';
 import { EYE_HEIGHT, STEP, type PlayerController } from '../player';
 
 export type CloakroomHost = {
+  store: { readonly floor: string | null };
   player: PlayerController;
   sidearm: { readonly gunOut: boolean; holsterGun(quiet: boolean): void; toggleGun(): void };
   world: { readonly carrying: CarriedIssue | null; setCarrying(card: CarriedIssue | null): void; standUp(): void };
@@ -25,7 +26,8 @@ export type Checked = {
 export const SAME_SPOT = 0.35;
 
 /** Takes what the owner has in their hands and gets them out of their chair, to be given back after a show. */
-export function checkIn({ player, sidearm, world, me, stopWalking }: CloakroomHost): Checked {
+export function checkIn({ store, player, sidearm, world, me, stopWalking }: CloakroomHost): Checked {
+  const { floor } = store;
   const { seat, eyeHeight } = player;
   const { gunOut } = sidearm;
   const { carrying } = world;
@@ -38,6 +40,8 @@ export function checkIn({ player, sidearm, world, me, stopWalking }: CloakroomHo
     at,
     yaw: player.camYaw,
     back(stands, yaw, pitch) {
+      // A worker link or a removed floor can move the owner while the show has their issue card.
+      if (store.floor !== floor) return;
       const stayed = stands.distanceTo(at) < SAME_SPOT;
       player.pos.copy(stayed ? at : stands);
       player.vy = 0;
