@@ -259,6 +259,58 @@ test('on something too small to step back on they slip out of the view to one si
   );
 });
 
+test('at the edge of a floor they stop as the owner does, and are not left close up in the view', () => {
+  const dt = 1 / 60;
+  for (const yaw of [-0.7, -0.3, 0, 0.3, 0.7]) {
+    let [since, seen] = [0, 0];
+    const was = workers.map(() => new THREE.Vector3());
+    outing(
+      { ground: (_, z) => (z > -14 ? 0 : -Infinity) },
+      7,
+      // Up to it at a run, along it, and a look round.
+      (time) => ({ ahead: time < 3 ? 1 : 0, run: true, right: time > 3 && time < 4 ? 1 : 0, jump: time > 1.9 && time < 1.95, yaw: yaw + (time > 2 ? 0.9 * Math.sin((time - 2) * 1.6) : 0) }),
+      ({ time, owner, squad }) => {
+        for (const [i, { at, present }] of squad.friends.entries()) {
+          if (present > 0.5) {
+            seen++;
+            assert.ok(at.z > -14.35, `${i} treads on air ${(-14 - at.z).toFixed(2)} m out at ${time.toFixed(2)} s, having come at ${yaw}`);
+            if (time > 0.5) assert.ok(at.distanceTo(was[i]) < 0.42, `${i} moved ${at.distanceTo(was[i]).toFixed(2)} m in a frame at ${time.toFixed(2)} s, having come at ${yaw}`);
+          }
+          was[i].copy(at);
+        }
+        const near = squad.friends.filter((friend) => friend.present > 0.1 && friend.solid > 0.5).map((friend) => inView(owner, friend));
+        since = near.some(({ far, off }) => far < LENS.near && off < LENS.wide) ? since + dt : 0;
+        assert.ok(since < 0.35, `${time.toFixed(2)} s, having come at ${yaw}: ${near.map(({ far, off }) => `${far.toFixed(1)} at ${off.toFixed(2)}`)}`);
+      },
+      { dt },
+    );
+    assert.ok(seen > 1000, `only ${seen} sightings`);
+  }
+});
+
+test('whoever was given a place to stand slips out of the view to one side when something is at their back', () => {
+  const behind = { x: 0, z: -3.05, half: [0.45, 0.3] as const, top: 1.2 };
+  const { squad, owner, place, focus, time } = outing({ ground: () => 0, solids: [behind] }, 2, () => ({}));
+  for (const i of [0, 1]) {
+    const was = new THREE.Vector3();
+    let crossing = 0;
+    for (let cm = -90; cm <= 90; cm++) {
+      const spots = [null, null].map((_, j) => (i === j ? { at: new THREE.Vector3(cm / 100, 0, -2.1), yaw: 0 } : null));
+      squad.follow(cueAt(time), owner, place, { focus: (_, out) => out.copy(focus) }, spots);
+      const friend = squad.friends[i];
+      const { far, off } = inView(owner, friend);
+      if (far < LENS.near && off < LENS.wide) {
+        crossing++;
+        assert.ok(Math.abs(cm) > 20, `${i} is ${far.toFixed(2)} m off and looked straight at, told to stand at ${cm} cm`);
+      }
+      assert.ok(distance(behind, friend.at.x, friend.at.z) > 0, `${i} is in what is behind them, told to stand at ${cm} cm`);
+      if (cm > -90) assert.ok(friend.at.distanceTo(was) < 0.4, `${i} moved ${friend.at.distanceTo(was).toFixed(2)} m for a centimetre at ${cm} cm`);
+      was.copy(friend.at);
+    }
+    assert.ok(crossing < 25, `${i} is in the view for ${crossing} cm of the way from one side to the other`);
+  }
+});
+
 test('on the way to a seat they go round the view, all of them there the whole way', () => {
   const { squad, owner, place, focus, time } = outing({ ground: () => 0 }, 2, () => ({}));
   const seats = squad.friends.map((_, i) => ({ at: new THREE.Vector3((i - 1.5) * -1.5, 3, -14), yaw: 0, settled: 0, pose: 'sit' as const }));

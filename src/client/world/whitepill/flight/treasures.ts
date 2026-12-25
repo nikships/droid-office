@@ -8,7 +8,7 @@ import { makeKeepsakes } from '../endings/keepsakes';
 import { buildMonuments } from '../monuments';
 import { cueAt, envelope, ramp, type Cue } from '../score';
 import { mix, seeded } from '../stage/kit';
-import { slideAside, type Moment } from './sight';
+import { slideAside, type Moment, type Moments } from './sight';
 import { F } from './when';
 
 /** Metres a second that everything loose falls behind whoever is flying. */
@@ -193,13 +193,13 @@ export async function buildTreasures({ renderer, workers }: Host) {
   const shoved = new THREE.Vector3();
   const home = new THREE.Vector3();
   const towards = new THREE.Vector3();
-  /** How much somebody was on a thing or steering for it, 0 to 1. */
-  function wanted(name: string, at: THREE.Vector3, wide: number, deeds: Owner['deeds'], { time, going, sight: { eye } }: Moment) {
+  /** How much somebody was steering for a thing, and not for the headliner behind it, 0 to 1. */
+  function wanted(at: THREE.Vector3, wide: number, { going, sight: { eye, ahead } }: Moment) {
     const speed = going.length();
     const far = towards.subVectors(at, eye).length();
-    const steers = ramp(speed, 5, 13) * ramp(going.dot(towards) / Math.max(0.01, speed * far), 0.72, 0.92) * (1 - ramp(far - wide, 45, 80));
-    const last = deeds.log.findLast((deed) => deed.time <= time && (deed.kind === 'perch' || deed.kind === 'kick' || deed.kind === 'off'));
-    return last?.kind === 'perch' && last.what === name ? 1 : steers;
+    const straight = going.dot(towards) / Math.max(0.01, speed * far);
+    const past = straight - going.dot(ahead) / Math.max(0.01, speed * ahead.length());
+    return ramp(speed, 5, 13) * ramp(straight, 0.72, 0.92) * ramp(past, 0, 0.05) * (1 - ramp(far - wide, 45, 80));
   }
   /** Where a thing would hang if there were nobody it could be in the way of, given how low the land is under them. */
   function hung({ n, side, wide, tall, phase }: Piece, time: number, low: number, at: THREE.Vector3) {
@@ -220,16 +220,18 @@ export async function buildTreasures({ renderer, workers }: Host) {
     return at;
   }
   /** Where it is, and how fast it is making way. */
-  function placed(piece: Piece, time: number, low: number, { deeds }: Owner, moments: readonly Moment[], out: Loose): Loose {
+  function placed(piece: Piece, time: number, low: number, { deeds }: Owner, { past, held }: Moments, out: Loose): Loose {
     const { name, side, wide, spin, phase } = piece;
     const { at, turn, slides } = out;
     const late = time - F.start;
     hung(piece, time, low, at);
     slides.set(0, 0, 0);
     // The headliner leaps right across the sky, and tons of stone take their time. They set off before it does.
-    for (const moment of moments) {
-      hung(piece, moment.time + EARLY, low, home);
-      slideAside(shoved.copy(home), wide, side, moment.sight, 1 - wanted(name, home, wide, deeds, moment));
+    const last = deeds.log.findLast(({ kind }) => kind === 'perch' || kind === 'kick' || kind === 'off');
+    for (const moment of past) {
+      const line = last?.kind === 'perch' && last.what === name && moment.time > last.time ? held : moment;
+      hung(piece, line.time + EARLY, low, home);
+      slideAside(shoved.copy(home), wide, side, line.sight, 1 - wanted(home, wide, line));
       shoved.sub(home);
       at.addScaledVector(shoved, moment.weight);
       slides.addScaledVector(shoved, moment.change);
@@ -265,7 +267,7 @@ export async function buildTreasures({ renderer, workers }: Host) {
   return {
     group,
     assets: monuments.assets,
-    update(cue: Cue, low: number, owner: Owner, moments: readonly Moment[]) {
+    update(cue: Cue, low: number, owner: Owner, moments: Moments) {
       for (const piece of pieces) {
         placed(piece, cue.time, low, owner, moments, now);
         piece.pivot.position.copy(now.at);
@@ -274,7 +276,7 @@ export async function buildTreasures({ renderer, workers }: Host) {
       }
     },
     /** What is right under a point, how high it is there and how it moves, or null. */
-    under(time: number, low: number, owner: Owner, moments: readonly Moment[], x: number, y: number, z: number): Perch | null {
+    under(time: number, low: number, owner: Owner, moments: Moments, x: number, y: number, z: number): Perch | null {
       let found: Perch | null = null;
       for (const piece of pieces) {
         placed(piece, time, low, owner, moments, now);

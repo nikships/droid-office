@@ -193,6 +193,26 @@ export function opening(seam: Seam, gate: Gate, eyes: THREE.PerspectiveCamera, o
   return other;
 }
 
+/** Once the ring contains every wall and the eye is safely inside, every ray hits the next place
+ * before leaving the ring, whatever depth the place being left would have supplied. */
+export function enclosed(gate: Gate, link: Link, next: THREE.PerspectiveCamera, box: THREE.Box3) {
+  if (gate.shut || gate.turn) return false;
+  const { min, max } = box;
+  const eye = next.position;
+  const lens = next.projectionMatrix.elements;
+  const near = next.near * Math.hypot(1, 1 / lens[0], 1 / lens[5]);
+  side.subVectors(eye, min).min(along.subVectors(max, eye));
+  if (Math.min(side.x, side.y, side.z) <= near) return false;
+  along.copy(gate.at).applyMatrix4(link.to);
+  // Leave a margin for depth quantisation and samples on either side of a pixel.
+  const radius = gate.radius * link.scale * 0.98;
+  for (let i = 0; i < 8; i++) {
+    corner.set(i & 1 ? min.x : max.x, i & 2 ? min.y : max.y, i & 4 ? min.z : max.z);
+    if (corner.distanceToSquared(along) >= radius * radius || corner.distanceToSquared(eye) >= next.far * next.far) return false;
+  }
+  return true;
+}
+
 /** Metres from a point to the skin of the hull, below 0 inside it. */
 export function outside({ at, normal, half, radius }: Pick<Gate, 'at' | 'normal' | 'half' | 'radius'>, point: THREE.Vector3): number {
   const reach = THREE.MathUtils.clamp(corner.subVectors(point, at).dot(normal), -half.x, half.x);

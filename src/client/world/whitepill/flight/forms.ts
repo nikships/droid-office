@@ -34,7 +34,11 @@ export const WAKE = { places: 22, every: 0.2, from: 0.5 } as const;
 /** Metres a second that whoever follows falls behind. */
 export const LAGS = 24;
 
-export const FORMS = ['river', 'wheel', 'wings', 'wave', 'pills', 'lantern'] as const;
+/** How far everybody in the whirl has gone round and down it, faster and faster, and how far it reaches into the eye itself. */
+export const pours = (time: number) => 0.09 * time + 0.5 * ramp(time, F.love - 0.6, F.end + 0.8) ** 2;
+export const opens = (time: number) => ramp(time, F.love + 0.1, F.still + 0.35);
+
+export const FORMS = ['river', 'wheel', 'wings', 'wave', 'pills', 'whirl'] as const;
 export type Form = (typeof FORMS)[number];
 /** When each of them stands, on a word, and how long it takes to get there. */
 export const FLIES: readonly { form: Form; lands: number; takes: number }[] = [
@@ -43,7 +47,7 @@ export const FLIES: readonly { form: Form; lands: number; takes: number }[] = [
   { form: 'wings', lands: F.low - 0.1, takes: 1.35 },
   { form: 'wave', lands: F.most + 0.2, takes: 1.5 },
   { form: 'pills', lands: F.red + 0.1, takes: 1.5 },
-  { form: 'lantern', lands: F.white + 0.4, takes: 1.1 },
+  { form: 'whirl', lands: F.white + 0.4, takes: 1.1 },
 ];
 
 const glf = (value: number) => value.toFixed(4);
@@ -51,13 +55,15 @@ const glf = (value: number) => value.toFixed(4);
 /** Fills `at`, `up`, `front` and the rest for a droid, by the form it is in. */
 export const FORMS_GLSL = /* glsl */ `
 #define TAU 6.2831853
-uniform float uTime, uBeat, uTwist, uRisen, uGap, uLift, uCome, uHead, uYaw;
+uniform float uTime, uBeat, uTwist, uRisen, uGap, uLift, uCome, uHead, uYaw, uPour, uOpen;
 uniform vec4 uBroke;
-uniform vec3 uOwner, uThem, uMid, uNearly;
+uniform vec3 uOwner, uThem, uMid, uNearly, uEye;
 uniform vec3 uWake[${WAKE.places}];
 /** Its strand, how far along that and across it, and a die. */
 attribute vec4 aSeat;
 int bank, lane, hue, twin;
+/** How far they are on the way into the headliner, whom everybody else keeps clear of. */
+float pours = 0.0;
 struct Place {
   vec3 at;
   /** The way its head points, and the way it faces. */
@@ -65,7 +71,7 @@ struct Place {
   float arms;
   float show;
   float size;
-  /** In the pale half of a pill, or in the seam. */
+  /** In the pale half of a pill, or in the white of the whirl. */
   float pale;
 };
 vec2 round2(float a) { return vec2(cos(a), sin(a)); }
@@ -221,30 +227,35 @@ Place pills(float u, float v, float w) {
   return p;
 }
 
-/** The white pill, from the inside: stripes of them from pole to pole with the sky between, and the seam. */
-Place lantern(float u, float v, float w) {
-  const float R = 62.0, HALF = 16.0;
-  const float ARC = R * 1.5708, TALL = 2.0 * (HALF + ARC);
-  float spin = uTime * 0.07;
-  float a = (float(bank * 12 + lane) + v * 0.46) * TAU / 24.0 + spin;
-  float s = (u - 0.5) * TALL;
-  bool hoop = u < 0.13;
-  if (hoop) {
-    a = (float(bank * 12 + lane) + v + 0.5) * TAU / 24.0 + spin;
-    s = (floor(u / 0.13 * 3.0) - 1.0) * 2.9;
-  }
-  float over = max(0.0, abs(s) - HALF) / R;
-  vec3 side = vec3(cos(a), 0.0, sin(a));
-  vec3 out1 = side * cos(over) + vec3(0.0, sign(s) * sin(over), 0.0);
+/** Where the whirl has somebody who is a share s of the way down it, from far behind the owner to the eye. */
+vec3 whirled(float s, float a, vec3 ahead, vec3 right, vec3 over, float far) {
+  float mouth = clamp(s / 0.7, 0.0, 1.0), drain = clamp((s - 0.7) / 0.3, 0.0, 1.0);
+  // Wide round the owner and close round its head. There it goes in behind, and over its face once the eye is open.
+  float r = mix(mix(78.0, 33.0, mouth * mouth * (3.0 - 2.0 * mouth)), mix(9.0, 0.4, uOpen), 1.0 - pow(1.0 - drain, 1.4));
+  float z = mix(-210.0, far + mix(12.0, -16.0, uOpen), pow(mouth, 0.8)) + mix(6.0, 16.0, uOpen) * drain * drain;
+  float turn = a + 5.2 * mouth + drain * mix(3.4 + 3.4 * drain, 1.9, uOpen);
+  return uThem + ahead * z + (right * cos(turn) + over * sin(turn)) * r;
+}
+/** A whirl round everybody that goes down into the headliner's eye: four arms of it, each with an orange edge. */
+Place whirl(float u, float v, float w) {
+  vec3 ahead = uEye - uThem;
+  float far = length(ahead);
+  ahead /= far;
+  vec3 right = normalize(cross(ahead, vec3(0.0, 1.0, 0.0)));
+  vec3 over = cross(right, ahead);
+  int n = bank * 12 + lane;
+  float s = fract(u + uPour);
+  float a = (float(n / 6) + ((float(n % 6) + 0.5 + v) / 6.0 - 0.5) * mix(0.52, 0.2, uOpen * smoothstep(0.66, 0.8, s))) * TAU / 4.0 + uTime * 0.55;
+  vec3 at = whirled(s, a, ahead, right, over, far);
   Place p;
-  p.at = uThem + side * R * cos(over) + vec3(0.0, sign(s) * (min(abs(s), HALF) + R * sin(over)), 0.0) + out1 * (w - 0.5) * 0.8;
-  vec3 along = cross(out1, vec3(-side.z, 0.0, side.x));
-  p.up = hoop ? vec3(0.0, 1.0, 0.0) : along;
-  p.front = -out1;
-  p.size = hoop ? 1.2 : 1.65;
-  p.arms = hoop ? 0.0 : 0.7 + 0.4 * sin(uBeat * 3.14159 + s * 0.05);
-  p.show = 1.0;
-  p.pale = hoop ? 0.0 : 1.0;
+  p.up = normalize(whirled(s + 0.012, a, ahead, right, over, far) - at);
+  p.front = uThem + ahead * dot(at - uThem, ahead) - at + 1e-3;
+  p.at = at + normalize(p.front) * (w - 0.5) * 2.0;
+  p.size = 1.6 * mix(1.0, 0.34, uOpen * smoothstep(0.7, 0.86, s));
+  p.arms = -0.6 + 0.25 * sin(uBeat * 3.14159 + s * 40.0);
+  p.show = smoothstep(0.0, 0.07, s) * smoothstep(1.0, 0.97, s);
+  p.pale = n % 6 == 5 ? 0.0 : 1.0;
+  pours = smoothstep(0.6, 0.72, s);
   return p;
 }
 
@@ -274,5 +285,5 @@ Place fly(int form, float u, float v, float w) {
   if (form == 2) return wings(u, v, w);
   if (form == 3) return wave(u, v, w);
   if (form == 4) return pills(u, v, w);
-  return lantern(u, v, w);
+  return whirl(u, v, w);
 }`;

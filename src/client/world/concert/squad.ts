@@ -219,11 +219,9 @@ export class Squad {
       unrest += Math.abs(swung) * weight;
       half += this.spot.half * weight;
       const round = swung - side * this.spot.aside;
-      if (this.tight) {
-        const bearing = this.spot.show - side * this.spot.aside;
-        roomX += (x - Math.sin(bearing) * this.spot.away) * weight;
-        roomZ += (z - Math.cos(bearing) * this.spot.away) * weight;
-      }
+      const post = this.spot.show - side * this.spot.aside;
+      roomX += (x - Math.sin(post) * this.spot.away) * weight;
+      roomZ += (z - Math.cos(post) * this.spot.away) * weight;
       toward += round * weight;
       turning += round * change;
       away += this.spot.away * weight;
@@ -265,6 +263,8 @@ export class Squad {
     // An arc between two posts along a wall bulges through it. Take the chord while there is no room to turn.
     at.x = lerp(at.x, roomX, this.tight);
     at.z = lerp(at.z, roomZ, this.tight);
+    // How far off they stood a moment ago can be too far now that the owner is at an edge. Their posts were all on the floor.
+    if (aloft < 0.5) this.ashore(venue, at, roomX, roomZ, size);
     vx += sx * parting + sz * away * turning;
     vz += sz * parting - sx * away * turning;
     friend.size = size;
@@ -281,8 +281,10 @@ export class Squad {
       climb += (high + (step.at.y / step.size) * flying(step)) * change;
     });
 
+    const [onX, onZ] = [at.x, at.z];
     // While the view itself swings round, they are on their way out of it and not there yet.
     this.makeRoom(i, owner, venue, hop * size, focus, half * (1 - ramp(unrest, 0.06, 0.5)) * (1 - this.tight), aloft < 0.5);
+    if (aloft < 0.5) this.ashore(venue, at, onX, onZ, size);
     const level = at.y;
     let [floor, sunk, vault] = [0, 0, 0];
     const rest = () => {
@@ -350,7 +352,15 @@ export class Squad {
       friend.present = Math.max(friend.present, settled);
       // Crossing the view on the way to a seat, they can still step back until they actually take it.
       if (FASTENED.has(spot.pose)) fast = ramp(settled, 0.85, 1);
-      if (settled > 0) this.stepBack(friend, side, 1 - fast, venue);
+      if (settled > 0 && this.stepBack(friend, side, 1 - fast, venue) && fast < 1) {
+        const [x, z] = [at.x, at.z];
+        // Looked straight in the face they go to their own side, or they would dither in the middle.
+        if (this.slip(friend, 1, -0.17 * side)) {
+          const out = clear(venue, lerp(x, at.x, settled * (1 - fast)), lerp(z, at.z, settled * (1 - fast)), at.y, TALL * size, size);
+          [at.x, at.z] = [out.x, out.z];
+          this.stepBack(friend, side, 1 - fast, venue);
+        }
+      }
     }
     const looked = this.lookedAt(cue.time, owner, at);
     const attention = Math.max(looked, chatty * (1 - 0.7 * moving));
@@ -542,7 +552,7 @@ export class Squad {
   }
 
   /** With something at their back that they can't step through, they go off to the side they are nearer to. */
-  private slip({ at, size }: Friend, share = 1): boolean {
+  private slip({ at, size }: Friend, share = 1, lean = 0): boolean {
     const { eye, yaw, ahead: gaze, size: own, turn } = this.gaze;
     const { far } = inView(this.gaze, { at, size });
     const tight = ramp(LENS.near + 0.1 - far, 0, 0.25) * (1 - this.tight * ramp(turn, 0.07, 0.26));
@@ -550,12 +560,26 @@ export class Squad {
     const flat = Math.max(0.3 * own, Math.hypot(dx, dz));
     const from = wrap(Math.atan2(-dx, -dz) - yaw);
     // A slow glance needs a quick sidestep. During a spin the same response would fling them across the whole view in a frame.
-    const to = ((LENS.wide + 0.22) / Math.max(0.6, Math.hypot(gaze.x, gaze.z))) * Math.tanh(from / (0.08 + 0.3 * this.tight + Math.min(0.2, turn * 0.65)));
-    if (tight <= 0 || Math.abs(to) <= Math.abs(from)) return false;
+    const to = ((LENS.wide + 0.22) / Math.max(0.6, Math.hypot(gaze.x, gaze.z))) * Math.tanh((from + lean) / (0.08 + 0.3 * this.tight + Math.min(0.2, turn * 0.65)));
+    if (tight <= 0 || (Math.abs(from) > LENS.wide && Math.abs(to) <= Math.abs(from))) return false;
     const way = yaw + lerp(from, to, tight);
     at.x = eye.x - Math.sin(way) * flat * share;
     at.z = eye.z - Math.cos(way) * flat * share;
     return true;
+  }
+
+  /** Whoever stands out past an edge comes back towards a place on the floor, as far as the floor. */
+  private ashore(venue: Venue, at: THREE.Vector3, x: number, z: number, size: number) {
+    const over = (k: number) => at.y - under(venue, lerp(at.x, x, k), lerp(at.z, z, k), at.y, size, this.foot, 0.6).y > 1.2 * size;
+    if (!over(0) || over(1)) return;
+    let [out, on] = [0, 1];
+    for (let n = 0; n < 7; n++) {
+      const k = (out + on) / 2;
+      if (over(k)) out = k;
+      else on = k;
+    }
+    at.x = lerp(at.x, x, on);
+    at.z = lerp(at.z, z, on);
   }
 
   /** On the way to a spot they keep to their own side of where the owner looks, and only cross it at the end. */
