@@ -243,6 +243,12 @@ export const finale: MakeAct = async (kit) => {
     const last = deeds.log.findLast(({ kind }) => kind === 'perch' || kind === 'kick' || kind === 'off');
     return last?.kind === 'perch' ? ramp(time - last.time, 0, 0.5) : 0;
   };
+  /** What they came down on and can still kick off from. Whoever slips off it at once has a moment to do it all the same. */
+  function stoodOn({ deeds }: Owner, time: number) {
+    const last = deeds.log.findLast(({ kind }) => kind === 'perch' || kind === 'kick' || kind === 'off');
+    const perch = last && last.kind !== 'kick' ? deeds.last('perch') : null;
+    return perch && (last === perch || time - perch.time < 1.3) ? perch : null;
+  }
   const carries = (owner: Owner) => rode.get(owner) ?? rode.set(owner, new THREE.Vector3()).get(owner)!;
   /** What is right under their boots, or will be in a moment: something loose, or a bar of the chart. */
   function footholdOf(time: number, owner: Owner) {
@@ -316,21 +322,22 @@ export const finale: MakeAct = async (kit) => {
         body.shake(0.4);
       }
       const hold = footholdOf(time, owner);
+      const near = !!hold && pos.y - hold.top <= 2;
+      const held = holds(owner, time);
+      if (near) carries(owner).set(hold.moves.x * held, hold.moves.y, hold.moves.z * held);
+      const from = stoodOn(owner, time);
       const last = deeds.log.findLast(({ kind }) => kind === 'perch' || kind === 'kick' || kind === 'off');
       const on = last?.kind === 'perch';
-      if (!hold || pos.y - hold.top > 2) {
-        if (on) deeds.note('off', time, pos, off.copy(carries(owner)).normalize(), carries(owner).length());
-        return;
-      }
-      const held = holds(owner, time);
-      carries(owner).set(hold.moves.x * held, hold.moves.y, hold.moves.z * held);
-      if (body.wish.hop && pos.y - hold.top < 0.6) {
+      if (body.wish.hop && (from || (near && pos.y - hold.top < 0.6))) {
         off.copy(ahead).multiplyScalar(0.85);
         off.y = Math.max(off.y, -0.1) + 0.55;
         off.normalize();
-        deeds.note('kick', time, pos, off, 17, hold.name);
-        body.launch(off.x * 32 + hold.moves.x * held, off.y * 32 + hold.moves.y, off.z * 32 + hold.moves.z * held);
+        deeds.note('kick', time, pos, off, 17, from?.what ?? hold?.name);
+        const { x, y, z } = carries(owner);
+        body.launch(off.x * 32 + x, off.y * 32 + y, off.z * 32 + z);
         host.sound('launch', 0.9);
+      } else if (!near) {
+        if (on) deeds.note('off', time, pos, off.copy(carries(owner)).normalize(), carries(owner).length());
       } else if (!(on && last.what === hold.name) && pos.y + (velocity.y - hold.moves.y) * dt * 1.5 < hold.top + 0.15) {
         deeds.note('perch', time, pos, undefined, THREE.MathUtils.clamp(hold.moves.y - velocity.y, 3, 30), hold.name);
         host.sound(hold.name === 'bed' ? 'squeak' : 'thud', 0.6);
@@ -347,10 +354,8 @@ export const finale: MakeAct = async (kit) => {
     },
     prompt(cue, owner) {
       if (aces.offered(cue.time, owner)) return 'Click for a high five';
-      const last = owner.deeds.last('perch');
-      if (!last || cue.time > HELD || owner.deeds.all('kick').length > 1) return null;
-      const hold = footholdOf(cue.time, owner);
-      return hold && owner.at.y - hold.top < 0.6 ? 'Space to kick off' : null;
+      if (cue.time > HELD || owner.deeds.all('kick').length > 1) return null;
+      return stoodOn(owner, cue.time) ? 'Space to kick off' : null;
     },
     focus({ time }, out, owner) {
       const { head, at: soles } = fly(time, owner);
