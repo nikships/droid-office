@@ -138,7 +138,7 @@ void main() {
     slope.x += sign(vAt.x - k.x) * wave * 0.34 * sin(front * 4.2) * exp(front * 0.22);
     foam += k.w * (exp(-age * 2.6) * exp(-d * d * 5.0) * (0.5 + noise2(w * vec2(7.0, 2.0))) + 0.5 * exp(-age * 1.4) * exp(-front * front * 7.0) * noise2(w * 5.0));
   }
-  vec3 seen = vec3(0.0);
+  vec3 seen = vec3(0.0), dark = vec3(0.0);
   if (uMirror < 1.0) {
     // Without a second picture of the place: the sky, and the towers on both quays as two walls of windows.
     vec3 ray = reflect(to / far, normalize(vec3(slope.x, 1.0, slope.y)));
@@ -153,7 +153,14 @@ void main() {
     // Too small to count from further off, so there it is only a glow.
     float lit = 0.62 * mix(step(0.18, hash2(floor(pane) + side * 9.0)), 0.8, smoothstep(12.0, 50.0, far + t));
     seen = mix(seen, uAir * 0.35 + vec3(1.0, 0.66, 0.31) * lit * uLit, wall);
-    if (uDay.b > 0.0) seen += globeIn(vAt, ray);
+    if (uDay.b > 0.0) {
+      seen += globeIn(vAt, ray);
+      // At night the ripples are all there is to see of it, and the stars that come and go on them.
+      vec2 cell = floor(w * 0.9);
+      vec2 off = fract(w * 0.9) - 0.5 - 0.35 * (vec2(hash2(cell + 5.0), hash2(cell + 9.0)) - 0.5) - slope * 3.0;
+      float glint = step(0.93, hash2(cell)) * exp(-dot(off, off) * 160.0) * (0.5 + 0.5 * sin(uTime * (1.5 + 2.0 * hash2(cell + 2.0)) + hash2(cell + 3.0) * 40.0));
+      dark = (1.0 - uDusk) * vec3(0.7, 0.85, 1.1) * (glint * 1.6 + 0.05 * smoothstep(0.0, 0.035, slope.x + slope.y));
+    }
   }
   if (uMirror > 0.0) {
     vec4 uv = vUv;
@@ -162,7 +169,7 @@ void main() {
   }
   float face = max(0.05, -normalize(to + vec3(slope.x, 0.0, slope.y) * far).y);
   float mirror = 0.12 + 0.88 * pow(1.0 - face, 4.0);
-  vec3 c = mix(vec3(0.012, 0.03, 0.07), seen, mirror);
+  vec3 c = mix(vec3(0.012, 0.03, 0.07), seen, mirror) + dark;
   c += (uAir * 1.6 + vec3(1.0, 0.62, 0.32) * 0.5) * min(foam, 1.4);
   gl_FragColor = vec4(hazed(c, far), 1.0);
 }`,
