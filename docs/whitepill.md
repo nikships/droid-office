@@ -41,21 +41,12 @@ The rules of a place, and the engine, are in [concerts.md](concerts.md). Bars co
 | `hello` | 111–115 | **wake the office.** Look at a sleeping screen, or click one, and it says `Hello, world.` to you. | Blackout, and then the **live office** at 2:14 a.m. with one light in it, a flip clock that turns over to 2:14 in front of you. The screens wake one after another round whoever is there, nearest and looked at first, each with a chime, and then all the rest at once from you outwards. A white pill stands on your own desk. In the last bar the glass of another one comes in from the horizon, all the way round the room. |
 | `again`, `dawning`, `valley`, `morning`, `orbit`, `home` | 115–123 | **grow, sixty times over, a wall a bar.** Each time the pill in front of you is the place you have just left: **spin it** and it goes round with your old room in it. Over the Earth, **bat the other offices** out of your way, **spin the Earth**, and **reach for the last pill**. | The glass closes round you, you go out through it, it turns to porcelain and is the pill on your desk, with you still in it, very small. The same office with its clock at 4:07; again at 5:52, the sky going pink; then the whole colony at sunrise, where the headliner has had your office in its hand all along and looks up at you; the office at half past seven, sunrise over wheat on every screen. Then no office at all: the edge of the Earth, and a ring of other offices, each somebody's white pill with its lights on. A click parts the ring like a blow, and the one you hit goes off tumbling. You go on growing until the Earth is a ball, its cities lit, your friends as big as you round it and the headliner beside it. The song stops for a bar. What comes up over the edge is not the sun but one last white pill, and the glass of that one closes round you out of the stars. It is lying on your own jukebox, in your own office, by the light of whatever hour it really is. It rocks and comes to rest, the last chord rings out in the jukebox's neon, whoever is at a desk looks up and waves, and you are standing in the room you started from. The pill stays. |
 
-## Acts as they were filmed
-
-The story, the pictures and the words each place grew out of. Delete a row when its place is done.
-
-Times are in the recording. Bars count from 1 (`score.ts`).
-
-| Act | Time | Lyric | What happens |
-| --- | --- | --- | --- |
-
 ## Rules for an act
 
 1. An act is a `MakeAct` in `src/client/world/whitepill/acts/`. The director (`show.ts`) owns the order, wipes, bloom and film grade.
-2. `update(cue)` is a **pure function of `cue`**. The owner can seek anywhere, so no accumulated velocity, no `Math.random()` per frame, no `dt`. Simulate in closed form or in a shader from `cue.time`; seed randomness at build time.
+2. `update(cue, owner)` is a **pure function of the cue and the owner**. The owner can seek anywhere, so no accumulated velocity, no `Math.random()` per frame, no `dt`. Simulate in closed form or in a shader from `cue.time`; seed randomness at build time.
 3. Time visuals with `sung('line start', 'word', occurrence)`, `timeOfBar`, `cue.kick`, `cue.clap` and `cue.voice`, never with typed-in seconds.
-4. Cameras move with intent and land on bar lines: pushes, cranes, reveals, one idea per shot. Frame for 16:10 and stay readable at 4:3 and 21:9; use `lens()`.
+4. The owner controls the camera. Place each reveal in the world and land it on the bar line. Keep it readable at 16:10, 4:3 and 21:9.
 5. `cue.soft` is reduced motion: hold the camera, drop flashes, spins and shake, keep the story. Even in the full show nothing flashes the whole frame more than three times a second.
 6. The performance budget is in [concerts.md](concerts.md#rules). Instance everything repeated.
 7. Build everything up front and release it in `dispose()`. Nothing may be created or compiled during playback.

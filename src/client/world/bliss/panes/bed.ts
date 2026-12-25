@@ -11,8 +11,8 @@ export const TOSS = 1;
 /** Seconds from one landing to the next, and the share of them he spends on the ground. */
 export const EVERY = STOMPS[1] - STOMPS[0];
 export const CROUCH = 0.24;
-/** The way out opens then, and whoever is still up in the air would not come out where they are. */
-const OPENS = timeOfBar(29) - 1.5;
+/** Just before the way out opens. Whoever was still up in the air then would not come out where they are. */
+const OPENS = timeOfBar(29) - 1.5 - 0.12;
 
 export const GRAVITY = 18;
 /** Where he lands, seen from where they came down: behind the meeting, in the middle of the view, and then nearer every time. */
