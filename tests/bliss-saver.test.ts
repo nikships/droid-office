@@ -25,6 +25,19 @@ async function ride(soft: boolean) {
   return { performer, ...(await visit(saver, kit, soft)) };
 }
 
+test('holding jump cannot repeatedly bounce off the rising saver cap before it throws the owner', async () => {
+  const { act, body, enter, live } = await ride(false);
+  const from = timeOfBeat(FIRST + 0.3);
+  enter(cueAt(from, false));
+  let jumps = 0;
+  for (let time = from; time < timeOfBeat(FIRST + TURNS.thrown); time += FRAME) {
+    live(cueAt(time, false), FRAME, { ...STILL, jump: true });
+    if (body.cues.some(({ kind }) => kind === 'jump')) jumps++;
+  }
+  assert.ok(jumps <= 1, `jumped ${jumps} times on the cap`);
+  act.dispose();
+});
+
 for (const soft of [false, true]) {
   const how = soft ? ' in reduced motion' : '';
 
