@@ -146,7 +146,7 @@ export type Act = {
   play?(cue: Cue, owner: Owner, dt: number): void;
   /** A click. Return false to let them throw something instead. */
   press?(cue: Cue, owner: Owner): boolean;
-  /** A few words on what a key or a click would do right now, or null. */
+  /** A few words on what a key or a click would do right now, or null. Also asked about a moment a little later, to see whether there is time to read them. */
   prompt?(cue: Cue, owner: Owner): string | null;
   /**
    * What their hands hold or do. Left out or null, they follow the body: 'free' on foot, 'fly' and 'fall' in the air.

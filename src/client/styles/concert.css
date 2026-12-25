@@ -10,7 +10,10 @@
 .concert-call > span:first-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .concert-call.on { opacity: 1; }
 .concert-dot { position: absolute; left: 50%; top: 50%; width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px; border-radius: 50%; background: #fff8ea; box-shadow: 0 0 3px #120d14cc; opacity: .7; }
-.concert-prompt { position: absolute; top: calc(50% + 34px); left: 50%; max-width: min(420px, calc(100% - 32px)); padding: 5px 14px; transform: translate(-50%, 6px); border-radius: 999px; background: #120d14b8; font: 500 var(--text-body)/1.4 var(--font-sans); text-align: center; opacity: 0; transition: opacity 180ms ease, transform 180ms ease; }
+/* Over the words and between the hands, below whoever stands in the middle of the view. */
+.concert-prompt { --key-h: 27px; position: absolute; bottom: 30%; left: 50%; display: flex; align-items: center; gap: 7px; max-width: calc(100% - 32px); padding: 6px 18px 6px 8px; transform: translate(-50%, 8px); border-radius: 999px; background: #120d14d1; box-shadow: 0 2px 14px #0000004d; font: 600 clamp(17px, 1.25vw, 26px)/1.4 var(--font-sans); white-space: nowrap; opacity: 0; transition: opacity 180ms ease, transform 180ms ease; }
+.concert-prompt > span:not(.key):first-child { padding-left: 10px; }
+.concert-prompt > .key { min-width: 27px; margin: 0; padding: 0 9px; border-color: #fff8ea; background: #fff8ea; color: #17130f; font-size: 14px; }
 .concert-prompt.on { opacity: 1; transform: translate(-50%, 0); }
 /* A place says its name in a corner as they come into it, for two bars. */
 .concert-place { position: absolute; top: max(var(--space-6), env(safe-area-inset-top)); left: max(var(--space-6), env(safe-area-inset-left)); max-width: calc(100% - 2 * var(--space-6)); font-size: clamp(15px, 1.3vw, 25px); }
