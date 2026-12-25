@@ -68,7 +68,7 @@ const TRIES = [
   [2, 0.45],
 ] as const;
 /** What they are fastened to stays where it is, whoever looks at them. */
-const FASTENED: ReadonlySet<Spot['pose']> = new Set(['sit', 'hang', 'hold', 'cling']);
+const FASTENED: ReadonlySet<Spot['pose']> = new Set(['sit', 'floor', 'hang', 'hold', 'cling']);
 const { lerp, clamp } = THREE.MathUtils;
 
 const hash = (text: string) => {
@@ -280,7 +280,8 @@ export class Squad {
       vault = 0;
       if (aloft < 0.5) for (const solid of this.low) if (solid.top > ground) vault = Math.max(vault, (solid.top - ground) * (1 - ramp(distance(solid, at.x, at.z) / size, 0.5 * RADIUS, RUN_UP)));
       at.y = Math.max(at.y, ground + vault);
-      const low = overhead(venue, at.x, at.z, floor, size) - TALL * size;
+      // From where they are: over an edge, the floor they came off is above whatever is below, and no ceiling of theirs.
+      const low = overhead(venue, at.x, at.z, ground, size) - TALL * size;
       if (at.y > low) at.y = Math.max(low, floor);
     };
     rest();
@@ -333,7 +334,8 @@ export class Squad {
       if (FASTENED.has(spot.pose)) fast = settled;
       if (settled > 0) this.stepBack(friend, side, 1 - fast, venue);
     }
-    friend.solid = lerp(solidity(owner, friend), 1, fast);
+    // A seat on a ride may be right beside the owner. Whoever sits on the floor has been walked up to, and is seen through like anybody else.
+    friend.solid = lerp(solidity(owner, friend), 1, spot?.pose === 'floor' ? 0 : fast);
 
     const looked = this.lookedAt(cue.time, owner, at);
     const attention = Math.max(looked, chatty * (1 - 0.7 * moving));

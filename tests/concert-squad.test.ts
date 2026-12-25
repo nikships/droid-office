@@ -311,6 +311,28 @@ test('over a bridge too narrow for five they come in single file, and nobody tre
   assert.ok(crossing > 60, `only ${crossing} sightings on the bridge`);
 });
 
+test('over the edge of a floor in mid-air nobody is pushed under it, whatever is or isn’t below', () => {
+  for (const below of [-Infinity, -30]) {
+    const venue: Venue = { ground: () => below, solids: [{ x: 0, z: 0, half: [6, 6], top: 3, bottom: -0.7 }], edge: 'fall' };
+    let [lowest, over] = [Infinity, 0];
+    outing(
+      venue,
+      1.6,
+      (time) => ({ ahead: 1, run: true, jump: time > 0.35 && time < 0.4 }),
+      ({ squad, owner }) => {
+        for (const { at, present } of squad.friends) {
+          if (present < 0.1 || owner.at.y < 1.5) continue;
+          if (Math.abs(at.z) > 6 || Math.abs(at.x) > 6) over++;
+          lowest = Math.min(lowest, at.y);
+        }
+      },
+      { at: new THREE.Vector3(0, 3, -1.5) },
+    );
+    assert.ok(over > 20, `they are out over the edge with the owner, in ${over} frames`);
+    assert.ok(lowest > 0, `somebody was at ${lowest.toFixed(2)}`);
+  }
+});
+
 test('nobody pops from one frame to the next, whatever the owner does', () => {
   const was = workers.map(() => new THREE.Vector3());
   outing({ ground: () => 0 }, 14, wander, ({ time, squad }) => {

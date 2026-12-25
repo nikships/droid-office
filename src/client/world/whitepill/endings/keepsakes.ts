@@ -1,32 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { ACROSS, DOWN, makeForms, NUMERALS } from '../paper/forms';
+import { fortyTwo } from './forty-two';
 import { DECK, LEG, legs, stage, vessel } from './ship';
 import { makeTree } from './tree';
-
-/** The folded 42 as a plain solid, standing on y = 0 and about 3 m tall. */
-function fortyTwo() {
-  const form = makeForms().fortyTwo;
-  const rows = [0, 130, 260, 280, 380, DOWN];
-  const places: number[] = [];
-  const at = (i: number, j: number) => {
-    const p = new THREE.Vector3();
-    form(i, j, p);
-    return p;
-  };
-  for (const [from, to] of [
-    [0, NUMERALS.four],
-    [NUMERALS.two, ACROSS],
-  ])
-    for (let i = from; i < to; i += 4)
-      for (let k = 1; k < rows.length; k++) {
-        const [a, b, c, d] = [at(i, rows[k - 1]), at(i + 4, rows[k - 1]), at(i, rows[k]), at(i + 4, rows[k])];
-        for (const p of [a, c, b, b, c, d]) places.push(p.x, p.y, p.z);
-      }
-  const geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(places, 3));
-  geometry.computeVertexNormals();
-  return geometry;
-}
 
 /** The booster standing on its ship with its legs down; the deck is DECK.height above y = 0. Colours are per vertex. */
 function landed() {

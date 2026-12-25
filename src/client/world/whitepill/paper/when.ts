@@ -28,6 +28,7 @@ export const W = {
   after: sung('Ever after', 'after'),
   /** The flame is lit, and the ground lets go of them. */
   work: sung('Ever after', 'work'),
+  is: sung('Ever after', 'is'),
   over: sung('Ever after', 'over'),
   end: timeOfBar(90),
 } as const;
