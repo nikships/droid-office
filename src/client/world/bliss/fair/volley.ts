@@ -1,10 +1,11 @@
 import * as THREE from 'three';
+import { EYE_HEIGHT } from '../../../player';
 import type { Handle, Host } from '../../concert/act';
-import { since, type Deed, type Owner } from '../../concert/owner';
-import type { Cue } from '../score';
+import { footprint, lately, since, type Deed, type Owner } from '../../concert/owner';
+import { beatAt, timeOfBar, timeOfBeat, type Cue } from '../score';
 import { buildBall } from '../toys/ball';
 import type { Rise } from './rise';
-import { land, ROOM } from './way';
+import { land, ROOM, T } from './way';
 
 /** Bigger than a house. */
 export const RADIUS = 5.6;
@@ -23,6 +24,24 @@ const SPOTS = [
   [27, 60],
   [46, 44],
 ] as const;
+/**
+ * One hop is the owner's own. It comes from beside whatever they looked at as they got here, low enough to be watched all
+ * the way, and into their hands on a bar line, well before the headliner wants to be looked at. For whoever has turned
+ * away since it goes higher, so that it clears their head and still comes down in front of them.
+ */
+const YOURS = beatAt(timeOfBar(81)) / HOP;
+const OFF = 27;
+const BESIDE = 0.56;
+const LOW = 6.5;
+const OVER = 13;
+/** The way from their eyes to the middle of it as it gets to them, up and ahead, and what is left between them. */
+const ABOVE = 0.68;
+const AHEAD = Math.sqrt(1 - ABOVE ** 2);
+const ROOMY = 0.5;
+/** Metres off at which it is hit, at which their hands go up for it, and how far out those are. */
+const TOUCH = 0.65;
+const READY = 4.5;
+const ARMS = 0.62;
 /** Metres from the middle of the meadow at which there are hands to catch it. Inside, it bounces on the grass. */
 const EDGE = 38;
 
@@ -39,33 +58,68 @@ export function buildVolley(rise: Rise) {
   };
   /** The hop it lands on after a hit. A hit keeps its beat as its strength. */
   const next = (beat: number) => Math.ceil((beat + LEAST) / HOP);
-  const goal = (hit: Deed, out: THREE.Vector3) => {
-    out.copy(hit.toward).setY(0).normalize().multiplyScalar(17).add(hit.at);
-    // It stays where people can get at it.
+  /** It stays where people can get at it. */
+  const within = (out: THREE.Vector3) => {
     const away = Math.hypot(out.x - ROOM.x, out.z - ROOM.z);
     const share = Math.min(1, (ROOM.radius - 6) / away);
     out.x = ROOM.x + (out.x - ROOM.x) * share;
     out.z = ROOM.z + (out.z - ROOM.z) * share;
     return out.setY(rest(out.x, out.z));
   };
+  const goal = (hit: Deed, out: THREE.Vector3) => within(out.copy(hit.toward).setY(0).normalize().multiplyScalar(17).add(hit.at));
+  const step = footprint();
+  const facing = new THREE.Vector3();
+  /** Where the hop that is theirs starts, and how high it has to go to be seen by them now. 0 for somebody who has not come yet. */
+  const thrown = (owner: Owner, time: number, out: THREE.Vector3) => {
+    const came = owner.trail.seen(T.start, step);
+    if (!came) return 0;
+    const from = came.yaw + BESIDE;
+    within(out.set(came.at.x - OFF * Math.sin(from), 0, came.at.z - OFF * Math.cos(from)));
+    const [x, z] = [Math.sin(came.yaw), Math.cos(came.yaw)];
+    faced(owner, time);
+    return THREE.MathUtils.lerp(OVER, LOW, THREE.MathUtils.smoothstep(facing.x * -x + facing.z * -z, -0.6, 0.8));
+  };
+  /** The way they have looked lately: whoever spins round does not swing it round with them. */
+  const faced = (owner: Owner, time: number) => {
+    facing.set(0, 0, 0);
+    lately(time, 1, (moment, weight) => {
+      const { yaw } = owner.trail.seen(moment, step)!;
+      facing.x -= weight * Math.sin(yaw);
+      facing.z -= weight * Math.cos(yaw);
+    });
+  };
+  /** Where it finds them at a moment. */
+  const met = (owner: Owner, time: number, out: THREE.Vector3) => {
+    if (!owner.trail.seen(time, step)) return false;
+    const { x, y, z } = step.at;
+    const { size } = step;
+    const far = RADIUS + ROOMY * size;
+    faced(owner, time);
+    out.set(x, y + EYE_HEIGHT * size + ABOVE * far, z).addScaledVector(facing, AHEAD * far);
+    out.y -= rise.at(out.x, out.z);
+    return true;
+  };
   /** Where its middle is, and how near the hands it is, 1 on them. */
   const at = (owner: Owner, beat: number, out: THREE.Vector3): number => {
     const hit = owner.deeds.last('ball');
     const hop = Math.floor(beat / HOP);
     let [start, end] = [hop * HOP, (hop + 1) * HOP];
-    spot(hop, from);
+    if (hop !== YOURS || !met(owner, timeOfBeat(start), from)) spot(hop, from);
     spot(hop + 1, to);
+    let high = HIGH;
+    if (hop === YOURS - 1 && met(owner, timeOfBeat(beat), to)) high = thrown(owner, timeOfBeat(beat), from);
     if (hit) {
       const lands = next(hit.strength);
       if (beat < lands * HOP) {
         [start, end] = [hit.strength, lands * HOP];
+        high = HIGH;
         from.copy(hit.at);
         goal(hit, to);
       } else if (hop === lands) goal(hit, from);
     }
     const k = THREE.MathUtils.clamp((beat - start) / (end - start), 0, 1);
     out.lerpVectors(from, to, k);
-    out.y += 4 * HIGH * ((end - start) / HOP) ** 2 * k * (1 - k) + rise.at(out.x, out.z);
+    out.y += 4 * high * ((end - start) / HOP) ** 2 * k * (1 - k) + rise.at(out.x, out.z);
     return Math.max(0, 1 - Math.min(k * (end - start), (1 - k) * (end - start)) * 2.4);
   };
   const axis = new THREE.Vector3(0.5, 0.3, 0.81).normalize();
@@ -81,12 +135,13 @@ export function buildVolley(rise: Rise) {
   return {
     mesh,
     at,
-    play(cue: Cue, owner: Owner, host: Host) {
+    /** Somebody on a ride stays on it, and hits the ball from there. */
+    play(cue: Cue, owner: Owner, host: Host, riding = false) {
       if (since(owner.deeds.last('ball'), cue) < 0.5) return;
       at(owner, cue.beat, middle);
-      if (!reaches(owner, 0.85)) return;
+      if (!reaches(owner, TOUCH)) return;
       // From on top it is a trampoline. From underneath their hands are up, and it is off again.
-      if (owner.at.y > middle.y + 0.35 * RADIUS) {
+      if (!riding && owner.at.y > middle.y + 0.35 * RADIUS) {
         push.copy(owner.at).sub(middle).normalize();
         owner.body.launch(owner.velocity.x * 0.7 + push.x * 4, 15, owner.velocity.z * 0.7 + push.z * 4);
       }
@@ -100,15 +155,17 @@ export function buildVolley(rise: Rise) {
     },
     grip(cue: Cue, owner: Owner): Handle | null {
       at(owner, cue.beat, middle);
-      if (!reaches(owner, 1.7)) return null;
-      push.copy(middle).sub(owner.eye).normalize();
-      handle.at.copy(middle).addScaledVector(push, -RADIUS);
+      if (!reaches(owner, READY)) return null;
+      const far = push.copy(middle).sub(owner.eye).lengthSq();
+      // Most of it is over their head, and hands go to the part in front of them.
+      push.normalize();
+      push.y *= 0.4;
+      push.normalize();
+      const along = middle.sub(owner.eye).dot(push);
+      const skin = along - Math.sqrt(Math.max(0, along ** 2 - far + RADIUS ** 2));
+      handle.at.copy(owner.eye).addScaledVector(push, Math.min(skin, ARMS * owner.size));
       handle.yaw = Math.atan2(-push.x, -push.z);
       return handle;
-    },
-    prompt(cue: Cue, owner: Owner) {
-      at(owner, cue.beat, middle);
-      return reaches(owner, 3) ? 'Click to hit the ball' : null;
     },
     update(cue: Cue, owner: Owner) {
       const near = at(owner, cue.beat, mesh.position);

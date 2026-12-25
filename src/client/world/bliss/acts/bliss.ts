@@ -124,14 +124,14 @@ export const bliss: MakeAct = async ({ host, hill, performer, crowd, ex }) => {
   const middle = new THREE.Vector3(ROOM.x, 0, ROOM.z);
   const seen = footprint();
 
-  /** Where waves have started: wherever the owner comes down hard, first of all on the grass, and from them again as the hill is planted. */
+  /** Where waves have started: wherever the owner comes down hard, first of all on the grass, where they send the ball off, and from them again as the hill is planted. */
   const pulses = (cue: Cue, owner: Owner) => {
     const found: { at: THREE.Vector3; time: number; strong: number }[] = [];
     if (cue.time >= T.touch2 && cue.time < T.touch2 + WAVE) found.push({ at: (owner.trail.seen(T.touch2, seen)?.at ?? START).clone(), time: T.touch2, strong: 0.8 });
     if (cue.time >= T.plant && cue.time < T.plant + WAVE) found.push({ at: planting.landing(owner).clone(), time: T.plant, strong: 1.2 });
     for (const time of T.stomps.slice(1)) if (cue.time >= time && cue.time < time + WAVE) found.push({ at: planting.slap(owner, time, new THREE.Vector3()), time, strong: 1 });
     for (const { kind, at, time, strength } of owner.deeds.log)
-      if (time > cue.time - WAVE && time <= cue.time && (kind === 'emote' || (kind === 'land' && strength > 9))) found.push({ at, time, strong: kind === 'emote' ? 0.8 : Math.min(1, strength / 18) });
+      if (time > cue.time - WAVE && time <= cue.time && (kind === 'emote' || kind === 'ball' || (kind === 'land' && strength > 9))) found.push({ at, time, strong: kind === 'land' ? Math.min(1, strength / 18) : 0.8 });
     return found.sort((a, b) => a.time - b.time);
   };
   const blooms = (owner: Owner, now: number) => {
@@ -181,13 +181,13 @@ export const bliss: MakeAct = async ({ host, hill, performer, crowd, ex }) => {
       for (const [x, z, how] of SPRUNG) if (springs(x, z) <= cue.time && springs(x, z) > cue.time - dt) host.sound(how, 0.7);
       planting.play(cue, owner, host);
       pond.play(cue, owner);
-      if (flume.play(cue, owner, host) || flight.play(cue, owner, host) || wire.play(cue, owner, host) || surf.play(cue, owner, host, dt)) return;
+      if (flume.play(cue, owner, host) || flight.play(cue, owner, host) || wire.play(cue, owner, host) || surf.play(cue, owner, host, dt)) return volley.play(cue, owner, host, true);
       clover.play(cue, owner, host);
       hops.play(cue, owner, host, dt);
       volley.play(cue, owner, host);
     },
     press: (cue, owner) => volley.press(cue, owner, host),
-    prompt: (cue, owner) => flight.prompt(cue, owner) ?? wire.prompt(cue, owner) ?? volley.prompt(cue, owner) ?? hops.prompt(cue, owner) ?? surf.prompt(cue, owner),
+    prompt: (cue, owner) => flight.prompt(cue, owner) ?? wire.prompt(cue, owner) ?? hops.prompt(cue, owner) ?? surf.prompt(cue, owner),
     grip: (cue, owner) => flight.grip(cue, owner) ?? wire.grip(cue, owner) ?? volley.grip(cue, owner),
     self(cue, owner) {
       if (flume.riding(owner, cue.time) || wire.riding(owner, cue.time) || surf.riding(owner, cue.time)) return { pose: 'sit' };
