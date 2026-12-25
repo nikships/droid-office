@@ -88,7 +88,7 @@ export function thrown(time: number, out: THREE.Vector4, tint: THREE.Color): THR
   const beats = (time - T.name) / BEAT + STRIPS;
   const strip = Math.min(STRIPS, Math.floor(beats + 1e-6));
   const since = beats - strip;
-  const reach = (n: number) => ROOM * (Math.max(0, n - 1) / (STRIPS - 1)) ** 0.7;
+  const reach = (n: number) => ROOM * (Math.max(0, n - 1) / (STRIPS - 1)) ** 0.45;
   const run = 1 - (1 - clamp(since / 0.95, 0, 1)) ** 1.6;
   tint.copy(TINTS[Math.min(strip, STRIPS - 1)]);
   return out.set(
