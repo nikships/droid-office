@@ -14,7 +14,7 @@ import { amid, ASLEEP, gait, GONE, headFor, onMouse, reins, RIDEABLE, ridden, ri
 import { buildPane, type Held, paneAt, SENT } from '../desk/pane';
 import { openRoom } from '../desk/room';
 import { openStage, WELCOME } from '../desk/stage';
-import { dropped, nightAt, floor as stand, type Tale, tale, was } from '../desk/tale';
+import { dropped, nightAt, rewind, floor as stand, type Tale, tale, was } from '../desk/tale';
 import { T } from '../desk/times';
 import { friendly, presses, sunk, typed } from '../desk/typing';
 import { BLOWS, flight, nearness, padFor, ripple, upstairs } from '../desk/visit';
@@ -54,9 +54,11 @@ export const desktop: MakeAct = async (kit) => {
   const { host, performer, ex } = kit;
   const stage = await openStage(kit);
   const room = await openRoom(kit);
+  await breathe();
   const hung = await buildHung();
   await breathe();
   const night = buildNight();
+  await breathe();
   const roof = await buildRoof(night);
   await breathe();
   const rocket = buildRocket();
@@ -271,7 +273,7 @@ export const desktop: MakeAct = async (kit) => {
           body.shake(0.9);
         }
         if (time > T.z && once(owner, 'undo', time)) host.sound('whoosh', 1);
-        body.hold(was(owner, story.t, spot));
+        body.hold(rewind(owner, time, spot));
         return;
       }
       if (time >= SENT.off && once(owner, 'sent', time)) {

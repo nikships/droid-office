@@ -19,11 +19,12 @@ float levelOf(vec2 p) {
     vec2 inside = clamp(textureLod(fieldMap, at + 0.5, 0.0).rg, 0.0, 1.0);
     level += inside.x + inside.y;
   }
-  return min(level, ${WHOLE.toFixed(1)});
+  return min(level, fieldLevel > ${(WHOLE - 1.5).toFixed(1)} ? ${WHOLE.toFixed(1)} : ${(WHOLE - 1).toFixed(1)});
 }
 /** Over the horizon the ring climbs, and closes overhead just as the next one starts. */
 float skyLevel(vec3 dir) {
-  float off = 190.0 + 2300.0 * max(dir.y, 0.0);
+  // Straight up is reached last, and before the song stops everything.
+  float off = 60.0 + 380.0 * max(dir.y, 0.0);
   return min(${WHOLE.toFixed(1)}, fieldLevel + clamp((ringSince - log(off / 3.0 + 1.0) / 3.9) / 0.09, 0.0, 1.0));
 }`;
 
@@ -40,7 +41,9 @@ const list = (name: string, colors: readonly string[]) => {
 };
 /**
  * `inColors(c, level, cell)` is a colour as it looks while the world only has one, four or sixteen of them. Whatever lies
- * between two is a pattern of both, laid in whole `cell`s, so it belongs to the thing it is on and does not swim.
+ * between two of the sixteen is a pattern of both, laid in whole `cell`s, so it belongs to the thing it is on and does not swim.
+ * `wired` draws lines on the one colour, `early` is a picture as the first games with corners had it, and `plastic` is what
+ * everything was made of a few years after that.
  */
 export const COLORS_GLSL = /* glsl */ `
 ${list('FOUR', FOUR)}
@@ -52,10 +55,10 @@ float patternAt(vec2 cell) {
   return (ORDER[p.y * 4 + p.x] + 0.5) / 16.0 - 0.5;
 }
 vec3 inColors(vec3 c, float level, vec2 cell) {
-  if (level >= 2.5) return c;
-  if (level < 0.5) return ONE[0];
-  bool few = level < 1.5;
-  vec3 want = sqrt(clamp(c, 0.0, 1.0)) + patternAt(cell) * (few ? 0.30 : 0.16);
+  if (level >= 3.5) return c;
+  if (level < 1.5) return ONE[0];
+  bool few = level < 2.5;
+  vec3 want = sqrt(clamp(c, 0.0, 1.0)) + patternAt(cell) * (few ? 0.0 : 0.2);
   vec3 best = ONE[0];
   float least = 1e9;
   for (int i = 0; i < (few ? 4 : 16); i++) {
@@ -66,9 +69,22 @@ vec3 inColors(vec3 c, float level, vec2 cell) {
   }
   return best;
 }
+const vec3 LINES = vec3(0.78, 0.93, 1.25);
+/** Lines this far off, in metres, on something a pixel covers so many metres of. Too fine to tell apart, they are a haze. */
+vec3 wired(float off, float pixel, float apart, float level) {
+  float line = smoothstep(pixel * 1.5, pixel * 0.5, off);
+  float far = smoothstep(0.06, 0.4, pixel / apart);
+  return mix(ONE[0], LINES, mix(line, 0.2, far) * step(0.5, level));
+}
+/** Fifteen steps of each colour and a pattern on the glass to hide it. */
+vec3 early(vec3 c) {
+  vec3 q = sqrt(clamp(c, 0.0, 1.0)) * 15.0 + patternAt(floor(gl_FragCoord.xy * 0.5));
+  q = floor(q + 0.5) / 15.0;
+  return q * q;
+}
 /** While there are only four colours, up there it is blue or white and nothing in between. */
 vec3 airy(vec3 c, float level) {
-  return level < 1.5 ? mix(FOUR[0], FOUR[2], smoothstep(0.42, 0.72, dot(c, vec3(0.3, 0.55, 0.15)))) : c;
+  return level < 2.5 ? mix(FOUR[0], FOUR[2], smoothstep(0.42, 0.72, dot(c, vec3(0.3, 0.55, 0.15)))) : c;
 }
 /** The bright edge of whatever is being made just now. */
 float making(float level) {
@@ -85,7 +101,10 @@ void main() {
 
 export type Field = {
   /** Shared by every material that reads the field. */
-  uniforms: Record<'fieldMap' | 'fieldLevel' | 'ringSince' | 'ringFrom', THREE.IUniform>;
+  uniforms: Record<'fieldMap' | 'fieldLevel' | 'ringSince' | 'ringFrom', THREE.IUniform> & {
+    /** The lit part of the sun's loading bar: from x to x, how far up the hill, and how bright. */
+    sunBar: { value: THREE.Vector4 };
+  };
   update(renderer: THREE.WebGLRenderer, detail: Detail): void;
   dispose(): void;
 };
@@ -107,7 +126,7 @@ export function buildField(): Field {
     fragmentShader: paint,
   });
   const quad = new FullScreenQuad(brush);
-  const uniforms = { fieldMap: { value: target.texture }, fieldLevel: { value: 0 }, ringSince: { value: 0 }, ringFrom: { value: new THREE.Vector4() } };
+  const uniforms = { fieldMap: { value: target.texture }, fieldLevel: { value: 0 }, ringSince: { value: 0 }, ringFrom: { value: new THREE.Vector4() }, sunBar: { value: new THREE.Vector4() } };
   return {
     uniforms,
     update(renderer, detail) {

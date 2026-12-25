@@ -2,12 +2,13 @@ import * as THREE from 'three';
 import type { Spot } from '../../concert/act';
 import { bearing, type Owner } from '../../concert/owner';
 import type { Venue } from '../../concert/venue';
+import { breathe } from '../../concert/turns';
 import { look, PALETTE, release, type MakeAct } from '../act';
 import { buildAfloat } from '../pill/afloat';
 import { buildGlass, HALF, NEST, nextPill } from '../pill/glass';
 import { WEATHER } from '../pill/weather';
 import { envelope, ramp, sung, timeOfBar, type Cue } from '../score';
-import { mix, reflections } from '../stage/kit';
+import { mix, reflected } from '../stage/kit';
 
 /** Metres from the middle of the white pill to its wall. The sky painted on it goes on for miles. */
 const RADIUS = 64;
@@ -56,16 +57,19 @@ export function hemmed(at: THREE.Vector3, nearest = NEAREST): boolean {
 }
 
 /** The bass is gone, and the ground, and everybody. They swim through the sky inside the white pill to the pill inside it. */
-export const pill: MakeAct = (kit) => {
+export const pill: MakeAct = async (kit) => {
   const { soft, host } = kit;
-  const glass = buildGlass(kit, (level) => TILTS[level % TILTS.length]);
+  const glass = await buildGlass(kit, (level) => TILTS[level % TILTS.length]);
+  await breathe();
   const { scene, uniforms } = glass;
   uniforms.rib.value = 1;
-  const env = reflections(host.renderer, { sky: '#f2a184', horizon: '#ffe6c4', ground: '#c98a3c', key: '#fff3dc' });
+  const env = await reflected(host, { sky: '#f2a184', horizon: '#ffe6c4', ground: '#c98a3c', key: '#fff3dc' });
   scene.environment = env.texture;
   const colors = host.workers.length ? host.workers.map((w) => w.color) : [PALETTE.poppy, PALETTE.sky, PALETTE.wheat, PALETTE.mint];
   const eye = new THREE.Vector3(0, 0, 0);
   const afloat = buildAfloat(IN, new THREE.Vector3(0, 0, CORE), ASLEEP, { zenith: '#ee8f70', horizon: '#ffdcb8', ground: '#c98a3c' }, SUN, colors, soft);
+
+  await breathe();
 
   // A sun small enough to swim round.
   const lamp = new THREE.Mesh(new THREE.SphereGeometry(1.1, 48, 32), new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffe2a8').multiplyScalar(5) }));

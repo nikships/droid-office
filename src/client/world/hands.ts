@@ -156,8 +156,9 @@ export class Hands {
     this.lightLevel = k;
     for (const [l, full] of this.lights) l.intensity = full * k;
   }
-  /** Colours the light, for a room that is not lit like an office. Null puts the office's own back. */
-  setTint(tint: THREE.Color | null) {
+  /** Colours the light, for a room that is not lit like an office, and draws them in another material if there is one. Null puts the office's own back. */
+  setTint(tint: THREE.Color | null, of: THREE.Material | null = null) {
+    this.scene.overrideMaterial = of;
     if (!tint && !this.tinted) return;
     this.tinted = !!tint;
     for (const [l, , own] of this.lights) {

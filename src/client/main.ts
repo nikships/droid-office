@@ -396,7 +396,15 @@ function showJukebox() {
   );
 }
 const concert = createConcert({
-  stage: () => ({ renderer, remaster, office: { scene, sky, colliders: office.colliders }, camera, shirt: store.profile.color, workers: Array.from(store.workers.values(), ({ name, color }) => ({ name, color })) }),
+  stage: () => ({
+    renderer,
+    remaster,
+    office: { scene, sky, colliders: office.colliders },
+    camera,
+    shirt: store.profile.color,
+    avatar: store.profile.look,
+    workers: Array.from(store.workers.values(), ({ name, color }) => ({ name, color })),
+  }),
   player,
   camera,
   free: () => !modalOpen() && !floorTravel.trip && !navigation.upTop && !climber.active && !hanger.active,
@@ -679,7 +687,7 @@ function drawFrame(dt: number, t: number, frame: { at: number; paced: boolean })
   void (frames.updateWarmup(drawStart, sceneEnd), hud.pointToWaiting(now));
   if (!concert.live) remaster.drawLabels(scene, camera);
   const stage = concert.show;
-  void (hands.setLight(stage ? 1 : sky.lightAt(camera.position)), hands.setTint(stage?.hands ?? null), sky.shading(false));
+  void (hands.setLight(stage ? 1 : sky.lightAt(camera.position)), hands.setTint(stage?.hands ?? null, stage?.handsOf), sky.shading(false));
   const autoClear = renderer.autoClear;
   renderer.autoClear = false;
   try {

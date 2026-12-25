@@ -69,8 +69,8 @@ float rule(float x, float wide, float soft) { return 1.0 - smoothstep(wide - sof
 float dice(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 void over(inout vec4 c, vec3 ink, float a) { c = vec4(mix(c.rgb, ink, a), max(c.a, a)); }
 float word(int a, vec2 p) { float d = glyph(a, p); float w = max(fwidth(d), 0.004); return smoothstep(-w, w, d); }
-// The colour that is printed here, and how much of the paper it hides.
-vec4 printed(int form, vec2 p, float soft) {
+// The colour that is printed here, and how much of the paper it hides, to somebody this far away.
+vec4 printed(int form, vec2 p, float soft, float far) {
   vec4 c = vec4(1.0, 1.0, 1.0, 0.0);
   float r = length(p);
   if (form == PLAIN) {
@@ -80,15 +80,40 @@ vec4 printed(int form, vec2 p, float soft) {
     over(c, SKYBLUE, rule((fract((p.y + 1.6) / 9.0) - 0.5) * 9.0, 0.07, soft) * 0.75);
     over(c, RED, rule(p.x + 46.0, 0.12, soft) * 0.85);
     float row = floor((p.y + 5.2) / 9.0), at = (p.x + (p.y < 3.8 ? 1.6 : 0.0)) / 6.1 + TEXT[int(clamp(floor((p.y + 5.2) / 9.0), 0.0, 4.0)) * 2 + 1];
+    float inked = 0.0;
     if (row >= 0.0 && row < 5.0) {
       float n = floor(at);
       vec2 q = vec2(fract(at), (p.y + 5.2 - row * 9.0) / 9.0 * 1.3 - 0.06);
       if (n >= 0.0 && n < TEXT[int(row) * 2]) {
         int which = LETTERS[int(row) * 16 + int(n)];
-        if (which < 90) over(c, INK, word(which, q) * 0.94);
+        if (which < 90) inked = word(which, q);
+        over(c, INK, inked * 0.94);
       }
     }
     over(c, INK, 1.0 - smoothstep(1.15 - soft, 1.15 + soft, length(p - vec2(0.0, -0.4))));
+    // Up close there is a letter under the big ones, that shows through them. Every third line of it ends in a heart.
+    float close = (1.0 - smoothstep(6.0, 11.0, far)) * (1.0 - smoothstep(0.08, 0.16, soft)), line = floor(p.y + 5.2);
+    if (close > 0.0 && mod(line, 9.0) < 7.5) {
+      float along = mod(p.x / 0.54 + line * 5.0, 16.0), high = (fract(p.y + 5.2) - 0.24) / 0.54;
+      int which = LETTERS[int(along)];
+      // Held at the edges and not cut off there, or the edge itself would be drawn.
+      if (which < 90) over(c, mix(BLUE, vec3(0.95, 0.88, 0.74), inked), word(which, vec2(fract(along), clamp(high, 0.0, 1.0))) * step(abs(high - 0.5), 0.5) * mix(0.85, 0.8, inked) * close);
+      vec2 h = vec2(along - 15.0, high - 0.45) / 0.52;
+      float lobes = dot(h, h) - 1.0;
+      over(c, RED, step(lobes * lobes * lobes, h.x * h.x * h.y * h.y * h.y) * step(mod(line, 3.0), 0.5) * 0.9 * close);
+    }
+    // Small print along every rule, for whoever is small enough to walk along it.
+    vec2 fine = vec2(p.x / 0.82, (fract((p.y + 5.2) / 9.0) * 9.0 - 8.22) / 0.82);
+    if (soft < 0.16 && fine.y > 0.0 && fine.y < 1.0) {
+      int which = LETTERS[int(mod(floor(fine.x), 16.0))];
+      if (which < 90) over(c, RED, word(which, fract(fine)) * 0.85 * (1.0 - smoothstep(0.08, 0.16, soft)));
+    }
+    // Past the last line are the marks a printer needs: a dot of each colour, crosses to line them up by, and a wedge of greys.
+    vec2 dab = vec2((fract(p.x / 10.0) - 0.5) * 10.0, p.y - 45.6);
+    float which1 = mod(floor(p.x / 10.0), 4.0), wide1 = length(dab);
+    over(c, which1 < 0.5 ? RED : which1 < 1.5 ? GOLD : which1 < 2.5 ? SKYBLUE : BLUE, (1.0 - smoothstep(3.0 - soft, 3.0 + soft, wide1)) * 0.94);
+    over(c, INK, max(rule(wide1 - 3.6, 0.07, soft), max(rule(dab.x, 0.05, soft), rule(dab.y, 0.05, soft)) * step(3.6, wide1) * step(wide1, 4.7)) * 0.85);
+    over(c, INK, step(abs(p.y - 53.6), 1.9) * (0.1 + 0.85 * floor(fract(p.x / 34.0) * 10.0) / 10.0) * step(0.04, fract(p.x / 3.4)));
     // It has been through the post.
     vec2 q = mat2(0.985, 0.17, -0.17, 0.985) * (p - vec2(29.0, 6.0));
     float rim = max(abs(q.x) - 8.0 + 0.4 * step(0.5, fract(q.y / 1.5)), abs(q.y) - 9.6 + 0.4 * step(0.5, fract(q.x / 1.5)));
@@ -238,11 +263,12 @@ void main() {
   float soft = max(length(fwidth(p)) * 0.6, 0.012);
   float k = texture2D(tPage, ((p / ${HALF.toFixed(1)} * 0.5 + 0.5) * ${(SIDE - 1).toFixed(1)} + 0.5) / ${SIDE.toFixed(1)}).g;
   vec3 base = vec3(0.72, 0.635, 0.49);
-  vec4 ink = printed(int(uForms.y + 0.5), p, soft);
+  float far = length(cameraPosition - vWorld);
+  vec4 ink = printed(int(uForms.y + 0.5), p, soft, far);
   if (k < 1.0) {
     float bc = cos(uBefore.z), bs = sin(uBefore.z);
     vec2 d = vWorld.xz - uBefore.xy;
-    vec4 was = printed(int(uForms.x + 0.5), vec2(d.x * bc - d.y * bs, -d.x * bs - d.y * bc), soft);
+    vec4 was = printed(int(uForms.x + 0.5), vec2(d.x * bc - d.y * bs, -d.x * bs - d.y * bc), soft, far);
     // The print turns over with the leaf it is on.
     float turn = smoothstep(0.3, 0.7, k);
     ink = vec4(mix(was.a > 0.0 ? was.rgb : ink.rgb, ink.a > 0.0 ? ink.rgb : was.rgb, turn), mix(was.a, ink.a, turn));

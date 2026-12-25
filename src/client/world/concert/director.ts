@@ -10,14 +10,17 @@ import { bearing, newOwner, watch, type Owner } from './owner';
 import { Post } from './post';
 import { drained, rehearsal } from './rehearsal';
 import { ramp, type Cue, type Score } from './score';
-import { flip, link, newGate, shape, type Arrival, type Link, type Seam } from './seam';
+import { flip, framed, link, newGate, outside, shape, type Arrival, type Link, type Seam } from './seam';
 import { buildSelf } from './self';
 import { company, Squad, type Casting } from './squad';
 import { buildFigures } from './squad/figures';
 import { inFlight, RELEASE, toss, whereabouts, type Throwable } from './thrown';
 import { breathe } from './turns';
 
-/** `from` is the bar the owner's body arrives on. The seam into a place runs from `lead` beats before that bar to `tail` beats after it. */
+/**
+ * `from` is the bar the owner's body arrives on. The seam into a place runs from `lead` beats before that bar to `tail`
+ * beats after it. Without a `title` a place belongs to the last one that has one.
+ */
 export type Slot<K> = { id: string; title: string; from: number; make: MakeAct<K>; seam: Seam; lead: number; tail: number };
 
 export function billing(order: readonly Slot<never>[], cue: Cue): { on: number; next: number | null; progress: number } {
@@ -121,11 +124,14 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
   const beyond = camera.clone();
   const gate = newGate();
   const hands = new THREE.Color();
+  let handsOf: THREE.Material | null = null;
   const places: Place<K>[] = [];
   await readyDroid();
   const kit = await production.kit(host, soft);
+  await breathe();
   const squad = new Squad(company(host.workers, production.squad), production.score, soft);
   const figures = buildFigures(squad.friends, squad.bones, production.squad?.trim ?? '#ee6018');
+  await breathe();
   const self = buildSelf(host.shirt ?? '#35c6e6', production.squad?.trim ?? '#ee6018');
   // Wherever the friends are drawn, so is the owner.
   figures.group.add(self.group);
@@ -211,6 +217,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
   }
 
   const spot = new THREE.Vector3();
+  const part = new THREE.Vector4();
   const eye = new THREE.Vector3();
   const bright = new THREE.Vector3();
   const sizeIn = ({ act, owner }: Place<K>, cue: Cue) => act.venue(cue, owner).size ?? 1;
@@ -321,6 +328,8 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
 
   let where: Place<K> | null = null;
   let joined: Link | null = null;
+  /** The place that link leads into. One seam can begin in the very frame the last one ends. */
+  let joins: Place<K> | null = null;
   /** The owner has come in from the office, and the first place has not closed round them yet. */
   let entering = false;
   /** `held` is where they wait for the office to reach them, unless they are standing in it. */
@@ -414,6 +423,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     return (entering ? 0 : timeOfBar(to.slot.from)) - cue.time;
   }
   function join(from: Place<K>, to: Place<K>, cue: Cue): Link {
+    joins = backwards() ? from : to;
     to.owner.deeds.clear();
     // Until the two are joined it has never seen the owner, so it gets them as if they had just appeared.
     const here = { at: body.pos.clone(), yaw: body.yaw };
@@ -423,8 +433,8 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     const ends = leaving ? undefined : from.act.leaves?.(cue, from.owner);
     if (ends) arrival.from ??= { at: ends.clone(), yaw: body.yaw };
     const walking = (from.act.venue(cue, from.owner).mode ?? 'walk') === 'walk';
-    const joins = link(from.owner, arrival, to.act.focus(cue, spot, to.owner), sizeIn(to, cue), walking ? body.safe.y : body.pos.y, Math.max(0, wait(to, cue)));
-    return !backwards() ? joins : flip(joins, { at: arrival.at, yaw: arrival.yaw ?? body.yaw, size: sizeIn(to, cue) });
+    const laid = link(from.owner, arrival, to.act.focus(cue, spot, to.owner), sizeIn(to, cue), walking ? body.safe.y : body.pos.y, Math.max(0, wait(to, cue)));
+    return !backwards() ? laid : flip(laid, { at: arrival.at, yaw: arrival.yaw ?? body.yaw, size: sizeIn(to, cue) });
   }
   function see(through: THREE.PerspectiveCamera) {
     body.see(through);
@@ -443,8 +453,11 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     friends: squad.friends,
     /** The owner's eyes, in the metres of the place they are in. */
     camera,
-    /** Light on their hands. */
+    /** Light on their hands, and what those are made of if it is not the usual. */
     hands,
+    get handsOf() {
+      return handsOf;
+    },
     /** What they are doing, for `Hands`. */
     doing: doing as Readonly<HandsOn>,
     dispose,
@@ -539,8 +552,8 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
         }
       }
       where = home;
-      if (!to) joined = null;
-      else {
+      if (joins !== to) joined = null;
+      if (to) {
         watch(from === home ? from.owner : to.owner, body);
         // Dropped into the middle of a seam, the place already left has to be joined on backwards.
         if (!joined && home === to && !backwards()) scene = { from: to, to: null, home: to, progress: 0, seam: 'cut' };
@@ -587,22 +600,39 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       camera.aspect = beyond.aspect = host.camera.aspect;
       see(camera);
       clip(home, now, camera);
-      const deep = seam === 'ring' || seam === 'level' || seam === 'door';
+      const deep = seam === 'ring' || seam === 'level' || seam === 'door' || seam === 'hull';
       if (to && joined) {
         const inward = home === from;
         see(beyond);
         beyond.position.applyMatrix4(inward ? joined.to : joined.back);
         beyond.rotation.y += inward ? joined.turn : -joined.turn;
-        clip(inward ? to : from, now, beyond);
         shape(seam!, progress, from.owner, joined, gate);
-        from.act.gate?.(now, from.owner, progress, gate);
+        // On the way home it is the office that shapes the seam, whatever the place they leave had in mind.
+        if (!leaving || from === office) from.act.gate?.(now, from.owner, progress, gate);
+        if (gate.turn) {
+          // Whoever is outside sees the hull go round, and whoever is inside sees everything else go round the hull.
+          spot.copy(gate.at);
+          if (inward) spot.applyMatrix4(joined.to);
+          const turn = inward ? gate.turn : -gate.turn;
+          beyond.position.sub(spot).applyAxisAngle(UP, turn).add(spot);
+          beyond.rotation.y += turn;
+        }
+        clip(inward ? to : from, now, beyond);
       }
       const [eyes, ahead] = home === from ? [camera, beyond] : [beyond, camera];
       const over = (place: Place<K>) => (joined && place !== home ? (home === from ? joined.to : joined.back) : null);
+      const hull = seam === 'hull' && joined ? framed(gate, eyes, part) : null;
+      if (hull) {
+        // Nothing this side of the glass belongs to the place in it.
+        eyes.near = Math.max(eyes.near, 0.45 * outside(gate, eye.setFromMatrixPosition(eyes.matrixWorld)));
+        eyes.updateProjectionMatrix();
+      }
+      post.plates[0].crop(renderer, hull);
       shoot(from, now, 0, eyes, deep, over(from));
       if (to) shoot(to, now, 1, ahead, deep, over(to));
       hands.copy(from.act.look.hands);
       if (to) hands.lerp(to.act.look.hands, progress);
+      ({ handsOf } = (to && progress > 0.5 ? to : from).act.look);
       post.compose(from.act.look, to?.act.look ?? null, to && joined && { seam: seam!, progress, gate, camera: eyes, next: ahead, scale: joined.scale }, now.time, remaster.settings.exposure);
       const paused = remaster.gi.paused;
       remaster.gi.paused = true;

@@ -17,7 +17,7 @@ export const LEDGE = [
   [1.6, -0.5, Math.PI / 2],
 ].map(([x, z, faces]) => ({ at: v(TANK.x + x, 2.89, TANK.z + z), faces }));
 
-function furniture() {
+async function furniture() {
   const { add, done } = workshop();
   const [steel, dark, wood] = ['#8c9bbd', '#121a38', '#33406e'];
   // The seat is the lid of an old air unit, dressed with a folded blanket.
@@ -29,6 +29,7 @@ function furniture() {
   // A door laid over two milk crates, for a desk.
   add(block(1.95, 0.05, 0.5, 0.02, 0.51, -0.5, 0.02), '#5a6da3');
   for (const at of [-0.72, 0.76]) {
+    await breathe();
     for (const y of [0.05, 0.24, 0.43]) add(block(0.34, 0.06, 0.4, at, y, -0.52, 0.02), wood);
     for (const x of [-0.14, 0, 0.14]) for (const z of [-0.17, 0.17]) add(block(0.05, 0.44, 0.05, at + x, 0.24, -0.52 + z, 0.015), wood);
   }
@@ -53,6 +54,7 @@ function furniture() {
   const tank = v(TANK.x, 0, TANK.z);
   const staves = 34;
   for (let i = 0; i < staves; i++) {
+    if (i % 8 === 0) await breathe();
     const a = (i / staves) * Math.PI * 2;
     add(
       block(0.265, 2.5, 0.07, 0, 0, 0, 0.02)
@@ -135,7 +137,7 @@ function laptop() {
 export async function buildRoof(night: Night) {
   const group = new THREE.Group();
   const material = enamel({ roughness: 0.62, clearcoat: 0.15 });
-  group.add(new THREE.Mesh(furniture(), material));
+  group.add(new THREE.Mesh(await furniture(), material));
 
   await breathe();
   const computer = laptop();

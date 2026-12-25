@@ -139,7 +139,7 @@ const BAR = 0.56;
 const TAKES = 1.1;
 
 /** The last time they got on, unless they have got off since. */
-function aboard({ deeds }: Owner, kind: string, time: number): Deed | null {
+export function aboard({ deeds }: Owner, kind: string, time: number): Deed | null {
   for (let i = deeds.log.length - 1; i >= 0; i--) {
     const deed = deeds.log[i];
     if (deed.time > time) continue;

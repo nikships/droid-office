@@ -1,10 +1,11 @@
 import * as THREE from 'three';
+import { breathe } from '../../concert/turns';
 import { seeded } from '../endings/tree';
 
 const SIZE = 1024;
 
 /** One repeating square of washi: long mulberry fibres in red, the tooth of the felt in green. */
-export function washi(): THREE.CanvasTexture {
+export async function washi(): Promise<THREE.CanvasTexture> {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = SIZE;
   const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
@@ -13,6 +14,7 @@ export function washi(): THREE.CanvasTexture {
   ctx.fillRect(0, 0, SIZE, SIZE);
   ctx.lineCap = 'round';
   for (let n = 0; n < 340; n++) {
+    if (n % 20 === 0) await breathe();
     const x = random() * SIZE;
     const y = random() * SIZE;
     const angle = random() * Math.PI * 2;
@@ -30,15 +32,22 @@ export function washi(): THREE.CanvasTexture {
         ctx.stroke();
       }
   }
+  await breathe();
   const image = ctx.getImageData(0, 0, SIZE, SIZE);
-  const rough = Float32Array.from({ length: SIZE * SIZE }, () => random());
+  const rough = new Float32Array(SIZE * SIZE);
+  for (let i = 0; i < rough.length; i++) {
+    if (i % (SIZE * 32) === 0) await breathe();
+    rough[i] = random();
+  }
   const at = (x: number, y: number) => rough[(y & (SIZE - 1)) * SIZE + (x & (SIZE - 1))];
-  for (let y = 0; y < SIZE; y++)
+  for (let y = 0; y < SIZE; y++) {
+    if (y % 16 === 0) await breathe();
     for (let x = 0; x < SIZE; x++) {
       let sum = 0;
       for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) sum += at(x + i, y + j);
       image.data[(y * SIZE + x) * 4 + 1] = Math.max(0, Math.min(255, 128 + (sum / 9 - 0.5) * 620));
     }
+  }
   ctx.putImageData(image, 0, 0);
   const texture = new THREE.CanvasTexture(canvas);
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;

@@ -9,10 +9,10 @@ loadModelsFromDisk();
 const { FLOOR, LOFT } = await import('../src/shared/layout.js');
 const { cornered, MARK, markFor, MARKS, paperAt, STALL, topAt } = await import('../src/client/world/bliss/desk/ground.js');
 const { BIN, capAt, CAPS, capNamed, DESK, toOffice, TURNED } = await import('../src/client/world/bliss/desk/place.js');
-const { gait, headFor, skier, swept } = await import('../src/client/world/bliss/desk/ride.js');
+const { gait, headFor, ridden, skier, swept } = await import('../src/client/world/bliss/desk/ride.js');
 const { haulFrom } = await import('../src/client/world/bliss/desk/drag.js');
 const { paneAt, SENT } = await import('../src/client/world/bliss/desk/pane.js');
-const { tale, was } = await import('../src/client/world/bliss/desk/tale.js');
+const { rewind, tale, was } = await import('../src/client/world/bliss/desk/tale.js');
 const { typed } = await import('../src/client/world/bliss/desk/typing.js');
 const { T } = await import('../src/client/world/bliss/desk/times.js');
 const { carried, landing, LIFT, sizeAt } = await import('../src/client/world/bliss/office/lift.js');
@@ -71,6 +71,35 @@ test('the BLISS mouse finds whoever is on the desk, and pulls their friends alon
   }
 });
 
+function sharpest(from: number, to: number, path: (time: number) => THREE.Vector3) {
+  let worst = 0;
+  let when = from;
+  const prev = v(0, 0, 0);
+  let before = path(from);
+  for (let time = from + 1 / 60; time < to; time += 1 / 60) {
+    const at = path(time);
+    const step = at.clone().sub(before);
+    const change = step.distanceTo(prev);
+    if (change > worst) {
+      worst = change;
+      when = time;
+    }
+    before = at;
+    prev.copy(step);
+  }
+  return { worst, when };
+}
+
+test('the mouse rounds its corners under a rider without throwing them sideways', () => {
+  let peak = { worst: 0, when: 0 };
+  for (const spot of spots) {
+    headFor(owner(() => spot, T.rides));
+    const turn = sharpest(T.rides, T.roof, (time) => ridden(spot, T.rides, time, false, v(0, 0, 0)));
+    if (turn.worst > peak.worst) peak = turn;
+  }
+  assert.ok(peak.worst < 0.3, `${peak.worst} m at ${peak.when}`);
+});
+
 test('the BLISS arrow drags people to the bin over everything on the desk', () => {
   const at = v(0, 0, 0);
   const before = v(0, 0, 0);
@@ -122,6 +151,27 @@ test('Ctrl+Z runs the owner back over the very way they came, for the whole of i
     const home = tale({ time: T.home + 0.01 }, someone);
     assert.ok(home.undone && Math.abs(home.kept - share.at(-1)!) < 0.1);
   }
+});
+
+test('Ctrl+Z rounds the landing of a jump and a fall without cutting either out of the tape', () => {
+  const jump = T.undo - 1.6;
+  const path = (t: number) => {
+    const dt = t - jump;
+    return v(3 * dt, Math.max(0, 24 * dt * (1 - dt)), 0);
+  };
+  const someone = owner(path, T.undo);
+  for (const time of [T.undo, T.home]) {
+    const end = time === T.undo ? time : tale({ time }, someone).kept;
+    assert.ok(rewind(someone, time, v(0, 0, 0)).distanceTo(was(someone, end, v(0, 0, 0))) < 1e-6);
+  }
+  let high = 0;
+  const peak = sharpest(T.undo, T.home + 0.05, (time) => {
+    const at = rewind(someone, time, v(0, 0, 0));
+    high = Math.max(high, at.y);
+    return at;
+  });
+  assert.ok(high > 5);
+  assert.ok(peak.worst < 0.3, `${peak.worst} m at ${peak.when}`);
 });
 
 test('the BLISS reply goes over whoever it was sent to on the bar line, wherever they run', () => {

@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { breathe } from '../../concert/turns';
+import { paintInTurns } from '../../concert/paint';
 import { LOFT } from '../../../../shared/layout';
 import { droidsReady } from '../../concert/office/droids';
 import { Screens } from '../../concert/office/screens';
@@ -78,7 +80,8 @@ type Woken = {
 async function build(kit: Kit) {
   const set = await borrowSet(kit);
   await droidsReady();
-  const maps = bakeClouds(kit.host.renderer);
+  await breathe();
+  const maps = await paintInTurns(kit.host.renderer, bakeClouds);
   const dome = skyDome(maps);
   const roof = new Roof(dome);
   const sunfall = new Sunfall(dome);
@@ -87,8 +90,11 @@ async function build(kit: Kit) {
   const puffs = new Puffs(maps, drifts());
   const ring = new Ring();
   const portraits = new Portraits(set.desks.length);
+  await breathe();
   const screens = new Screens(set, ink, false, jukebox(set));
+  await breathe();
   const shift = new Shift(set, undefined, kit.host.workers);
+  await breathe();
   const hush = quiet(set);
   const { lid, away } = lidOf(set);
   const cover = lid ? new THREE.Mesh(lid.geometry, lid.material) : new THREE.Mesh();

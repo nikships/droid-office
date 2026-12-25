@@ -83,9 +83,10 @@ export function stageHud(programme: Programme, captions: Captions | undefined) {
         if (text) prompt.textContent = text;
         prompt.classList.toggle('on', !!text);
       }
-      if (where.title !== named) {
+      // A place without a title goes on being the last one that had one.
+      if (where.title && where.title !== named) {
         named = where.title;
-        place.replaceChildren(...(named ? [programme.card(named, where.n, where.of)] : []));
+        place.replaceChildren(programme.card(named, where.n, where.of));
       }
       if (hinting !== hinted) {
         hinted = hinting;

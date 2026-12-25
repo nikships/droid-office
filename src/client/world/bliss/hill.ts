@@ -4,8 +4,9 @@ import { drained } from '../concert/rehearsal';
 import { atOnce } from '../concert/turns';
 import { buildGrass, thin, type Trodden } from './hill/grass';
 import { buildLand, readShadow } from './hill/land';
-import { type Indoors, lightUniforms, MAX_SPROUTS, MAX_TOUCHES, setHour, setIndoors } from './hill/light';
-import { heightAt, heightTexture, noiseTexture, quickHeight } from './hill/shape';
+import { buildMeadow } from './hill/meadow';
+import { type Indoors, lightUniforms, MAX_FEET, MAX_SPROUTS, MAX_TOUCHES, setHour, setIndoors } from './hill/light';
+import { heightAt, heightTexture, liftAt, noiseTexture, quickHeight, type Mound } from './hill/shape';
 import { buildSky } from './hill/sky';
 import type { Cue } from './score';
 
@@ -16,6 +17,8 @@ export type Touch = {
   /** How brightly the wave runs. 1 unless given; 3 can be read from across the valley. */
   bright?: number;
 };
+/** Grass pushed over along a line somebody walked, or in one place. `press` is 1 underfoot and 0 once it has come up again. */
+export type Tread = { from: THREE.Vector3; to?: THREE.Vector3; radius: number; press: number };
 export type Weather = {
   /** 0 sunrise, 1 noon, 2 sunset, 3 night. */
   hour: number;
@@ -25,8 +28,18 @@ export type Weather = {
   clouds?: number;
   /** Where something touches the grass: it bends, and a wave of brighter green runs outward. `age` is seconds since the touch. */
   touches?: readonly Touch[];
+  /** Feet in the grass, nearest first: the blades part round them and come up again behind. `treads` makes them of the owner and their friends. */
+  feet?: readonly Tread[];
+  /** Whoever stamps the beat: a ring of wind leaves them on every one. `beats` counts from the first stamp. */
+  kick?: { from: THREE.Vector3; beats: number; strength: number };
+  /** A second hill, anywhere. `heightAt` leaves it out: add `liftAt`. */
+  mound?: Mound;
+  /** A hollow of the same shape, `high` metres deep. `heightAt` leaves it out as well: take `liftAt` off. */
+  basin?: Mound;
   /** How much of the hill has grown, 0 bare to 1 lush. */
   grown?: number;
+  /** Clover, daisies, buttercups and seed heads between the blades: 1 is a meadow in June, and there are none unless given. */
+  meadow?: number;
   /** Share of the blades drawn, 1 unless given. The rest grow wider to cover for them. */
   lush?: number;
   /** A crowd on the grass: the blades it hides are not drawn. */
@@ -78,20 +91,25 @@ export async function buildHill(soft: boolean): Promise<Hill> {
   const fill = new THREE.HemisphereLight('#fff', '#fff', 1);
   const land = await buildLand(u);
   const sky = buildSky(u);
-  const { group: grass, tread } = buildGrass(u, quickHeight(height));
+  const flat = quickHeight(height);
+  let raised: Mound | undefined;
+  let dug: Mound | undefined;
+  const lifted = (x: number, z: number) => flat(x, z) + liftAt(raised, x, z) - liftAt(dug, x, z);
+  const { group: grass, tread } = buildGrass(u, lifted);
+  const meadow = await buildMeadow(u, lifted);
   // Whichever of these is drawn first finds the shadow map ready for the rest.
   const ready = (renderer: THREE.WebGLRenderer) => {
     atOnce(sky.bake(renderer));
     readShadow(u, sun);
   };
-  for (const mesh of [...land.children, ...grass.children]) {
+  for (const mesh of [...land.children, ...grass.children, ...meadow.group.children]) {
     const before = mesh.onBeforeRender;
     mesh.onBeforeRender = (renderer, ...rest) => {
       ready(renderer);
       before.call(mesh, renderer, ...rest);
     };
   }
-  group.add(land, grass, sky.group, sun, sun.target, fill);
+  group.add(land, grass, sky.group, meadow.group, sun, sun.target, fill);
   const fog = new THREE.FogExp2('#fff', 0.0007);
   let shadowing: { renderer: THREE.WebGLRenderer; before: boolean } | null = null;
   const pale = new THREE.Color();
@@ -110,7 +128,23 @@ export async function buildHill(soft: boolean): Promise<Hill> {
       u.grown.value = weather.grown ?? 1;
       thin(grass, weather.lush ?? 1);
       tread(weather.trodden);
-      const { mist, shadow, stood } = weather;
+      meadow.sow(weather.meadow ?? 0);
+      const { mist, shadow, stood, feet = [], kick, mound, basin } = weather;
+      raised = mound;
+      dug = basin;
+      u.basin.value.set(basin?.at.x ?? 0, basin?.at.z ?? 0, basin?.radius ?? 1, basin?.high ?? 0);
+      u.mound.value.set(mound?.at.x ?? 0, mound?.at.z ?? 0, mound?.radius ?? 1, mound?.high ?? 0);
+      u.kick.value.set(kick?.from.x ?? 0, kick?.from.z ?? 0, kick?.beats ?? 0, kick?.strength ?? 0);
+      const pressed = feet.filter(({ press }) => press > 0.02).slice(0, MAX_FEET);
+      u.standing.value = pressed.length;
+      const middle = pressed[0]?.from;
+      let far = 0;
+      pressed.forEach(({ from, to = from, radius, press }, i) => {
+        u.feet.value[i].set(from.x, from.z, to.x, to.z);
+        u.trodden.value[i].set(radius, press);
+        for (const end of [from, to]) far = Math.max(far, Math.hypot(end.x - middle.x, end.z - middle.z) + radius * 2.6);
+      });
+      if (middle) u.trampled.value.set(middle.x, middle.z, far);
       u.mist.value.set(mist?.color.r ?? 0, mist?.color.g ?? 0, mist?.color.b ?? 0, mist?.thick ?? 0);
       setIndoors(u, weather.indoors);
       const day = 1 - 0.94 * (weather.indoors?.dark ?? 0);
@@ -163,7 +197,7 @@ export async function buildHill(soft: boolean): Promise<Hill> {
       studio.add(group);
       hill.update(cue, weather);
       atOnce(sky.bake(renderer));
-      grass.visible = false;
+      grass.visible = meadow.group.visible = false;
       const generator = new THREE.PMREMGenerator(renderer);
       const target = generator.fromScene(studio, 0, 0.1, 4000, { position: from });
       generator.dispose();

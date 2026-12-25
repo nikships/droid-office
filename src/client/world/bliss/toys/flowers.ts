@@ -3,13 +3,6 @@ import { patch, seeded } from '../../whitepill/stage/kit';
 import { PALETTE } from '../act';
 import type { Cue } from '../score';
 
-export type Flowers = {
-  group: THREE.Group;
-  /** Every flower within `radius` metres of `at` is open; the ones at the edge are just coming up. */
-  update(cue: Cue, bloom: { at: THREE.Vector3; radius: number; wind: number }): void;
-  dispose(): void;
-};
-
 const PETALS = 7;
 /** A daisy-headed wildflower half a metre tall. `part` is 0 stem, 1 petal, 2 heart. */
 function geometry(): THREE.BufferGeometry {
@@ -41,61 +34,100 @@ function geometry(): THREE.BufferGeometry {
   return made;
 }
 
-const COLORS = [PALETTE.cloud, PALETTE.cloud, PALETTE.lemon, '#ffffff', '#d9a7ff', '#ff9ec4', PALETTE.lemon];
-export function buildFlowers(count: number, center: THREE.Vector3, spread: number, heightAt: (x: number, z: number) => number): Flowers {
-  const group = new THREE.Group();
-  const uniforms = { clock: { value: 0 }, breeze: { value: 0.5 }, seat: { value: new THREE.Vector4() } };
-  const material = patch(new THREE.MeshStandardMaterial({ roughness: 0.6, side: THREE.DoubleSide }), 'bliss-flower', uniforms, {
-    head: 'attribute float part;\nvarying float vPart;\nuniform float clock, breeze;\nuniform vec4 seat;',
-    vertex: {
-      begin_vertex: /* glsl */ `
+const COLORS = [PALETTE.cloud, PALETTE.lemon, '#ff9ec4', PALETTE.cloud, '#d9a7ff', '#ff7a5c', PALETTE.lemon].map((color) => new THREE.Color(color));
+
+/** Somewhere flowers come up: from its middle outwards, `radius` metres of them, beginning at `born`. */
+export type Bloom = { id: number; at: THREE.Vector3; radius: number; born: number };
+export type Flowers = {
+  mesh: THREE.InstancedMesh;
+  /** The blooms there are right now. The last `spots` of them count. */
+  update(cue: Cue, blooms: readonly Bloom[], wind: number): void;
+  dispose(): void;
+};
+
+/** Wildflowers that come up out of the grass wherever they are asked to, `each` of them in up to `spots` places. */
+export function buildFlowers(spots: number, each: number, heightAt: (x: number, z: number) => number): Flowers {
+  const uniforms = { clock: { value: 0 }, breeze: { value: 0.5 } };
+  const count = spots * each;
+  const mesh = new THREE.InstancedMesh(
+    geometry(),
+    patch(new THREE.MeshStandardMaterial({ roughness: 0.6, side: THREE.DoubleSide }), 'bliss-flower', uniforms, {
+      head: 'attribute float part, born;\nvarying float vPart;\nuniform float clock, breeze;',
+      vertex: {
+        begin_vertex: /* glsl */ `
   vPart = part;
   #ifdef USE_INSTANCING
   {
     vec3 root = instanceMatrix[3].xyz;
     float lot = fract(root.x * 7.13 + root.z * 3.71);
-    float open = clamp((seat.w - distance(root.xz, seat.xz)) / (1.5 + seat.w * 0.12) + 0.6 * lot, 0.0, 1.0);
+    float open = clamp((clock - born) * 2.2, 0.0, 1.0);
     // Up past its height, then back: every flower arrives with a nod.
-    open = open <= 0.0 ? 0.0 : 1.0 + 2.2 * pow(open - 1.0, 3.0) + 1.2 * pow(open - 1.0, 2.0);
+    open = open <= 0.0 ? 0.0 : 1.0 + 2.6 * pow(open - 1.0, 3.0) + 1.6 * pow(open - 1.0, 2.0);
     transformed *= open;
     float h = position.y * 2.0;
     transformed.x += h * h * (0.10 + 0.07 * sin(clock * 2.3 + root.x * 0.6 + lot * 6.0)) * breeze;
     transformed.z += h * h * 0.05 * sin(clock * 3.1 + root.z * 0.8 + lot * 9.0) * breeze;
   }
   #endif`,
-    },
-    fragmentHead: 'varying float vPart;',
-    fragment: { color_fragment: 'if (vPart < 0.5) diffuseColor.rgb = vec3(0.10, 0.30, 0.03); else if (vPart > 1.5) diffuseColor.rgb = vec3(1.0, 0.62, 0.06);' },
-  });
-  const mesh = new THREE.InstancedMesh(geometry(), material, count);
+      },
+      fragmentHead: 'varying float vPart;',
+      fragment: {
+        color_fragment: 'if (vPart < 0.5) diffuseColor.rgb = vec3(0.10, 0.30, 0.03); else if (vPart > 1.5) diffuseColor.rgb = vec3(1.0, 0.62, 0.06);',
+        emissivemap_fragment: 'totalEmissiveRadiance += diffuseColor.rgb * 0.16;',
+      },
+    }),
+    count,
+  );
+  const born = new THREE.InstancedBufferAttribute(new Float32Array(count).fill(1e6), 1);
+  mesh.geometry.setAttribute('born', born);
   mesh.frustumCulled = false;
   const random = seeded(93);
-  const [matrix, turn, euler, at, size, color] = [new THREE.Matrix4(), new THREE.Quaternion(), new THREE.Euler(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Color()];
-  // Drifts: a few dozen patches, each mostly of one kind.
-  const drifts = Array.from({ length: 46 }, () => ({ a: random() * Math.PI * 2, r: spread * Math.sqrt(random()), kind: Math.floor(random() * COLORS.length), wide: 1.2 + random() * 3.4 }));
+  const lots = Array.from({ length: each }, (_, i) => {
+    const r = Math.sqrt((i + 0.4) / each);
+    const a = i * 2.39996 + random() * 0.5;
+    return { x: Math.cos(a) * r, z: Math.sin(a) * r, r, tilt: (random() - 0.5) * 0.5, yaw: random() * 6.283, size: 0.55 + random() * 0.55 };
+  });
+  const [matrix, turn, euler, at, size] = [new THREE.Matrix4(), new THREE.Quaternion(), new THREE.Euler(), new THREE.Vector3(), new THREE.Vector3()];
+  const gone = new THREE.Matrix4().makeScale(0, 0, 0);
   for (let i = 0; i < count; i++) {
-    const drift = drifts[i % drifts.length];
-    const [a, r] = [random() * Math.PI * 2, drift.wide * Math.sqrt(-Math.log(1 - random() * 0.95))];
-    const x = center.x + Math.cos(drift.a) * drift.r + Math.cos(a) * r;
-    const z = center.z + Math.sin(drift.a) * drift.r + Math.sin(a) * r;
-    euler.set((random() - 0.5) * 0.5 + 0.25, random() * 6.283, (random() - 0.5) * 0.5);
-    matrix.compose(at.set(x, heightAt(x, z) - 0.02, z), turn.setFromEuler(euler), size.setScalar(0.9 + random() * 0.8));
-    mesh.setMatrixAt(i, matrix);
-    mesh.setColorAt(i, color.set(COLORS[random() < 0.82 ? drift.kind : Math.floor(random() * COLORS.length)]));
+    mesh.setMatrixAt(i, gone);
+    mesh.setColorAt(i, COLORS[i % COLORS.length]);
   }
-  group.add(mesh);
+  /** The bloom each place was last laid out for. */
+  const laid: (number | null)[] = new Array(spots).fill(null);
   return {
-    group,
-    update(cue, { at: from, radius, wind }) {
+    mesh,
+    update(cue, blooms, wind) {
       uniforms.clock.value = cue.time;
       uniforms.breeze.value = wind;
-      uniforms.seat.value.set(from.x, 0, from.z, radius);
-      group.visible = radius > 0;
+      const seen = blooms.slice(-spots);
+      const wanted: (Bloom | null)[] = new Array(spots).fill(null);
+      for (const bloom of seen) wanted[bloom.id % spots] = bloom;
+      let moved = false;
+      wanted.forEach((bloom, slot) => {
+        const key = bloom ? bloom.id : null;
+        if (laid[slot] === key) return;
+        laid[slot] = key;
+        moved = true;
+        lots.forEach((lot, i) => {
+          const n = slot * each + i;
+          if (!bloom) return mesh.setMatrixAt(n, gone);
+          const [x, z] = [bloom.at.x + lot.x * bloom.radius, bloom.at.z + lot.z * bloom.radius];
+          euler.set(lot.tilt + 0.2, lot.yaw + bloom.id, lot.tilt);
+          matrix.compose(at.set(x, heightAt(x, z) - 0.02, z), turn.setFromEuler(euler), size.setScalar(lot.size));
+          mesh.setMatrixAt(n, matrix);
+          born.setX(n, bloom.born + lot.r * bloom.radius * 0.16);
+          mesh.setColorAt(n, COLORS[(bloom.id * 3 + (i % 5 ? 0 : i)) % COLORS.length]);
+        });
+      });
+      if (!moved) return;
+      mesh.instanceMatrix.needsUpdate = born.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     },
     dispose() {
       mesh.dispose();
       mesh.geometry.dispose();
-      material.dispose();
+      (mesh.material as THREE.Material).dispose();
     },
   };
 }

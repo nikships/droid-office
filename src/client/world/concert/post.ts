@@ -61,7 +61,7 @@ uniform vec3 eye, across, upward, forward;
 uniform vec2 clipFrom, clipTo;
 uniform float scaleTo;
 uniform vec3 gateAt, gateNormal, gateGlow;
-uniform float gateRadius, gateWidth;
+uniform float gateRadius, gateWidth, gateFill, gateShut, pixel;
 uniform vec2 gateHalf;
 ${grade}
 uniform Grade from, to;
@@ -115,9 +115,77 @@ vec3 meet() {
   float close_ = seam == 3 ? abs(length(p) - gateRadius) : seam == 4 ? abs(dot(p, gateNormal)) : FAR;
   return c + gateGlow * (exp(-close_ / gateWidth) + 0.55 * exp(-close_ / (gateWidth * 5.0)) * 0.3 + span.z) / outputExposure;
 }
+/** Where a ray goes into the hull and comes out of it, along the view. It misses when x is over y. */
+vec2 through(vec3 o, vec3 d) {
+  float da = dot(d, gateNormal), oa = dot(o, gateNormal), dd = dot(d, d);
+  float A = max(dd - da * da, 1e-6 * dd), B = dot(o, d) - oa * da, C = dot(o, o) - oa * oa - gateRadius * gateRadius;
+  float h = B * B - A * C;
+  if (h <= 0.0) return vec2(1.0, -1.0);
+  h = sqrt(h);
+  vec2 t = vec2(-B - h, -B + h) / A;
+  for (int i = 0; i < 2; i++) {
+    float y = oa + t[i] * da;
+    if (abs(y) < gateHalf.x) continue;
+    vec3 q = o - gateNormal * sign(y) * gateHalf.x;
+    float b = dot(q, d), g = b * b - dd * (dot(q, q) - gateRadius * gateRadius);
+    if (g <= 0.0) return vec2(1.0, -1.0);
+    t[i] = (-b + (i == 0 ? -1.0 : 1.0) * sqrt(g)) / dd;
+  }
+  return t;
+}
+vec3 skin(vec3 p) { return normalize(p - gateNormal * clamp(dot(p, gateNormal), -gateHalf.x, gateHalf.x)); }
+/** The long lamps of a studio, and the lip where the two halves of a capsule meet. */
+float shines(vec3 r) {
+  float a = dot(r, gateNormal);
+  return smoothstep(0.60, 0.68, r.y) * (1.0 - smoothstep(0.86, 0.92, r.y)) * smoothstep(0.86, 0.60, abs(a)) + 0.25 * smoothstep(-0.52, -0.46, r.y) * (1.0 - smoothstep(-0.40, -0.35, r.y)) * smoothstep(0.80, 0.50, abs(a));
+}
+float lip(vec3 p, float soft) {
+  float a = dot(p, gateNormal) / gateRadius;
+  return exp(-pow((a - 0.10) / (0.010 + soft), 2.0)) * 0.6 + exp(-pow((a + 0.02) / (0.006 + soft), 2.0)) * 0.4;
+}
+vec3 hull() {
+  vec3 ray = forward + across * (vUv.x * 2.0 - 1.0) + upward * (vUv.y * 2.0 - 1.0);
+  vec3 o = eye - gateAt, d = normalize(ray);
+  float b = metres(zTo, clipTo) / scaleTo;
+  vec3 next = frame(tTo, tBloomTo, vUv, to);
+  // How near the ray comes to the skin, for an edge without steps.
+  float along_ = dot(d, gateNormal), s = clamp((dot(o, gateNormal) - dot(o, d) * along_) / max(1.0 - along_ * along_, 1e-5), -gateHalf.x, gateHalf.x);
+  vec3 away = o - gateNormal * s;
+  float t = max(-dot(away, d), 0.0), cover = clamp(0.5 - (length(away + d * t) - gateRadius) / max(t * pixel, 1e-6), 0.0, 1.0);
+  bool within = length(o - gateNormal * clamp(dot(o, gateNormal), -gateHalf.x, gateHalf.x)) < gateRadius;
+  vec2 span = through(o, ray);
+  if (!within && (span.x > span.y || span.y <= 0.0)) return next;
+  // Glass passing the eye itself neither bends nor shines, so going through it never jumps.
+  float in_ = within ? 0.0 : span.x;
+  float clear_ = smoothstep(0.0, 0.8, in_ / gateRadius), beyond_ = smoothstep(0.0, 0.5, span.y / gateRadius);
+  vec3 lit = gateGlow / outputExposure;
+  vec3 front = o + ray * in_, n = skin(front);
+  float rim = within ? 0.0 : 1.0 - clamp(-dot(d, n), 0.0, 1.0);
+  vec2 bend = within ? vec2(0.0) : vec2(dot(n, normalize(across)), dot(n, normalize(upward))) * -0.035 * clear_ * rim * rim * min(1.0, gateRadius / max(in_, 1e-4));
+  vec2 uv = vUv + bend;
+  float a = clipFrom.x * clipFrom.y / (clipFrom.y - texture2D(zFrom, uv).x * (clipFrom.y - clipFrom.x));
+  vec3 back = o + ray * span.y, m = skin(back);
+  // Seen from inside, and through to the far side: the next place again, behind a second wall.
+  float edge = 1.0 - clamp(dot(d, m), 0.0, 1.0);
+  vec3 far = next * (1.0 - 0.10 * beyond_) + lit * beyond_ * (shines(reflect(d, -m)) * 0.05 + pow(edge, 4.0) * 0.10 + lip(back, span.y * pixel / gateRadius) * 0.10);
+  bool held = a >= in_ * 0.98 && a <= span.y;
+  vec3 c = held ? frame(tFrom, tBloomFrom, uv, from) : far;
+  if (within) return c;
+  float f = 0.04 + 0.96 * pow(rim, 4.0);
+  c *= mix(vec3(1.0), mix(vec3(1.0), vec3(0.78, 0.90, 0.92), rim * rim) * (1.0 - 0.7 * f), clear_);
+  // Porcelain up to where the floor is, with a gilded line where the glass sits in it.
+  float full = front.y / gateRadius - gateFill, thin = in_ * pixel / gateRadius;
+  vec3 white = vec3(1.0, 0.98, 0.94) * lit * (0.30 + 0.34 * max(n.y + 0.55, 0.0) + 0.22 * max(dot(n, -d), 0.0));
+  c = mix(white, c, smoothstep(-thin, thin, full));
+  c = mix(c, vec3(1.0, 0.72, 0.36) * lit * (0.35 + 0.9 * pow(max(dot(n, -d), 0.0), 3.0)), gateFill > -1.0 ? smoothstep(0.016 + thin, 0.016, abs(full)) : 0.0);
+  c += clear_ * lit * (f * 0.55 + shines(reflect(d, n)) * (0.16 + f) + lip(front, in_ * pixel / gateRadius) * (0.10 + 0.5 * f));
+  c += clear_ * lit * (0.5 + 0.5 * cos(vec3(0.0, 2.1, 4.2) + rim * 15.0)) * pow(rim, 3.0) * (1.0 - rim) * 0.5;
+  return b < in_ ? next : mix(next, c, cover * (1.0 - gateShut));
+}
 void main() {
   vec3 c;
-  if (seam == 0 || progress <= 0.0) c = frame(tFrom, tBloomFrom, vUv, from);
+  if (seam == 6) c = hull();
+  else if (seam == 0 || progress <= 0.0) c = frame(tFrom, tBloomFrom, vUv, from);
   else if (progress >= 1.0) c = frame(tTo, tBloomTo, vUv, to);
   else if (seam > 2) c = meet();
   else {
@@ -130,7 +198,7 @@ void main() {
   gl_FragColor = vec4(max(c, 0.0), 1.0);
 }`;
 
-const SEAMS: Record<Seam, number> = { cut: 0, mix: 1, white: 2, ring: 3, level: 4, door: 5 };
+const SEAMS: Record<Seam, number> = { cut: 0, mix: 1, white: 2, ring: 3, level: 4, door: 5, hull: 6 };
 /** A seam under way: how it looks and whose eyes it is seen through, in the metres of the place being left. */
 export type Meeting = { seam: Seam; progress: number; gate: Gate; camera: THREE.PerspectiveCamera; next: THREE.PerspectiveCamera; scale: number };
 const target = () => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false });
@@ -153,6 +221,19 @@ class Plate {
     if (this.color.width === w && this.color.height === h) return;
     this.color.setSize(w, h);
     this.chain.forEach((t, i) => t.setSize(Math.max(2, w >> (i + 1)), Math.max(2, h >> (i + 1))));
+  }
+  /** Leaves out everything but one part of the next frame drawn here, given as `framed` does. */
+  crop(renderer: THREE.WebGLRenderer, part: THREE.Vector4 | null) {
+    const { color } = this;
+    const { width, height, scissor } = color;
+    color.scissorTest = false;
+    if (!part || (part.x <= 0 && part.y <= 0 && part.z >= 1 && part.w >= 1)) return;
+    // What it held before would shine through its own bloom.
+    renderer.setRenderTarget(color);
+    renderer.clear();
+    const [x, y] = [Math.floor(part.x * width), Math.floor(part.y * height)];
+    scissor.set(x, y, Math.max(1, Math.ceil(part.z * width) - x), Math.max(1, Math.ceil(part.w * height) - y));
+    color.scissorTest = true;
   }
   /** Whether the next frame drawn here is needed with its depth, for a seam to cut along. */
   deep(on: boolean) {
@@ -222,6 +303,9 @@ export class Post {
         gateGlow: { value: new THREE.Color() },
         gateRadius: { value: 0 },
         gateWidth: { value: 1 },
+        gateFill: { value: -1 },
+        gateShut: { value: 0 },
+        pixel: { value: 0.001 },
         gateHalf: { value: new THREE.Vector2() },
         from: { value: gradeUniform() },
         to: { value: gradeUniform() },
@@ -288,6 +372,9 @@ export class Post {
       u.gateRadius.value = gate.radius;
       u.gateWidth.value = gate.width;
       u.gateHalf.value.copy(gate.half);
+      u.gateFill.value = gate.fill;
+      u.gateShut.value = gate.shut;
+      u.pixel.value = (2 * tall) / this.plates[0].color.height;
     }
     for (const [slot, look] of [
       [u.from.value, from],

@@ -110,7 +110,7 @@ export function createConcert(host: ConcertHost) {
     // Nothing is heard of the rehearsal, whatever a place does in it.
     const sound: Given['sound'] = (kind, strength) => live && !live.audio.paused && host.sound(kind, strength, live.show.body.footing);
     const show = await prepareShow({ ...host.stage(), sound }, clock, { soft, signal, onProgress });
-    return { show, setList: RUNNING_ORDER.map(({ id, title, from }) => ({ id, title, at: Math.max(0, timeOfBar(from)) })) };
+    return { show, setList: RUNNING_ORDER.filter(({ title }) => title).map(({ id, title, from }) => ({ id, title, at: Math.max(0, timeOfBar(from)) })) };
   }
 
   async function open(programme: Programme, soft: boolean) {

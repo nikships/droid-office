@@ -1,9 +1,10 @@
 import * as THREE from 'three';
+import { breathe } from '../../concert/turns';
 import { AROUND, bend, ground, RADIUS, toRiver, toWindow } from '../colony/survey';
 import { seeded } from './kit';
 
 /** Everyone who could not get a place on the valley floor: droids on the farmland up the sides and over the top, each a light in the hand. */
-export function buildOverhead(count: number, colors: readonly THREE.ColorRepresentation[]) {
+export async function buildOverhead(count: number, colors: readonly THREE.ColorRepresentation[]) {
   const random = seeded(77);
   const at = new Float32Array(count * 3);
   const tint = new Float32Array(count * 3);
@@ -22,6 +23,7 @@ export function buildOverhead(count: number, colors: readonly THREE.ColorReprese
     tint.set([color.r, color.g, color.b], i * 3);
     dice.set([(Math.hypot(s, z) / RADIUS) * 1.6, random()], i * 2);
     i++;
+    if (i % 512 === 0) await breathe();
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(at, 3));

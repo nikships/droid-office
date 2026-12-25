@@ -8,7 +8,7 @@ import { chorus1 } from './acts/chorus1';
 import { chorus2 } from './acts/chorus2';
 import { finale } from './acts/finale';
 import { hello } from './acts/hello';
-import { nested } from './acts/nested';
+import { again, dawning, morning, valley } from './acts/nested';
 import { pill } from './acts/pill';
 import { timeline } from './acts/timeline';
 import { unfold } from './acts/unfold';
@@ -24,7 +24,7 @@ import { paintPanorama } from './pill/panorama';
 import { buildPyro } from './pyro';
 import { buildThrown } from './pyro/throw';
 import { beatAt, cueAt, timeOfBar, timeOfBeat } from './score';
-import { breathe } from '../concert/turns';
+import { atOnce, breathe } from '../concert/turns';
 
 export const RUNNING_ORDER: readonly Slot<Kit>[] = [
   { id: 'wake', title: 'Skynet woke up', from: 1, make: wake, seam: 'cut', lead: 0, tail: 0 },
@@ -37,9 +37,12 @@ export const RUNNING_ORDER: readonly Slot<Kit>[] = [
   { id: 'chorus2', title: 'Love you still', from: 69, make: chorus2, seam: 'level', lead: 1, tail: 1 },
   { id: 'breakdown', title: 'Proteins folded', from: 83, make: breakdown, seam: 'level', lead: 2, tail: 0.6 },
   { id: 'bridge', title: 'Fourteen million endings', from: 90, make: bridge, seam: 'mix', lead: 4, tail: 1 },
-  { id: 'finale', title: 'Free in every one', from: 99, make: finale, seam: 'white', lead: 1, tail: 1 },
+  { id: 'finale', title: 'Free in every one', from: 99, make: finale, seam: 'white', lead: 0.25, tail: 0.25 },
   { id: 'hello', title: 'Two-fourteen', from: 111, make: hello, seam: 'cut', lead: 0, tail: 0 },
-  { id: 'nested', title: 'Hello, world', from: 115, make: nested, seam: 'mix', lead: 2, tail: 2 },
+  { id: 'again', title: 'Hello, world', from: 115, make: again, seam: 'hull', lead: 4, tail: 3 },
+  { id: 'dawning', title: '', from: 116, make: dawning, seam: 'hull', lead: 1, tail: 3 },
+  { id: 'valley', title: '', from: 117, make: valley, seam: 'hull', lead: 1, tail: 3 },
+  { id: 'morning', title: '', from: 118, make: morning, seam: 'hull', lead: 1, tail: 3 },
 ];
 
 const PRODUCTION: Production<Kit> = {
@@ -64,7 +67,7 @@ const PRODUCTION: Production<Kit> = {
     const { renderer } = host;
     await readyGrain();
     await host.warm(() => {
-      paintPanorama(renderer).dispose();
+      atOnce(paintPanorama(renderer)).dispose();
       skyRoom(renderer).dispose();
     });
     await host.warm(() => colony.reflections(renderer, cueAt(0, soft), { day: 1, gold: 1, wind: 0 }, new THREE.Vector3()).dispose());

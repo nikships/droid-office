@@ -42,7 +42,7 @@ export async function buildTurn(assets: Assets, colors: readonly string[]) {
   const tower = new THREE.Group();
   const floor = new THREE.Group();
   const sky = new THREE.Group();
-  const clock = buildClock(assets);
+  const clock = await buildClock(assets);
   await breathe();
   const reply = buildReply(assets);
   await breathe();

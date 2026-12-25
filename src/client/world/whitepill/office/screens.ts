@@ -102,11 +102,11 @@ function atlas() {
 
 export const pages = () =>
   new THREE.ShaderMaterial({
-    uniforms: { atlas: { value: atlas() }, time: { value: 0 }, power: { value: 1 } },
+    uniforms: { atlas: { value: atlas() }, time: { value: 0 }, power: { value: 1 }, dawn: { value: 0 } },
     vertexShader: PANEL_VERTEX,
     fragmentShader: /* glsl */ `
   uniform sampler2D atlas;
-  uniform float time, power;
+  uniform float time, power, dawn;
   varying vec2 vUv;
   varying vec4 vState;
   varying float vRatio;
@@ -136,6 +136,13 @@ export const pages = () =>
       float here = step(floor(typed), column) * step(column, floor(typed) + 0.86) * step(abs(q.y - 0.475), 0.075);
       float blink = typed >= 13.0 ? step(fract(time * 1.1), 0.55) : 1.0;
       ink = mix(ink, vec3(1.0, 0.86, 0.6), here * blink * step(typed, 13.01) * step(column, 13.86));
+    }
+    if (page == 3.0 && dawn > 0.0) {
+      // The night's embers go through rose to a white page with dark letters on it.
+      float letter = smoothstep(0.30, 0.62, ink.b), middle = 1.0 - smoothstep(0.0, 0.6, length(p * vec2(1.0, 0.6)));
+      vec3 rose = mix(vec3(0.17, 0.045, 0.10), vec3(0.72, 0.20, 0.17), middle), day = mix(vec3(0.86, 0.66, 0.46), vec3(1.0, 0.90, 0.74), middle);
+      vec3 page_ = dawn < 0.6 ? mix(ink, rose, dawn / 0.6) : mix(rose, day, (dawn - 0.6) / 0.4);
+      ink = mix(page_, mix(vec3(1.0, 0.86, 0.66), vec3(0.11, 0.025, 0.02), smoothstep(0.6, 0.9, dawn)), letter);
     }
     if (page == 0.0) ink *= 0.86 + 0.14 * sin(vUv.y * 420.0);
     ink += vec3(1.0, 0.9, 0.75) * (1.0 - wake) * slit * 0.8;

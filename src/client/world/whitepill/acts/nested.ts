@@ -1,58 +1,102 @@
-import { lens, look, type MakeAct } from '../act';
-import { buildGlass } from '../pill/glass';
-import { LANDMARK, NO_LANDMARK } from '../pill/landmarks';
-import { WEATHER } from '../pill/weather';
-import { DURATION, envelope, ramp } from '../score';
+import * as THREE from 'three';
+import { FLOOR } from '../../../../shared/layout';
+import type { Venue } from '../../concert/venue';
+import { look, release, type MakeAct } from '../act';
+import { waysOf } from '../pill/growing';
+import { PILL, SHUTS, WALLS } from '../pill/nesting';
+import { GIANT, OFFERED, PLACES } from '../pill/places';
+import { DESK, HOURS, openRooms } from '../pill/rooms';
+import { Porcelain } from '../pill/stand';
+import { You } from '../pill/you';
+import { ramp } from '../score';
 
-/** From the last hull inwards. The camera starts at the far end and leaves through the first. */
-const WORLDS = [WEATHER.white, WEATHER.cream, WEATHER.peach, WEATHER.amber, WEATHER.plum, WEATHER.night, WEATHER.white];
-/** One thing from the show stands in each, so backing out plays it again from the end to the beginning. */
-const STANDING = [LANDMARK.clock, LANDMARK.capsules, LANDMARK.castle, LANDMARK.branch, LANDMARK.fortyTwo, LANDMARK.booster, NO_LANDMARK];
-const TILTS = [0, 0.28, -0.24, 0.32, -0.28, 0.22];
-const HULL = 121;
-const HOLD = 1.42;
-const FIRST = 115;
+const { clamp } = THREE.MathUtils;
 
-/** Walls left between the eye and space. Whole numbers fall on bar lines, and each wall is passed with a push. */
-export function wallsLeft(bar: number) {
-  if (bar >= HULL) return -HOLD * (1 - Math.exp(-1.1 * (bar - HULL)));
-  // Before the first bar line the eye waits just outside the smallest pill.
-  if (bar < FIRST) return HULL - FIRST - 0.004;
-  return HULL - bar - 0.004 * (1 - (bar - FIRST) / (HULL - FIRST)) - 0.0875 * Math.sin(2 * Math.PI * (bar - Math.floor(bar)));
-}
+/** The office again, one pill further out. */
+const office =
+  (id: string, hour: number): MakeAct =>
+  async (kit) => {
+    const { rooms, close } = await openRooms(kit);
+    const { set } = rooms;
+    const ways = waysOf(kit, PLACES);
+    const n = HOURS[hour].room;
+    const keep = (at: THREE.Vector3) => void ((at.x = clamp(at.x, FLOOR.minX + 0.3, FLOOR.maxX - 0.3)), (at.z = clamp(at.z, FLOOR.minZ + 0.3, FLOOR.maxZ - 0.3)));
+    const venue: Venue = { ...set.venue, keep };
+    return {
+      ...ways.through(n, kit.host, () => venue),
+      id,
+      scene: set.scene,
+      look: rooms.looks[hour],
+      focus: (_, out) => out.copy(DESK.pill),
+      update(cue, owner) {
+        set.begin();
+        set.guard(() => rooms.show(hour, cue, owner, ways.little(n, cue.bar), ways.turned(n, cue, owner.deeds.all('flick'))));
+      },
+      drawn: () => set.end(),
+      dispose: close,
+    };
+  };
 
-/** The way back out: a wall per bar, night to white, then the dawn with one small pill above it. */
-export const nested: MakeAct = (kit) => {
-  const glass = buildGlass(kit, (level) => TILTS[level % TILTS.length]);
-  const act = look({ bloom: 0.6, bloomThreshold: 1.05, vignette: 0.2, saturation: 1.1 });
+export const again = office('again', 1);
+export const dawning = office('dawning', 2);
+export const morning = office('morning', 3);
+
+/** How tall the headliner is beside them, and where the middle of its palm is from the pinch of its fingers, in its own metres. */
+const HEADLINER = 0.84 * GIANT;
+const PALM = new THREE.Vector3(0, -0.02, 0);
+
+/** The colony at sunrise, for a giant. The headliner has had their office in its hand all this time. */
+export const valley: MakeAct = async (kit) => {
+  const { colony, crowd, performer, host } = kit;
+  const N = 3;
+  const scene = new THREE.Scene();
+  scene.fog = colony.fog;
+  const ways = waysOf(kit, PLACES);
+  const pill = new Porcelain();
+  pill.mesh.position.copy(OFFERED.pill);
+  pill.mesh.scale.setScalar(GIANT);
+  const you = new You(host);
+  scene.add(pill.mesh, you.root);
+  const grade = look({ film: 0, bloom: 0.45, exposure: 0.95, vignette: 0.25, saturation: 1.05 });
+  const venue: Venue = {
+    ground: (x, z) => (Math.abs(x) < 48 ? 0 : colony.height(x, z)),
+    keep: (at) => void ((at.x = clamp(at.x, -110, 110)), (at.z = clamp(at.z, -260, 260))),
+    footing: 'grass',
+    far: 6000,
+  };
+  const gaze = new THREE.Vector3();
+  const to = new THREE.Vector3();
+  const middle = new THREE.Vector3(OFFERED.pill.x, 0, OFFERED.pill.z);
   return {
-    id: 'nested',
-    scene: glass.scene,
-    look: act,
-    update(cue) {
-      const u = glass.uniforms;
-      const elevation = -0.3 + 0.075 * ramp(cue.bar, 120.4, 123.1);
-      u.sun.value.set(0, Math.sin(elevation), -Math.cos(elevation));
-      u.sunColor.value.set('#ffc98a');
-      u.drift.value = cue.time;
-      u.porcelain.value = ramp(cue.bar, 121.15, 122.1);
-      u.veil.value = cue.soft ? envelope(cue.beat, 479, 480, 480, 481.5) : 0;
-      act.exposure = 1 - ramp(cue.time, DURATION - 0.75, DURATION - 0.1);
-      const at = Math.max(0, wallsLeft(cue.bar));
-      glass.weather((level) => WORLDS[level % WORLDS.length], at);
-      glass.landmarks((level) => STANDING[level % STANDING.length], at);
+    ...ways.through(N, host, () => venue),
+    id: 'valley',
+    scene,
+    look: grade,
+    focus: (_, out) => out.copy(OFFERED.pill),
+    update(cue, owner) {
+      const { bar, time } = cue;
+      scene.add(colony.group, performer.group, crowd.group);
+      colony.update(cue, { day: 0.6, gold: 1, wind: 0.6, clouds: 0.5, haze: 0.4, path: 0 });
+      const { group } = performer;
+      group.scale.setScalar(HEADLINER);
+      group.rotation.y = OFFERED.yaw;
+      // First at what it is holding, then at who came out of it.
+      const met = ramp(bar, WALLS[N - 1] + 0.05, WALLS[N - 1] + 0.4);
+      gaze.copy(OFFERED.pill).lerp(owner.eye, met);
+      performer.update(cue, { move: 'offer', energy: 0.2, sing: false, gaze });
+      // The hand sways with the rest of it, and the pill has to stay where it is.
+      to.copy(PALM).applyQuaternion(group.quaternion).multiplyScalar(HEADLINER).add(performer.pill);
+      group.position.add(to.subVectors(OFFERED.pill, to).setY(to.y - PILL.radius * GIANT));
+      group.updateMatrixWorld(true);
+      crowd.update(cue, { shape: 'field', present: 1, hype: 1, lights: 0.5, center: middle, clear: 30, owner });
+      pill.mesh.rotation.y = ways.turned(N, cue, owner.deeds.all('flick')) + OFFERED.yaw;
+      pill.mesh.visible = bar > WALLS[N - 1] + SHUTS;
+      pill.show(0.95);
+      you.show(ways.little(N, bar), owner.eye, time);
     },
-    camera(cue, camera) {
-      lens(camera, 44);
-      if (cue.soft) return glass.pose(camera, cue.bar < HULL ? Math.floor(HULL - cue.bar) + 0.35 : -HOLD, 0, 0, 0.05);
-      const at = wallsLeft(cue.bar);
-      const within = at - Math.floor(at);
-      const loose = at < 0 ? 0 : envelope(within, 0, 0.45, 0.55, 1);
-      // Each world is hung at its own angle. The camera arrives rolled and settles level as it leaves.
-      const level = Math.floor(at);
-      const tilt = at < 0 ? 0 : -TILTS[(level + 1) % TILTS.length] * ramp(within, 0.15, 1);
-      glass.pose(camera, at, tilt, 0.12 * loose * (level % 2 ? 1 : -1), 0.08 * loose);
+    dispose() {
+      scene.remove(colony.group, performer.group, crowd.group);
+      release(scene);
     },
-    dispose: () => glass.dispose(),
   };
 };

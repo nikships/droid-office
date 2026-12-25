@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Host } from '../../concert/act';
 
 /** Same numbers every build, so a seek and a replay show the same show. */
 export function seeded(seed: number) {
@@ -68,6 +69,16 @@ export function reflections(renderer: THREE.WebGLRenderer, colors: { sky: string
     (node.material as THREE.Material).dispose();
   });
   return target;
+}
+
+/** The same sky, painted while the office goes on around it. */
+export async function reflected(host: Host, colors: Parameters<typeof reflections>[1]): Promise<THREE.WebGLRenderTarget> {
+  let target: THREE.WebGLRenderTarget | undefined;
+  await host.picture(() => {
+    target?.dispose();
+    target = reflections(host.renderer, colors);
+  });
+  return target!;
 }
 
 type Shader = THREE.WebGLProgramParametersWithUniforms;

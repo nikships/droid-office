@@ -140,7 +140,12 @@ export function room(beat: number): number {
   // It closes in ahead of the narrow places: whoever is leaning all the way out has to be eased back in, not snatched.
   let wide = beat < FLIP ? Math.min(3.2, RAMP.half - 1.1 + 4 * Math.max(0, RAMP.from - 0.1 - beat)) : 3.2;
   if (beat < FORK.from) wide = Math.min(wide, 1.1 + 4 * (FORK.from - 0.1 - beat));
-  for (const hit of HITS) wide = Math.min(wide, 0.35 + 9 * Math.abs(beat - hit.beat));
+  for (const hit of HITS) {
+    const away = Math.abs(beat - hit.beat);
+    // The flipper takes a rider sideways and up at once. Bring the lean in earlier and flatten it at contact.
+    const reach = hit.beat === FLIP ? 6 * (Math.hypot(away, 0.09) - 0.09) : 9 * away;
+    wide = Math.min(wide, 0.35 + reach);
+  }
   return Math.min(wide, 0.35 + 6 * Math.max(0, beat - LAUNCH), 0.35 + 6 * Math.max(0, DRAIN - beat));
 }
 

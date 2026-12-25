@@ -49,6 +49,20 @@ test('the ground stays under every kind of feet while it settles', () => {
   }
 });
 
+test('nobody who backs along the fence sinks into the ground and is put back up in one frame', () => {
+  for (const turn of [0, 0.4, 0.6, 0.8, 1, 1.2]) {
+    let [last, most] = [Number.NaN, 0];
+    run(
+      (time) => ({ ahead: -1, yaw: -turn * Math.max(0, 0.75 + 0.52 * (time - START - 0.75)) }),
+      (_, { pos }, time) => {
+        if (time > START && !Number.isNaN(last)) most = Math.max(most, pos.y - last);
+        last = pos.y;
+      },
+    );
+    assert.ok(most < 0.4, `${turn}: ${most.toFixed(2)} m`);
+  }
+});
+
 test('a runner comes to the brow with the song and a stroller well up the hill', () => {
   const sprinter = run(ways.sprint);
   assert.ok(sprinter.owner.at.z < BROW + 6, `the sprinter stops ${(sprinter.owner.at.z - BROW).toFixed(1)} m short`);
@@ -92,19 +106,22 @@ test('it is finer behind the owner than ahead, and finer again round a light', (
   assert.ok(course.at({ time }, owner).levelAt(x, z) >= before + 1.9);
 });
 
-test('the headliner keeps ahead of the owner, waits under the brow and never jumps about', () => {
+test('the headliner keeps out of the way of the owner, waits under the brow and never jumps about', () => {
   for (const [name, way] of Object.entries(ways)) {
     const last = new THREE.Vector3();
-    let fastest = 0;
+    let [fastest, spun, yaw] = [0, 0, Number.NaN];
     let nearest = Infinity;
     const { course } = run(way, ({ hero }, { pos }, time) => {
       if (time < START) return;
       if (pos.y < hero.at.y + 1) nearest = Math.min(nearest, Math.hypot(hero.at.x - pos.x, hero.at.z - pos.z));
       if (last.lengthSq()) fastest = Math.max(fastest, Math.hypot(hero.at.x - last.x, hero.at.z - last.z) / STEP);
       last.copy(hero.at);
+      if (!Number.isNaN(yaw)) spun = Math.max(spun, Math.abs(Math.atan2(Math.sin(hero.yaw - yaw), Math.cos(hero.yaw - yaw))));
+      yaw = hero.yaw;
       assert.ok(hero.at.z > BROW - 3, `${name}: it crosses the brow`);
     });
     assert.ok(fastest < 16, `${name}: it moves at ${fastest.toFixed(1)} m/s`);
+    assert.ok(spun < 0.45, `${name}: it turns ${spun.toFixed(2)} radians in a frame`);
     assert.ok(nearest > 0.75, `${name}: it comes within ${nearest.toFixed(2)} m of the owner`);
     assert.ok(Number.isFinite(course.hero.at.y) && Number.isFinite(course.hero.steps));
   }
@@ -130,4 +147,17 @@ test('the sun is loaded on the bar line that lights the world, with or without h
   owner.deeds.note('light', DOUBLINGS[1], owner.at, undefined, 1, '0');
   assert.ok(loaded(DOUBLINGS[3], owner) > alone);
   assert.equal(loaded(DOUBLINGS[6], owner), BLOCKS);
+});
+
+test('a runner gets past the headliner, is overtaken again, and sees its face at the end', () => {
+  let [behind, ahead] = [false, false];
+  const { course, owner } = run(ways.sprint, ({ hero }, { pos }, time) => {
+    if (time > DOUBLINGS[4] && time < DOUBLINGS[6]) behind ||= hero.at.z > pos.z + 0.5;
+    if (behind && time > DOUBLINGS[6]) ahead ||= hero.at.z < pos.z - 2.5;
+  });
+  assert.ok(behind && ahead, `${behind} ${ahead}`);
+  const { hero } = course.at({ time: STOP }, owner);
+  const theirs = Math.atan2(owner.at.x - hero.at.x, owner.at.z - hero.at.z);
+  assert.ok(Math.cos(hero.yaw - theirs) > 0.99, 'it is turned to the owner when everything stops');
+  assert.ok(hero.hop > 0.6);
 });

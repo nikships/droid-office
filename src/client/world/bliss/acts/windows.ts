@@ -202,7 +202,7 @@ export const windows: MakeAct = async (kit) => {
         const k = tightness(time);
         return Object.assign(venue, flying, { solids: undefined, keep: (at: THREE.Vector3) => keep(at, k) });
       }
-      const solids = time < SHUT + 0.3 ? [wall, ...fallen.solids(time, emptied(owner))] : time < DOWN ? field : time < meadow.flips ? [...field, ...giant] : giant;
+      const solids = time < SHUT + 0.3 ? [wall, ...fallen.solids(time, emptied(owner), owner.at)] : time < DOWN ? field : time < meadow.flips ? [...field, ...giant] : giant;
       const near = 1 - ramp(owner.at.z - last.z, DRAUGHT.to, DRAUGHT.from);
       drift.set(0, 0, DRAUGHT.speed * near * ramp(time, LAND, LAND + 0.6) * (1 - ramp(time, SHUT - 0.1, SHUT)));
       return Object.assign(venue, {
@@ -261,12 +261,13 @@ export const windows: MakeAct = async (kit) => {
       const shut = emptied(owner);
       let loud = 0;
       for (let i = 0; i < fallen.count; i++) {
-        const { x, z, width, hits } = fallen.hit(i);
+        const { x, z, hits } = fallen.hit(i);
         if (now(hits)) {
           const away = Math.hypot(x - at.x, z - at.z);
           loud = Math.max(loud, clamp(1.15 - away / 60, 0.25, 1));
           // Nobody is under one when it comes down.
-          if (away < width / 2 + 1.5) body.shove(((at.x - x) / (away || 1)) * 9, ((at.z - z) / (away || 1)) * 9);
+          const out = fallen.under(i, at);
+          if (out) body.shove(out[0] * 9, out[1] * 9);
         }
         if (now(shut[i]) && shut[i] === fallen.goes(i)) loud = Math.max(loud, 0.01);
       }

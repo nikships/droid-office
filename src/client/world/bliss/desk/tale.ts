@@ -20,7 +20,7 @@ const LET_GO = (T.z - T.undo) / (T.home - T.undo);
 const [IN, OUT] = [0.1, 0.14];
 const LEVEL = 1 / (1 - (IN + OUT) / 2);
 const run = (u: number) => (u < IN ? (LEVEL * u * u) / (2 * IN) : u < 1 - OUT ? LEVEL * (u - IN / 2) : 1 - (LEVEL * (1 - u) ** 2) / (2 * OUT));
-const eased = (u: number) => (u < LET_GO ? HANGS * (u / LET_GO) ** 2 : HANGS + (1 - HANGS) * run((u - LET_GO) / (1 - LET_GO)));
+const eased = (u: number) => (u < LET_GO ? HANGS * ramp(u, 0, LET_GO) : HANGS + (1 - HANGS) * run((u - LET_GO) / (1 - LET_GO)));
 
 const print = footprint();
 /** Where the owner was at a moment. A stretch they were not here for, after a jump in the song, is taken as told. */
@@ -96,6 +96,24 @@ export function wayPoints(owner: Owner): { key: string; at: THREE.Vector3[]; gon
 }
 /** How far along it they are at a moment of the song, 0 to 1. */
 export const backBy = (time: number) => eased(THREE.MathUtils.clamp((time - T.undo) / (T.home - T.undo), 0, 1));
+
+/** The owner's feet run on the same tape as the litter. Round the corners in distance, not in the original recording's time. */
+export function rewind(owner: Owner, time: number, out: THREE.Vector3) {
+  const { at } = wayPoints(owner);
+  const last = at.length - 1;
+  const n = backBy(time) * last;
+  out.set(0, 0, 0);
+  let total = 0;
+  for (let i = Math.ceil(n - 12); i <= n + 12; i++) {
+    const weight = (1 - ((i - n) / 12) ** 2) ** 2;
+    // Extend each end by reflection so the exact first and last marks stay put.
+    if (i < 0) out.addScaledVector(at[0], 2 * weight).addScaledVector(at[-i], -weight);
+    else if (i > last) out.addScaledVector(at[last], 2 * weight).addScaledVector(at[2 * last - i], -weight);
+    else out.addScaledVector(at[i], weight);
+    total += weight;
+  }
+  return out.divideScalar(total);
+}
 
 /** Whether they were put back somewhere high, and are thrown from there into the middle of the dancing. */
 export const dropped = (owner: Owner, { kept }: Tale) => was(owner, kept, here).y > 3;
