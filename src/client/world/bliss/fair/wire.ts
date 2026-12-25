@@ -82,6 +82,7 @@ export function buildWire(rise: Rise) {
   const solid: Solid = { x: NET.x, z: NET.z, radius: NET.radius, top: 0, footing: 'metal' };
   const seat = new THREE.Vector3();
   const riding = (owner: Owner, time: number) => aboard(owner, 'swing', time);
+  const up = ({ x, z }: { x: number; z: number }, time: number) => rise.up(x, z, time) > 0.9;
   const reach = (owner: Owner, cue: Cue) => {
     const deed = riding(owner, cue.time);
     if (deed) return IDLE + (FURTHEST - IDLE) * (1 - Math.exp(-0.75 * (cue.time - deed.time)));
@@ -94,11 +95,14 @@ export function buildWire(rise: Rise) {
 
   return {
     group,
-    solid,
+    /** The net, once it has sprung up. */
+    floor(time: number): readonly Solid[] {
+      solid.top = target.y + rise.at(NET.x, NET.z);
+      return up(NET, time) ? [solid] : [];
+    },
     /** The middle of the net, to be thrown on to. */
     net: target,
     riding,
-    place: () => void (solid.top = target.y + rise.at(NET.x, NET.z)),
     play(cue: Cue, owner: Owner, host: Host): boolean {
       const { body, deeds, at, size } = owner;
       // The net: every landing is thrown back so that the next one is on a beat.
@@ -128,7 +132,7 @@ export function buildWire(rise: Rise) {
         host.sound('launch', 0.7);
         return false;
       }
-      if (body.riding || since(deeds.last('swing-off'), cue) < 1.4) return false;
+      if (body.riding || !up(SEAT, cue.time) || since(deeds.last('swing-off'), cue) < 1.4) return false;
       if (Math.hypot(at.x - seat.x, at.z - seat.z) > 0.75 * size || at.y > seat.y + 0.5) return false;
       deeds.note('swing', cue.time, at);
       host.sound('squeak', 0.5);
