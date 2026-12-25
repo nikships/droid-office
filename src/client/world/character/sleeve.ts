@@ -5,7 +5,7 @@ const THREAD = 0.023;
 /** Where the seam runs, in radians up from the outside of the right arm. The owner looks down on it. */
 const SEAM = 0.95;
 const HEM = 0.021;
-const { smoothstep } = THREE.MathUtils;
+const { lerp, smoothstep } = THREE.MathUtils;
 
 type Cut = {
   /** Metres along the arm from the wrist, or from the elbow for an upper arm. */
@@ -16,10 +16,14 @@ type Cut = {
   side: 1 | -1;
   /** Turned up and stitched at the near end. */
   hem?: boolean;
+  /** How deep the cloth creases: 1 for an arm that is always bending, less for one that is mostly held out. */
+  creased?: number;
+  /** How much of the shirt's own colour there is at either end. It gets darker towards the shoulder: what matters is the hand. */
+  shade?: readonly [number, number];
 };
 
 /** A sleeve along +z: a hem, a seam down the outside, and cloth that has been bent at the elbow all day. */
-export function sleeve({ from, long, wide: [near, far], side, hem = true }: Cut): THREE.BufferGeometry {
+export function sleeve({ from, long, wide: [near, far], side, hem = true, creased = 1, shade: [bright, dim] = hem ? [0.74, 0.26] : [0.24, 0.24] }: Cut): THREE.BufferGeometry {
   const rows = Math.round(long / 0.008);
   const [at, tint, uv, index]: number[][] = [[], [], [], []];
   const tiles = Math.round((Math.PI * 2 * near) / THREAD);
@@ -33,15 +37,18 @@ export function sleeve({ from, long, wide: [near, far], side, hem = true }: Cut)
       const turn = ((j % AROUND) / AROUND) * Math.PI * 2;
       // Creases run round the arm on a slant and die out on the outside, where the cloth is stretched.
       const inside = 0.55 - 0.45 * Math.sin(turn);
-      const crease = Math.sin(z * 128 + 1.6 * Math.sin(turn + 0.6) + 0.9) * (0.3 + 0.5 * pulled + bent * inside) + 0.6 * Math.sin(z * 71 - turn * 2 + 2.1) * (0.5 + 0.4 * bent);
+      const rings = Math.sin(z * 128 + 1.6 * Math.sin(turn + 0.6) + 0.9) * (0.3 + 0.5 * pulled + bent * inside);
+      const folds = 0.6 * Math.sin(z * 71 - turn * 2 + 2.1) * (0.5 + 0.4 * bent);
+      // On a straight arm the rings break up into a fold here and there.
+      const here = lerp(smoothstep(Math.sin(z * 37 + turn + 0.4), -0.5, 1), 1, creased);
+      const crease = creased * (rings * here + folds);
       const off = Math.abs(Math.atan2(Math.sin(turn - SEAM), Math.cos(turn - SEAM))) * near;
       const seam = 1 - smoothstep(off, 0.0012, 0.0052);
       const turned = hem ? 1 - smoothstep(z, HEM - 0.001, HEM + 0.003) : 0;
       const stitched = hem ? 1 - smoothstep(Math.abs(z - HEM + 0.0045), 0.0008, 0.0026) : 0;
-      const r = (THREE.MathUtils.lerp(near, far, k) + 0.0042 * crease * (1 - turned) + 0.0016 * turned + 0.0011 * seam - 0.0009 * stitched) * share;
+      const r = (lerp(near, far, k) + 0.0042 * crease * (1 - turned) + 0.0016 * turned + 0.0011 * seam - 0.0009 * stitched) * share;
       at.push(side * Math.cos(turn) * r, Math.sin(turn) * r, from + z);
-      // It gets darker towards the shoulder: what matters is the hand.
-      const shade = (hem ? THREE.MathUtils.lerp(0.74, 0.26, k) : 0.24) * (1 - 0.6 * Math.max(0, -crease) * (1 - turned)) * (1 - 0.6 * seam * (1 - turned)) * (1 - 0.55 * stitched) * (0.8 + 0.2 * share);
+      const shade = lerp(bright, dim, k) * (1 - 0.6 * Math.max(0, -crease) * (1 - turned)) * (1 - 0.6 * seam * (1 - turned)) * (1 - 0.55 * stitched) * (0.8 + 0.2 * share);
       tint.push(shade, shade, shade);
       uv.push((j / AROUND) * tiles, z / THREAD);
     }

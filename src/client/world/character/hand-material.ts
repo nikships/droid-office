@@ -48,12 +48,13 @@ const HAND_LIGHT = /* glsl */ `
   #ifdef HAND_CLOTH
     // The nap of the cloth catches whatever light the room has, most of all on the side it comes from.
     float handLit = 0.35 + 0.65 * clamp( dot( normal, directionalLights[0].direction ) + 0.35, 0.0, 1.0 );
-    handRim = 0.3 * handLit * mix( vec3( 1.0 ), diffuseColor.rgb, 0.45 );
+    handRim = mix( handRim, 0.3 * handLit * mix( vec3( 1.0 ), diffuseColor.rgb, 0.45 ), handNap );
   #endif
   outgoingLight += directionalLights[0].color * ( handF0 * handLobe + handRim * handEdge * handEdge );
 #endif
 `;
-export function handMaterial(color: string, finish: 'metal' | 'fabric' | 'rubber') {
+/** `nap` is how much of the light in a room the hairs of the cloth catch, from 0 to 1. */
+export function handMaterial(color: string, finish: 'metal' | 'fabric' | 'rubber', nap = { value: 0 }) {
   const mat = toonUnique(color, finish);
   if (finish === 'fabric') {
     mat.defines = { ...mat.defines, HAND_CLOTH: '' };
@@ -65,7 +66,9 @@ export function handMaterial(color: string, finish: 'metal' | 'fabric' | 'rubber
   }
   mat.onBeforeCompile = function (shader, renderer) {
     THREE.Material.prototype.onBeforeCompile.call(this, shader, renderer);
-    if (shader.uniforms.rmFinish) shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `${HAND_LIGHT}\n#include <opaque_fragment>`);
+    if (!shader.uniforms.rmFinish) return;
+    shader.uniforms.handNap = nap;
+    shader.fragmentShader = `uniform float handNap;\n${shader.fragmentShader.replace('#include <opaque_fragment>', `${HAND_LIGHT}\n#include <opaque_fragment>`)}`;
   };
   return mat;
 }

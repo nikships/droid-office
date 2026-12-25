@@ -109,12 +109,14 @@ export class Hands {
   private readonly life = new HandLife();
   private grips = new HandGrips();
   private readonly held = { right: newShape(), left: newShape() };
+  /** Only a show's light brings out the hairs of the cloth. In the office they would grey the shirt's own colour. */
+  private readonly nap = { value: 0 };
   private lumosOn = false;
   private lumosK = 0;
   constructor(shirt: string, skin: string) {
     void ((this.shirt = shirt),
     (this.skinTone = skin),
-    (this.sleeve = handMaterial(shirt, 'fabric')),
+    (this.sleeve = handMaterial(shirt, 'fabric', this.nap)),
     (this.skin = toonUnique(skin)),
     (this.glove = handMaterial(GLOVE, 'rubber')),
     (this.cuffMat = handMaterial(CUFF, 'metal')),
@@ -260,7 +262,7 @@ export class Hands {
     const forearm = new THREE.Group();
     forearm.position.copy(WRIST_AT);
     group.add(forearm);
-    const cloth = mesh(sleeve({ from: 0.025, long: 0.5, wide: [0.053, 0.056], side }), this.sleeve);
+    const cloth = mesh(sleeve({ from: 0.03, long: 0.5, wide: [0.0475, 0.058], side, creased: 0.42, shade: [1, 0.9] }), this.sleeve);
     const lower = mesh(sleeve({ from: 0.025, long: FOREARM - 0.025, wide: [0.0465, 0.035], side }), this.sleeve);
     const upper = mesh(sleeve({ from: 0, long: UPPER_ARM, wide: [0.036, 0.046], side, hem: false }), this.sleeve);
     lower.visible = upper.visible = false;
@@ -319,6 +321,7 @@ export class Hands {
       swayY: this.sway.y,
     });
     this.grips.update(dt, t, show, s.still, s.walkPhase, s.walking, { right: this.life.right.offset, left: this.life.left.offset });
+    this.nap.value += ((this.grips.active ? 1 : 0) - this.nap.value) * Math.min(1, dt * 4);
     const breathe = Math.sin(t * 1.7) * 0.004;
     const step = Math.sin(s.walkPhase) * this.walk;
     const bounce = Math.sin(s.walkPhase * 2) * 0.006 * this.walk;
