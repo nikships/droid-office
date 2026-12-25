@@ -450,7 +450,11 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     const walking = (from.act.venue(cue, from.owner).mode ?? 'walk') === 'walk';
     const destination = to.act.venue(cue, to.owner);
     const laid = link(from.owner, arrival, to.act.focus(cue, spot, to.owner), destination.size ?? 1, walking ? body.safe.y : body.pos.y, Math.max(0, wait(to, cue)));
-    if (!fixed && walking && (destination.mode ?? 'walk') === 'walk') laid.floor = arrival.at.y;
+    if (!fixed && (destination.mode ?? 'walk') === 'walk') {
+      // A flyer can dive during the lead. Keep the air below their arrival, but not a descent through the ground.
+      const { x, y, z } = arrival.at;
+      laid.floor = walking ? y : Math.min(y, destination.ground(x, z, y));
+    }
     return !backwards() ? laid : flip(laid, { at: arrival.at, yaw: arrival.yaw ?? body.yaw, size: sizeIn(to, cue) });
   }
   function see(through: THREE.PerspectiveCamera) {

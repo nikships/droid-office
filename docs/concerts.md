@@ -34,6 +34,8 @@ Polish means: contact shadows under everything that touches the ground, secondar
 
 `src/client/runtime/concert.ts` runs a show in the office: it builds while the owner works, takes their body in, keeps the song and the frame clock together, and brings them back. `src/client/ui/concert.ts` is what is on the glass during it: captions, the name of the place, prompts, hints and the pause menu with the set list. Everything before the first note and after the last is in [The way in and out](#the-way-in-and-out).
 
+Changing windows or hiding the tab pauses the show, even without mouse capture. A worker's new question or unread finish gets a quiet line; **N** opens that worker's terminal. The song waits while a window is open. `runtime/concert-clock.ts` waits for the recording to start, smooths its uneven ticks without replaying cues on a late start, and gives the body and its moving ground the same elapsed time.
+
 ### A place
 
 `acts/help.ts` in BLISS is the worked example. A place is a `MakeAct` returning an `Act`:

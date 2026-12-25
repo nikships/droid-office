@@ -8,6 +8,8 @@ import { look, PALETTE, release, type MakeAct } from '../act';
 import { BED, BOUNCY, bounceAt, caught, CONTACT, ground, keep, mattress, PUMP, sinks, slid, slide, SLIDE, WINDOW, type Bounce, thrownOut } from '../gifts/bed/shape';
 import { buildBed } from '../gifts/bed/build';
 import { buildCastle } from '../gifts/castle/build';
+import { buildCoronation } from '../gifts/castle/coronation';
+import { RITE } from '../gifts/castle/rite';
 import { buildRide } from '../gifts/ride/build';
 import { buildSchool } from '../gifts/school/build';
 import { buildStand } from '../gifts/stand/build';
@@ -39,6 +41,8 @@ export const verse2: MakeAct = async (kit) => {
   await breathe();
   const castle = buildCastle(box, props, coats, soft);
   await breathe();
+  const coronation = buildCoronation(box, kit.performer);
+  await breathe();
   const ride = await buildRide(box, coats, soft);
   await breathe();
   const school = await buildSchool(box, props, coats);
@@ -46,7 +50,7 @@ export const verse2: MakeAct = async (kit) => {
   const bedroom = await buildBed(box, props, coats);
   await breathe();
   const stand = await buildStand(box);
-  scene.add(people.group, castle.group, ride.group, school.group, bedroom.group, stand.group);
+  scene.add(people.group, castle.group, coronation.group, ride.group, school.group, bedroom.group, stand.group);
 
   const inside = (time: number) => time < ON.aboard;
   const riding = (time: number) => time >= ON.aboard && time < ON.eject;
@@ -86,7 +90,7 @@ export const verse2: MakeAct = async (kit) => {
       if (time > ON.throws[3]) return { at: time < ON.table ? flown(NOWHERE, SPOT, time, new THREE.Vector3()) : SPOT.clone(), yaw: 0 };
       return { at: new THREE.Vector3(BED.x, BED.top + 0.25 + bounceAt(time, 0, 1, bounce).high, BED.z + 12), yaw: 0 };
     },
-    // They come flying, and may still turn down after the two places are joined. This far up, nobody comes out under the grass.
+    // They come flying and have room to dive before landing on the grass.
     arrive: () => ({ at: new THREE.Vector3(0, 4.4, 0), yaw: 0 }),
     leaves: ({ time }, { at, velocity }) => leaving.copy(at).addScaledVector(velocity, max(0, ON.end - time)),
     venue({ time }, owner) {
@@ -136,7 +140,11 @@ export const verse2: MakeAct = async (kit) => {
       return base;
     },
     focus({ time }, out, owner) {
-      if (time < ON.drive) return out.set(0, risen(time, soft) + 4, -CASTLE.radius);
+      if (time < ON.drive) {
+        out.set(0, risen(time, soft) + 4, -CASTLE.radius);
+        const face = coronation.face(owner, time, spot);
+        return face ? out.lerp(face, ease(time, RITE.comes, 0.5)) : out;
+      }
       if (time < ON.aboard) return out.copy(carAt(owner, time, risen(time, soft)).at).setY(TOP + 1.4);
       if (riding(time)) {
         roadAt(min(ROAD.length + 4, travel(time) + 26), boarded(owner) ?? { x: 0, z: 0 }, road);
@@ -162,7 +170,16 @@ export const verse2: MakeAct = async (kit) => {
         const near = (one: { x: number; z: number }) => clamp01(9 / (6 + Math.hypot(one.x - at.x, one.z - at.z)));
         for (const tower of built(owner, time).towers) if (now(tower.since + ROOF.lands)) host.sound('stone', 0.7 * near(tower));
         for (const one of knocks(owner, time)) if (now(one.time + ROOF.off)) host.sound('stone', near(one));
-        if (now(ON.crown)) host.sound('chime', 0.9);
+        if (now(RITE.comes + 0.1)) {
+          host.sound('whoosh', 1);
+          body.shake(0.4);
+        }
+        if (now(ON.crown)) {
+          host.sound('heavy', 0.9);
+          host.sound('chime', 0.9);
+          body.shake(0.5);
+        }
+        if (now(RITE.rises)) host.sound('whoosh', 1);
         return;
       }
       if (!deeds.last('aboard')) {
@@ -362,6 +379,7 @@ export const verse2: MakeAct = async (kit) => {
       });
       people.begin(cue, owner);
       castle.show(cue, owner, people);
+      coronation.show(cue, owner, scene);
       ride.show(cue, owner, risen(time, soft), people);
       school.show(cue, owner, people);
       bedroom.show(cue, owner, people);
@@ -373,6 +391,7 @@ export const verse2: MakeAct = async (kit) => {
     },
     dispose() {
       colony.group.removeFromParent();
+      coronation.dispose();
       ride.dispose();
       stand.dispose();
       release(scene);

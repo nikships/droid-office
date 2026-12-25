@@ -14,6 +14,7 @@ import { atmosphere, firmament, material, solid, type Air, type Atmosphere } fro
 import { BEAT } from '../saver/way';
 import { barAt, ramp, timeOfBeat, type Cue } from '../score';
 import { breathe } from '../../concert/turns';
+import { EYE_HEIGHT } from '../../../player';
 
 const START = 37;
 const FIRST = (START - 1) * 4;
@@ -43,6 +44,8 @@ const WATCHING = [
   [-4.6, -1.2],
   [4.6, -1.2],
 ] as const;
+/** The drain: a slot in the way of the fall, as wide as the flippers are apart, that bursts open as they shut and closes over whoever is through. */
+const SLOT = { half: [17, 14], opens: [FLIP - 0.2, DRAIN - 0.3], shuts: [DRAIN + 0.3, DRAIN + 0.75], faces: new THREE.Vector3(0, 0.72, -0.69).normalize() } as const;
 /** Seconds the table goes on swaying after somebody has jumped on it. */
 const SWAYS = 1.5;
 
@@ -107,7 +110,17 @@ export const accept: MakeAct = async (kit) => {
       if (!knot || beatOf(cue.time) > 0.5) return spawn(cue);
       return { at: STEP_IN.at.clone(), yaw: Math.PI, from: { at: knot.at.clone(), yaw: 0 } };
     },
-    leaves: (cue, owner) => way.leaves(beatOf(cue.time), owner),
+    // The night lies the way they are falling, and not the way they happen to look.
+    doorstep: (cue, owner) => ({ at: way.leaves(beatOf(cue.time), owner), yaw: Math.PI }),
+    gate(cue, owner, _progress, gate) {
+      const beat = beatOf(cue.time);
+      const open = (1 - (1 - ramp(beat, ...SLOT.opens)) ** 2) * (1 - ramp(beat, ...SLOT.shuts));
+      gate.at.copy(way.leaves(beat, owner)).y += EYE_HEIGHT;
+      gate.normal.copy(SLOT.faces);
+      gate.half.set(SLOT.half[0] * Math.min(1, 2.5 * open), SLOT.half[1] * open);
+      gate.glow.setRGB(1, 0.62, 0.2).multiplyScalar(2.6 * Math.min(1, 4 * open));
+      gate.width = 0.5 + 0.5 * open;
+    },
     venue: (cue, owner) => way.venue(beatOf(cue.time), owner),
     focus(cue, out) {
       const beat = beatOf(cue.time);
@@ -146,9 +159,9 @@ export const accept: MakeAct = async (kit) => {
     prompt(cue, owner) {
       const beat = beatOf(cue.time);
       if (beat > 0.8 && beat < 6) return owner.deeds.last('press') ? null : 'Click to stamp it';
-      if (beat > LAUNCH + 0.4 && beat < FORK.settled) return 'A for the big jump';
-      if (beat > FORK.until && beat < JACKPOT + 0.6) return owner.deeds.last('tilt') ? null : 'Space to tilt the table';
-      return beat > JACKPOT + 0.8 && beat < FLIP ? 'Click for the flippers' : null;
+      // While the plunger hangs over them, so that there is time to read it.
+      if (beat > LAUNCH - 0.6 && beat < FORK.settled) return 'Hold A for the big jump';
+      return beat > FLIP - 2.7 && beat < FLIP ? 'Click for the flippers' : null;
     },
     grip(cue, owner) {
       const beat = beatOf(cue.time);

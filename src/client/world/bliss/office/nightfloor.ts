@@ -50,6 +50,9 @@ export function polished(envMap: THREE.Texture, dull: readonly THREE.Object3D[])
     uShare: { value: 1 },
     /** Light from under the machine as it goes up. */
     uUnder: { value: 0 },
+    /** A ring of lit tiles: its middle, how far out it is, and how bright. */
+    uWave: { value: new THREE.Vector4() },
+    uWaveTint: { value: new THREE.Color() },
     /** A ring on every kick, from wherever the dance is. */
     uRing: { value: new THREE.Vector4() },
   };
@@ -57,7 +60,7 @@ export function polished(envMap: THREE.Texture, dull: readonly THREE.Object3D[])
   const material = patch(new THREE.MeshStandardMaterial({ color: '#1f2840', roughness: 0.42, envMap, envMapIntensity: 0.12 }), 'bliss-polished', uniforms, {
     head: 'varying vec3 vFloor;\nvarying vec4 vSeen;\nuniform mat4 uSeen;',
     vertex: { begin_vertex: 'vFloor = (modelMatrix * vec4(position, 1.0)).xyz;\nvSeen = uSeen * vec4(position, 1.0);' },
-    fragmentHead: /* glsl */ `varying vec3 vFloor;\nvarying vec4 vSeen;\nuniform sampler2D tSeen, tLamps;\nuniform float uBlack, uUnder, uShare;\nuniform vec4 uRing;\nfloat chance(float n) { return fract(sin(n * 127.1) * 43758.5); }`,
+    fragmentHead: /* glsl */ `varying vec3 vFloor;\nvarying vec4 vSeen;\nuniform sampler2D tSeen, tLamps;\nuniform float uBlack, uUnder, uShare;\nuniform vec4 uRing, uWave;\nuniform vec3 uWaveTint;\nfloat chance(float n) { return fract(sin(n * 127.1) * 43758.5); }`,
     fragment: {
       emissivemap_fragment: /* glsl */ `
         vec3 way = normalize(vFloor - cameraPosition);
@@ -90,6 +93,10 @@ export function polished(envMap: THREE.Texture, dull: readonly THREE.Object3D[])
         vec2 fall = seat - vec2(${DESK_LAMP.x.toFixed(2)}, 1.25);
         glow += on * vec3(1.0, 0.7, 0.36) * 0.24 * exp(-dot(fall * vec2(1.0, 1.25), fall * vec2(1.0, 1.25)) * 1.7) * (1.0 - 0.5 * joint);
         vec2 below = vFloor.xz + vec2(0.0, 2.8);
+        // Each tile lights as a whole, and cools down behind the ring.
+        float out_ = uWave.z - length((id + 0.5) * 1.2 - uWave.xy);
+        float hot = smoothstep(-0.9, 0.3, out_) * exp(-max(out_, 0.0) * 0.55) * (0.65 + 0.35 * chance(id.x * 13.0 + id.y * 7.0));
+        glow += uWaveTint * uWave.w * hot * (1.0 - joint) * (0.35 + 0.65 * smoothstep(0.5, 0.1, max(seam.x, seam.y)));
         glow += uUnder * vec3(0.24, 0.55, 1.0) * exp(-dot(below, below) * 0.022) * (1.0 - 0.5 * joint);
         totalEmissiveRadiance += glow;`,
       // What it mirrors is really there, so no light may shine in it a second time, and black glass has none of its own on it.
@@ -99,7 +106,9 @@ export function polished(envMap: THREE.Texture, dull: readonly THREE.Object3D[])
   mirror.material = material;
   const { viewport } = mirror.getRenderTarget();
   const reflect = mirror.onBeforeRender;
+  let idle = false;
   mirror.onBeforeRender = function (...given) {
+    if (idle) return;
     const [, scene] = given;
     const out = uniforms.uBlack.value > 0 ? [] : dull.filter(({ visible }) => visible);
     for (const each of out) each.visible = false;
@@ -119,6 +128,10 @@ export function polished(envMap: THREE.Texture, dull: readonly THREE.Object3D[])
       uniforms.uBlack.value = black;
       uniforms.uShare.value = black > 0 ? 1 : 0.5;
       viewport.set(0, 0, MIRROR[0] * uniforms.uShare.value, MIRROR[1] * uniforms.uShare.value);
+    },
+    /** Whoever only looks in from another place, falling, is spared what the wax mirrors: it would be the whole place once more. */
+    rest(from: boolean) {
+      idle = from;
     },
     /** How bright each lamp is, by its cell. */
     light(levels: readonly number[], cells: readonly number[]) {

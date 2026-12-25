@@ -207,9 +207,8 @@ export const saver: MakeAct = async (kit) => {
     },
     prompt(cue, owner) {
       const beat = beatOf(cue.time);
-      if (beat > 4.4 && beat < 7) return 'A or D to climb the walls';
-      if (beat > TURNS.out && beat < TURNS.lands) return 'Click to throw up the street';
-      if (beat >= TURNS.lands && beat < 14) return owner.deeds.all('jump').some(({ time }) => time > startOf(TURNS.lands)) ? 'Click to throw up the street' : 'Space on the kick';
+      if (beat > 4.2 && beat < 7) return 'A or D to climb the walls';
+      if (beat > TURNS.out && beat < 14) return owner.deeds.all('jump').some(({ time }) => time > startOf(TURNS.lands)) ? 'Click to throw up the street' : 'Space on the kick';
       if (beat > TURNS.stairs && beat < 22) return 'Space to skip a landing';
       return null;
     },

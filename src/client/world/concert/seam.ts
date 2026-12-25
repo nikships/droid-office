@@ -64,11 +64,11 @@ export type Link = {
   scale: number;
   /** The owner as they were when it began. */
   began: { at: THREE.Vector3; yaw: number; size: number };
-  /** A floor laid for somebody still on foot, not a fixed door or a seat on a ride. */
+  /** The lowest the feet can arrive at a walkable place, except at a fixed door or on a ride. */
   floor?: number;
 };
 
-/** A walker can step off a ledge while the next place is opening. Let its floor follow them down, but never up a jump. */
+/** Somebody can step off a ledge or dive while the next place is opening. Let its floor follow them down, but never up a jump. */
 export function lower(link: Link, feet: number) {
   if (link.floor === undefined) return;
   const below = link.floor - (feet * link.scale + link.to.elements[13]);

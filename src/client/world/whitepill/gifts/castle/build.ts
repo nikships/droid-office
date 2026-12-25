@@ -248,8 +248,6 @@ export function buildCastle(box: PaintBox, model: Model, colors: readonly (reado
     box.paint(undefined, true),
     6,
   );
-  const own = new THREE.Mesh(model.part('Crown').geometry, box.paint(undefined, true));
-  own.scale.setScalar(0.86);
   const solid = [merlons, lid, ...roofs, balls, poles, windows, panes, loads, bells];
   for (const mesh of solid) {
     mesh.frustumCulled = false;
@@ -263,7 +261,7 @@ export function buildCastle(box: PaintBox, model: Model, colors: readonly (reado
   });
   const shaken = [0, 1].map((i) => dust(quarry, CASTLE.radius * 2, CASTLE.radius * 2, 110, 60 + i, 0.8, '#fff3da'));
   const paper = flurry(quarry, { shape: 'paper', count: 420, colors: ['#ffcf5c', '#ef5a45', '#fff6e4', '#59a9dc', '#7fcfae'], box: [15, 1, 15], size: 0.13, throw: [5, 9], fall: 1.7, over: 0.35, seed: 5 });
-  group.add(...solid, cloth.mesh, own, paper.mesh, ...[...puffs, ...shaken].map(({ mesh }) => mesh));
+  group.add(...solid, cloth.mesh, paper.mesh, ...[...puffs, ...shaken].map(({ mesh }) => mesh));
 
   /** The rest of the crew: who stands on the wall, and who runs about with stones. */
   const wall = Array.from({ length: 30 }, (_, i) => ({ angle: ((i + 0.5) / 30) * TAU + 0.05 * (random() - 0.5), late: random(), size: 1.1 + 0.2 * random(), coat: colors[i % colors.length] }));
@@ -505,12 +503,6 @@ export function buildCastle(box: PaintBox, model: Model, colors: readonly (reado
         bells.instanceMatrix.needsUpdate = true;
       }
 
-      // Their own crown comes down past their eyes and stays there, just in sight.
-      const worn = thud(clamp01((crown + 0.42) / 0.5) * 1.5);
-      own.visible = crown > -0.42 && time < ON.eject;
-      own.rotation.set(owner.pitch * worn - 0.06, owner.yaw + 4 * (1 - worn), 0, 'YXZ');
-      own.position.set(0, 0.185, 0.03).applyEuler(own.rotation).add(owner.eye);
-      own.position.y += 3.2 * (1 - worn);
       paper.mesh.position.set(keep.x, TOP + 0.5, keep.z);
       paper.set(crown - 0.05);
     },
