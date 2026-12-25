@@ -19,6 +19,9 @@ import { beatAt, envelope, ramp, timeOfBeat, type Cue } from '../score';
 import { clamp01, mix, pop, reflected } from '../stage/kit';
 import { buildOverhead } from '../stage/overhead';
 
+const LIFT = { text: 'Click to lift the light', above: true };
+const STEER = { text: 'W A S D to steer', above: true };
+const DANCE = { text: 'Space to dance', above: true };
 /** Against its own size: standing up out of the field, and then with its arms over its head. */
 const GIANT = 36;
 const TALLEST = 44;
@@ -418,10 +421,10 @@ export const chorus2: MakeAct = async (kit) => {
       const offer = choice.prompt(time, owner);
       if (offer) return offer;
       const { deeds } = owner;
-      if (time > HANDED + 0.3 && time < T.outcome && !deeds.last('lift')) return 'Click to lift the light';
+      if (time > HANDED + 0.3 && time < T.outcome && !deeds.last('lift')) return LIFT;
       if (time > T.start + 0.8 && time < T.wake && !deeds.last('step')) return 'W A S D to walk';
-      if (time > T.drop && time < T.love && !caught(owner)) return 'W A S D to steer';
-      return time > T.still + 0.8 && time < T.lift + 1 ? 'Space to dance' : null;
+      if (time > T.drop && time < T.love && !caught(owner)) return STEER;
+      return time > T.still + 0.8 && time < T.lift + 1 ? DANCE : null;
     },
     grip: (cue, owner): Handle | 'fly' | null => choice.grip(cue.time, owner, fired(owner).yaw) ?? (cue.time > T.im && cue.time < T.drop ? 'fly' : walk.handle(cue.time, owner)),
     dispose() {
