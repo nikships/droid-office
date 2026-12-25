@@ -43,12 +43,18 @@ export function ride(startOf: (beat: number) => number) {
   const seat = (beat: number, out: THREE.Vector3): THREE.Vector3 => {
     rolled(beat, out, branch, off);
     out.x -= ASIDE * Math.tanh(out.x / 3) * (1 - tracked(beat));
-    out.addScaledVector(start, 1 - smoothstep(beat, LAUNCH, LAUNCH + 0.42));
+    gathered(beat, out);
     out.y -= BALL * (1 - smoothstep(beat, LAUNCH, LAUNCH + 0.3));
     return out
       .addScaledVector(off, EYE_HEIGHT)
       .addScaledVector(UP, -EYE_HEIGHT)
       .addScaledVector(heading(beat), -AHEAD * smoothstep(beat, LAUNCH + 0.1, LAUNCH + 0.6));
+  };
+  /** From where they stood when the stamp came down to the middle of the way. Through the door quickly, but never so quickly along it that whoever stood far down it rolls backwards. */
+  const gathered = (beat: number, out: THREE.Vector3) => {
+    out.x += start.x * (1 - smoothstep(beat, LAUNCH, LAUNCH + 0.42));
+    out.z += start.z * (1 - smoothstep(beat, LAUNCH, LAUNCH + 0.42 + 0.05 * Math.max(0, start.z)));
+    return out;
   };
   /** The way the ball is going, with the corners taken off. */
   const heading = (beat: number) => {
@@ -117,9 +123,8 @@ export function ride(startOf: (beat: number) => number) {
       out
         .copy(owner.at)
         .sub(on)
-        .add(rolled(beat, spare, branch))
-        .addScaledVector(start, 1 - smoothstep(beat, LAUNCH, LAUNCH + 0.42));
-      return clear(out, out.y, BALL);
+        .add(rolled(beat, spare, branch));
+      return clear(gathered(beat, out), out.y, BALL);
     },
     /** Where their soles will be when the drain has them. */
     leaves(beat: number, owner: Owner): THREE.Vector3 {
