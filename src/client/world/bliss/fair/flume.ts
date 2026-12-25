@@ -32,10 +32,11 @@ export function buildFlume(rise: Rise) {
         [-2, 8.1, 24.5],
         [-9.5, 6.6, 28],
         [-12, 5.2, 34],
-        [-7, 3.8, 39],
-        [0, 2.4, 41],
-        [6, 1.75, 42.4],
-        [10.5, 2.35, 43.6],
+        // High enough to walk under: this is the way up from the grass.
+        [-7, 4.6, 39],
+        [0, 4.1, 41],
+        [6, 3.2, 42.4],
+        [10.5, 3.3, 43.6],
       ] as const
     ).map((at) => new THREE.Vector3(...at)),
   );
