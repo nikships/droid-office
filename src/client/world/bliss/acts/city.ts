@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { Spot } from '../../concert/act';
+import type { Handle, Spot } from '../../concert/act';
 import { colourful } from '../../concert/crowd/crowd';
 import { breathe } from '../../concert/turns';
 import { footprint, type Owner } from '../../concert/owner';
@@ -18,6 +18,7 @@ import { buildPark, PAVED } from '../city/park';
 import { KERB, lawnAt, towers } from '../city/plan';
 import { buildRunners, theirs } from '../city/runners';
 import { buildSparks } from '../city/sparks';
+import { buildStar, caught, inHand, STAR, starAt } from '../city/star';
 import { buildSkyline } from '../city/towers';
 import { aboard, AVENUE, beatOf, carried, GIVES, glideAt, gliding, groundAt, hopped, inPark, KNEES, layFor, local, PALM, palmAt, palmFloor, pullFor, riding, SET, solids, STREET, T, thrownAt, wading } from '../city/way';
 import { GLOBE } from '../performer/rig';
@@ -31,17 +32,16 @@ const { lerp } = THREE.MathUtils;
 const ROOF = new THREE.Vector3(36, 70, -196);
 const HELD = new THREE.Vector3(2, 1.7, -4.4);
 const WALKS = 4.6;
-/** Where they lie in the grass, and how far from there they can stroll. */
 /** A seat is as high as a chair, and there are none. */
 const IN_GRASS = 0.42;
+/** Where they lie in the grass, and how far from there they can stroll. */
 const GRASS = { x: 0, z: -40, radius: 26 } as const;
-/** Over his globe while they lie in the grass, and the last one down behind the hills, where the next light is. */
+/** Over his globe while they lie in the grass. The last one of all is for them, and is not a streak but a `STAR`. */
 const METEORS: readonly Streak[] = [
   { from: [-52, 38], to: [-30, 24], at: beatOf(23.2), long: 0.5, size: 0.8 },
-  { from: [19, 47], to: [-12, 24], at: beatOf(26.6), long: 0.9, size: 2.6 },
-  { from: [58, 40], to: [40, 25], at: beatOf(27.8), long: 0.45, size: 0.7 },
-  { from: [-14, 62], to: [-44, 44], at: beatOf(28.7), long: 0.5, size: 0.9 },
-  { from: [21, 50], to: [11, 5], at: beatOf(29.6), long: 0.9, size: 2.2 },
+  { from: [19, 47], to: [-12, 24], at: beatOf(25.8), long: 0.9, size: 2.6 },
+  { from: [58, 40], to: [40, 25], at: beatOf(26.6), long: 0.45, size: 0.7 },
+  { from: [-14, 62], to: [-44, 44], at: beatOf(28), long: 0.5, size: 0.9 },
 ];
 /** The town only lies down on grass that nobody ran for. Seats that fall anywhere else are put well under the street. */
 const grassAt = (x: number, z: number) => (Math.hypot(x, z) < KERB - 1.5 && !theirs(x, z) ? lawnAt(x, z) : -40);
@@ -101,6 +101,7 @@ export const city: MakeAct = async ({ host, performer, crowd, soft }) => {
   const sparks = buildSparks(uniforms);
   const runners = buildRunners(uniforms, [...host.workers.map(({ color }) => unorange(color)).filter(colourful), ...STRANGERS]);
   const meteors = buildMeteors(METEORS);
+  const star = buildStar();
   await breathe();
   const shell = moonlit(performer.group);
   const carry = carrier(performer, cueAt(T.lifts, true));
@@ -111,7 +112,7 @@ export const city: MakeAct = async ({ host, performer, crowd, soft }) => {
   galaxy.position.copy(heavens.heart).multiplyScalar(100);
   const candle = new THREE.PointLight('#ffc070', 0, 260, 1.1);
   const daylight = new THREE.PointLight('#cfeaff', 0, 260, 1);
-  scene.add(skyline.mesh, heavens.group, park.group, market.group, canal.group, last.window, last.spark, shell.group, sparks, runners.group, meteors.mesh, sky, galaxy, candle, daylight);
+  scene.add(skyline.mesh, heavens.group, park.group, market.group, canal.group, last.window, last.spark, shell.group, sparks, runners.group, meteors.mesh, star.group, sky, galaxy, candle, daylight);
   const grade = look({ exposure: 1, bloom: 0.75, bloomThreshold: 0.95, vignette: 0.22, saturation: 1.1 });
 
   const [spot, there, palm, before, step, feet] = Array.from({ length: 6 }, () => new THREE.Vector3());
@@ -119,6 +120,7 @@ export const city: MakeAct = async ({ host, performer, crowd, soft }) => {
   const day = { sky: new THREE.Color('#a7a4f2'), ground: new THREE.Color('#ffa06a') };
   const night = { sky: new THREE.Color(0.5, 0.66, 1), ground: new THREE.Color('#20301c') };
   const middle = new THREE.Vector3();
+  const held: Handle = { grip: 'hold', at: new THREE.Vector3(), yaw: 0, hand: 'right', works: true };
 
   let falling = false;
   const venue: Venue = {
@@ -154,6 +156,11 @@ export const city: MakeAct = async ({ host, performer, crowd, soft }) => {
     out.lerpVectors(ROOF, hand, held);
     out.y += Math.sin((b * Math.PI) / 4) * 0.12 * held + 9 * Math.sin(Math.PI * held);
     return out;
+  };
+  const catches = (owner: Owner, time: number) => {
+    owner.deeds.note('caught', time, starAt(time, owner, there), owner.ahead);
+    host.sound('chime', 1);
+    host.sound('spark', 0.7);
   };
   const spots: Spot[] = Array.from({ length: 12 }, () => ({ at: new THREE.Vector3(), yaw: 0 }));
 
@@ -246,6 +253,7 @@ export const city: MakeAct = async ({ host, performer, crowd, soft }) => {
         host.sound('launch', 1);
       }
       if (now(T.lifts)) host.sound('bump', 0.8);
+      if (time > STAR.falls && !caught(owner) && (time >= STAR.comes || (time >= STAR.near && deeds.last('wish')))) catches(owner, time);
       const up = taken(owner);
       if (!up) return;
       if (now(T.flies)) {
@@ -253,6 +261,7 @@ export const city: MakeAct = async ({ host, performer, crowd, soft }) => {
         host.sound('whoosh', 1);
       }
       if (now(T.lands)) host.sound('rustle', 1);
+      if (now(STAR.falls)) host.sound('whoosh', 0.5);
       const flown = deeds.last('flown');
       if (gliding(time) && flown) {
         // Wherever they lean they come down in the park.
@@ -278,6 +287,11 @@ export const city: MakeAct = async ({ host, performer, crowd, soft }) => {
     },
     press({ time }, owner) {
       const { deeds } = owner;
+      if (time > STAR.falls - 0.3) {
+        if (time >= STAR.near && !caught(owner)) catches(owner, time);
+        else if (!deeds.last('wish')) deeds.note('wish', time, owner.eye, owner.ahead);
+        return true;
+      }
       if (time > T.close - 0.4 && time < T.last && !deeds.last('closed')) {
         windowAt(time, owner, there);
         spot.subVectors(there, owner.eye).normalize();
@@ -301,9 +315,16 @@ export const city: MakeAct = async ({ host, performer, crowd, soft }) => {
     prompt({ time }, { deeds }) {
       if (time > T.windows + 0.9 && time < T.hand && !deeds.last('shut')) return 'Click a tower to close all its windows';
       if (time > T.close - 0.3 && time < T.last - 0.1 && !deeds.last('closed')) return 'Click to close the last window';
+      if (time > STAR.falls && time < STAR.comes && !deeds.last('wish') && !deeds.last('caught')) return 'Click to catch the star';
       return null;
     },
     grip({ time }, owner) {
+      const star = caught(owner);
+      if (star && time > star.time) {
+        inHand(owner, time, held.at).y -= 0.05;
+        held.yaw = owner.yaw;
+        return held;
+      }
       if (!taken(owner) || time < T.lifts) return owner.grounded && !taken(owner) ? 'free' : 'fall';
       return gliding(time) ? 'fly' : 'free';
     },
@@ -445,6 +466,31 @@ export const city: MakeAct = async ({ host, performer, crowd, soft }) => {
       last.update({ beat: b, time, shut: time - shut, size: 0.12, glow: out * 0.8 * (1 - ramp(time, T.real, T.real + 0.2)) });
       meteors.update(time);
       grade.hands.setRGB(lerp(0.3, 0.86, evening), lerp(0.36, 0.66, evening), lerp(0.55, 0.72, evening));
+
+      const comes = ramp(time, STAR.falls + 0.35, STAR.floats);
+      star.update({
+        time,
+        from: STAR.falls,
+        until: Infinity,
+        path: (when, out) => starAt(when, owner, out),
+        shine: 1,
+        size: lerp(9, 0.5, ramp(time, STAR.falls, STAR.floats) ** 0.35),
+        tall: host.plateHeight,
+        ground: groundAt(owner.at.x, owner.at.z),
+      });
+      const flares = caught(owner) ? Math.exp(-5 * Math.max(0, time - caught(owner)!.time)) : 0;
+      uniforms.uStar.value.set(...star.at.toArray(), time < STAR.falls ? 0 : 3.2 * (0.3 + 0.7 * comes) * (1 + 0.9 * flares));
+      if (time >= STAR.falls) {
+        candle.position.copy(star.at);
+        candle.intensity = 7 * comes * (1 + 0.6 * flares);
+      }
+      grade.hands.lerp(rim.setRGB(2, 1.2, 0.55), comes * (0.75 + 0.25 * flares));
+    },
+    // The next place swells out of it.
+    gate({ time }, owner, progress, gate) {
+      starAt(time, owner, gate.at);
+      gate.glow.setRGB(1, 0.5, 0.15).multiplyScalar(1.7 * (1 - progress ** 2));
+      gate.width = 0.025 + 0.045 * Math.min(6, gate.radius);
     },
     dispose() {
       scene.remove(crowd.group, performer.group);

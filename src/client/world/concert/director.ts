@@ -9,7 +9,7 @@ import { bearing, newOwner, watch, type Owner } from './owner';
 import { Post } from './post';
 import { drained, rehearsal } from './rehearsal';
 import { ramp, type Cue, type Score } from './score';
-import { depth, flip, framed, link, lower, newGate, opening, shape, type Arrival, type Link, type Seam } from './seam';
+import { depth, flip, framed, link, lower, newGate, opening, outside, shape, type Arrival, type Link, type Seam } from './seam';
 import { buildSelf } from './self';
 import { company, Squad, type Casting } from './squad';
 import { buildFigures } from './squad/figures';
@@ -46,6 +46,8 @@ export type Production<K> = {
   score: Pick<Score, 'cueAt' | 'timeOfBar' | 'timeOfBeat' | 'beatAt'>;
   /** The bar the recording ends on. */
   end: number;
+  /** Seconds the last place goes on after the recording, when it is the live office and gives the room back by itself. */
+  after?: number;
   /** Some act casts real shadows. Set for all of them, or the first one that does recompiles what the others share. */
   shadows?: boolean;
   /** Whatever the acts share. The director owns it and disposes of it. */
@@ -89,7 +91,7 @@ const BLINK = 1 / 60;
 
 /** Builds every place, rehearses the whole show off screen, and then runs it: `step` moves the owner, `draw` shows them where they are. */
 export async function direct<K>(production: Production<K>, given: Given, clock: { currentTime: number }, options: ShowOptions) {
-  const { order, end } = production;
+  const { order, end, after = 0 } = production;
   const { cueAt, timeOfBar, timeOfBeat } = production.score;
   const { soft, signal } = options;
   const { renderer, remaster } = given;
@@ -110,11 +112,12 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     // What a place paints while it is built must not pile up on the card, where the office's own frames wait behind it.
     await settle();
   };
-  const post = new Post(remaster.settings.msaa);
+  const post = new Post(remaster);
   const throwable = production.throwable(soft);
   const body = new Body(soft);
   const camera = new THREE.PerspectiveCamera(60, 1, 0.05, 4000);
   const beyond = camera.clone();
+  const projection = new THREE.Matrix4();
   const gate = newGate();
   const hands = new THREE.Color();
   let handsOf: THREE.Material | null = null;
@@ -133,8 +136,8 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
   const foyer = host.office && lobby(host.office);
   const office: Place<K> | null = foyer && { slot: { id: 'office', title: '', from: 0, make: () => foyer.act, seam: 'cut', lead: 0, tail: 0 }, act: foyer.act, owner: newOwner(body) };
 
-  /** `held` is where they wait for the office to reach them, unless they are standing in it. */
-  let leaving: { from: Place<K>; gone: number; held: THREE.Vector3 | null } | null = null;
+  /** `held` is where they wait for the office to reach them, unless they are standing in it. `takes` is how long it all takes, and `lingers` that the last place goes on for as long. */
+  let leaving: { from: Place<K>; gone: number; held: THREE.Vector3 | null; takes: number; lingers: boolean } | null = null;
 
   const dispose = () => {
     for (const { act } of places) act.dispose();
@@ -149,7 +152,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
   function gather({ act, owner }: Place<K>, cue: Cue) {
     const venue = act.venue(cue, owner);
     // When it ends in the owner's own room, the friends are still where the last place has them until they duck out.
-    const last = leaving && !leaving.held && foyer ? leaving.from : null;
+    const last = leaving && !leaving.held && !leaving.lingers && foyer ? leaving.from : null;
     if (last && last !== office) {
       const { focus, wide, instant } = last.act;
       squad.follow(instant?.(cue) ?? cue, owner, last.act.venue(cue, last.owner), { focus, wide, joins: foyer!.act.joins }, last.act.squad?.(cue, last.owner));
@@ -179,7 +182,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     act.scene.add(group);
   }
 
-  function shoot(place: Place<K>, cue: Cue, plate: 0 | 1, through: THREE.PerspectiveCamera, deep = false, into: THREE.Matrix4 | null = null) {
+  function shoot(place: Place<K>, cue: Cue, plate: 0 | 1, through: THREE.PerspectiveCamera | null, deep = false, into: THREE.Matrix4 | null = null) {
     const { act, owner } = place;
     const { shadowMap } = renderer;
     const shadowed = shadowMap.enabled;
@@ -192,13 +195,31 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     throwable.show(inFlight(owner.deeds, cue), cue.time);
     act.scene.add(throwable.group);
     enlist(place, cue, into);
-    post.plates[plate].deep(deep || !!act.look.ebb || figures.names.children.some((tag) => tag.visible));
+    post.plates[plate].deep(deep || !!act.look.ebb || (owner.here && figures.names.children.some((tag) => tag.visible)));
     remaster.gi.paused = true;
     shadowMap.enabled = production.shadows ?? shadowed;
     try {
       // The office shades its walls with sky uniforms that every toon material shares.
       if (host.office && !live) host.office.sky.shading(false);
-      remaster.renderInto(post.plates[plate].color, act.scene, through, live);
+      // Even out of sight the act still sets the grade, the light on the hands and the names over friends.
+      if (through) {
+        const target = post.plates[plate].color;
+        if (target.scissorTest && act.windowed) {
+          // Cull at the jambs as well as the edges of the screen. Keep the height for the office's point sizes.
+          const { x, z } = target.scissor;
+          const { z: width, w: height } = target.viewport;
+          projection.makeScale(width / z, 1, 1).setPosition((width - 2 * x - z) / z, 0, 0);
+          through.projectionMatrix.premultiply(projection);
+          through.projectionMatrixInverse.copy(through.projectionMatrix).invert();
+          target.viewport.set(x, 0, z, height);
+          try {
+            remaster.renderInto(target, act.scene, through, live);
+          } finally {
+            target.viewport.set(0, 0, width, height);
+            through.updateProjectionMatrix();
+          }
+        } else remaster.renderInto(target, act.scene, through, live);
+      }
     } finally {
       shadowMap.enabled = shadowed;
       remaster.gi.paused = paused;
@@ -207,7 +228,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       act.drawn?.();
       host.office?.sky.shading(true);
     }
-    post.glow(renderer, plate, act.look);
+    if (through) post.glow(renderer, plate, act.look);
   }
 
   function clip({ act, owner }: Place<K>, cue: Cue, through: THREE.PerspectiveCamera) {
@@ -256,7 +277,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       const { act, slot } = place;
       const stride = STRIDES[i < places.length ? 0 : 1];
       if (i === places.length) practice.again();
-      const after = order[order.indexOf(slot) + 1];
+      const next = order[order.indexOf(slot) + 1];
       const pose = (time: number) => {
         const cue = cueAt(time, soft);
         appear(place, cue);
@@ -270,16 +291,16 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
         return mix;
       };
       /** Lights can change twice between two poses, and what is lit in between takes other shaders. */
-      const between = async (from: number, mix: string, to: number, next: string): Promise<void> => {
-        if (mix === next || to - from < BLINK) return;
+      const between = async (from: number, mix: string, to: number, other: string): Promise<void> => {
+        if (mix === other || to - from < BLINK) return;
         const middle = (from + to) / 2;
         const found = await practise(middle);
         await between(from, mix, middle, found);
-        await between(middle, found, to, next);
+        await between(middle, found, to, other);
       };
       // It shows through the seams at both ends as well.
       const starts = Math.max(opens, timeOfBar(slot.from) - (timeOfBeat(slot.lead) - timeOfBeat(0)));
-      const ends = after ? timeOfBar(after.from) + timeOfBeat(after.tail) - timeOfBeat(0) : timeOfBar(end);
+      const ends = next ? timeOfBar(next.from) + timeOfBeat(next.tail) - timeOfBeat(0) : timeOfBar(end) + after;
       let last = starts;
       let mix = await practise(starts);
       while (last < ends) {
@@ -316,17 +337,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       await settle();
     }
     post.compose(look(), null, camera, null, 0, 1);
-    // Remaster draws the composite into a linear target. Compiling for the screen links a different shader.
-    renderer.setRenderTarget(post.plates[0].color);
-    let composite: ReturnType<typeof renderer.compileAsync>;
-    try {
-      composite = renderer.compileAsync(post.scene, post.camera);
-    } finally {
-      renderer.setRenderTarget(null);
-    }
-    await composite;
-    // The card finishes a shader the first time it draws with it, and this one takes it several frames.
-    post.proof(renderer);
+    await renderer.compileAsync(post.scene, post.camera);
     await renderer.compileAsync(figures.names, camera);
     // Drawing only queues work, and the song must not start with a second of it still ahead of the first frame.
     await settle();
@@ -400,8 +411,9 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
 
   function cast(cue: Cue): Scene<K> {
     if (leaving && office) {
-      const { from, gone } = leaving;
-      const progress = Math.min(1, gone / HOMEWARD);
+      const { from, gone, takes, lingers } = leaving;
+      if (lingers) return { from, to: null, home: from, progress: 0, seam: 'cut' };
+      const progress = Math.min(1, gone / takes);
       foyer!.lights(progress);
       if (from === office) return { from, to: null, home: office, progress: 0, seam: 'cut' };
       const home = progress < CROSSES ? from : office;
@@ -428,7 +440,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
   const backwards = () => !!leaving && !!scene.to && scene.from === office;
   /** Seconds until the body crosses into a place. */
   function wait(to: Place<K>, cue: Cue) {
-    if (leaving) return HOMEWARD * CROSSES - leaving.gone;
+    if (leaving) return leaving.takes * CROSSES - leaving.gone;
     return (entering ? 0 : timeOfBar(to.slot.from)) - cue.time;
   }
   function join(from: Place<K>, to: Place<K>, cue: Cue): Link {
@@ -511,21 +523,27 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       lag.at.copy(eyes).sub(body.eye(eye));
       lag.left = SETTLES;
     },
-    /** Starts the way back to a spot in the office, or, given none, to where they are because they already stand in it. Keep stepping until `left` is 1. */
-    exit(to: Pose | null) {
-      if (!foyer || leaving) return;
+    /** Starts the way back to a spot in the office, or, given none, to where they are because they already stand in it. `ended` when they heard all of it. Keep stepping until `left` is 1. */
+    exit(to: Pose | null, ended = false) {
+      if (!foyer || (leaving && (!leaving.lingers || ended))) return;
       entering = false;
-      leaving = { from: where ?? scene.home, gone: 0, held: to && body.pos.clone() };
+      const from = where ?? scene.home;
+      const lingers = ended && !to && after > 0 && from.slot === order.at(-1);
+      leaving = { from, gone: 0, held: to && body.pos.clone(), takes: lingers ? after : HOMEWARD, lingers };
       foyer.close(to?.at ?? body.pos, to?.yaw ?? body.yaw, leaving.from === office ? 'here' : to ? 'away' : 'room');
       joined = null;
     },
     /** How much of the way back to the office is behind them. */
     get left() {
-      return leaving ? Math.min(1, leaving.gone / HOMEWARD) : 0;
+      return leaving ? Math.min(1, leaving.gone / leaving.takes) : 0;
+    },
+    /** Whether the last place goes on although the song is over. */
+    get lingers() {
+      return !!leaving?.lingers;
     },
     /** The next stretch of the show with two places in every frame, and the seconds until it starts and ends. */
     get ahead(): { seam: Seam; starts: number; ends: number } | null {
-      if (leaving) return { seam: scene.seam, starts: 0, ends: HOMEWARD - leaving.gone };
+      if (leaving) return { seam: scene.seam, starts: 0, ends: leaving.takes - leaving.gone };
       if (entering && office) return { seam: places[0].act.scene === office.act.scene ? 'mix' : 'ring', starts: -OPENS[0] - now.time, ends: OPENS[1] - now.time };
       for (const { from, seam, lead, tail } of order) {
         const beat = (from - 1) * 4;
@@ -536,6 +554,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     },
     /** Puts the owner where the place on stage starts them, whatever they were doing. */
     appear() {
+      if (leaving?.lingers) leaving = null;
       where = null;
       entering = false;
     },
@@ -600,7 +619,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       watch(owner, body);
       const waits = home === leaving?.from ? leaving.held : null;
       if (waits) body.hold(waits);
-      else if (dt > 0 && !leaving) act.play?.(now, owner, dt);
+      else if (dt > 0 && (!leaving || leaving.lingers)) act.play?.(now, owner, dt);
       const venue = act.venue(now, owner);
       // A track would carry them on, and the office is coming to where they were.
       body.step(dt, { ...input, yaw }, waits ? { ...venue, keep: undefined } : venue);
@@ -666,31 +685,33 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
         eyes.updateProjectionMatrix();
       }
       // The owner's own plate supplies depth even outside the opening, for the names over friends.
-      const through = to && joined && progress > 0 && progress < 1 ? opening(seam!, gate, eyes, part) : null;
-      const other = through === (home === from ? 0 : 1) ? null : through;
-      if (other !== null) {
+      const own = home === from ? 0 : 1;
+      const through = to && joined && progress > 0 && progress < 1 ? opening(seam!, gate, eyes, part, own) : null;
+      const other = through === own ? null : through;
+      const unseen = other !== null && (part.x >= part.z || part.y >= part.w) ? other : null;
+      if (other !== null && unseen === null) {
         // The five levels of bloom reach outside the opening. Leave three texels per level down and two back up.
         const dx = 224 / width;
         const dy = 224 / height;
         part.set(Math.max(0, part.x - dx), Math.max(0, part.y - dy), Math.min(1, part.z + dx), Math.min(1, part.w + dy));
       }
-      post.plates[0].crop(renderer, other === 0 ? part : hull);
-      post.plates[1].crop(renderer, other === 1 ? part : null);
-      shoot(from, now, 0, eyes, deep, over(from));
-      if (to) shoot(to, now, 1, ahead, deep, over(to));
+      post.plates[0].crop(renderer, other === 0 && unseen === null ? part : hull);
+      post.plates[1].crop(renderer, other === 1 && unseen === null ? part : null);
+      shoot(from, now, 0, unseen === 0 ? null : eyes, deep, over(from));
+      if (to) {
+        // Inside the glass only the first room supplies depth. Leave both resolves on near the skin for shader precision.
+        const inside = hull && outside(gate, eyes.position) < -0.001 * gate.radius;
+        // Before crossing a door, only a surface on this side can cover the opening or its edge.
+        const door = seam === 'door' && spot.subVectors(eyes.position, gate.at).dot(gate.normal) > 0.001;
+        shoot(to, now, 1, unseen === 1 ? null : ahead, deep && !inside && !door, over(to));
+      }
       hands.copy(from.act.look.hands);
       if (to) hands.lerp(to.act.look.hands, progress);
       ({ handsOf } = (to && progress > 0.5 ? to : from).act.look);
       post.compose(from.act.look, to?.act.look ?? null, eyes, to && joined && { seam: seam!, progress, gate, next: ahead, scale: joined.scale }, now.time, remaster.settings.exposure, remaster.concert ? 0 : 1 - width / render.width);
-      const paused = remaster.gi.paused;
-      remaster.gi.paused = true;
-      try {
-        remaster.draw(post.scene, post.camera, percent);
-        remaster.concertForeground(percent);
-        figures.drawNames(renderer, camera, post.plates[home === from ? 0 : 1].color);
-      } finally {
-        remaster.gi.paused = paused;
-      }
+      remaster.finish(post, percent);
+      remaster.concertForeground(percent);
+      figures.drawNames(renderer, camera, post.plates[home === from ? 0 : 1].color);
     },
   };
 }

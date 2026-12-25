@@ -71,14 +71,32 @@ export const bliss: MakeAct = async ({ host, hill, performer, crowd, ex }) => {
   const steps = buildFlowers(40, 7, land);
   const perch = new THREE.Vector3(PERCH.x + 0.3, PERCH.y, PERCH.z);
   const water = on(15, 52);
+  const aimed = new THREE.Vector3();
+  /** Where something that stands on the grass is by now. */
+  const raised = (at: THREE.Vector3) => aimed.copy(at).setY(at.y + rise.at(at.x, at.z));
   const clover = buildClover(rise, [
-    { to: (cue) => flight.hands(1, cue) ?? water, high: 1.2 },
-    { to: () => water, high: 8 },
-    { to: () => perch, high: 5 },
-    { to: () => wire.net, high: 6 },
+    { to: (cue) => flight.hands(1, cue) ?? raised(water), high: 1.2 },
+    { to: () => raised(water), high: 8 },
+    { to: () => raised(perch), high: 5 },
+    { to: () => raised(wire.net), high: 6 },
   ]);
   const larks = buildLarks();
   const home = buildHome(ground);
+  /** The hill with nothing on it, and the crowd round it: most of what there is to draw, and none of it throws a shadow on the house. */
+  const country = [...hill.group.children.filter((node) => !(node instanceof THREE.Light) && node !== hill.sun.target), crowd.group];
+  const left = country.map(() => true);
+  const { onBeforeRender, onAfterRender } = scene;
+  scene.onBeforeRender = (renderer, _, camera, ...rest) => {
+    // A pause to paint must come before Three pushes its render list. Throwing from a mesh leaves the whole hill on that stack.
+    cards.paint();
+    onBeforeRender.call(scene, renderer, scene, camera, ...rest);
+    const hidden = home.fills(camera);
+    for (const [i, node] of country.entries()) void ((left[i] = node.visible), (node.visible &&= !hidden));
+  };
+  scene.onAfterRender = (...args) => {
+    for (const [i, node] of country.entries()) node.visible = left[i];
+    onAfterRender.call(scene, ...args);
+  };
   const toys = new THREE.Group();
   toys.add(cards.mesh, pond.mesh, flight.group, volley.mesh, landings.mesh, steps.mesh);
   scene.add(toys, flume.group, clover.group, wire.group);
@@ -111,7 +129,7 @@ export const bliss: MakeAct = async ({ host, hill, performer, crowd, ex }) => {
     const found: { at: THREE.Vector3; time: number; strong: number }[] = [];
     if (cue.time >= T.touch2 && cue.time < T.touch2 + WAVE) found.push({ at: (owner.trail.seen(T.touch2, seen)?.at ?? START).clone(), time: T.touch2, strong: 0.8 });
     if (cue.time >= T.plant && cue.time < T.plant + WAVE) found.push({ at: planting.landing(owner).clone(), time: T.plant, strong: 1.2 });
-    for (const time of T.stomps.slice(1)) if (cue.time >= time && cue.time < time + WAVE) found.push({ at: planting.slap(owner, new THREE.Vector3()), time, strong: 1 });
+    for (const time of T.stomps.slice(1)) if (cue.time >= time && cue.time < time + WAVE) found.push({ at: planting.slap(owner, time, new THREE.Vector3()), time, strong: 1 });
     for (const { kind, at, time, strength } of owner.deeds.log)
       if (time > cue.time - WAVE && time <= cue.time && (kind === 'emote' || (kind === 'land' && strength > 9))) found.push({ at, time, strong: kind === 'emote' ? 0.8 : Math.min(1, strength / 18) });
     return found.sort((a, b) => a.time - b.time);
@@ -156,7 +174,7 @@ export const bliss: MakeAct = async ({ host, hill, performer, crowd, ex }) => {
     focus(cue, out, owner) {
       if (cue.time > T.bliss) return home.door(cue, owner, out);
       planting.look(cue, owner);
-      return out.copy(planting.head.center);
+      return planting.focus(cue, owner, out);
     },
     play(cue, owner, dt) {
       lift(cue, owner);
@@ -204,6 +222,7 @@ export const bliss: MakeAct = async ({ host, hill, performer, crowd, ex }) => {
       });
       const last = waves.at(-1);
       const age = last ? cue.time - last.time : WAVE;
+      const room = planting.room(cue.time, owner);
       crowd.update(cue, {
         shape: 'ring',
         present: 1,
@@ -216,12 +235,16 @@ export const bliss: MakeAct = async ({ host, hill, performer, crowd, ex }) => {
         mound,
         crest: last && { at: last.at, radius: waveReach(age), high: last.strong * (1 - age / WAVE) },
         wave: ramp(cue.time, T.bliss, T.place),
+        behold: planting.marvel(cue),
+        // They run aside for a giant, and for what it sets down.
+        lane: room > 0 ? { to: planting.knees, radius: 9 * room, wide: 34 * room } : undefined,
         owner,
         bears: surf.borne(cue, owner),
         fives: 1,
         room: 1.55,
       });
       cards.update(cue, owner);
+      flume.clear(planting.marvel(cue)?.amount ?? 0);
       clover.update(cue, owner);
       pond.update(cue, owner);
       wire.update(cue, owner);

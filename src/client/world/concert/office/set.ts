@@ -50,6 +50,8 @@ export type OfficeSet = {
   begin(): void;
   /** Up to sixteen directed glows and four round lamps. */
   light(spots: readonly Spot[], lamps?: readonly Lamp[]): void;
+  /** One more round lamp among the office's own. With no slot left it stands in for the one furthest from it. */
+  lit(lamp: Lamp): void;
   /** Replace the office's own light. Anything left out stays as the office has it. `own` runs from 0, all of it as asked, to 1, all of it the office's own again. */
   mood(m: Mood, own?: number): void;
   /** Run part of a frame. If it fails, the office is handed back before the error travels on. */
@@ -217,6 +219,22 @@ async function openSet(kit: Borrower): Promise<OfficeSet> {
       lease.set(u.rmLamps, 'value', 1);
       lease.set(u.rmScreens, 'value', 1);
       lease.set(u.rmFill, 'value', 1);
+    },
+    lit({ at, reach, color, power }) {
+      const { data } = indoorLampSlots;
+      const n = u.skyIndoorLampCount.value;
+      let slot = n;
+      if (n === MAX_INDOOR_LAMPS) {
+        const away = (i: number) => Math.hypot(data[i * 4] - at.x, data[i * 4 + 1] - at.y, data[i * 4 + 2] - at.z);
+        slot = 0;
+        for (let i = 1; i < n; i++) if (away(i) > away(slot)) slot = i;
+      } else lease.set(u.skyIndoorLampCount, 'value', n + 1);
+      // The office's own setting for its lamps is not for this one.
+      const share = power / Math.max(0.05, u.rmLamps.value);
+      lease.slot(indoorLampSlots, 4, slot, at.x, at.y, at.z, reach);
+      lease.slot(indoorLampColorSlots, 3, slot, color.r * share, color.g * share, color.b * share);
+      lease.copy(u.skyIndoorLampMin.value, box.lo.copy(at).subScalar(reach).min(u.skyIndoorLampMin.value));
+      lease.copy(u.skyIndoorLampMax.value, box.hi.copy(at).addScalar(reach).max(u.skyIndoorLampMax.value));
     },
     guard(work) {
       try {

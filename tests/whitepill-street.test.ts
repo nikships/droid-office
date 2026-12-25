@@ -70,7 +70,8 @@ test('every monument goes up on level ground, never on top of the owner, and in 
       const away = hypot(dx, dz);
       // The clock is chosen by where its owner stands, and is thirty-four metres off by itself.
       if (site.name === 'clock') return;
-      assert.ok(away > 2.5 && away < 60, `${where} is ${away.toFixed(1)} m away`);
+      // The first domino is put down for their hand.
+      assert.ok(away > (site.name === 'dominoes' ? 1 : 2.5) && away < 60, `${where} is ${away.toFixed(1)} m away`);
       const ahead = (dx * owner.ahead.x + dz * owner.ahead.z) / away > cos(Math.PI / 3);
       all++;
       if (ahead) seen++;
@@ -110,5 +111,20 @@ test('whatever can be stood on is somewhere, and grows out of the ground rather 
       assert.ok(pace > 0 || under - before < 3, `${under.toFixed(1)} m came up under somebody standing still at ${time.toFixed(2)}`);
       before = under;
     });
+  }
+});
+
+test('the 0 that has crept up on somebody is out of their way before the balloons take them up, and otherwise stays to see them off', () => {
+  for (const [from, sinks] of [
+    [[1.5, -2.5], true],
+    [[0, 3], true],
+    [[0, 14], false],
+    [[-9, -9], false],
+  ] as const) {
+    const owner = walk({ x: 0, z: 0, yaw: 0 }, 0, 0, () => {});
+    for (let time = END; time <= AT.tonight + 0.1; time += 0.05) owner.trail.note({ time, at: owner.at, yaw: 0, size: 1, grounded: true });
+    owner.deeds.note('hop', AT.office - 0.5, new THREE.Vector3(owner.at.x + from[0], 0, owner.at.z + from[1]), owner.ahead);
+    assert.equal(read(owner, AT.tonight - 0.5).sunk, 0);
+    assert.equal(read(owner, AT.tonight).sunk > 0.45, sinks, `${from}`);
   }
 });

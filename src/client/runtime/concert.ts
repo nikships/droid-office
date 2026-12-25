@@ -13,7 +13,7 @@ import type { Show } from '../world/concert/director';
 import { air, heard, whence } from '../world/concert/heard';
 import { bearing, PARTY } from '../world/concert/owner';
 import type { Footing } from '../world/concert/venue';
-import { canStand, type Checked } from './cloakroom';
+import { canStand, type Checked, SAME_SPOT } from './cloakroom';
 import { pictureTime } from './concert-clock';
 import { frontOfHouse, type FrontHost } from './concert-front';
 import { answers, Hints, Prompts, READ } from './concert-hints';
@@ -77,6 +77,7 @@ type Live = {
   setList: readonly { id: string; title: string; at: number }[];
   clock: { currentTime: number };
   checked: Checked;
+  walked: boolean;
   menu: { close(): void } | null;
   locked: boolean;
   /** The browser wants a click before it plays anything. */
@@ -115,7 +116,7 @@ export function createConcert(host: ConcertHost) {
     mine.beat = timeOfBeat(1) - timeOfBeat(0);
     // Nothing is heard of the rehearsal, whatever a place does in it.
     const sound: Given['sound'] = (kind, strength, at) => {
-      if (!live || live.leaving || live.audio.paused) return;
+      if (!live || live.leaving || (live.show.lingers ? document.hidden || modalOpen() : live.audio.paused)) return;
       const { body } = live.show;
       host.sound(kind, strength, body.footing, at && whence(body, at));
     };
@@ -239,6 +240,7 @@ export function createConcert(host: ConcertHost) {
       setList,
       clock,
       checked,
+      walked: false,
       menu: null,
       locked: player.locked,
       blocked: false,
@@ -275,15 +277,21 @@ export function createConcert(host: ConcertHost) {
     const { body } = show;
     const stood = body.pos.clone();
     if (!body.grounded) stood.y = player.groundBelow(stood.x, stood.z, stood.y + STEP);
-    const walked = inOffice(show) && Math.abs(body.size - 1) < 0.1 && canStand(player, stood);
-    live.leaving = { ended, volume: audio.volume };
+    // The last ride can be inside the real office. Leaving it early is not choosing to stay where it put them.
+    const finished = ended || show.lingers;
+    const stay = inOffice(show) && (finished || live.walked || stood.distanceTo(checked.at) < SAME_SPOT) && Math.abs(body.size - 1) < 0.1 && canStand(player, stood);
     host.hush();
     live.prompts.clear();
     // It is part of the office the show opens on to.
     if (ended) host.keepsake(live.programme.id);
-    hud.leave();
-    front.leave(!inOffice(show));
-    show.exit(walked ? null : checked);
+    show.exit(stay ? null : checked, ended);
+    // The recording can finish before the owner is done playing. Keep the pause menu and worker calls live.
+    if (show.lingers) hud.encore(true);
+    else {
+      live.leaving = { ended: finished, volume: audio.volume };
+      hud.leave();
+      front.leave(!stay);
+    }
     host.renderWake();
   }
   function arrived() {
@@ -309,7 +317,7 @@ export function createConcert(host: ConcertHost) {
         handBack(programme, number, memories(tally.outing, friends, programme.threw));
         host.doorCue('tear');
       }, HANDED);
-    host.changed(null, leaving?.ended);
+    host.changed(null, leaving?.ended ?? show.lingers);
     host.renderWake();
   }
   function land(dt: number) {
@@ -348,7 +356,9 @@ export function createConcert(host: ConcertHost) {
   function seek(time: number) {
     if (!live || live.leaving) return;
     live.audio.currentTime = live.clock.currentTime = Math.min(time + 0.01, live.audio.duration - 0.1);
+    if (live.show.lingers) live.hud.encore(false);
     live.show.appear();
+    live.walked = false;
     host.hush();
     live.prompts.clear();
     host.renderWake();
@@ -366,6 +376,11 @@ export function createConcert(host: ConcertHost) {
       return dt;
     }
     const covered = document.hidden || modalOpen();
+    if (on.show.lingers) {
+      if (covered) return 0;
+      clock.currentTime += dt;
+      return dt;
+    }
     if (clock.currentTime < 0 && !covered) {
       clock.currentTime = Math.min(0, clock.currentTime + dt);
       return dt;
@@ -535,6 +550,9 @@ export function createConcert(host: ConcertHost) {
       input.yaw = player.camYaw;
       input.pitch = player.lookPitch;
       show.step(went, input, presses);
+      const here = inOffice(show);
+      if (!here) live.walked = false;
+      else if (went && show.body.moving && !show.body.riding) live.walked = true;
       const clicked = presses > 0;
       presses = 0;
       if (!went || live.leaving) host.wind(0, 0);
@@ -547,7 +565,7 @@ export function createConcert(host: ConcertHost) {
       player.camYaw = show.body.yaw;
       const n = setList.findIndex(({ id }) => id === show.here.slot.id);
       if (clock.currentTime > 0 && !live.leaving) tally.step(show.body, show.here.slot.id, show.doing.did, went);
-      if (live.leaving) front.homeward(programme.title, show.left);
+      if (live.leaving || show.lingers) front.homeward(programme.title, show.left);
       else front.counting(programme.title, show.cue.beat);
       const prompt = prompts.step(
         show.prompt,
@@ -558,7 +576,7 @@ export function createConcert(host: ConcertHost) {
       hud.update(clock.currentTime, { title: show.here.slot.title, n: n + 1, of: setList.length }, prompt, learn(live, went));
       watch(hud);
       if (show.left >= 1) return arrived();
-      if (!inOffice(show)) return;
+      if (!here) return;
       show.see(camera);
       camera.updateProjectionMatrix();
     },

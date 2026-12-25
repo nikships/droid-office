@@ -105,9 +105,9 @@ export type Mood = {
   /** A landing they feel in their knees. */
   braced: number;
   emote: { what: string; amount: number; since: number } | null;
-  pose: 'stand' | 'sit' | 'floor' | 'lie' | 'hang' | 'hold' | 'cling' | 'fly';
+  pose: 'stand' | 'sit' | 'floor' | 'lie' | 'hang' | 'hold' | 'cling' | 'fly' | 'kneel';
   posed: number;
-  /** Feet above hands, for somebody clinging, or how far somebody lying down has rolled over. */
+  /** Feet above hands, for somebody clinging, how far somebody lying down has rolled over, or how low somebody on their knee bows. */
   tip?: number;
 };
 
@@ -329,6 +329,11 @@ const SEATS: Record<Exclude<Mood['pose'], 'stand' | 'fly'>, (s: Stance, m: Mood)
     s.set({ liftL: -2.95, liftR: -2.95, wideL: 0.1, wideR: 0.1, bendL: -0.08, bendR: -0.08, stretch: 1.05, headPitch: -0.7 });
     s.set({ pitch: 1.38 + (m.tip ?? 0) + calm * (0.13 * sin(t * 3.1) + 0.05 * sin(t * 7.7)), roll: 0.2 * calm * sin(t * 2.3) });
     s.set({ footUpL: 0.05 + 0.07 * calm * sin(t * 11), footUpR: 0.05 - 0.07 * calm * sin(t * 11), footOnL: -0.05, footOnR: -0.02, toeL: 1.1, toeR: 1.1 });
+  },
+  kneel(s, m) {
+    const bow = m.tip ?? 0;
+    s.set({ dip: 0.27, footOnL: 0.24, footOnR: -0.3, footUpR: 0.07, toeR: 1.25, lean: 0.12 + 0.34 * bow, headPitch: 0.75 * bow });
+    s.set({ liftR: -0.75, wideR: -0.28, bendR: -1.75, liftL: -0.55, wideL: 0.1, bendL: -0.7 });
   },
   hold(s, m) {
     s.set({ liftL: -1.3, liftR: -1.3, wideL: 0.05, wideR: 0.05, bendL: -0.45, bendR: -0.45, dip: 0.05 + 0.03 * m.kick, lean: 0.16, footOnL: 0.09, footOnR: -0.12 });

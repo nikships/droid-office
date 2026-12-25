@@ -108,7 +108,7 @@ export function levelAt({ level, since, from, discs, discCount, shoves, gone, sh
     const way = shoves[i];
     const [dx, dz] = [x - way.x, z - way.y];
     const along = clamp(dx * way.z + dz * way.w, 0, gone[i]);
-    const inside = wide(along) - Math.hypot(dx - way.z * along, dz - way.w * along);
+    const inside = wide(along) - lags(along, gone[i]) - Math.hypot(dx - way.z * along, dz - way.w * along);
     one = Math.max(one, inside + 1.5);
     two = Math.max(two, inside);
   }
@@ -117,6 +117,8 @@ export function levelAt({ level, since, from, discs, discCount, shoves, gone, sh
 /** Nothing is brought to life early: the last step is the ring's alone. */
 const most = (level: number) => (level > WHOLE - 1.5 ? WHOLE : WHOLE - 1);
 const wide = (along: number) => 1.1 + 0.15 * along;
+/** At the feet of whoever shoves, the ground takes a moment, or it would be gone from under them in a frame. */
+const lags = (along: number, gone: number) => 2.6 * (1 - clamp(gone / 42, 0, 1)) * Math.exp(-along / 3);
 /** The ring's share of a level at a point, for a shader. */
 export const RING_GLSL = /* glsl */ `
 uniform float ringSince;
@@ -138,7 +140,7 @@ vec2 insideAt(vec2 p) {
   for (int i = 0; i < shoveCount; i++) {
     vec2 off = p - shoves[i].xy;
     float along = clamp(dot(off, shoves[i].zw), 0.0, gone[i]);
-    float inside = 1.1 + 0.15 * along - distance(off, shoves[i].zw * along);
+    float inside = 1.1 + 0.15 * along - 2.6 * (1.0 - clamp(gone[i] / 42.0, 0.0, 1.0)) * exp(-along / 3.0) - distance(off, shoves[i].zw * along);
     most = max(most, vec2(inside + 1.5, inside));
   }
   return most;
@@ -173,13 +175,13 @@ const TURNS = [
   [STOP - TURN, STOP + 9],
 ] as const;
 export const turnedAt = (time: number) => TURNS.reduce((most, [from, to]) => Math.max(most, ramp(time, from, from + TURN) * (1 - ramp(time, to, to + TURN))), 0);
-/** From here on the owner gets past it, and from there on it gets past them. */
+/** From here on the owner draws level with it, and from there on it gets away from them. */
 const PASSED = DOUBLINGS[4] - 0.3;
 const PASSES = DOUBLINGS[5] + 0.2;
-/** How much of the way back from its place in front of the owner to one behind them it has fallen. */
-export const beatenAt = (time: number) => ramp(time, PASSED, PASSED + 2) * (1 - ramp(time, PASSES, PASSES + 1.5));
-/** How much it is the thing to look at: not while it is behind them, nor before it is out past the owner's friends again. */
-export const leadingAt = (time: number) => (time < PASSES ? 1 - ramp(beatenAt(time), 0, 0.5) : ramp(time, PASSES + 1.4, PASSES + 2.1));
+/** How much of the way back from its place in front of the owner to their shoulder it has fallen. */
+export const beatenAt = (time: number) => ramp(time, PASSED, PASSED + 1.3) * (1 - ramp(time, PASSES, PASSES + 1.3));
+/** How much it is the thing to look at: only half while they race it, for the way ahead is the other half. */
+export const leadingAt = (time: number) => 1 - 0.5 * beatenAt(time);
 /** It takes a run-up on the spot for the jump. */
 const runningAt = (time: number, speed: number) => Math.max(ramp(speed, 0.6, 3.4), ramp(time, LEAP - 0.35, LEAP));
 /** Beats into the dance's pair of jumps at which its arms and legs are furthest out. */
@@ -190,6 +192,8 @@ const GRID = 0.15;
 const PRINTS = 0.3;
 /** Seconds it is behind its own plans, so it plans that far ahead, and the most metres a second it makes to get there. */
 const AHEAD = 0.5;
+/** And as many again behind its spot by the time it has run there. */
+const TRAILS = 0.32;
 const FASTEST = 11.5;
 /** Metres to the top of its helmet. */
 const TALL = 1.95;
@@ -283,7 +287,7 @@ export class Course {
     return this.gust.multiplyScalar((over * 14) / off);
   }
 
-  /** Just ahead of the owner and to one side, but for two bars in which they get past it. For somebody who stands and watches it runs a figure of eight in front of them instead, and stops for a word with them. */
+  /** Just ahead of the owner and to one side, but for two bars in which they run level with it. For somebody who stands and watches it runs a figure of eight in front of them instead, and stops for a word with them. */
   private spotAt(time: number, owner: Owner, out: THREE.Vector3) {
     let [x, z, vx, vz] = [0, 0, 0, 0];
     lately(time, 0.9, (moment, weight, change) => {
@@ -298,11 +302,13 @@ export class Course {
     // No more weaving about once it has shown them the sun: the jump is next, and a friend may be standing to one side.
     const loose = (1 - turnedAt(time + AHEAD)) * (1 - ramp(time, LIGHT, LIGHT + 0.5));
     const [ex, ez] = [5.2 * loose * Math.sin(round + 0.3), -5.6 - loose * (1.4 + 2.4 * Math.cos(round * 2 + 0.6))];
-    // On its way past it goes round the outside of the owner's friends.
+    // Level is as far back as it is still in the corner of their eye. Now one of them is ahead by a nose, and now the other.
     const beaten = beatenAt(time);
+    const level = 1.7 + 0.35 * Math.sin(((time - PASSED) / BEAT) * (Math.PI / 2));
     // Once past, it gets well out in front, or it would jump at the very edge of a runner's view.
     const front = ramp(time, PASSES + 0.4, LEAP - 0.6);
-    out.set(x + vx * AHEAD + lerp(ex, 2 + 2.6 * beaten - 1.1 * front, moving), 0, z + vz * AHEAD + lerp(ez, -4.6 + 6.2 * beaten - 4.4 * front, moving));
+    const lead = AHEAD + TRAILS * moving;
+    out.set(x + vx * lead + lerp(ex, 2 - 0.2 * beaten - 1.1 * front, moving), 0, z + vz * lead + lerp(ez, -4.6 + level * beaten - 2.8 * front, moving));
     // It is the first to the brow, and waits there for the owner's last step.
     out.z = WAITS + 0.8 * Math.log(1 + Math.exp((out.z - WAITS) / 0.8));
     return out;
@@ -399,7 +405,7 @@ export class Course {
     const [vx, vz] = [x - before.at.x, z - before.at.z];
     const [ox, oz] = [from.x - x - vx * 2, from.z - z - vz * 2];
     // Side by side they are closer.
-    const roomy = lerp(ROOMY, 2.7, beatenAt(time));
+    const roomy = lerp(ROOMY, 2.7, ramp(time, PASSED, PASSED + 1) * (1 - ramp(time, LIGHT, LIGHT + 1)));
     const shy = ramp(roomy - Math.min(Math.hypot(ox, oz), Math.hypot(from.x - x, from.z - z)), 0, 1.6);
     if (shy <= 0) return;
     const side = Math.sign(vx * (from.z - z) - vz * (from.x - x)) || 1;

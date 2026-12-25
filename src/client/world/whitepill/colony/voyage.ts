@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { FLOOR } from '../../../../shared/layout';
 import type { Host } from '../../concert/act';
-import type { Owner } from '../../concert/owner';
+import { type Owner, wrap } from '../../concert/owner';
 import type { Arrival } from '../../concert/seam';
 import type { Colony, ColonyLight } from '../colony';
 import type { Heave } from './heave';
 import { cueAt, ramp, timeOfBar } from '../score';
+import { FURROW_SIDES } from './air';
 import { clamp01, mix } from '../stage/kit';
 
 /** The raft stops with its bow at the head of the boulevard, its deck a doorstep above the road. */
@@ -87,6 +88,39 @@ export const across = (time: number) => 10 * glide(time, 9.5, 10.9) - 21 * glide
 /** Where it is at a bar, for whatever it is to pass there. */
 export const passing = (bar: number) => ({ x: across(timeOfBar(bar)), y: heightAt(timeOfBar(bar)), z: RAFT.z - sailed(timeOfBar(bar)).gone });
 
+/** It has stopped by then, a little before the next place comes in, so the two can be laid over one another. */
+export const STOPPED = timeOfBar(16.1);
+/**
+ * Its last touch sets it spinning, and it slides the rest of the way in sideways. `turn` is how far it has come round
+ * when it stops, which puts the street in front of whoever is on board, whichever way they were looking. Whoever has it
+ * ahead of them already gets as good a slide: the stern swings `out` and back.
+ */
+export type Skid = { turn: number; out: number };
+export const STRAIGHT: Skid = { turn: 0, out: 0 };
+export const SPINS = SKIPS[3].time;
+/** `toward` is the way they look on deck as it starts. */
+export function skidFor(toward: { x: number; z: number }): Skid {
+  const turn = -wrap(Math.atan2(-toward.x, -toward.z) + RAFT.yaw);
+  return { turn, out: (turn < 0 ? -0.8 : 0.8) * (1 - ramp(Math.abs(turn), 0.4, 1.5)) };
+}
+/** The one they set off, or none yet. */
+export function skidOf({ deeds }: Pick<Owner, 'deeds'>): Skid {
+  const deed = deeds.last('skid');
+  return deed ? skidFor(deed.toward) : STRAIGHT;
+}
+/** How far it has come round, to its left. */
+export function skidded(time: number, { turn, out }: Skid): number {
+  const k = clamp01((time - SPINS) / (STOPPED - SPINS));
+  return turn * k * k * (3 - 2 * k) + out * 16 * (k * (1 - k)) ** 2;
+}
+/** Metres from its middle to its foremost edge and to its outermost side, turned as it is. */
+export function reach(angle: number) {
+  const [c, s] = [Math.abs(Math.cos(angle)), Math.abs(Math.sin(angle))];
+  return { along: FLOOR.maxX * c + FLOOR.maxZ * s, across: FLOOR.maxX * s + FLOOR.maxZ * c };
+}
+/** It stands on its leading edge for a moment as that digs in, and slams down. */
+const DIGS_IN = 0.06;
+
 const D = 0.05;
 /** The pace changes at the bar, and what is loose on deck takes this long to feel it. */
 const EASE = 0.45;
@@ -101,7 +135,7 @@ const turn = new THREE.Quaternion();
 const lean = new THREE.Euler(0, RAFT.yaw, 0, 'YXZ');
 const ONE = new THREE.Vector3(1, 1, 1);
 /** From metres on the deck, which are the office's own, to metres in the colony. */
-export function aboard(time: number, soft: boolean, out: THREE.Matrix4): THREE.Matrix4 {
+export function aboard(time: number, soft: boolean, out: THREE.Matrix4, skid = STRAIGHT): THREE.Matrix4 {
   const { gone, speed } = sailed(time);
   const y = heightAt(time, soft);
   const riding = soft ? 0 : ramp(time, timeOfBar(9), timeOfBar(10)) * (1 - ramp(time, timeOfBar(15.4), timeOfBar(15.75)));
@@ -111,22 +145,53 @@ export function aboard(time: number, soft: boolean, out: THREE.Matrix4): THREE.M
   const { since, hard } = touched(time);
   const shudder = hard * Math.exp(-6 * since) * Math.sin(since * 34);
   // Its bow is the office's west, so it pitches about z and rolls about x. It leans into a bend like a boat on rails.
-  lean.y = RAFT.yaw - riding * 0.85 * Math.atan2(slip, Math.max(14, speed));
-  lean.z = riding * (0.42 * Math.atan2(-climb, Math.max(8, speed)) + 0.012 * Math.sin(gone * 0.062) + 0.012 * shudder);
-  lean.x = riding * (0.018 * Math.sin(gone * 0.047) + 0.5 * Math.tanh(side / 16) + 0.016 * shudder);
-  place.set(RAFT.x + across(time) * (soft ? 0.4 : 1), y + riding * 0.5 * Math.sin(gone * 0.053) * ramp(y, SKIM, 12), RAFT.z - gone);
+  const round = skidded(time, skid);
+  const dug = DIGS_IN * ramp(time, timeOfBar(15.5), timeOfBar(15.85)) * (1 - ramp(time, timeOfBar(15.9), STOPPED));
+  lean.y = RAFT.yaw + round - riding * 0.85 * Math.atan2(slip, Math.max(14, speed));
+  lean.z = riding * (0.42 * Math.atan2(-climb, Math.max(8, speed)) + 0.012 * Math.sin(gone * 0.062) + 0.012 * shudder) + dug * Math.cos(round);
+  lean.x = riding * (0.018 * Math.sin(gone * 0.047) + 0.5 * Math.tanh(side / 16) + 0.016 * shudder) - dug * Math.sin(round);
+  place.set(RAFT.x + across(time) * (soft ? 0.4 : 1), y + riding * 0.5 * Math.sin(gone * 0.053) * ramp(y, SKIM, 12) + dug * reach(round).along, RAFT.z - gone);
   return out.compose(place, turn.setFromEuler(lean), ONE);
 }
 
 /** The lake it skims, on the flat. */
 export const LAKE = { x: 0, z: 101, half: [43, 62] } as const;
 const TOUCHES = timeOfBar(15.6);
+const SWEPT = 14;
+/** The furthest the edge of the deck gets from the line it slides along between two places, both given from its middle. */
+function half(from: number, to: number, angle: number): number {
+  const [c, s] = [Math.cos(angle), Math.sin(angle)];
+  const corners = [
+    [-1, -1],
+    [1, -1],
+    [1, 1],
+    [-1, 1],
+  ].map(([i, k]) => [i * FLOOR.maxZ * c + k * FLOOR.maxX * s, k * FLOOR.maxX * c - i * FLOOR.maxZ * s]);
+  let most = 0;
+  for (const [i, [ax, az]] of corners.entries()) {
+    const [bx, bz] = corners[(i + 1) % 4];
+    if (az >= from && az <= to) most = Math.max(most, Math.abs(ax));
+    for (const z of [from, to]) if (z >= Math.min(az, bz) && z <= Math.max(az, bz) && az !== bz) most = Math.max(most, Math.abs(mix(ax, bx, (z - az) / (bz - az))));
+  }
+  return most;
+}
 /** What the hull does to the wheat: it can't stand where the deck is, nor behind it once it is on the ground. */
-export function ploughed(time: number) {
+export function ploughed(time: number, skid = STRAIGHT): ColonyLight['furrow'] {
   if (heightAt(time) > 4) return undefined;
-  const z = RAFT.z - sailed(time).gone;
-  const [bow, stern] = [z + FLOOR.minX, z + FLOOR.maxX];
-  return { x: RAFT.x, half: FLOOR.maxZ + 0.2, from: bow - 0.3, to: time < TOUCHES ? stern + 0.3 : RAFT.z - sailed(TOUCHES).gone + FLOOR.maxX };
+  const swept = Array.from({ length: SWEPT }, (_, i) => {
+    const at = mix(Math.min(time, TOUCHES), time, i / (SWEPT - 1));
+    const angle = skidded(at, skid);
+    return { z: RAFT.z - sailed(at).gone, angle, along: reach(angle).along };
+  });
+  const from = Math.min(...swept.map(({ z, along }) => z - along)) - 0.3;
+  const to = Math.max(...swept.map(({ z, along }) => z + along)) + 0.3;
+  const step = (to - from) / (FURROW_SIDES - 1);
+  // Each place counts for everything as far as the next one, or a corner between two would have the crop come up through it.
+  const sides = Array.from({ length: FURROW_SIDES }, (_, i) => {
+    const z = from + i * step;
+    return Math.max(...swept.map((hull) => half(z - step - hull.z, z + step - hull.z, hull.angle))) + 0.2;
+  });
+  return { x: RAFT.x, from, to, sides };
 }
 /** How hard it hits the water, 0 to 1. */
 export function skims(time: number) {
@@ -142,8 +207,6 @@ export const digs = (time: number) => ramp(time, timeOfBar(15.45), timeOfBar(15.
 
 /** The road beside the raft once it has stopped, in the deck's metres. */
 export const ROAD = -ASHORE.y;
-/** It has stopped by then, a little before the next place comes in, so the two can be laid over one another. */
-export const STOPPED = timeOfBar(16.1);
 /** Metres across half of the wave of earth, no steeper than the land has corners for. */
 const WAVE = 9;
 /** Just clear of the corners of the deck. */
@@ -163,9 +226,9 @@ export function shine(time: number): ColonyLight['ripple'] {
   return { x: RAFT.x, z: RAFT.z - sailed(time).gone, radius: from + pace * since, strength: strength * Math.min(1, since * 8) * (1 - since / 2) ** 1.5 };
 }
 /** The same spot in the colony for somebody on the deck of the stopped raft. */
-export const landfall = ({ at, yaw }: Pick<Owner, 'at' | 'yaw'>): Arrival => ({
-  at: at.clone().applyMatrix4(aboard(STOPPED, false, new THREE.Matrix4())),
-  yaw: yaw + RAFT.yaw,
+export const landfall = ({ at, yaw }: Pick<Owner, 'at' | 'yaw'>, skid = STRAIGHT): Arrival => ({
+  at: at.clone().applyMatrix4(aboard(STOPPED, false, new THREE.Matrix4(), skid)),
+  yaw: yaw + RAFT.yaw + skid.turn,
   from: { at: at.clone(), yaw },
 });
 

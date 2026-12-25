@@ -15,7 +15,7 @@ export function spun(flicks: readonly Deed[], time: number): number {
   return turn;
 }
 
-/** A brass stand like a desk globe's, with the pill lying in two hoops on a swivel. Its origin is the middle of the pill. */
+/** A brass stand like a desk globe's, with the pill lying in two hoops on a swivel. Its origin is the middle of the pill. A low one is only a foot, for the top of something. */
 export class Holder {
   readonly group = new THREE.Group();
   private readonly swivel: THREE.Mesh;
@@ -23,7 +23,16 @@ export class Holder {
   constructor(readonly tall = HELD.up - DESK_SIZE.height) {
     const brass = toonUnique('#c99a45', 'brass');
     const low = -PILL.radius - 0.052;
-    const line = [
+    const post = tall + low;
+    const foot = [
+      [0, 0.062],
+      [0.003, 0.065],
+      [0.006, 0.06],
+      [0.008, 0.02],
+      [Math.max(0.01, post), 0.013],
+      [Math.max(0.01, post), 0],
+    ];
+    const column = [
       [0, 0.125],
       [0.006, 0.13],
       [0.016, 0.126],
@@ -34,12 +43,13 @@ export class Holder {
       [0.12, 0.0105],
       [0.135, 0.021],
       [0.15, 0.0105],
-      [tall + low - 0.03, 0.009],
-      [tall + low - 0.02, 0.019],
-      [tall + low, 0.012],
-      [tall + low, 0],
-    ].map(([y, r]) => new THREE.Vector2(r, y - tall));
-    const foot = new THREE.Mesh(new THREE.LatheGeometry(line, 48), brass);
+      [post - 0.03, 0.009],
+      [post - 0.02, 0.019],
+      [post, 0.012],
+      [post, 0],
+    ];
+    const line = (post < 0.18 ? foot : column).map(([y, r]) => new THREE.Vector2(r, y - tall));
+    const base = new THREE.Mesh(new THREE.LatheGeometry(line, 48), brass);
     const reach = PILL.half * 0.72;
     const hoop = (x: number) =>
       new THREE.TorusGeometry(PILL.radius + 0.005, 0.0055, 10, 48, Math.PI * 1.12)
@@ -51,7 +61,7 @@ export class Holder {
     const parts = [hoop(-reach), hoop(reach), bar, pin].map((part) => part.toNonIndexed());
     this.swivel = new THREE.Mesh(mergeGeometries(parts), brass);
     for (const part of parts) part.dispose();
-    this.group.add(foot, this.swivel);
+    this.group.add(base, this.swivel);
   }
 
   show(turn: number) {

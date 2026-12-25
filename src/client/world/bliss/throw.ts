@@ -5,6 +5,15 @@ import { seeded } from '../concert/crowd/seating';
 /** The copies a window leaves hanging behind it as it flies. */
 const COPIES = 12;
 const PIXELS = 90;
+/** Sizes from the eye at which a window is as big as it gets. Nearer than that it takes up no more of the picture. */
+const FULL = 4;
+/** Every window still in the air, coming and going smoothly. */
+const FLYING = /* glsl */ `float flying() {
+  float all = 0.0;
+  for (int k = 0; k < uFrom.length(); k++) all += smoothstep(0.0, 0.12, uTime - uFrom[k].w) * (1.0 - smoothstep(0.0, 0.12, uTime - uVelocity[k].w));
+  return all;
+}
+`;
 
 /** Windows the owner throws: each hangs, leaving copies of itself in the air, and closes on the beat into loose pixels. */
 export function buildThrown(soft: boolean): Throwable {
@@ -14,7 +23,7 @@ export function buildThrown(soft: boolean): Throwable {
     card,
     COPIES,
     /* glsl */ `varying vec2 vAt; varying float vShade;
-void main() {
+${FLYING}void main() {
   int i = int(aSlot + 0.5);
   float left = uFrom[i].w, burst = uVelocity[i].w;
   // The last copy is the window itself, still flying.
@@ -24,10 +33,12 @@ void main() {
   vec3 p = flight(i, at - left);
   float t = at - left;
   // Closed from the oldest copy to the newest, each down to a line and then nothing.
-  float shut = uTime - burst + 0.012 * (live ? 0.0 : float(${COPIES}) - aTurn) ;
+  float shut = uTime - burst + 0.012 * (live ? 0.0 : float(${COPIES}) - aTurn);
+  // With several in the air the copies close sooner, or whoever keeps clicking sees nothing else.
+  if (!live) shut = max(shut, uTime - hung - mix(1.2, 0.1, smoothstep(1.0, 2.6, flying())));
   float thin = 1.0 - smoothstep(0.0, 0.07, shut), narrow = 1.0 - smoothstep(0.05, 0.12, shut);
-  float grown = smoothstep(0.0, 0.12, t);
-  vec2 q = position.xy * vec2(0.48, 0.353) * (0.25 + 0.75 * grown) * vec2(narrow, max(thin, 0.03));
+  float near = clamp(-(modelViewMatrix * vec4(p, 1.0)).z / (uSize * ${FULL.toFixed(1)}), 0.0, 1.0);
+  vec2 q = position.xy * vec2(0.48, 0.353) * near * vec2(narrow, max(thin, 0.03));
   float a = (fract(aSlot * 0.618) - 0.5) * 1.2 + t * 5.5, b = t * 7.0;
   mat2 roll = mat2(cos(a), sin(a), -sin(a), cos(a));
   vec3 v = vec3(q.x * cos(b), q.y, q.x * sin(b));

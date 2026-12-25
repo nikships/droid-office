@@ -8,6 +8,7 @@ import { makeKeepsakes } from '../endings/keepsakes';
 import { buildMonuments } from '../monuments';
 import { cueAt, envelope, ramp, type Cue } from '../score';
 import { mix, seeded } from '../stage/kit';
+import { slideAside, type Moment } from './sight';
 import { F } from './when';
 
 /** Metres a second that everything loose falls behind whoever is flying. */
@@ -116,7 +117,31 @@ const KINDS: readonly Kind[] = [
   { name: 'conjecture', size: 38 },
 ];
 
-type Loose = { at: THREE.Vector3; turn: THREE.Quaternion };
+/** Is not drawn at all by a camera that has none of it in view. Its own parts are never culled, since shaders move them. */
+class Whole extends THREE.LOD {
+  private readonly ball = new THREE.Sphere();
+  private readonly seen = new THREE.Frustum();
+  private readonly through = new THREE.Matrix4();
+  constructor(
+    private readonly body: THREE.Object3D,
+    private readonly reach: number,
+  ) {
+    super();
+    this.add(body);
+  }
+  override update(camera: THREE.Camera) {
+    this.seen.setFromProjectionMatrix(this.through.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    this.ball.center.setFromMatrixPosition(this.matrixWorld);
+    this.ball.radius = this.reach;
+    // The rehearsal has all of a place drawn, and says so with this.
+    this.body.visible = !this.frustumCulled || this.seen.intersectsSphere(this.ball);
+  }
+}
+
+/** Seconds that they take over making way, and how far ahead of the headliner that has them. */
+export const SLOWLY = 2.4;
+export const EARLY = SLOWLY / 2;
+type Loose = { at: THREE.Vector3; turn: THREE.Quaternion; slides: THREE.Vector3 };
 export type Perch = { name: string; springs: number; footing: Footing; moves: THREE.Vector3; top: number };
 
 /** Everything the show has built, loose in the current with everybody. All of it can be landed on, and kicked off. */
@@ -140,9 +165,14 @@ export async function buildTreasures({ renderer, workers }: Host) {
   };
   const group = new THREE.Group();
   const random = seeded(214);
-  const pieces: ((typeof KINDS)[number] & { group: THREE.Group; pivot: THREE.Group; pose(k: number, cue: Cue): void; tops: Tops; side: number; n: number; wide: number; tall: number; spin: number; phase: number })[] = [];
+  const pieces: ((typeof KINDS)[number] & { group: THREE.Group; pivot: THREE.Object3D; pose(k: number, cue: Cue): void; tops: Tops; side: number; n: number; wide: number; tall: number; spin: number; phase: number })[] = [];
   for (const [n, kind] of KINDS.entries()) {
     const { group: body, pose } = every[kind.name];
+    // A lamp for a room does nothing in the sun at this size, but every surface in the place pays for it, and a light that
+    // comes and goes with what it hangs on has all of their shaders linked again.
+    const lamps: THREE.Object3D[] = [];
+    body.traverse((node) => void (node instanceof THREE.Light && lamps.push(node)));
+    for (const lamp of lamps) lamp.removeFromParent();
     pose(1, cueAt(F.socks, false));
     body.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(body);
@@ -151,7 +181,7 @@ export async function buildTreasures({ renderer, workers }: Host) {
     body.position.sub(box.getCenter(new THREE.Vector3()));
     const sized = new THREE.Group().add(body);
     sized.scale.setScalar(scale);
-    const pivot = new THREE.Group().add(sized);
+    const pivot = new Whole(sized, 0.65 * across.length() * scale);
     pivot.updateMatrixWorld(true);
     const tops = await inTurns(topsOf(pivot));
     group.add(pivot);
@@ -161,9 +191,18 @@ export async function buildTreasures({ renderer, workers }: Host) {
   type Piece = (typeof pieces)[number];
 
   const shoved = new THREE.Vector3();
-  /** Where a thing hangs, given how low the land is under them and what the owner has done to it. */
-  function placed({ name, n, side, wide, tall, spin, phase }: Piece, time: number, low: number, { deeds }: Owner, out: Loose): Loose {
-    const { at, turn } = out;
+  const home = new THREE.Vector3();
+  const towards = new THREE.Vector3();
+  /** How much somebody was on a thing or steering for it, 0 to 1. */
+  function wanted(name: string, at: THREE.Vector3, wide: number, deeds: Owner['deeds'], { time, going, sight: { eye } }: Moment) {
+    const speed = going.length();
+    const far = towards.subVectors(at, eye).length();
+    const steers = ramp(speed, 5, 13) * ramp(going.dot(towards) / Math.max(0.01, speed * far), 0.72, 0.92) * (1 - ramp(far - wide, 45, 80));
+    const last = deeds.log.findLast((deed) => deed.time <= time && (deed.kind === 'perch' || deed.kind === 'kick' || deed.kind === 'off'));
+    return last?.kind === 'perch' && last.what === name ? 1 : steers;
+  }
+  /** Where a thing would hang if there were nobody it could be in the way of, given how low the land is under them. */
+  function hung({ n, side, wide, tall, phase }: Piece, time: number, low: number, at: THREE.Vector3) {
     const late = time - F.start;
     at.set(side * (13 + wide + 5 * Math.sin(n * 2.1)), 9 * Math.sin(n * 1.7 + 0.6) + 2.4 * Math.sin(time * 0.9 + phase), -34 - n * 25 + SLIPS * late);
     // They gather a little way behind, where somebody who turns round finds them all.
@@ -178,6 +217,23 @@ export async function buildTreasures({ renderer, workers }: Host) {
       at.y += 26 * envelope(time, F.outcome - 0.05, F.outcome + 0.5, F.outcome + 0.7, F.outcome + 2.4);
     }
     at.y = Math.max(at.y, low + tall + 2);
+    return at;
+  }
+  /** Where it is, and how fast it is making way. */
+  function placed(piece: Piece, time: number, low: number, { deeds }: Owner, moments: readonly Moment[], out: Loose): Loose {
+    const { name, side, wide, spin, phase } = piece;
+    const { at, turn, slides } = out;
+    const late = time - F.start;
+    hung(piece, time, low, at);
+    slides.set(0, 0, 0);
+    // The headliner leaps right across the sky, and tons of stone take their time. They set off before it does.
+    for (const moment of moments) {
+      hung(piece, moment.time + EARLY, low, home);
+      slideAside(shoved.copy(home), wide, side, moment.sight, 1 - wanted(name, home, wide, deeds, moment));
+      shoved.sub(home);
+      at.addScaledVector(shoved, moment.weight);
+      slides.addScaledVector(shoved, moment.change);
+    }
     let yaw = side * -0.5 + spin * late;
     let tipX = 0.05 * Math.sin(time * 0.7 + phase);
     let tipZ = 0.05 * Math.sin(time * 0.6 + phase * 2);
@@ -201,7 +257,7 @@ export async function buildTreasures({ renderer, workers }: Host) {
     return out;
   }
   const euler = new THREE.Euler();
-  const [now, then] = [0, 1].map((): Loose => ({ at: new THREE.Vector3(), turn: new THREE.Quaternion() }));
+  const [now, then] = [0, 1].map((): Loose => ({ at: new THREE.Vector3(), turn: new THREE.Quaternion(), slides: new THREE.Vector3() }));
   const local = new THREE.Vector3();
   const back = new THREE.Quaternion();
   const perch: Perch = { name: '', springs: 0, footing: 'floor', moves: new THREE.Vector3(), top: 0 };
@@ -209,19 +265,19 @@ export async function buildTreasures({ renderer, workers }: Host) {
   return {
     group,
     assets: monuments.assets,
-    update(cue: Cue, low: number, owner: Owner) {
+    update(cue: Cue, low: number, owner: Owner, moments: readonly Moment[]) {
       for (const piece of pieces) {
-        placed(piece, cue.time, low, owner, now);
+        placed(piece, cue.time, low, owner, moments, now);
         piece.pivot.position.copy(now.at);
         piece.pivot.quaternion.copy(now.turn);
         piece.pose(1, cue);
       }
     },
     /** What is right under a point, how high it is there and how it moves, or null. */
-    under(time: number, low: number, owner: Owner, x: number, y: number, z: number): Perch | null {
+    under(time: number, low: number, owner: Owner, moments: readonly Moment[], x: number, y: number, z: number): Perch | null {
       let found: Perch | null = null;
       for (const piece of pieces) {
-        placed(piece, time, low, owner, now);
+        placed(piece, time, low, owner, moments, now);
         if (Math.hypot(x - now.at.x, z - now.at.z) > piece.tops.far + 1) continue;
         back.copy(now.turn).invert();
         local.set(x, y, z).sub(now.at).applyQuaternion(back);
@@ -231,7 +287,7 @@ export async function buildTreasures({ renderer, workers }: Host) {
         const top = local.applyQuaternion(now.turn).y + now.at.y;
         if (top > y + EASY || (found && top <= found.top)) continue;
         // How fast the spot under their boots is going, with the turning of it.
-        placed(piece, time + 0.02, low, owner, then);
+        placed(piece, time + 0.02, low, owner, moments, then);
         perch.moves
           .set(x, top, z)
           .sub(now.at)
@@ -239,7 +295,8 @@ export async function buildTreasures({ renderer, workers }: Host) {
           .applyQuaternion(then.turn)
           .add(then.at)
           .sub(local.set(x, top, z))
-          .divideScalar(0.02);
+          .divideScalar(0.02)
+          .add(now.slides);
         found = Object.assign(perch, { name: piece.name, springs: piece.springs ?? 0, footing: piece.footing ?? 'floor', top });
       }
       return found;

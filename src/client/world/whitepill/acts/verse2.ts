@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import type { Spot } from '../../concert/act';
-import type { Owner } from '../../concert/owner';
+import { footprint, type Owner } from '../../concert/owner';
 import { breathe } from '../../concert/turns';
-import type { Venue } from '../../concert/venue';
+import { clear, type Venue } from '../../concert/venue';
 import { PaintBox } from '../abundance/paint';
 import { look, PALETTE, release, type MakeAct } from '../act';
 import { BED, BOUNCY, bounceAt, caught, CONTACT, ground, keep, mattress, PUMP, sinks, slid, slide, SLIDE, WINDOW, type Bounce, thrownOut } from '../gifts/bed/shape';
@@ -10,6 +10,7 @@ import { buildBed } from '../gifts/bed/build';
 import { buildCastle } from '../gifts/castle/build';
 import { buildCoronation } from '../gifts/castle/coronation';
 import { RITE } from '../gifts/castle/rite';
+import { covered } from '../gifts/castle/shadow';
 import { buildRide } from '../gifts/ride/build';
 import { buildSchool } from '../gifts/school/build';
 import { buildStand } from '../gifts/stand/build';
@@ -23,8 +24,15 @@ import { ease } from '../monuments/motion';
 import type { Cue } from '../score';
 import { clamp01, mix } from '../stage/kit';
 
-const { sin, max, min, exp } = Math;
+const { sin, cos, max, min, exp } = Math;
 const UP = new THREE.Vector3(0, 1, 0);
+/** Where each friend kneels, as an angle from the middle of the owner's view and metres from them. */
+const KNEELING = [
+  [0.24, 5.3],
+  [-0.24, 5.4],
+  [0.6, 5],
+  [-0.6, 5.1],
+] as const;
 const clampTo = (x: number, most: number) => max(-most, min(most, x));
 
 export const verse2: MakeAct = async (kit) => {
@@ -56,6 +64,7 @@ export const verse2: MakeAct = async (kit) => {
   const riding = (time: number) => time >= ON.aboard && time < ON.eject;
   const [spot, way, across, onward, from, leaving] = Array.from({ length: 6 }, () => new THREE.Vector3());
   const road = frame();
+  const print = footprint();
   const bounce: Bounce = { high: 0, air: 0, down: 0, n: 0 };
   const seats: Spot[] = Array.from({ length: 4 }, () => ({ at: new THREE.Vector3(), yaw: 0 }));
 
@@ -74,6 +83,27 @@ export const verse2: MakeAct = async (kit) => {
   };
 
   const base: Venue = { ground: () => 0, near: 0.08 };
+  /** Where the friends go down on one knee: in front of the owner as the crown lands, and clear of whatever has gone up there. */
+  const kneels = (time: number, owner: Owner) => {
+    const seen = owner.trail.seen(min(time, RITE.on + 0.05), print);
+    if (!seen) return null;
+    const { at, yaw } = seen;
+    const there = ease(time, RITE.on - 0.4, 0.5) * (1 - ease(time, RITE.rises - 0.05, 0.4)) * (1 - ease(Math.hypot(owner.at.x - at.x, owner.at.z - at.z), 4, 2));
+    if (there <= 0) return null;
+    const now = floorAt(owner, time, soft);
+    const level = risen(time, soft);
+    const walls: Venue = { ground: () => level, solids: masonry(built(owner, time), level, time, time > CALLED ? clearOfRoad(owner) : null) };
+    for (const [i, [round, away]] of KNEELING.entries()) {
+      // Up against the wall there is only room to either side of them.
+      let angle = yaw + round;
+      const out = (way: number) => Math.hypot(at.x - sin(way) * away, at.z - cos(way) * away) > CASTLE.radius - 2.4;
+      for (let n = 0; n < 12 && out(angle); n++) angle += 0.2 * Math.sign(round);
+      const { x, z } = clear(walls, at.x - sin(angle) * away, at.z - cos(angle) * away, level, 1.5, 1.6);
+      seats[i].at.set(x, paving(now, x, z), z);
+      Object.assign(seats[i], { yaw: Math.atan2(x - at.x, z - at.z), pose: 'kneel', settled: there, tip: ease(time, RITE.on + 0.05, 0.3) * (1 - ease(time, ON.vassal, 0.25)) });
+    }
+    return seats;
+  };
   const clearOfRoad = (owner: Owner) => {
     const start = boarded(owner) ?? kerb(owner);
     return (x: number, z: number) => beside(start, x, z);
@@ -173,6 +203,11 @@ export const verse2: MakeAct = async (kit) => {
         if (now(RITE.comes + 0.1)) {
           host.sound('whoosh', 1);
           body.shake(0.4);
+        }
+        const landed = coronation.landed(owner, time);
+        if (landed > RITE.comes && now(landed)) {
+          host.sound('thud', 1);
+          body.shake(0.6);
         }
         if (now(ON.crown)) {
           host.sound('heavy', 0.9);
@@ -318,11 +353,11 @@ export const verse2: MakeAct = async (kit) => {
       return time >= ON.off && time < ON.table ? { dust: false } : null;
     },
     squad({ time }, owner) {
-      if (time < ON.aboard - 0.2) return null;
+      if (time < ON.aboard - 0.2) return kneels(time, owner);
       if (time < ON.eject) {
         for (const [i, seat] of seats.entries()) {
           guard(i, time, owner, seat.at);
-          Object.assign(seat, { yaw: Math.atan2(-road.ahead.x, -road.ahead.z), pose: 'sit', settled: ease(time, ON.aboard - 0.2, 0.7) });
+          Object.assign(seat, { yaw: Math.atan2(-road.ahead.x, -road.ahead.z), pose: 'sit', tip: undefined, settled: ease(time, ON.aboard - 0.2, 0.7) });
         }
         return seats;
       }
@@ -379,14 +414,14 @@ export const verse2: MakeAct = async (kit) => {
       });
       people.begin(cue, owner);
       castle.show(cue, owner, people);
-      coronation.show(cue, owner, scene);
+      coronation.show(cue, owner, scene, risen(time, soft), colony.sun);
       ride.show(cue, owner, risen(time, soft), people);
       school.show(cue, owner, people);
       bedroom.show(cue, owner, people);
       stand.show(cue, owner);
       people.end();
       const dark = ease(time, lampAt(owner, time).gone, 0.1);
-      grade.exposure = mix(0.9, 0.045, dark);
+      grade.exposure = mix(0.9 - 0.34 * covered(time), 0.045, dark);
       grade.hands.setScalar(mix(1, 0.2, dark));
     },
     dispose() {

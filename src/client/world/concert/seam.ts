@@ -128,14 +128,23 @@ const corner = new THREE.Vector3();
 const along = new THREE.Vector3();
 const side = new THREE.Vector3();
 
-/** The plate on the other side of a plane is only sampled through its opening. Returns that plate's index
- * and writes the bounds in picture coordinates. Close to crossing, let the shader settle which side we're on. */
-export function opening(seam: Seam, gate: Gate, eyes: THREE.PerspectiveCamera, out: THREE.Vector4): 0 | 1 | null {
-  if (seam !== 'door' && seam !== 'level') return null;
+/** The plate on the other side of a seam is only sampled through its opening. Returns that plate's index
+ * and writes the bounds in picture coordinates, empty for an opening wholly out of sight. Close to crossing,
+ * let the shader settle which side we're on. */
+export function opening(seam: Seam, gate: Gate, eyes: THREE.PerspectiveCamera, out: THREE.Vector4, home: 0 | 1 = 0): 0 | 1 | null {
+  if (seam !== 'door' && seam !== 'level' && seam !== 'ring') return null;
   const { at, normal, half } = gate;
-  const distance = side.setFromMatrixPosition(eyes.matrixWorld).sub(at).dot(normal);
-  if (Math.abs(distance) < 0.001) return null;
-  const other = distance > 0 ? 1 : 0;
+  side.setFromMatrixPosition(eyes.matrixWorld).sub(at);
+  // Outside a ring, rays pointing away from its centre cannot touch it. Even the halo along its limb
+  // consults the far depth only where the closest approach lies ahead of the eye.
+  const ring = seam === 'ring';
+  const distance = ring ? side.length() - gate.radius : side.dot(normal);
+  if (ring && distance <= 0) return null;
+  // A page turning exactly about the eye splits the view by direction alone. Even a tiny offset
+  // could round to the other side in the shader, so only trust identical points here.
+  const fold = seam === 'level' && side.lengthSq() === 0;
+  if (!fold && Math.abs(distance) < 0.001) return null;
+  const other = (fold ? home === 0 : distance > 0) ? 1 : 0;
   let left = -1;
   let right = 1;
   let low = -1;
@@ -144,23 +153,36 @@ export function opening(seam: Seam, gate: Gate, eyes: THREE.PerspectiveCamera, o
     side.set(-normal.z, 0, normal.x).normalize();
     left = low = Infinity;
     right = high = -Infinity;
+    let behind = 0;
     for (let i = 0; i < 4; i++) {
       corner.copy(at).addScaledVector(side, i & 1 ? half.x : -half.x).y += i & 2 ? half.y : -half.y;
       corner.applyMatrix4(eyes.matrixWorldInverse);
-      if (corner.z >= 0) return null;
+      if (corner.z >= 0) {
+        behind++;
+        continue;
+      }
       corner.applyMatrix4(eyes.projectionMatrix);
       left = Math.min(left, corner.x);
       low = Math.min(low, corner.y);
       right = Math.max(right, corner.x);
       high = Math.max(high, corner.y);
     }
+    if (behind === 4) {
+      out.setScalar(0);
+      return other;
+    }
+    if (behind) return null;
   } else {
     // The plane's horizon: only rays with x*u + y*v >= z can reach its other side.
-    along.copy(normal).transformDirection(eyes.matrixWorldInverse);
+    along.copy(ring ? side : normal).transformDirection(eyes.matrixWorldInverse);
     if (other) along.negate();
     const x = along.x / eyes.projectionMatrix.elements[0];
     const y = along.y / eyes.projectionMatrix.elements[5];
     const z = along.z - 0.00001;
+    if (z > Math.abs(x) + Math.abs(y)) {
+      out.setScalar(0);
+      return other;
+    }
     if (x > 0) left = (z - Math.abs(y)) / x;
     if (x < 0) right = (z - Math.abs(y)) / x;
     if (y > 0) low = (z - Math.abs(x)) / y;

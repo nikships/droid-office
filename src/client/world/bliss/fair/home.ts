@@ -5,7 +5,7 @@ import { footprint, wrap, type Owner } from '../../concert/owner';
 import type { Solid } from '../../concert/venue';
 import { clamp01, pop } from '../../whitepill/stage/kit';
 import { beatAt, ramp, timeOfBeat, type Cue } from '../score';
-import { buildOffice, DOOR, EAVES, FLOOR, ROOF, WALLS } from '../toys/office';
+import { BLIND, buildOffice, DOOR, EAVES, FLOOR, ROOF, WALLS } from '../toys/office';
 import { T } from './way';
 
 const SCALE = 1.15;
@@ -19,6 +19,10 @@ export const LEAD = 4;
 export const TAIL = 2;
 const OPENS = timeOfBeat(beatAt(T.end) - LEAD);
 const CLOSES = timeOfBeat(beatAt(T.end) + TAIL);
+/** Metres that nothing growing on the hill comes up to. */
+const TALLEST = 0.6;
+/** Seconds the way through takes to open to its full height. */
+const RISES = 0.35;
 /** When it stops waiting for them and comes. */
 const COMES = OPENS + 0.45;
 /** Seconds the friends take to get to its door. */
@@ -42,6 +46,17 @@ const STEP = before(T.end);
 export function buildHome(ground: (x: number, z: number) => number) {
   const office = buildOffice();
   const { group } = office;
+  // The hill behind the open door is never seen, as the next place is in it. This stops it from being painted there, a little behind the frame.
+  const stop = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ colorWrite: false }));
+  stop.renderOrder = -2;
+  const outside = new THREE.Group().add(group, stop);
+  // It is near and hides a lot, so it goes first.
+  group.traverse((node) => {
+    if (node instanceof THREE.Mesh && !(node.material as THREE.Material).transparent) node.renderOrder = -1;
+  });
+  const [eye, corner] = [new THREE.Vector3(), new THREE.Vector3()];
+  const inside = new THREE.Matrix4();
+  let open = false;
   const seen = footprint();
   const door = new THREE.Vector3();
   const middle = new THREE.Vector3();
@@ -73,7 +88,25 @@ export function buildHome(ground: (x: number, z: number) => number) {
   const solids = [...walls, floor, ...roof];
   const ushers: readonly Spot[] = USHERS.map(() => ({ at: new THREE.Vector3(), yaw: 0, pose: 'stand', settled: 0 }));
   return {
-    group,
+    group: outside,
+    /** Nothing but its front and what is in the doorway is in the picture: every corner of the view ends on it, over the top of the grass. */
+    fills(camera: THREE.Camera) {
+      if (!open) return false;
+      inside.copy(group.matrixWorld).invert();
+      eye.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(inside);
+      const off = eye.z - DOOR.z;
+      return (
+        off > 0 &&
+        CORNERS.every(([x, y]) => {
+          corner.set(x, y, 0.5).unproject(camera).applyMatrix4(inside).sub(eye);
+          if (corner.z >= 0) return false;
+          corner.multiplyScalar(off / -corner.z).add(eye);
+          if (corner.x < BLIND.x[0] || corner.x > BLIND.x[1] || corner.y < BLIND.y[0] || corner.y > BLIND.y[1]) return false;
+          corner.applyMatrix4(group.matrixWorld);
+          return corner.y > ground(corner.x, corner.z) + TALLEST;
+        })
+      );
+    },
     /** Out of its way before it sets off, as it would go right through them, and each to one side of its door. */
     squad(cue: Cue, owner: Owner, along: (Spot | null)[]): (Spot | null)[] {
       if (cue.time < COMES - HOP - 0.3) return along;
@@ -108,7 +141,7 @@ export function buildHome(ground: (x: number, z: number) => number) {
     gate(cue: Cue, owner: Owner, gate: Gate) {
       place(cue, owner);
       gate.normal.set(Math.sin(yaw), 0, Math.cos(yaw));
-      gate.half.set((DOOR.wide / 2) * SCALE, (DOOR.high / 2) * SCALE * ramp(cue.time, OPENS, OPENS + 0.35));
+      gate.half.set((DOOR.wide / 2) * SCALE, (DOOR.high / 2) * SCALE * ramp(cue.time, OPENS, OPENS + RISES));
       gate.at.copy(door).y += gate.half.y;
       gate.glow.set('#ffcf8a').multiplyScalar(1.1);
       gate.width = 0.05;
@@ -134,16 +167,32 @@ export function buildHome(ground: (x: number, z: number) => number) {
     update(cue: Cue, owner: Owner) {
       const { time } = cue;
       const up = clamp01((time - T.bliss) / 0.75);
-      group.visible = up > 0;
-      if (!group.visible) return;
+      outside.visible = up > 0;
+      if (!outside.visible) return;
       place(cue, owner);
+      const through = ramp(time, OPENS, OPENS + RISES);
+      open = through === 1 && time < CLOSES;
+      stop.visible = through > 0 && time < CLOSES;
+      stop.rotation.y = yaw;
+      stop.scale.set((DOOR.wide / 2) * SCALE - 0.03, Math.max(0.001, (DOOR.high / 2) * SCALE * through - 0.03), 1);
+      stop.position.set(door.x - Math.sin(yaw) * 0.04, door.y + (DOOR.high / 2) * SCALE * through, door.z - Math.cos(yaw) * 0.04);
       group.position.copy(middle);
       group.rotation.y = yaw;
       group.scale.set(SCALE * Math.min(1, 0.4 + pop(up)), SCALE * pop(up), SCALE * Math.min(1, 0.4 + pop(up)));
       office.update({ door: pop(clamp01((time - T.place + 0.1) / 0.5)), lamp: 1, since: time - T.bliss - 0.7, kick: cue.kick, beat: cue.beat });
     },
-    dispose: () => office.dispose(),
+    dispose() {
+      office.dispose();
+      stop.geometry.dispose();
+      stop.material.dispose();
+    },
   };
 }
 const UP = new THREE.Vector3(0, 1, 0);
+const CORNERS = [
+  [-1, -1],
+  [1, -1],
+  [-1, 1],
+  [1, 1],
+] as const;
 const NONE: readonly Solid[] = [];
