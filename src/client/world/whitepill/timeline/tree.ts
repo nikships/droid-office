@@ -4,6 +4,7 @@ import { ACROSS, DOWN, ENDINGS, paintEndings } from './endings';
 import { NIGHT } from './night';
 import { buildSigns, type Sign } from './signs';
 import { dip, frame, frameAt, GAP, GAPS, LENGTH, metres, nearest, OUT, T } from './rail';
+import { breathe } from '../../concert/turns';
 
 /** Everything that went wrong, everywhere at once, round the one line that did not. */
 
@@ -351,7 +352,7 @@ void main() {
   return mesh;
 }
 
-export function buildTree(soft: boolean) {
+export async function buildTree(soft: boolean) {
   const group = new THREE.Group();
   const { twigs, leaves: grown, random } = grow();
   const f = frame();
@@ -360,6 +361,7 @@ export function buildTree(soft: boolean) {
     const { s, away } = nearest(at);
     leaves.push({ at, radius, tile, s, away, seed: random(), touch });
   };
+  await breathe();
   const signs: Sign[] = [];
   const beside = (s: number, right: number, up: number) => {
     frameAt(s, f);
@@ -408,6 +410,7 @@ export function buildTree(soft: boolean) {
     uFlare: { value: 0 },
     uRush: { value: new THREE.Vector3() },
   };
+  await breathe();
   const dome = new THREE.Mesh(
     new THREE.PlaneGeometry(2, 2),
     new THREE.ShaderMaterial({

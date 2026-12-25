@@ -1,5 +1,6 @@
 import type { Drawing } from './bend';
 import { FLOOR as F, Pen, type Spot } from './pen';
+import { breathe } from '../../concert/turns';
 
 /** Everything the wire draws while it asks whether you are trying to go outside. */
 
@@ -245,19 +246,23 @@ function written(spring: number | null) {
   return pen;
 }
 /** Wound up, and leaning on the button. Both take the same length of wire, so not a letter moves between them. */
-function answers() {
+async function answers() {
   const leaning = written(null);
   let low = 0.05;
   let high = 1;
   for (let i = 0; i < 24; i++) {
+    await breathe();
     const middle = (low + high) / 2;
     if (written(middle).length < leaning.length) low = middle;
     else high = middle;
   }
-  return { answers: written(low).done({ radius: 0.022 }), leaning: leaning.done({ radius: 0.022 }) };
+  await breathe();
+  const wound = written(low).done({ radius: 0.022 });
+  await breathe();
+  return { answers: wound, leaning: leaning.done({ radius: 0.022 }) };
 }
 
-export function outside(): Outside {
+export async function outside(): Promise<Outside> {
   const start = () => new Pen([-2.4, F, 0]);
   const knot = thinking();
   const spots = fitted(knot.spots, 66);
@@ -267,17 +272,18 @@ export function outside(): Outside {
   wound.curve([2, 1.2, -1.6], [4.6, F, 0]);
   for (const x of [7.8, 13.2, 18.5, 24]) wonders(wound, x, 1.5 + 0.5 * Math.sin(x * 3));
   const entering = () => new Pen([ROOM.left - 0.5, F, ROOM.front]);
-  return {
-    line: new Pen([-1, F, 0]).line([1, F, 0]).done(),
-    peek: peek(new Pen([-1.2, F, 0]))
-      .line([1.2, F, 0])
-      .done(),
-    working: working(start()).line([0.4, F, 0.3]).done(),
-    room: doorway(working(room(entering())).line([0.6, F, -0.4]))
-      .line([ROOM.right + 0.6, F, ROOM.back])
-      .done(),
-    outside: hillsRight(sun(doorway(leaving(hillsLeft())).line([DOOR.right + 0.2, F, ROOM.back - 0.4]))).done(),
-    knot: wound.done({ radius: 0.05 }),
-    ...answers(),
+  const pens = {
+    line: new Pen([-1, F, 0]).line([1, F, 0]),
+    peek: peek(new Pen([-1.2, F, 0])).line([1.2, F, 0]),
+    working: working(start()).line([0.4, F, 0.3]),
+    room: doorway(working(room(entering())).line([0.6, F, -0.4])).line([ROOM.right + 0.6, F, ROOM.back]),
+    outside: hillsRight(sun(doorway(leaving(hillsLeft())).line([DOOR.right + 0.2, F, ROOM.back - 0.4]))),
   };
+  const drawn = {} as Record<keyof typeof pens, ReturnType<Pen['done']>>;
+  for (const name of Object.keys(pens) as (keyof typeof pens)[]) {
+    await breathe();
+    drawn[name] = pens[name].done();
+  }
+  await breathe();
+  return { ...drawn, knot: wound.done({ radius: 0.05 }), ...(await answers()) };
 }

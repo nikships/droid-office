@@ -10,6 +10,7 @@ import { topAt } from './ground';
 import { capAt, CAPS, DESK, KEY_SINK, KEY_TOP } from './place';
 import { floor as stand, type Tale } from './tale';
 import { T } from './times';
+import { breathe } from '../../concert/turns';
 
 /** What the owner looks like from outside: a droid in the colour of their own cuffs. */
 const OWNER = '#16dcf0';
@@ -38,9 +39,13 @@ const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 export async function buildHung() {
   await droidsReady();
   const singers = await buildCopies(EACH, ['jump', 'groove']);
+  await breathe();
   const whole = singers.mesh.geometry;
   singers.mesh.geometry = coarse(whole, 0.016);
-  const owners = [new Droids(EACH, arms(-2.5, -0.5, 0.35), [OWNER]), new Droids(EACH, arms(-0.5, -2.5, 0.35), [OWNER])];
+  await breathe();
+  const reaching = new Droids(EACH, arms(-2.5, -0.5, 0.35), [OWNER]);
+  await breathe();
+  const owners = [reaching, new Droids(EACH, arms(-0.5, -2.5, 0.35), [OWNER])];
   const group = new THREE.Group();
   group.add(singers.mesh, ...owners.map(({ group: g }) => g));
   singers.mesh.castShadow = true;

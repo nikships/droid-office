@@ -12,6 +12,7 @@ import { timeOfBar, type Cue } from '../score';
 import { pop } from '../stage/kit';
 import { local, world, type Frame } from './plan';
 import { aimOf, BUBBLE, CLOCK_Z, OFFICE_Z, type Street } from './shape';
+import { breathe } from '../../concert/turns';
 
 /** The balloons the owner hangs from, about the knot their strings meet in, in metres. */
 const BUNCH = [
@@ -35,14 +36,16 @@ const BAR = { up: 0.31, ahead: 0.5, half: 0.4, knot: 1.15 };
 export const barAt = ({ eye, yaw }: Owner, out: THREE.Vector3) => out.set(eye.x - BAR.ahead * Math.sin(yaw), eye.y + BAR.up, eye.z - BAR.ahead * Math.cos(yaw));
 
 /** 'End of the world? You're absolutely right': everybody runs, the answer lands, and it is only home time. */
-export function buildTurn(assets: Assets, colors: readonly string[]) {
+export async function buildTurn(assets: Assets, colors: readonly string[]) {
   const { quarry } = assets;
   const group = new THREE.Group();
   const tower = new THREE.Group();
   const floor = new THREE.Group();
   const sky = new THREE.Group();
   const clock = buildClock(assets);
+  await breathe();
   const reply = buildReply(assets);
+  await breathe();
   const office = buildOffice(assets, colors);
   clock.group.position.z = CLOCK_Z - HOME.z;
   reply.group.position.z = BUBBLE.z - 11;
@@ -50,6 +53,7 @@ export function buildTurn(assets: Assets, colors: readonly string[]) {
   office.group.position.z = OFFICE_Z;
   tower.add(clock.group, reply.group, office.heralds);
   floor.add(office.group);
+  await breathe();
   const balloons = buildBalloons(quarry, BUNCH.length + BERTHS.length * EACH);
   const swinging = new THREE.Group();
   const wood = new THREE.Mesh(new THREE.CapsuleGeometry(0.022, BAR.half * 2, 6, 14).rotateZ(Math.PI / 2), quarry.paint({ color: '#b9733a', roughness: 0.45, clearcoat: 0.5, baked: false }));
@@ -65,6 +69,7 @@ export function buildTurn(assets: Assets, colors: readonly string[]) {
     swinging.add(rope, whipping);
   }
   sky.add(...balloons.meshes, swinging);
+  await breathe();
   const embers = flurry(quarry, { shape: 'spark', count: 420, colors: ['#ff5a1c', '#ff2a10', '#ffb04a'], box: [70, 3, 60], size: 0.11, throw: [1.5, 2], fall: -3.4, over: 5, loop: 5, seed: 1159 });
   const cards = flurry(quarry, { shape: 'paper', count: 300, colors: ['#e8dcc0', '#d9c9a4', PALETTE.wheat], box: [46, 3, 24], size: 0.5, throw: [5, 16], fall: 1.4, over: 0.8, seed: 17 });
   floor.add(cards.mesh);

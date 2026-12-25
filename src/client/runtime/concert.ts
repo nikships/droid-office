@@ -3,7 +3,7 @@ import type { ConcertDriver, ConcertPhase, Steering } from '../concert-automatio
 import type { PlayerController } from '../player';
 import { modalOpen, toast } from '../ui/dom';
 import { doors, download, pauseMenu, stageHud, type ConcertId, type Programme, type StageHud } from '../ui/concert';
-import type { Host, Sound } from '../world/concert/act';
+import type { Given, Sound } from '../world/concert/act';
 import type { Input } from '../world/concert/body';
 import type { Show } from '../world/concert/director';
 import { air, heard } from '../world/concert/heard';
@@ -13,7 +13,7 @@ import { canStand, type Checked } from './cloakroom';
 
 export type ConcertHost = {
   /** What the show is built with. Read when the doors open, so it has whoever works here now. */
-  stage(): Omit<Host, 'sound'>;
+  stage(): Omit<Given, 'sound'>;
   player: PlayerController;
   /** The office's own camera. A place in the live office moves it. */
   camera: THREE.PerspectiveCamera;
@@ -81,7 +81,7 @@ export function createConcert(host: ConcertHost) {
       : Promise.all([import('../world/whitepill/show'), import('../world/whitepill/score')]));
     signal.throwIfAborted();
     // Nothing is heard of the rehearsal, whatever a place does in it.
-    const sound: Host['sound'] = (kind, strength) => live && !live.audio.paused && host.sound(kind, strength, live.show.body.footing);
+    const sound: Given['sound'] = (kind, strength) => live && !live.audio.paused && host.sound(kind, strength, live.show.body.footing);
     const show = await prepareShow({ ...host.stage(), sound }, clock, { soft, signal, onProgress });
     return { show, setList: RUNNING_ORDER.map(({ id, title, from }) => ({ id, title, at: Math.max(0, timeOfBar(from)) })) };
   }

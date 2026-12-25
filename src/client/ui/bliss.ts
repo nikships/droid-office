@@ -31,12 +31,12 @@ const PASSES = [5, 10, 20, 40, 80, 160, 320, 1200];
 function download() {
   const canvas = h('canvas', { width: 1200, height: 750 });
   const small = h('canvas');
-  const picture = new Image();
+  let whole: ImageBitmap | null = null;
   let fraction = 0;
   const paint = () => {
     const screen = canvas.getContext('2d')!;
     const cell = small.getContext('2d')!;
-    if (!picture.naturalWidth) return;
+    if (!whole) return;
     screen.imageSmoothingEnabled = false;
     const at = Math.min(PASSES.length - 1e-6, fraction * PASSES.length);
     const pass = Math.floor(at);
@@ -44,15 +44,22 @@ function download() {
       small.width = across;
       small.height = Math.round((across * canvas.height) / canvas.width);
       cell.imageSmoothingQuality = 'high';
-      cell.drawImage(picture, 0, 0, small.width, small.height);
+      cell.drawImage(whole!, 0, 0, small.width, small.height);
       const rows = Math.ceil(small.height * down);
       screen.drawImage(small, 0, 0, across, rows, 0, 0, canvas.width, (rows / small.height) * canvas.height);
     };
     if (pass) draw(PASSES[pass - 1], 1);
     draw(PASSES[pass], at - pass);
   };
-  picture.addEventListener('load', paint);
-  picture.src = HILL;
+  void fetch(HILL)
+    .then(async (response) => createImageBitmap(await response.blob(), { resizeWidth: canvas.width, resizeHeight: canvas.height, resizeQuality: 'high' }))
+    .then(
+      (picture) => {
+        whole = picture;
+        paint();
+      },
+      () => undefined,
+    );
   const el = h('div.bl-boot', {}, h('div.bl-boot-title'), h('div.bl-boot-picture', {}, canvas));
   return {
     el,

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Handle, Spot } from '../../concert/act';
 import { droidsReady } from '../../concert/office/droids';
 import { bearing, footprint, type Owner } from '../../concert/owner';
+import { breathe } from '../../concert/turns';
 import type { Solid, Venue } from '../../concert/venue';
 import { mix, reflections } from '../../whitepill/stage/kit';
 import { look, release, type MakeAct } from '../act';
@@ -82,7 +83,9 @@ export const night: MakeAct = async (kit) => {
   const studio = reflections(host.renderer, { sky: '#23407e', horizon: '#3a5a96', ground: '#0a1020', key: '#bcd8ff', strength: 0.35 });
   const clock = { value: 0 };
   const tower = new Macrohard(studio.texture, [4.4, 1.9]);
+  await breathe();
   const cables = roots(clock);
+  await breathe();
   const bed = new Bedding();
   const slab = new THREE.Mesh(new THREE.BoxGeometry(SLAB[0] * 2, BED.y, SLAB[1] * 2).translate(0, BED.y / 2, 0), new THREE.MeshStandardMaterial({ color: '#4c515c', roughness: 0.92 }));
   slab.receiveShadow = slab.castShadow = true;
@@ -95,9 +98,12 @@ export const night: MakeAct = async (kit) => {
   bed.group.position.y = BED.y;
   bedside.add(slab, bed.group, quilt.mesh);
   const hat = hardHat();
+  await breathe();
   const desks = furniture(studio.texture);
   const spare = belongings(studio.texture);
+  await breathe();
   const world = outside(studio.texture);
+  await breathe();
   const colors = host.workers.length > 3 ? host.workers.map((w) => w.color) : ['#2f7fd0', '#f0b429', '#3aa676', '#d64a8a', '#7b5fd6', '#d8dee8'];
   const home = new Homeward(15, colors, OFFICE.glass + 1.1, [OFFICE.far + 2, 14]);
   home.group.position.y = KERB;
@@ -121,7 +127,9 @@ export const night: MakeAct = async (kit) => {
     left.copy(who.hands.left);
     right.copy(who.hands.right);
   });
+  await breathe();
   const pairs = new Pairs(strokes.steps);
+  await breathe();
   const way = doorway(DOOR);
 
   // Four lamps for the whole place, so no shader changes in the middle of the song and no pixel pays for one that is out.

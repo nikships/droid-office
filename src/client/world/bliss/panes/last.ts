@@ -8,6 +8,7 @@ import { AIR } from './material';
 import { buildPanes, type PaneLight } from './index';
 import { lettering } from './rooms';
 import { TRIM } from './shape';
+import { breathe } from '../../concert/turns';
 
 /** The last window there is, as big as the sky, and how far from where the owner lands it stands. */
 export const LAST = { width: 62, height: 34, away: 38, unit: 2.7 } as const;
@@ -97,6 +98,7 @@ export async function buildLast(foot: THREE.Vector3, light: PaneLight, troupe: T
   for (const side of [-1, 1]) {
     fit.box([0.1, size.height, size.depth], [side * (size.width / 2 + 0.05), size.height / 2, back / 2], { color: '#cfdcf0' }, 0.005);
     fit.box([0.05, 0.14, size.depth], [side * (size.width / 2 - 0.02), 0.07, back / 2], { color: '#8fa6cc', gloss: 0.3 }, 0.01);
+    await breathe();
     for (let i = 0; i < 2; i++) fit.prop('bookshelf', [side * (size.width / 2 - 0.26), 0, -2.6 - i * 2.4], -side * (Math.PI / 2), 1.15);
     fit.prop('rooftop-planter', [side * 3.5, 0, back + 0.55], 0, 0.62);
     // Blinds that nobody has opened since the building was finished.
@@ -104,6 +106,7 @@ export async function buildLast(foot: THREE.Vector3, light: PaneLight, troupe: T
     for (let i = 0; i < 15; i++) fit.box([0.09, 0.012, 1.56], [side * (size.width / 2 - 0.1), 1.12 + i * 0.155, -1.05], { color: '#ffffff', gloss: 0.4 }, 0.004, [0, 0, side * 0.6]);
   }
   for (const x of [-3.15, -1.05, 1.05, 3.15]) for (let i = 0; i < 3; i++) fit.box([1.05, 0.06, 1.5], [x, size.height - 0.02, -1.4 - i * 2.35], { color: '#fbfdff', glow: 1.35 }, 0.02);
+  await breathe();
   const long = 1.42;
   const middle = -3.7;
   fit.prop('conference-table', [0, 0, middle], Math.PI / 2, long, 0.8);
@@ -114,7 +117,8 @@ export async function buildLast(foot: THREE.Vector3, light: PaneLight, troupe: T
   for (let i = 0; i < CHAIRS; i++) for (const side of [-1, 1]) seats.push({ x: side * 1.36, z: middle + (i - (CHAIRS - 1) / 2) * 1.22, turn: -side * (Math.PI / 2) });
   seats.push({ x: 0, z: middle - 3.25, turn: 0 });
   const high = 0.76 * long;
-  seats.forEach(({ x, z: at, turn }, i) => {
+  for (const [i, { x, z: at, turn }] of seats.entries()) {
+    await breathe();
     const [dx, dz] = [Math.sin(turn), Math.cos(turn)];
     fit.prop('task-chair', [x - dx * 0.12, 0, at - dz * 0.12], turn + Math.PI, 1.16);
     const [lx, lz] = [x + dx * 0.74, at + dz * 0.74];
@@ -124,7 +128,7 @@ export async function buildLast(foot: THREE.Vector3, light: PaneLight, troupe: T
     fit.box([0.44, 0.27, 0.006], [lx + dx * 0.196, high + 0.17, lz + dz * 0.196], { color: '#6fb8ff', glow: 1.4 }, 0.003, [0.26, turn + Math.PI, 0]);
     if (i % 3 !== 1) fit.tube(0.055, 0.047, 0.13, [lx - dz * 0.36, high + 0.065, lz + dx * 0.36], { color: ['#f6f8fb', '#5cab27', '#ffd23e'][i % 3], gloss: 0.8 });
     if (i % 2) for (let k = 0; k < 3; k++) fit.box([0.21, 0.005, 0.29], [lx + dz * 0.36, high + 0.005 + k * 0.006, lz - dx * 0.36], { color: '#ffffff' }, 0.002, [0, turn + 0.2 * k, 0]);
-  });
+  }
   // Whoever sat nearest the window left in a hurry.
   fit.add(new THREE.TorusGeometry(0.1, 0.02, 8, 24), [0.9, 0.02, -0.7], { color: '#7fe3f5' }, [Math.PI / 2, 0, 0]);
   const paint = roomPaint(
@@ -140,8 +144,10 @@ export async function buildLast(foot: THREE.Vector3, light: PaneLight, troupe: T
     for (int i = 0; i < 4; i++) shade *= 1.0 - 0.5 * under(vec2(abs(p.x), p.z), vec2(1.45, ${(middle - 1.83).toFixed(2)} + 1.22 * float(i)), vec2(0.2), 0.34);
   }`,
   );
+  await breathe();
   const inside = new THREE.Mesh(fit.merge(), paint);
   inside.frustumCulled = false;
+  await breathe();
   const picture = agenda();
   const screen = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 2.36), new THREE.MeshBasicMaterial({ map: picture }));
   screen.position.set(0, 2.5, back + 0.2);

@@ -26,7 +26,7 @@ const AXES: readonly (readonly [number, number, number])[] = [
 /** The owner's own loft, as it stands round their desk, photographed from the live office while the show is built. */
 async function photograph(kit: Kit, { set, show, night, dome }: Morning) {
   const own = ownDesk(set);
-  const { renderer, remaster, office } = kit.host;
+  const { renderer, remaster, office, picture } = kit.host;
   const film = new THREE.WebGLRenderTarget(FACE, FACE, { type: THREE.HalfFloatType, samples: 4 });
   const cube = () => new THREE.WebGLCubeRenderTarget(FACE, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false });
   const plates = [cube(), cube()] as const;
@@ -57,31 +57,33 @@ async function photograph(kit: Kit, { set, show, night, dome }: Morning) {
       camera.up.set(0, y ? 0 : 1, y ? -y : 0).transformDirection(turned);
       camera.lookAt(way.set(x, y, z).transformDirection(turned).add(camera.position));
       camera.updateMatrixWorld();
-      set.begin();
-      set.guard(() => {
-        if (i) night(cue.time);
-        else show(cue, calm);
-        clearDesk(set, own, 1);
-        const { shadowMap } = renderer;
-        const [shadowed, paused] = [shadowMap.enabled, remaster.gi.paused];
-        remaster.gi.paused = true;
-        dome.hole.value = 1;
-        try {
-          remaster.renderInto(film, set.scene, camera);
-        } finally {
-          dome.hole.value = 0;
-          shadowMap.enabled = shadowed;
-          remaster.gi.paused = paused;
-        }
-      });
-      set.end();
-      if (office) office.sky.shading(true);
-      print.uniforms.face.value = face;
-      print.uniforms.through.value.multiplyMatrices(camera.projectionMatrix, new THREE.Matrix4().extractRotation(camera.matrixWorldInverse)).multiply(turned);
-      renderer.setRenderTarget(plate, face);
-      quad.render(renderer);
-      renderer.setRenderTarget(null);
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      const expose = () => {
+        set.begin();
+        set.guard(() => {
+          if (i) night(cue.time);
+          else show(cue, calm);
+          clearDesk(set, own, 1);
+          const { shadowMap } = renderer;
+          const [shadowed, paused] = [shadowMap.enabled, remaster.gi.paused];
+          remaster.gi.paused = true;
+          dome.hole.value = 1;
+          try {
+            remaster.renderInto(film, set.scene, camera);
+          } finally {
+            dome.hole.value = 0;
+            shadowMap.enabled = shadowed;
+            remaster.gi.paused = paused;
+          }
+        });
+        set.end();
+        if (office) office.sky.shading(true);
+        print.uniforms.face.value = face;
+        print.uniforms.through.value.multiplyMatrices(camera.projectionMatrix, new THREE.Matrix4().extractRotation(camera.matrixWorldInverse)).multiply(turned);
+        renderer.setRenderTarget(plate, face);
+        quad.render(renderer);
+        renderer.setRenderTarget(null);
+      };
+      await picture(expose);
     }
   film.dispose();
   print.dispose();

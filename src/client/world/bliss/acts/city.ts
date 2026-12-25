@@ -17,6 +17,7 @@ import { KERB, lawnAt, towers } from '../city/plan';
 import { buildRunners } from '../city/runners';
 import { buildSparks } from '../city/sparks';
 import { buildSkyline } from '../city/towers';
+import { breathe } from '../../concert/turns';
 import { aboard, AVENUE, GIVES, glideAt, gliding, groundAt, hopped, inPark, KNEES, layFor, local, PALM, palmAt, palmFloor, pullFor, riding, SET, solids, STREET, T, thrownAt, TOP, wading } from '../city/way';
 import { GLOBE } from '../performer/rig';
 import { cueAt, ramp, type Cue } from '../score';
@@ -38,7 +39,7 @@ const taken = ({ deeds }: Owner) => deeds.last('taken');
 /** The faces they have closed with a click. */
 const shutBy = ({ deeds }: Owner) => deeds.log.filter(({ kind }) => kind === 'shut');
 
-export const city: MakeAct = ({ host, performer, crowd, soft }) => {
+export const city: MakeAct = async ({ host, performer, crowd, soft }) => {
   const scene = new THREE.Scene();
   const dusk = buildDusk(host.renderer);
   const shutters = buildShutters();
@@ -68,9 +69,13 @@ export const city: MakeAct = ({ host, performer, crowd, soft }) => {
     tShut: { value: shutters.texture },
   };
   const heavens = buildHeavens(host.renderer, uniforms);
+  await breathe();
   const skyline = buildSkyline(uniforms);
+  await breathe();
   const park = buildPark(uniforms);
+  await breathe();
   const market = buildMarket(uniforms);
+  await breathe();
   const canal = buildCanal(dusk.sky, soft, PAVED - 0.1);
   canal.uniforms.uAir.value = uniforms.uAir.value;
   canal.uniforms.uHigh.value = uniforms.uHigh.value;
@@ -79,11 +84,14 @@ export const city: MakeAct = ({ host, performer, crowd, soft }) => {
   // The street is level with the paving round the park here, so that nobody trips at the gate.
   canal.group.position.y = -0.5;
   canal.unmirrored([park.group, market.group, crowd.group]);
+  await breathe();
   const last = buildLast(uniforms);
   const sparks = buildSparks(uniforms);
   const runners = buildRunners(uniforms, [...host.workers.map(({ color }) => unorange(color)).filter(colourful), ...STRANGERS]);
+  await breathe();
   const shell = moonlit(performer.group);
   const carry = carrier(performer, cueAt(T.lifts, true));
+  await breathe();
   const street = solids();
   const sky = new THREE.HemisphereLight('#a7a4f2', '#ffa06a', 2.7);
   const galaxy = new THREE.DirectionalLight('#a9c6ff', 0);

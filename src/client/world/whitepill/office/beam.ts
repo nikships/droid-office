@@ -236,7 +236,7 @@ export class Beam {
         blending: THREE.NoBlending,
       });
       const run = () => dressed(() => beam.measure(host.renderer, scene, at, beam.ranges[i], range));
-      await (host.picture ? host.picture(run) : run());
+      await host.picture(run);
       range.dispose();
     }
     return beam;
