@@ -409,7 +409,7 @@ const concert = createConcert({
   player,
   camera,
   free: () => !modalOpen() && !floorTravel.trip && !navigation.upTop && !climber.active && !hanger.active,
-  checkIn: () => checkIn({ player, sidearm, world, me, stopWalking: navigation.stopWalking }),
+  checkIn: () => checkIn({ store, player, sidearm, world, me, stopWalking: navigation.stopWalking }),
   setAudio: (audio) => sound.setConcert(audio),
   sound: (kind, strength, footing, from) => sound.concertCue(kind, strength, footing, from),
   tune: (id, signal) => sound.concertReady(id, signal),

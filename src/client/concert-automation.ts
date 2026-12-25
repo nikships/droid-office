@@ -110,11 +110,15 @@ export function createConcertAutomation(driver: ConcertDriver, { busy, closeAll,
     },
     async goTo(place, { after = 0 } = {}) {
       inShow();
-      driver.seek(moment(place, driver.state().places) + after);
+      const time = moment(place, driver.state().places) + after;
+      if (!Number.isFinite(after) || !Number.isFinite(time) || time < 0) throw new Error('Seek to a non-negative number of seconds into the song');
+      driver.seek(time);
       return settled();
     },
     async walk({ ahead = 1, right = 0, run = false, jump = false, down = false, seconds = 1 } = {}) {
       running();
+      if (!Number.isFinite(ahead) || !Number.isFinite(right)) throw new Error('Walk direction takes numbers for ahead and right');
+      if (!Number.isFinite(seconds) || seconds < 0) throw new Error('Walk for a non-negative number of seconds');
       const from = driver.state().time ?? 0;
       driver.steer({ ahead, right, run, jump, down });
       try {
@@ -130,6 +134,7 @@ export function createConcertAutomation(driver: ConcertDriver, { busy, closeAll,
     async look(gaze = {}) {
       const { owner } = inShow();
       const at = gaze.yaw === undefined && gaze.pitch === undefined ? driver.focus() : { yaw: owner?.yaw ?? 0, pitch: owner?.pitch ?? 0, ...gaze };
+      if (!Number.isFinite(at.yaw) || !Number.isFinite(at.pitch)) throw new Error('Look takes finite angles in radians');
       driver.look(at);
       return settled();
     },

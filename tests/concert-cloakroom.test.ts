@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
-import { PlayerController } from '../src/client/player.js';
-import { canStand } from '../src/client/runtime/cloakroom.js';
+import { EYE_HEIGHT, PlayerController } from '../src/client/player.js';
+import { canStand, checkIn } from '../src/client/runtime/cloakroom.js';
 import { DESK_SIZE, LOFT, STAIRS } from '../src/shared/layout.js';
+import type { CarriedIssue } from '../src/shared/protocol.js';
 
 const run = (STAIRS.toX - STAIRS.fromX) / STAIRS.steps;
 const rise = LOFT.y / STAIRS.steps;
@@ -16,6 +17,31 @@ const colliders = [
 ];
 const player: PlayerController = Object.assign(Object.create(PlayerController.prototype), { colliders });
 const stands = (x: number, y: number, z: number) => canStand(player, new THREE.Vector3(x, y, z));
+
+test('a checked issue returns on its own floor but never follows a worker link to another project', () => {
+  const issue = { issue: 17, title: 'Fix the lift' };
+  const store = { floor: 'one' };
+  const world = {
+    carrying: issue as CarriedIssue | null,
+    setCarrying(card: CarriedIssue | null) {
+      this.carrying = card;
+    },
+    standUp() {},
+  };
+  const owner: PlayerController = Object.assign(Object.create(PlayerController.prototype), { pos: new THREE.Vector3(), height: EYE_HEIGHT, camYaw: 0 });
+  const enter = () => checkIn({ player: owner, store, world, me: { sit() {} }, sidearm: { gunOut: false, holsterGun() {}, toggleGun() {} }, stopWalking() {} });
+  const first = enter();
+  assert.equal(world.carrying, null);
+  first.back(first.at, 0, 0);
+  assert.equal(world.carrying, issue);
+
+  const next = enter();
+  store.floor = 'two';
+  owner.pos.set(10, 0, 2);
+  next.back(next.at, 0, 0);
+  assert.equal(world.carrying, null);
+  assert.deepEqual(owner.pos.toArray(), [10, 0, 2]);
+});
 
 test('somebody the show leaves on the office stairs stays there, and nobody stays inside a desk or in the air', () => {
   for (let i = 0; i < STAIRS.steps; i++) for (const along of [0.1, 0.5, 0.9]) assert.ok(stands(STAIRS.fromX + (i + along) * run, (i + 1) * rise, (minZ + maxZ) / 2), `step ${i + 1}, ${along} along it`);
