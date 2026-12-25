@@ -1,78 +1,130 @@
 import * as THREE from 'three';
+import { EYE_HEIGHT } from '../../../player';
 import { borrowSet, type OfficeSet } from '../../concert/office/set';
-import { gazeAt } from '../../concert/office/shift';
+import { type Deed, wrap } from '../../concert/owner';
 import type { Kit } from '../act';
-import { ramp } from '../score';
+import { DURATION, ramp, timeOfBar } from '../score';
 import { mix } from '../stage/kit';
+import { busiest, type Table } from './crew';
 import { waysOf } from './growing';
 import { LAST, layOn, whitePill } from './keepsake';
-import type { Stand } from './nesting';
+import { SHUTS, type Stand, WALLS } from './nesting';
 import { PLACES } from './places';
 
 export const HOME = PLACES.length - 1;
-/** They come to rest off the corner of the jukebox, where they have its front, the pill on top of it and the length of their office behind it. */
-const CORNER = { yaw: -0.4, away: 1.65, lands: { aside: [-0.42, 0.3], back: [1.35, 1.85] } } as const;
+/** Seconds of quiet after the last note, for whoever is at a desk to come over and go back. */
+export const AFTER = 8;
+/**
+ * The way home, in seconds of the song: the office is in sight, the last pill is white again, it leaves for the jukebox
+ * and lies there, everybody goes back to work, and the room is as it was.
+ */
+export const T = {
+  seen: timeOfBar(WALLS[HOME - 1] + 0.12),
+  white: timeOfBar(WALLS[HOME - 1] + SHUTS),
+  calls: DURATION - 0.15,
+  leaves: DURATION + 3.9,
+  lands: DURATION + 5.25,
+  back: DURATION + 6.35,
+  over: DURATION + AFTER - 0.06,
+} as const;
 
-/** Their own jukebox in the live office, with the last pill laid where it will be left for them, and the way there. */
+/** They come to rest beside the table most of their workers sit at, with the pill in the air between them. */
+const BESIDE = { pill: 1.6, held: { away: 1.65, up: 1.96 }, lands: { aside: [-0.42, 0.42], back: [1.35, 1.85] } } as const;
+const standAt = ({ x, z }: Table): Stand => ({
+  size: 1,
+  pill: new THREE.Vector3(x, BESIDE.held.up, Math.sign(z) * BESIDE.pill),
+  yaw: z < 0 ? 0 : Math.PI,
+  held: BESIDE.held,
+  lands: BESIDE.lands,
+});
+
+type Home = { set: OfficeSet; table: Table; stand: Stand };
+const homes = new WeakMap<Kit, Home>();
+/** Their own office with the last pill in the air beside their workers, and the way there. The place before it asks first, and both have to be told the same. */
 export async function openHome(kit: Kit) {
   const set = await borrowSet(kit);
+  const table = homes.get(kit)?.table ?? busiest((id) => !!set.desks.find(({ def }) => def.id === id)?.seat.children.length);
+  const home = homes.get(kit) ?? { set, table, stand: standAt(table) };
+  homes.set(kit, home);
+  const ways = waysOf(kit, PLACES);
+  ways.lay(HOME, home.stand);
+  return { ...home, pill: whitePill(), ways };
+}
+
+/** The jukebox, where the last pill is left for them. */
+export function shelf(set: OfficeSet) {
   let jukebox: THREE.Object3D | undefined;
   set.room.traverse((node) => {
     if ((node.userData.interact as { kind?: string } | undefined)?.kind === 'jukebox') jukebox ??= node;
   });
   if (!jukebox) throw new Error('The office has no jukebox');
-  let neon: THREE.MeshToonMaterial | undefined;
-  jukebox.traverse((node) => {
-    if (node instanceof THREE.Mesh && node.material.name === 'JukeboxTube') neon = node.material;
-  });
-  if (!neon) throw new Error('The jukebox has no light');
-  const pill = whitePill();
+  const pill = new THREE.Object3D();
   layOn(jukebox, pill);
-  const at = pill.position.clone().applyMatrix4(jukebox.matrixWorld);
-  const lying = new THREE.Vector3(0, 1, 0).applyEuler(pill.rotation).transformDirection(jukebox.matrixWorld);
-  const { yaw, away, lands } = CORNER;
-  // Either end of it will do.
-  const lies = Math.atan(Math.tan(Math.atan2(-lying.z, lying.x) - yaw));
-  const stand: Stand = { size: 1, pill: at, yaw, held: { away, up: at.y }, lies, lands };
-  const ways = waysOf(kit, PLACES);
-  ways.lay(HOME, stand);
-  return { set, jukebox, neon, pill, stand, ways };
+  const position = pill.position.applyMatrix4(jukebox.matrixWorld);
+  return { jukebox, position, quaternion: pill.quaternion.premultiply(jukebox.getWorldQuaternion(new THREE.Quaternion())) };
 }
 
-const turn = new THREE.Euler();
-const part = (body: THREE.Object3D, name: string) => body.children.find((child) => child.name === name);
-
-/**
- * Whoever is at a desk just now looks up from it to the owner, and they wave, one after the other from the nearest on.
- * `up` is how far they have turned, 0 to 1, and `ago` the seconds since the first arm went up.
- */
-export function greet({ desks, lease }: OfficeSet, eye: THREE.Vector3, up: number, ago: number) {
-  if (up <= 0) return;
-  const crew = desks.flatMap(({ seat }) => seat.children.flatMap(({ children }) => children.filter((body) => part(body, 'worker-head') && part(body, 'worker-arm'))));
-  const away = (body: THREE.Object3D) => Math.hypot(body.matrixWorld.elements[12] - eye.x, body.matrixWorld.elements[14] - eye.z);
-  crew.sort((a, b) => away(a) - away(b));
-  for (const [i, body] of crew.entries()) {
-    const head = part(body, 'worker-head')!.rotation;
-    const arm = part(body, 'worker-arm')!.rotation;
-    const { yaw, pitch } = gazeAt(body.matrixWorld, eye, 1.25);
-    lease.copy(head, turn.set(mix(head.x, pitch, up), mix(head.y, yaw, up), mix(head.z, 0, up)));
-    const since = ago - 0.09 * i;
-    const waves = up * ramp(since, 0, 0.3);
-    if (waves <= 0) continue;
-    lease.copy(arm, turn.set(arm.x * (1 - waves), arm.y, mix(arm.z, 2.2, waves)));
-    // The hand goes to and fro over the elbow.
-    const forearm = part(part(body, 'worker-arm')!, 'worker-forearm')?.rotation;
-    if (forearm) lease.copy(forearm, turn.set(forearm.x * (1 - waves), forearm.y, mix(forearm.z, 0.45 + 0.5 * Math.sin(since * 12), waves)));
-  }
-}
-
+const ARMS = 1.15;
+const HIGH = EYE_HEIGHT - 0.27;
+/** How much higher or lower it hangs for whoever looks at the ceiling or at their feet. */
+const lift = (up: number) => ARMS * (Math.max(0, up + 0.1) + Math.min(0, up + 0.35));
+const ALONG = new THREE.Quaternion();
+const spin = new THREE.Quaternion();
+const axis = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
+const X = new THREE.Vector3(1, 0, 0);
+const from = new THREE.Vector3();
+
+/** Where the pill hangs before it goes: over the way they came, and then in front of whoever turned away from it. Returns the way somebody faces who has it in front of them. */
+export function hangs(time: number, stand: Stand, called: Deed | undefined, out: THREE.Vector3): number {
+  out.copy(stand.pill);
+  const sinks = ramp(time, T.white - 0.05, T.white + 0.75);
+  if (!called) {
+    out.y = mix(stand.pill.y, HIGH, sinks);
+    return stand.yaw;
+  }
+  const yaw = Math.atan2(-called.toward.x, -called.toward.z);
+  const goes = ramp(time, called.time, called.time + 1.5);
+  const was = Math.atan2(called.at.x - out.x, called.at.z - out.z);
+  const round = yaw + wrap(was - yaw) * (1 - goes);
+  const far = mix(Math.hypot(out.x - called.at.x, out.z - called.at.z), ARMS * Math.hypot(called.toward.x, called.toward.z), goes);
+  out.set(called.at.x - Math.sin(round) * far, mix(stand.pill.y, HIGH, sinks) + lift(called.toward.y) * goes, called.at.z - Math.cos(round) * far);
+  return stand.yaw + wrap(yaw - stand.yaw) * goes;
+}
+
+/** The last pill on its way through the office. Returns how much of its flight is behind it. */
+export function carryPill(pill: THREE.Object3D, time: number, stand: Stand, called: Deed | undefined, struck: Deed | undefined, laid: { position: THREE.Vector3; quaternion: THREE.Quaternion }): number {
+  const { position, quaternion } = pill;
+  const yaw = hangs(time, stand, called, position);
+  position.y += 0.014 * Math.sin(time * 2.1);
+  // It lies across their view.
+  ALONG.setFromAxisAngle(UP, yaw).multiply(spin.setFromAxisAngle(axis.set(0, 0, 1), Math.PI / 2));
+  quaternion.copy(ALONG).premultiply(spin.setFromAxisAngle(UP, 0.35 * Math.sin(time * 0.9)));
+  const ago = struck ? time - struck.time : Infinity;
+  if (ago < 1.1) {
+    const k = ago / 1.1;
+    position.y += 1.5 * k * (1 - k);
+    axis.set(Math.cos(yaw), 0, -Math.sin(yaw));
+    quaternion.premultiply(spin.setFromAxisAngle(axis, struck!.strength * Math.PI * 4 * (1 - (1 - k) ** 2)));
+  }
+  const flown = ramp(time, T.leaves, T.lands);
+  if (flown > 0) {
+    from.copy(position);
+    position.lerpVectors(from, laid.position, flown);
+    // Over the heads of everybody, and under the lamps.
+    position.y += 4 * flown * (1 - flown) * 1.25;
+    quaternion.slerp(laid.quaternion, flown).premultiply(spin.setFromAxisAngle(X, Math.PI * 6 * flown));
+  }
+  if (time > T.lands) rock(pill, laid, time - T.lands, 0.16);
+  return flown;
+}
+
 const tilt = new THREE.Quaternion();
 const lies = new THREE.Quaternion();
 const foot = new THREE.Vector3();
-/** Rocks the pill on whatever it lies on, end over end and a little less each time. `ago` is the seconds since it was put down or touched. */
-export function rock(pill: THREE.Object3D, laid: { position: THREE.Vector3; quaternion: THREE.Quaternion }, ago: number, hard: number) {
-  const lean = ago > 0 ? hard * Math.exp(-4.2 * ago) * Math.sin(ago * 19) : 0;
+/** Rocks the pill on whatever it lies on, end over end and a little less each time. `ago` is the seconds since it was put down. */
+function rock(pill: THREE.Object3D, laid: { position: THREE.Vector3; quaternion: THREE.Quaternion }, ago: number, hard: number) {
+  const lean = hard * Math.exp(-6 * ago) * Math.sin(ago * 19);
   lies.copy(laid.quaternion);
   // The way it lies is its own y, and it rocks about what is level across that.
   tilt.setFromAxisAngle(foot.set(0, 1, 0).applyQuaternion(lies).cross(UP).normalize(), lean);

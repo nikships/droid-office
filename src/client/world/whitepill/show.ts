@@ -22,6 +22,7 @@ import { buildColony } from './colony';
 import { buildCrowd } from './crowd';
 import { readyGrain } from './monuments/materials';
 import { buildPerformer } from './performer';
+import { AFTER } from './pill/home';
 import { paintPanorama } from './pill/panorama';
 import { buildPyro } from './pyro';
 import { buildThrown } from './pyro/throw';
@@ -53,6 +54,7 @@ const PRODUCTION: Production<Kit> = {
   order: RUNNING_ORDER,
   score: { beatAt, cueAt, timeOfBar, timeOfBeat },
   end: 123,
+  after: AFTER,
   throwable: buildThrown,
   async kit(host, soft) {
     const [colony, performer] = [await buildColony(soft), await buildPerformer(soft)];

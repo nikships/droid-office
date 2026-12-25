@@ -242,9 +242,16 @@ export function rehearsal(renderer: THREE.WebGLRenderer, around?: THREE.Scene, s
 
   const isNew = (item: THREE.Texture) => !item.isRenderTargetTexture && item.version > 0 && (renderer.properties.get(item) as { __version?: number }).__version === undefined;
   /** Every picture a material shows that has never been on the card. */
-  function pictures(material: THREE.Material): THREE.Texture[] {
+  function pictures({ material, look }: Job): THREE.Texture[] {
     const { uniforms = {} } = renderer.properties.get(material) as { uniforms?: Record<string, THREE.IUniform> };
-    const shown = [...Object.values(material), ...Object.values(uniforms).map(({ value }) => value)].flat() as (THREE.Texture | null | undefined)[];
+    // Three shares one shadow material. Both it and its uniforms can still name maps disposed by the previous show.
+    const shadow = 'map' in look;
+    const extra = shadow
+      ? Object.keys(uniforms)
+          .filter((key) => !(key in look))
+          .map((key) => uniforms[key])
+      : Object.values(uniforms);
+    const shown = [...Object.values(shadow ? look : material), ...extra.map(({ value }) => value)].flat() as (THREE.Texture | null | undefined)[];
     return shown.filter((item): item is THREE.Texture => !!item?.isTexture && !empty.has(item) && isNew(item));
   }
   /** Sends a picture to the card. A big one goes in bands, with the office's frames in between. */
@@ -327,8 +334,8 @@ export function rehearsal(renderer: THREE.WebGLRenderer, around?: THREE.Scene, s
       met.add(program);
       await breathe(signal);
     }
-    for (const { material } of jobs)
-      for (const texture of pictures(material)) {
+    for (const job of jobs)
+      for (const texture of pictures(job)) {
         await upload(texture);
         if (isNew(texture)) empty.add(texture);
       }
@@ -351,7 +358,7 @@ export function rehearsal(renderer: THREE.WebGLRenderer, around?: THREE.Scene, s
           (job) => {
             const { scene, material } = job;
             const how = setup(job, renderer.getRenderTarget());
-            const fresh = pictures(material).length > 0;
+            const fresh = pictures(job).length > 0;
             if (!fresh && has(practised, job, how)) return false;
             const linkable = !fresh && has(linked, job, shader(job));
             if (!linkable) {

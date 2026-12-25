@@ -16,6 +16,7 @@ export type Gathering = Pick<
   | 'lane'
   | 'wave'
   | 'crest'
+  | 'behold'
   | 'glow'
   | 'glowColor'
   | 'daylight'

@@ -1,0 +1,301 @@
+import * as THREE from 'three';
+import { DESKS, type DeskDef, deskSeat, FLOOR } from '../../../../shared/layout';
+import { Droids, type Pose, seated } from '../../concert/office/droids';
+import type { DeskSpot, OfficeSet } from '../../concert/office/set';
+import { gazeAt } from '../../concert/office/shift';
+import { type Deed, type Owner, wrap } from '../../concert/owner';
+import { distance, type Solid } from '../../concert/venue';
+import { syncTaskChairs } from '../../task-chair';
+import { ramp } from '../score';
+import { mix } from '../stage/kit';
+
+type Point = { x: number; z: number };
+/** Four desks pushed together, and the middle of them. */
+export type Table = Point & { desks: readonly DeskDef[] };
+export const TABLES: readonly Table[] = Array.from({ length: DESKS.length / 4 }, (_, i) => {
+  const desks = DESKS.slice(i * 4, i * 4 + 4);
+  return { desks, x: desks.reduce((sum, { x }) => sum + x / 4, 0), z: desks.reduce((sum, { z }) => sum + z / 4, 0) };
+});
+/** The table with the most of the owner's workers at it. */
+export const busiest = (taken: (id: string) => boolean): Table => {
+  const at = ({ desks }: Table) => desks.filter(({ id }) => taken(id)).length;
+  return TABLES.reduce((best, table) => (at(table) > at(best) ? table : best));
+};
+
+/** How many come over on their chairs, how far apart they pull up, and how far from the owner. */
+const COMPANY = 5;
+const APART = 0.38;
+const CLOSE = [1.85, 2.2, 1.6] as const;
+/** Clear floor a chair needs round its middle on the way, and where it stops. */
+const PASSES = 0.12;
+const STOPS = 0.3;
+const TABLE_END = 3.05;
+
+const bearing = (from: Point, to: Point) => Math.atan2(from.x - to.x, from.z - to.z);
+const off = (from: Point, yaw: number, far: number): Point => ({ x: from.x - Math.sin(yaw) * far, z: from.z - Math.cos(yaw) * far });
+const room = (solids: readonly Solid[], { x, z }: Point) => {
+  let least = Math.min(x - FLOOR.minX, FLOOR.maxX - x, z - FLOOR.minZ, FLOOR.maxZ - z);
+  for (const solid of solids) if (solid.top > 0.3 && (solid.bottom ?? 0) < 1) least = Math.min(least, distance(solid, x, z));
+  return least;
+};
+
+/** One chair's way over: evenly spaced points on the floor, from its desk to its spot. `waits` is the seconds before it sets off. */
+export type Ride = { desk: number; way: readonly THREE.Vector3[]; long: number; waits: number };
+
+/** Whoever sits with a table between them and the owner comes round the end of it. */
+function out(def: DeskDef, seat: Point, owner: Point): Point[] {
+  const table = TABLES.find(({ desks }) => desks.includes(def));
+  const pushed = (far: number) => ({ x: seat.x + Math.sin(def.rotY) * far, z: seat.z + Math.cos(def.rotY) * far });
+  if (!table || Math.sign(owner.z - table.z) === Math.sign(seat.z - table.z)) return [seat, pushed(0.45)];
+  // Behind the chair of whoever sits next to them.
+  const aisle = pushed(0.95);
+  const near = Math.abs(owner.x - table.x) < TABLE_END ? seat.x : owner.x;
+  const end = table.x + Math.sign(near - table.x) * TABLE_END;
+  return [seat, aisle, { x: end, z: aisle.z }, { x: end, z: table.z + Math.sign(owner.z - table.z) * 1.6 }];
+}
+
+/** Seconds between one setting off and the next, how much longer one waits for a clear way, and the room two chairs need. */
+const EACH = 0.12;
+const PATIENT = 1.2;
+const WIDE = 0.58;
+/** Seconds a chair is under way. */
+const rolls = ({ long }: Ride) => THREE.MathUtils.clamp(0.55 + long / 4.6, 0.8, 2);
+/** Off with a push, and then it glides. */
+const glides = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : (x * x * (3 - 2 * x)) ** 0.72);
+/** How far along it is, `ago` seconds after they were called. */
+export const under = (ride: Ride, ago: number) => glides((ago - ride.waits) / rolls(ride));
+export const along = ({ way }: Ride, k: number, to: THREE.Vector3) => {
+  const at = k * (way.length - 1);
+  const n = Math.min(way.length - 2, Math.floor(at));
+  return to.lerpVectors(way[n], way[n + 1], at - n);
+};
+const there = (ride: Ride) => ride.waits + rolls(ride);
+/** Until the last of them is there. */
+export const all = (rides: readonly Ride[]) => rides.reduce((most, ride) => Math.max(most, there(ride)), 0);
+const one = new THREE.Vector3();
+const two = new THREE.Vector3();
+function meets(ride: Ride, other: Ride) {
+  for (let ago = 0; ago < Math.max(there(ride), there(other)) + 0.05; ago += 0.05) if (along(ride, under(ride, ago), one).distanceTo(along(other, under(other, ago), two)) < WIDE) return true;
+  return false;
+}
+
+/**
+ * Who comes over to somebody at `owner` who looks along `yaw`, and how each chair gets there: in front of them, side by
+ * side, with a gap in the middle for what they look at. From either side the first to arrive
+ * takes the innermost place, so nobody has to pass anybody. Whoever has no way through, or no room to stop, stays at their desk.
+ */
+export function gather(crew: readonly number[], owner: Point, yaw: number, solids: readonly Solid[]): Ride[] {
+  const coming = crew
+    .map((desk) => {
+      const def = DESKS[desk];
+      const way = out(def, deskSeat(def, 0.9), owner);
+      const last = way.at(-1)!;
+      const walked = way.reduce((sum, at, i) => sum + (i ? Math.hypot(at.x - way[i - 1].x, at.z - way[i - 1].z) : 0), 0);
+      const side = wrap(bearing(owner, last) - yaw);
+      return { desk, way, side, far: walked + Math.hypot(last.x - owner.x, last.z - owner.z) + Math.abs(side) * CLOSE[0] };
+    })
+    .sort((a, b) => a.far - b.far)
+    .slice(0, COMPANY);
+  const lefts = coming.filter(({ side }) => side > 0).length;
+  const middle = Math.floor(coming.length / 2) - 0.5;
+  const taken = { left: 0, right: 0 };
+  const rides: Ride[] = [];
+  for (const { desk, way, side } of coming) {
+    const place = side > 0 ? lefts - 1 - taken.left++ : lefts + taken.right++;
+    const to = (middle - place) * APART;
+    const far = CLOSE.find((far) => room(solids, off(owner, yaw + to, far)) > STOPS);
+    if (!far) continue;
+    const points = [...way];
+    // Round the owner and not through them.
+    const steps = Math.ceil(Math.abs(side - to) / 0.5);
+    for (let n = 1; n < steps; n++) points.push(off(owner, yaw + mix(side, to, n / steps), mix(Math.max(far, 2), far, n / steps)));
+    points.push(off(owner, yaw + to, far));
+    const curve = new THREE.CatmullRomCurve3(
+      points.map(({ x, z }) => new THREE.Vector3(x, 0, z)),
+      false,
+      'centripetal',
+    );
+    const spaced = curve.getSpacedPoints(48);
+    const long = curve.getLength();
+    if (spaced.some((at, n) => (n * long) / 48 > 0.6 && room(solids, at) < PASSES)) continue;
+    const ride = { desk, way: spaced, long, waits: (rides.at(-1)?.waits ?? -EACH) + EACH };
+    // It sets off as soon as it can go all the way without running into anybody.
+    const last = ride.waits + PATIENT;
+    while (ride.waits < last && rides.some((other) => meets(ride, other))) ride.waits += 0.05;
+    if (ride.waits < last) rides.push(ride);
+  }
+  return rides;
+}
+
+/** Later than any song. */
+const NEVER = 1e4;
+
+/** What the crew has to know of the moment. All of it in seconds of the song. */
+export type Homecoming = {
+  /** The office is in sight, and they turn round. */
+  seen: number;
+  /** They go back to work. */
+  leave: number;
+  /** The office has itself back. */
+  over: number;
+  /** Something to throw both arms up for. */
+  cheer: number;
+  /** What there is to look at besides the owner, and how much. */
+  pill: THREE.Vector3;
+  drawn: number;
+};
+
+/** The hand of somebody who is glad to see them. */
+const waving: Pose = (rig) => {
+  seated(rig);
+  rig.armR.rotation.set(0, 0, 2.2);
+  rig.forearmR.rotation.set(0, 0, 0.6);
+};
+const LENT = ['#ee6018', '#2f7fd0', '#f0b429', '#3aa676'];
+const part = (body: THREE.Object3D, name: string) => body.children.find((child) => child.name === name);
+/** How far below its root a seated body is, how much of a hop is left of it up close, and where the name goes. */
+const SITS = 0.436;
+const CALM = 0.3;
+const NAMED = 1.27;
+const isWorker = (body: THREE.Object3D) => !!part(body, 'worker-head') && !!part(body, 'worker-arm');
+
+/** Whoever is at a desk as the show comes home. They turn round, and the nearest come over on their chairs. An office with nobody in it borrows four. */
+export class Crew {
+  readonly lent: Droids | null;
+  private readonly chairs: (THREE.Object3D | undefined)[];
+  private readonly seats: THREE.Object3D[] = [];
+  private readonly by = new THREE.Matrix4();
+  private readonly turned = new THREE.Matrix4();
+  private readonly at = new THREE.Vector3();
+  private readonly stood = new THREE.Vector3();
+  private readonly gaze = new THREE.Vector3();
+  private readonly angle = new THREE.Euler();
+  private readonly eyes = new THREE.Color(1.35, 1.28, 1.1);
+  private moved = false;
+  /** The rides are worked out once for each time somebody is come to. */
+  private plan: { key: string; rides: Ride[] } = { key: '', rides: [] };
+
+  constructor(
+    private readonly set: OfficeSet,
+    private readonly table: Table,
+    empty: boolean,
+  ) {
+    this.lent = empty ? new Droids(4, waving, LENT) : null;
+    this.chairs = set.desks.map(({ group }) => group.children.find((child) => child.type === 'Group' && child.name !== 'workbench'));
+    set.room.traverse((node) => {
+      if (node instanceof THREE.InstancedMesh && node.parent?.name === 'task-chair-instances') this.seats.push(node);
+    });
+  }
+
+  private workers({ seat }: DeskSpot) {
+    return seat.children.flatMap(({ children }) => children.filter(isWorker));
+  }
+
+  show(time: number, owner: Owner, called: Deed | undefined, { seen, leave, over, cheer, pill, drawn }: Homecoming) {
+    const { set, lent } = this;
+    const { lease, desks } = set;
+    const real = desks.flatMap((desk, i) => (this.workers(desk).length ? [i] : []));
+    const crew = real.length || !lent ? real : this.table.desks.map(({ id }) => desks.findIndex(({ def }) => def.id === id));
+    if (lent) lent.group.visible = !real.length;
+    if (called) {
+      const key = `${called.time} ${crew}`;
+      if (this.plan.key !== key) this.plan = { key, rides: gather(crew, called.at, Math.atan2(-called.toward.x, -called.toward.z), set.venue.solids ?? []) };
+    }
+    const { rides } = this.plan;
+    const takes = all(rides);
+    // Nothing has weighed much for a while: they float up to whoever looks at the ceiling.
+    const high = called ? Math.min(1.4, CLOSE[0] * Math.max(0, called.toward.y - 0.05)) : 0;
+    // They go the way they came, only quicker.
+    const back = over - 0.3;
+    const ago = called ? Math.min(time - called.time, ((back - time) * takes) / (back - leave)) : -1;
+    this.moved = false;
+    for (const mesh of this.seats) lease.set(mesh, 'frustumCulled', false);
+    for (const [n, i] of crew.entries()) {
+      const desk = desks[i];
+      const { def } = desk;
+      const nth = rides.findIndex(({ desk }) => desk === i);
+      const ride = called && rides[nth];
+      const turns = ramp(time, seen + 0.08 * n, seen + 0.08 * n + 0.75) * (1 - ramp(time, over - 0.75, over - 0.1));
+      const k = ride ? under(ride, ago) : 0;
+      const pulls = called && ride ? called.time + there(ride) : NEVER;
+      const seat = deskSeat(def, 0.9);
+      const { at, stood, by, turned } = this;
+      stood.set(seat.x, 0, seat.z);
+      if (ride) along(ride, k, at);
+      else at.copy(stood);
+      // Clear of the desk before their knees come round.
+      const push = 0.3 * turns * (1 - k);
+      at.x += Math.sin(def.rotY) * push;
+      at.z += Math.cos(def.rotY) * push;
+      // Nobody runs over the owner's toes.
+      const near = Math.hypot(at.x - owner.at.x, at.z - owner.at.z);
+      if (near < 0.95 && near > 1e-3) at.set(owner.at.x + ((at.x - owner.at.x) * 0.95) / near, 0, owner.at.z + ((at.z - owner.at.z) * 0.95) / near);
+      const round = wrap(Math.atan2(owner.eye.x - at.x, owner.eye.z - at.z) - (def.rotY + Math.PI));
+      const twirl = nth % 3 === 1 ? Math.PI * 2 * ramp(k, 0.08, 0.96) : 0;
+      const yaw = round * turns + twirl;
+      at.y = high * ramp(k, 0.45, 1) * (1 + 0.05 * Math.sin(time * 1.7 + n * 1.9));
+      by.makeTranslation(at)
+        .multiply(turned.makeRotationY(yaw))
+        .multiply(turned.makeTranslation(-stood.x, 0, -stood.z));
+      this.roll(i, at, yaw);
+      const shows = (from: number, till: number) => ramp(time, from, from + 0.25) * (1 - ramp(time, till - 0.35, till));
+      const up = turns * Math.max(shows(seen + 0.35 + 0.1 * n, called ? called.time + 0.35 : NEVER), shows(pulls - 0.2, pulls + 1.9), shows(cheer + 0.02 * Math.max(0, nth), cheer + 1.3), shows(leave - 0.95 + 0.07 * n, leave + 0.3));
+      this.gaze.copy(owner.eye).lerp(pill, drawn);
+      if (real.length) this.greet(desk, by, turns, k, up, time - seen + n, ramp(time, over - 0.6, over));
+      else {
+        const body = by.multiply(desk.seat.matrixWorld);
+        const ducks = 1 - ramp(time, over - 0.5 + 0.06 * n, over - 0.2 + 0.06 * n);
+        const { yaw, pitch } = gazeAt(body, this.gaze, 1.25);
+        body.scale(at.setScalar(Math.max(1e-3, ducks)));
+        lent!.place(n, body, { yaw: yaw * turns, pitch: mix(0.2, pitch, turns) + 0.03 * Math.sin(time * 7 + n * 2) * up, roll: 0.09 * Math.sin(time * 5 + n) * up }, 1, this.eyes);
+      }
+    }
+    if (lent) lent.count = real.length ? 0 : crew.length;
+    if (this.moved) syncTaskChairs();
+  }
+  /** The empty chairs of a borrowed crew, too, roll along under them. */
+  private roll(i: number, { x, y, z }: THREE.Vector3, yaw: number) {
+    const chair = this.chairs[i];
+    if (!chair) return;
+    const { lease, desks } = this.set;
+    const { def } = desks[i];
+    const [dx, dz, sin, cos] = [x - def.x, z - def.z, Math.sin(def.rotY), Math.cos(def.rotY)];
+    lease.set(chair.position, 'x', dx * cos - dz * sin);
+    lease.set(chair.position, 'y', chair.position.y + y);
+    lease.set(chair.position, 'z', dx * sin + dz * cos);
+    lease.set(chair.rotation, 'y', chair.rotation.y + yaw);
+    this.moved = true;
+  }
+  private greet(desk: DeskSpot, by: THREE.Matrix4, turns: number, k: number, up: number, ago: number, own: number) {
+    const { lease } = this.set;
+    const { angle } = this;
+    lease.carry(desk.seat, by);
+    for (const body of this.workers(desk)) {
+      // What they are working on can wait. Their name is a small plate over their head when they are this near.
+      const [name, ...cards] = body.parent!.children.filter((child) => child instanceof THREE.Sprite).sort((a, b) => a.position.y - b.position.y);
+      for (const { material } of cards) lease.set(material, 'opacity', material.opacity * own);
+      if (name) {
+        lease.set(name.material, 'opacity', mix(name.material.opacity, 0.85, k));
+        lease.copy(name.scale, this.at.copy(name.scale).multiplyScalar(mix(1, 0.32, k)));
+        lease.set(name.position, 'y', mix(name.position.y, NAMED + (body.position.y + SITS) * CALM, k));
+      }
+      // Whoever has finished hops with joy, and not over the others' heads.
+      lease.set(body.position, 'y', mix(body.position.y, (body.position.y + SITS) * CALM - SITS, turns));
+      const head = part(body, 'worker-head')!.rotation;
+      const upper = part(body, 'worker-arm')!;
+      const arm = upper.rotation;
+      const { yaw, pitch } = gazeAt(body.matrixWorld, this.gaze, 1.25);
+      lease.copy(head, angle.set(mix(head.x, pitch, turns), mix(head.y, yaw, turns), mix(head.z, 0.08 * Math.sin(ago * 5) * up, turns)));
+      if (up <= 0) continue;
+      lease.copy(arm, angle.set(arm.x * (1 - up), arm.y, mix(arm.z, 2.2, up)));
+      // The hand goes to and fro over the elbow.
+      const forearm = part(upper, 'worker-forearm')?.rotation;
+      if (forearm) lease.copy(forearm, angle.set(forearm.x * (1 - up), forearm.y, mix(forearm.z, 0.45 + 0.5 * Math.sin(ago * 12), up)));
+    }
+  }
+  /** The chairs are drawn from a list of their own, which has to hear that they are back. */
+  drawn() {
+    if (this.moved) syncTaskChairs();
+    this.moved = false;
+  }
+}

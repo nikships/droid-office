@@ -4,6 +4,7 @@ import type { Handle, Spot } from '../../concert/act';
 import { bearing, type Owner } from '../../concert/owner';
 import type { Solid, Venue } from '../../concert/venue';
 import { look, release, type MakeAct } from '../act';
+import { buildStar, inHand, STAR } from '../city/star';
 import { loadParts } from '../desk/kit';
 import { buildSpring, GLASS_FACE, GRID, PICTURE } from '../desk/spring';
 import { noiseTexture } from '../performer/globe';
@@ -16,6 +17,7 @@ import {
   coming,
   CUSHION,
   DOOR,
+  flies,
   FLOOR,
   frame,
   type Frame,
@@ -38,7 +40,9 @@ import {
   SIZE,
   slack,
   SPRING,
+  stirs,
   T,
+  thrown,
   wet,
 } from '../yellow/way';
 
@@ -96,6 +100,8 @@ export const yellowstone: MakeAct = async ({ host, performer, soft }) => {
   // The picture is the only lamp there is.
   const glow = new THREE.RectAreaLight(BLUE, 1, 1, 1);
   glow.rotation.y = Math.PI;
+  // What comes back off the boards on whatever stands on them.
+  const bounce = new THREE.HemisphereLight('#ff8a4a', '#ffb45a', 0);
   // What it keeps in its globe, to see it by from across the dark.
   const ember = new THREE.PointLight('#ff9a4a', 0, 5, 1.8);
 
@@ -125,7 +131,8 @@ export const yellowstone: MakeAct = async ({ host, performer, soft }) => {
     }),
   );
   lensing.renderOrder = 6;
-  world.add(room.group, picture.group, steam.mesh, breath.mesh, monitor, lensing, ember, glow);
+  const star = buildStar();
+  world.add(star.group, room.group, picture.group, steam.mesh, breath.mesh, monitor, lensing, ember, glow, bounce);
 
   const grade = look({ bloom: 0.42, bloomThreshold: 1.05, saturation: 1.08, vignette: 0.42, exposure: 1, grain: 0.018 });
   const plain = look();
@@ -136,6 +143,7 @@ export const yellowstone: MakeAct = async ({ host, performer, soft }) => {
   const gaze = new THREE.Vector3();
   const toward = new THREE.Vector3();
   const cold = new THREE.Color();
+  const carried: Handle = { grip: 'hold', at: new THREE.Vector3(), yaw: 0, hand: 'right', works: true };
   const handle: Handle = { grip: 'push', at: new THREE.Vector3(), yaw: 0, hand: 'right', works: true };
 
   const friends = FLOOR.map(([x, z]): Spot => {
@@ -185,10 +193,15 @@ export const yellowstone: MakeAct = async ({ host, performer, soft }) => {
       const { into } = reaching(owner);
       return into ? out.lerp(spot.set(into.at.x + 0.1, into.at.y, SPRING.z), reach(time, owner)) : out;
     },
-    play({ time }, owner) {
+    play({ time }, owner, dt) {
       const { deeds, body } = owner;
+      if (time >= STAR.leaves && time - dt < STAR.leaves) host.sound('whoosh', 0.7);
+      if (time >= T.lit && time - dt < T.lit) {
+        host.sound('spark', 1);
+        host.sound('touched', 1);
+      }
       if (hears(time, owner)) deeds.note('heard', time, owner.at);
-      if (sits(time, owner)) {
+      if (sits(time, owner, !deeds.last('sit') && Boolean(deeds.last('wants')))) {
         deeds.note('sit', time, owner.at);
         host.sound('rustle', 0.6);
       }
@@ -235,15 +248,27 @@ export const yellowstone: MakeAct = async ({ host, performer, soft }) => {
         return true;
       }
       if (!deeds.last('heard') && time > T.in) deeds.note('heard', time, owner.at);
+      if (!deeds.last('sit') && !deeds.last('wants')) deeds.note('wants', time, owner.at);
+      if (time > T.lit && time < T.grows + 0.6) {
+        deeds.note('stir', time, stirs(owner, spot), owner.ahead);
+        host.sound('drip', 0.9, spot);
+      }
       return true;
     },
     prompt({ time }, owner) {
       if (time > T.comes) return null;
-      if (since(time, owner) > PATS[1] && !owner.deeds.last('sit')) return 'Click to sit down';
+      const { deeds } = owner;
+      if (time > T.lit + 0.2 && !deeds.last('sit') && !deeds.last('wants')) return 'Click to sit down';
+      if (time < T.name + 0.4 && settled(time, owner) && !deeds.last('stir')) return 'Click to stir the light';
       if (time > T.turn && !reaching(owner).into && meets(owner, SPRING.z, slack(time, owner), spot)) return 'Click to reach in';
       return null;
     },
     grip({ time }, owner) {
+      if (time < STAR.leaves + 0.08) {
+        inHand(owner, time, carried.at).y -= 0.05;
+        carried.yaw = owner.yaw;
+        return carried;
+      }
       const { into, back } = reaching(owner);
       if (!into || time > T.end - 0.3 || time < into.time + 0.08 || (back && time > back.time + 2.2)) return null;
       glove(time, owner, handle.at).z -= 0.06 * reach(time, owner);
@@ -279,13 +304,38 @@ export const yellowstone: MakeAct = async ({ host, performer, soft }) => {
       steam.mesh.visible = growth > 0.4 && !swallowed;
       monitor.visible = growth < 0.8;
 
+      const u = room.uniforms;
+      const hit = time < T.lit ? 0 : Math.exp(-(time - T.lit) * 4);
+      uniforms.power.value *= 1 + 1.6 * hit;
+      thrown(time, u.wave.value, u.fresh.value);
+      // A breath in: all of it goes back into the glass, and then the picture comes out.
+      const inhales = ramp(time, T.name + 0.4, T.grows + 0.7);
+      u.wave.value.y *= 1 - inhales;
+      u.wave.value.z *= 1 - 0.9 * inhales;
+      u.wave.value.w *= 1 - 0.85 * inhales;
+      room.ceiling.visible = inhales < 1;
+      const pulse = u.wave.value.y;
+      const strewn = u.wave.value.w;
+      bounce.intensity = 0.9 * strewn + 0.9 * pulse;
+      star.update({ time, from: T.in - 1, until: T.lit, path: (when, out) => flies(when, owner, out), shine: 1, size: 0.5, tall: host.plateHeight });
+      const flying = time < T.lit ? 1 : 0;
+      u.star.value.set(...star.at.toArray(), 0.55 * flying);
+      const stirred = owner.deeds.log.filter(({ kind }) => kind === 'stir' || kind === 'land').slice(-4);
+      u.stirred.value.forEach((ring, i) => {
+        const deed = stirred[i];
+        if (deed) ring.set(deed.at.x, deed.at.y, deed.at.z, time - deed.time);
+        else ring.w = -1;
+      });
       const level = uniforms.power.value * (0.03 + 0.97 * load);
       // The top of the picture is there first, and it is blue. The fire comes in under it.
-      glow.color.copy(BLUE).lerp(FIRE, 0.8 * Math.max(0, load * 2 - 1));
+      glow.color
+        .copy(BLUE)
+        .lerp(FIRE, 0.8 * Math.max(0, load * 2 - 1))
+        .lerp(u.fresh.value, 0.6 * Math.min(1, pulse) * (1 - growth));
       glow.width = Math.min(pane.wide, 5);
       glow.height = Math.min(pane.high, 3.4);
       glow.position.set(0, Math.max(glow.height / 2 + 0.05, pane.y), pane.z + 0.02);
-      glow.intensity = 2.5 * lerp(1, 0.55, growth) * level;
+      glow.intensity = 2.5 * lerp(1, 0.55, growth) * level + 5 * strewn + 9 * pulse;
 
       // Once it has been heard it watches them come, until they are down next to it.
       const settles = Math.min(sat ? landed(sat) + 0.35 : Infinity, T.name - 0.9);
@@ -319,7 +369,10 @@ export const yellowstone: MakeAct = async ({ host, performer, soft }) => {
         hand.set(x + 0.3, 0.98, SPRING.z + 0.03).lerp(spot.set(x + 0.32, 0.92, 0.08), holds);
         hand.lerp(spot.set(x + 0.42, 0.86, -0.1), offer);
       }
-      gaze.set(0, lerp(MONITOR.y, 1.25, growth), pane.z).lerp(owner.eye, minds);
+      gaze.set(0, lerp(MONITOR.y, 1.25, growth), pane.z);
+      // It sees the star go by before it sees who brought it.
+      if (time < T.lit) gaze.lerp(star.at, ramp(star.at.z, 0.9, 0.1));
+      gaze.lerp(owner.eye, minds);
       gaze.lerp(hand, Math.max(reaches * (1 - holds) * 0.8, holds)).lerp(owner.eye, yours);
       if (into) glove(time, owner, dip);
       gaze.lerp(dip, watched);
@@ -327,7 +380,7 @@ export const yellowstone: MakeAct = async ({ host, performer, soft }) => {
         move: 'sit',
         energy: 0.15,
         gaze,
-        room: 0.035,
+        room: 0.035 + 0.07 * strewn + 0.06 * pulse,
         // Enough of its own warmth to be found by in the dark, until the picture has come.
         glow: 0.1 * (1 - ramp(load, 0.3, 0.9)),
         storm: 0.55 * ramp(time, T.cant - 0.1, T.touch + 0.2) * (1 - ramp(time, T.you, T.can + 0.6)),
@@ -336,8 +389,10 @@ export const yellowstone: MakeAct = async ({ host, performer, soft }) => {
         pixels: { hand: 'right', amount: ramp(time, T.touch - 0.03, T.turn - 0.12), size: CUBE, toward: toward.set(x + 0.3, 1.5, SPRING.z) },
       });
       const { globe } = performer;
-      ember.position.copy(globe.center).z += 0.05;
-      ember.intensity = 0.9 * (1 - 0.85 * load) + 1.1 * lean;
+      // As the star goes by, its globe keeps some of it.
+      const kept = ramp(time, T.lit - 0.3, T.lit);
+      ember.position.copy(star.at).lerp(spot.copy(globe.center).setZ(globe.center.z + 0.05), kept);
+      ember.intensity = lerp(2.6, 0.9 * (1 - 0.85 * load) + 1.1 * lean, kept);
       lensing.position.copy(globe.center);
       lensing.scale.setScalar(globe.radius * 1.012);
 
@@ -352,7 +407,6 @@ export const yellowstone: MakeAct = async ({ host, performer, soft }) => {
       breath.uniforms.since.value = back ? time - back.time : 0;
       breath.uniforms.amount.value = wet(time, owner) * (1 - over);
 
-      const u = room.uniforms;
       u.globe.value.copy(globe.center);
       u.body.value.set(x, 0.45, 0.02);
       u.head.value.copy(owner.eye);
@@ -360,7 +414,9 @@ export const yellowstone: MakeAct = async ({ host, performer, soft }) => {
       u.bright.value = lerp(3, 1.5, growth);
 
       const close = 1 / (1 + Math.max(0, owner.eye.z - pane.z) ** 2 * 0.12);
-      grade.hands.setRGB(0.05, 0.06, 0.1).lerp(cold.setRGB(0.5, 0.62, 0.85), 0.5 * level * close * (1 - growth));
+      grade.hands.setRGB(0.05, 0.06, 0.1).lerp(cold.setRGB(0.5, 0.62, 0.85), Math.min(1, 0.5 * level) * close * (1 - growth));
+      grade.hands.add(cold.copy(u.fresh.value).multiplyScalar(0.3 * strewn + 0.5 * pulse));
+      grade.hands.lerp(cold.setRGB(2, 1.2, 0.55), 1 - ramp(time, STAR.leaves, STAR.leaves + 0.3));
       grade.hands.lerp(cold.setRGB(1.25, 0.92, 0.6), growth * close).lerp(cold.setRGB(1.7, 1.25, 0.75), warm);
       const flat = Math.max(ramp(over, 0.6, 1), soft ? ramp(time, T.comes, T.end) : 0);
       grade.exposure = lerp(lerp(1.5, 1, load * 0.4 + growth * 0.6), plain.exposure, flat);
