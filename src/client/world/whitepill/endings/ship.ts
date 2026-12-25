@@ -516,8 +516,12 @@ void main() {
   );
   // The doorway: a sheet of morning on the hull, a door that slides up off it, and the light it throws out over the deck.
   const curved = (r: number, extra: number) => new THREE.CylinderGeometry(r, r, HATCH.top - HATCH.sill + extra, 24, 1, true, -HATCH.round / 2 - extra / 2, HATCH.round + extra).translate(0, (HATCH.top + HATCH.sill) / 2, 0);
+  // Whoever goes in through it looks down on the engines for a moment, so there is sun on those as well.
+  const floor = new THREE.CircleGeometry(1.84, 32).rotateX(-Math.PI / 2).translate(0, 3.94, 0);
+  const sun = floor.getAttribute('uv');
+  for (let i = 0; i < sun.count; i++) sun.setXY(i, 0.5, 0.457);
   const morning = new THREE.Mesh(
-    curved(HATCH.radius + 0.015, 0),
+    mergeGeometries([curved(HATCH.radius + 0.015, 0), floor]),
     new THREE.ShaderMaterial({
       uniforms,
       side: THREE.DoubleSide,
