@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import type { Handle, Spot } from '../../concert/act';
 import { bearing, footprint, type Owner } from '../../concert/owner';
 import { inFlight, whereabouts } from '../../concert/thrown';
-import { breathe } from '../../concert/turns';
 import type { Solid, Venue } from '../../concert/venue';
+import { breathe, inTurns } from '../../concert/turns';
 import { look, release, type MakeAct } from '../act';
 import { berth, cordEnd, FLEET, floorAt, HEADLINER, NEIGHBOURS, pulled, STARS } from '../paper/aloft';
 import { BASKET, buildFleet, buildOwn, risen } from '../paper/balloons';
@@ -23,7 +23,7 @@ import { washi } from '../paper/washi';
 import { TICK, TICKS, W } from '../paper/when';
 import type { Move } from '../performer';
 import { beatAt, envelope, ramp, type Cue } from '../score';
-import { clamp01, mix, pop, reflections, seeded } from '../stage/kit';
+import { clamp01, mix, pop, reflected, seeded } from '../stage/kit';
 
 const TONES = {
   cream: new THREE.Color('#e9d9b8'),
@@ -140,21 +140,21 @@ export const breakdown: MakeAct = async (kit) => {
   const { host } = kit;
   const scene = new THREE.Scene();
   const letters = await lettering();
-  const page = await Page.build();
+  const page = await inTurns(Page.make());
   const light = paperLight();
   const shared = { ...light.uniforms, tFibre: { value: await washi() }, tGlyph: { value: letters.texture } };
-  await breathe();
   const ground = buildGround(page, shared, letters.texture);
   const cards = buildCards(shared);
+  await breathe();
   const rotor = await buildRotor(shared);
   await breathe();
   const protein = buildProtein(shared);
   const laundry = buildLaundry(shared);
+  await breathe();
   const props = buildProps(shared);
   await breathe();
   const own = buildOwn(shared, page.texture, ground.uniforms.uNow);
   const fleet = buildFleet(shared);
-  await breathe();
   const cranes = buildCranes(shared);
   const backdrop = new THREE.Mesh(
     new THREE.SphereGeometry(1900, 48, 24),
@@ -168,7 +168,7 @@ export const breakdown: MakeAct = async (kit) => {
   );
   backdrop.renderOrder = -2;
   backdrop.frustumCulled = false;
-  const env = reflections(host.renderer, { sky: '#3c87a3', horizon: '#ffd2a0', ground: '#d8b98c', key: '#ffe2b8', strength: 0.9 });
+  const env = await reflected(host, { sky: '#3c87a3', horizon: '#ffd2a0', ground: '#d8b98c', key: '#ffe2b8', strength: 0.9 });
   scene.environment = env.texture;
   const sun = new THREE.DirectionalLight('#ffd9a6', 3);
   const flame = new THREE.PointLight('#ff9a45', 0, 14, 1.4);

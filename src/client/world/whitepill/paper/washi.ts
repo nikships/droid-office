@@ -14,6 +14,7 @@ export async function washi(): Promise<THREE.CanvasTexture> {
   ctx.fillRect(0, 0, SIZE, SIZE);
   ctx.lineCap = 'round';
   for (let n = 0; n < 340; n++) {
+    if (n % 20 === 0) await breathe();
     const x = random() * SIZE;
     const y = random() * SIZE;
     const angle = random() * Math.PI * 2;
@@ -31,15 +32,16 @@ export async function washi(): Promise<THREE.CanvasTexture> {
         ctx.stroke();
       }
   }
+  await breathe();
   const image = ctx.getImageData(0, 0, SIZE, SIZE);
   const rough = new Float32Array(SIZE * SIZE);
-  for (let y = 0; y < SIZE; y++) {
-    if (y % 32 === 0) await breathe();
-    for (let x = 0; x < SIZE; x++) rough[y * SIZE + x] = random();
+  for (let i = 0; i < rough.length; i++) {
+    if (i % (SIZE * 32) === 0) await breathe();
+    rough[i] = random();
   }
   const at = (x: number, y: number) => rough[(y & (SIZE - 1)) * SIZE + (x & (SIZE - 1))];
   for (let y = 0; y < SIZE; y++) {
-    if (y % 32 === 0) await breathe();
+    if (y % 16 === 0) await breathe();
     for (let x = 0; x < SIZE; x++) {
       let sum = 0;
       for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) sum += at(x + i, y + j);

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { bearing, footprint, lately, type Owner } from '../../concert/owner';
 import type { Solid, Venue } from '../../concert/venue';
+import { breathe } from '../../concert/turns';
 import { look, PALETTE, release, type MakeAct } from '../act';
 import { blocksAt, type Heave, heaveAt, MAX_RINGS } from '../colony/heave';
 import { envelope, ramp, sung, timeOfBar, timeOfBeat, type Cue } from '../score';
@@ -11,7 +12,7 @@ import { buildChaff } from '../stage/chaff';
 import { coins } from '../stage/coins';
 import { eye } from '../stage/eye';
 import { endingBoard } from '../stage/flap';
-import { clamp01, mix, pop, reflections, thud } from '../stage/kit';
+import { clamp01, mix, pop, reflected, thud } from '../stage/kit';
 import { laundry } from '../stage/laundry';
 import { buildOverhead } from '../stage/overhead';
 import { perform, type Routine } from '../stage/routine';
@@ -139,10 +140,10 @@ export function buildHeave(soft: boolean): (cue: Cue) => Heave & { blocks: NonNu
 /** How high the hands are held at x, z: nowhere on the apron, and lower along its edge, to set people down. */
 const handsAt = (x: number, z: number) => (Math.abs(Math.atan2(x, z)) < 1.05 ? HANDS * ramp(Math.hypot(x, z), CLEAR + 0.5, CLEAR + 4) : 0);
 
-export const chorus1: MakeAct = (kit) => {
+export const chorus1: MakeAct = async (kit) => {
   const { soft, host } = kit;
   const scene = new THREE.Scene();
-  const env = reflections(host.renderer, { sky: '#5fa9d8', horizon: '#ffd9a0', ground: '#a8662a', key: '#fff3dc' });
+  const env = await reflected(host, { sky: '#5fa9d8', horizon: '#ffd9a0', ground: '#a8662a', key: '#fff3dc' });
   scene.environment = env.texture;
   scene.fog = kit.colony.fog;
 
@@ -160,13 +161,19 @@ export const chorus1: MakeAct = (kit) => {
     pill.group.rotation.order = 'YXZ';
   }
   const colors = host.workers.length ? host.workers.map((w) => w.color) : [PALETTE.poppy, PALETTE.sky, PALETTE.wheat, PALETTE.mint];
+  await breathe();
   const line = laundry(colors, 60, 11.5, 4, 5);
   line.group.position.set(0, 60, -8);
+  await breathe();
   const board = endingBoard(CARD);
+  await breathe();
   const blocks = buildBlocks(FIELD);
+  await breathe();
   const chaff = buildChaff(SPEED, TALL, soft);
-  const overhead = buildOverhead(9000, colors);
+  await breathe();
+  const overhead = await buildOverhead(9000, colors);
   const tall = new THREE.Vector2();
+  await breathe();
   const income = coins(soft ? 500 : 2600, { inner: 16, outer: 78, rise: 62, size: 0.62 });
   // It sits in the mouth of the colony's own sun, so the machine's eye is the daylight.
   const rise = eye(150);
@@ -188,6 +195,7 @@ export const chorus1: MakeAct = (kit) => {
     { x: CAPSULES, z: -12, radius: 9 },
   ];
 
+  await breathe();
   const heaveOf = buildHeave(soft);
   let land = heaveOf({ time: T.start, beat: FIRST, phase: 0 } as Cue);
   let grounded = true;
