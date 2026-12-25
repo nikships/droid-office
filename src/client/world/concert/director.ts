@@ -125,8 +125,10 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
   const places: Place<K>[] = [];
   await readyDroid();
   const kit = await production.kit(host, soft);
+  await breathe();
   const squad = new Squad(company(host.workers, production.squad), production.score, soft);
   const figures = buildFigures(squad.friends, squad.bones, production.squad?.trim ?? '#ee6018');
+  await breathe();
   const self = buildSelf(host.shirt ?? '#35c6e6', production.squad?.trim ?? '#ee6018');
   // Wherever the friends are drawn, so is the owner.
   figures.group.add(self.group);
