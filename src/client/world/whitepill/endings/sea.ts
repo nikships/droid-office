@@ -1,11 +1,16 @@
 import * as THREE from 'three';
 
 export const nightChunk = /* glsl */ `
-uniform float uDawn;
+uniform float uDawn, uLate;
 vec3 night(vec3 dir) {
   float up = max(dir.y, 0.0);
   vec3 c = mix(vec3(0.0105, 0.0150, 0.0400), vec3(0.0022, 0.0028, 0.0110), smoothstep(0.0, 0.55, up));
   c += vec3(0.060, 0.030, 0.034) * exp(-up * 15.0) * uDawn;
+  if (uLate > 0.0) {
+    // What is left of the paper town's last evening.
+    vec3 late = mix(vec3(0.46, 0.165, 0.110), vec3(0.075, 0.045, 0.115), smoothstep(0.0, 0.16, up));
+    c = mix(c, mix(late, vec3(0.0035, 0.0050, 0.0180), smoothstep(0.08, 0.55, up)), uLate);
+  }
   return c;
 }`;
 
@@ -13,7 +18,16 @@ vec3 night(vec3 dir) {
 export function makeSea(mirroring: (on: boolean) => void = () => undefined) {
   const target = new THREE.WebGLRenderTarget(512, 512, { type: THREE.HalfFloatType, samples: 0 });
   const eye = new THREE.PerspectiveCamera();
-  const uniforms = { tMirror: { value: target.texture }, uMirror: { value: new THREE.Matrix4() }, uTime: { value: 0 }, uDawn: { value: 1 }, uCalm: { value: 1 }, uFire: { value: new THREE.Vector4(0, 0, 0, 0) } };
+  const uniforms = {
+    tMirror: { value: target.texture },
+    uMirror: { value: new THREE.Matrix4() },
+    uTime: { value: 0 },
+    uDawn: { value: 1 },
+    uLate: { value: 0 },
+    uPress: { value: 0 },
+    uCalm: { value: 1 },
+    uFire: { value: new THREE.Vector4(0, 0, 0, 0) },
+  };
   const surface = new THREE.Mesh(
     new THREE.CircleGeometry(9000, 64).rotateX(-Math.PI / 2),
     new THREE.ShaderMaterial({
@@ -23,7 +37,7 @@ export function makeSea(mirroring: (on: boolean) => void = () => undefined) {
 varying vec3 vWorld;
 uniform sampler2D tMirror;
 uniform mat4 uMirror;
-uniform float uTime, uCalm;
+uniform float uTime, uCalm, uPress;
 uniform vec4 uFire;
 ${nightChunk}
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -48,6 +62,16 @@ void main() {
     p = turn * p * 2.1;
     fine *= 0.74;
   }
+  // Under the engine it is blown flat, and torn into streaks that run out from the ship.
+  vec2 out2 = vWorld.xz - uFire.xy;
+  float off = length(out2), blown = uPress * smoothstep(190.0, 60.0, off);
+  float bearing = atan(out2.x, out2.y);
+  float streak = 0.0;
+  if (blown > 0.001) {
+    vec2 q = vec2(bearing * 46.0, off * 0.055 - uTime * 3.4);
+    streak = smoothstep(0.52, 0.95, waves(q).x) * (0.5 + 0.5 * waves(q * vec2(3.1, 2.3) + 9.0).x) * blown * smoothstep(24.0, 44.0, off) * exp(-off * 0.011);
+    slope = mix(slope, normalize(out2) * 1.4 * (waves(q * 1.7).x - 0.5), blown * 0.85);
+  }
   vec3 n = normalize(vec3(-slope.x * 0.021 * uCalm, 1.0, -slope.y * 0.021 * uCalm));
   float fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(-dir, n), 0.0), 5.0);
   vec4 q = uMirror * vec4(vWorld, 1.0);
@@ -65,6 +89,7 @@ void main() {
   vec3 c = vec3(0.0012, 0.0030, 0.0075) + seen / total * mix(0.30, 1.0, smoothstep(0.02, 0.6, fresnel));
   vec2 spread = (vWorld.xz - uFire.xy) / 46.0;
   c += vec3(0.95, 0.40, 0.13) * uFire.w * exp(-dot(spread, spread)) * (0.05 + 0.55 * smoothstep(0.35, 1.1, length(slope)));
+  c += (vec3(0.9, 0.42, 0.17) * uFire.w * 3.0 + vec3(0.05, 0.07, 0.11)) * streak * exp(-off * 0.008);
   c = mix(night(vec3(dir.x, 0.0, dir.z)), c, exp(-away / 5200.0));
   gl_FragColor = vec4(c, 1.0);
 }`,

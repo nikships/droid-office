@@ -364,7 +364,8 @@ export class Body {
       this.pos.lerp(this.holding, settle(dt, 4 + 14 * this.grip));
     } else {
       if (!this.held || this.caught === Infinity) {
-        this.short.subVectors(this.pos, this.holding);
+        // They were going somewhere, and would stand still for a frame if they were caught right where they are.
+        this.short.copy(this.pos).addScaledVector(this.velocity, dt).sub(this.holding);
         if (this.short.length() > REACH * this.size) {
           this.cuts++;
           // How far a cut takes them is not a speed.
