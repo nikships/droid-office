@@ -111,7 +111,7 @@ export async function buildColony(soft: boolean): Promise<Colony> {
   const lights = buildLights(group);
   const land = buildLand(u, lights.sun);
   await breathe();
-  const scatter = buildScatter(u, survey, clouds);
+  const scatter = await buildScatter(u, survey, clouds);
   group.add(land, buildWheat(u, soft), scatter.group);
   const fog = new THREE.FogExp2('#fff', FOG);
   let shadowing: { renderer: THREE.WebGLRenderer; before: boolean } | null = null;
