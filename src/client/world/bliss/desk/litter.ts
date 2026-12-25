@@ -52,7 +52,7 @@ function bounce(age: number, up: number): number {
 }
 
 /** Everything loose in the bin, which can be kicked, jumps when a key goes down, and goes back up the way it came with everybody else. */
-export function buildLitter({ paper, round, page }: ReturnType<typeof buildBasket>) {
+export function buildLitter({ paper, round, page }: Awaited<ReturnType<typeof buildBasket>>) {
   const random = dice(913);
   const group = new THREE.Group();
   const balls = new THREE.InstancedMesh(round, paper, BALLS.length);

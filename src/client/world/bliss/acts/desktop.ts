@@ -28,6 +28,7 @@ import { inTheShade, shadeOf } from '../ex/wire';
 import { ALONE, buildGrab, hanging } from '../office/arrow';
 import { HEADED } from '../office/lift';
 import { type Cue, cueAt, ramp } from '../score';
+import { breathe } from '../../concert/turns';
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const { clamp } = THREE.MathUtils;
@@ -54,13 +55,16 @@ export const desktop: MakeAct = async (kit) => {
   const stage = await openStage(kit);
   const room = await openRoom(kit);
   const hung = await buildHung();
+  await breathe();
   const night = buildNight();
-  const roof = buildRoof(night);
+  const roof = await buildRoof(night);
+  await breathe();
   const rocket = buildRocket();
+  await breathe();
   const smoke = buildSmoke(night, { pad: v(0, 0, 0), heart: HEART.at, size: HEART.size, facing: v(0, -0.5, 1).normalize() });
   const shade = shadeOf(v(BIN.x, BED.y, BIN.z), BED.scale);
   // Nothing lies on the two keys, and nothing is more than ankle deep where feet go.
-  const basket = buildBasket((x, z, size) => {
+  const basket = await buildBasket((x, z, size) => {
     const [wx, wz] = [BIN.x + x * BED.scale, BIN.z + z * BED.scale];
     const round = size * BED.scale;
     let top = Infinity;
@@ -68,8 +72,10 @@ export const desktop: MakeAct = async (kit) => {
     for (const { at, half } of THROWN) if (Math.abs(wx - at.x) < half[0] + round && Math.abs(wz - at.z) < half[1] + round) top = Math.min(top, BOTTOM.y);
     return (top - BED.y) / BED.scale;
   }, shade);
+  await breathe();
   const litter = buildLitter(basket);
   const grab = buildGrab(kit);
+  await breathe();
   const pane = buildPane();
   const keys = [buildKey('Ctrl', 19), buildKey('Z', 13)];
   for (const skin of keys.flatMap(({ skins }) => skins)) inTheShade(skin, shade);

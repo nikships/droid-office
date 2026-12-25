@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { Host } from '../concert/act';
+import type { Given } from '../concert/act';
 import { direct, type Production, type ShowOptions, type Slot } from '../concert/director';
 import type { Kit } from './act';
 import { bridge } from './acts/bridge';
@@ -15,6 +15,7 @@ import { unfold } from './acts/unfold';
 import { verse1 } from './acts/verse1';
 import { verse2 } from './acts/verse2';
 import { wake } from './acts/wake';
+import { skyRoom } from './abundance/paint';
 import { buildColony } from './colony';
 import { buildCrowd } from './crowd';
 import { readyGrain } from './monuments/materials';
@@ -23,6 +24,7 @@ import { paintPanorama } from './pill/panorama';
 import { buildPyro } from './pyro';
 import { buildThrown } from './pyro/throw';
 import { beatAt, cueAt, timeOfBar, timeOfBeat } from './score';
+import { breathe } from '../concert/turns';
 
 export const RUNNING_ORDER: readonly Slot<Kit>[] = [
   { id: 'wake', title: 'Skynet woke up', from: 1, make: wake, seam: 'cut', lead: 0, tail: 0 },
@@ -46,7 +48,11 @@ const PRODUCTION: Production<Kit> = {
   end: 123,
   throwable: buildThrown,
   async kit(host, soft) {
-    const kit: Kit = { host, soft, colony: await buildColony(soft), performer: await buildPerformer(soft), crowd: buildCrowd(host.workers, soft), pyro: buildPyro(soft) };
+    const [colony, performer] = [await buildColony(soft), await buildPerformer(soft)];
+    await breathe();
+    const crowd = buildCrowd(host.workers, soft);
+    await breathe();
+    const kit: Kit = { host, soft, colony, performer, crowd, pyro: buildPyro(soft) };
     return {
       ...kit,
       dispose() {
@@ -54,11 +60,15 @@ const PRODUCTION: Production<Kit> = {
       },
     };
   },
-  async paints({ host: { renderer }, colony, soft }, paint) {
+  async paints({ host, colony, soft }) {
+    const { renderer } = host;
     await readyGrain();
-    await paint(() => paintPanorama(renderer).dispose());
-    await paint(() => colony.reflections(renderer, cueAt(0, soft), { day: 1, gold: 1, wind: 0 }, new THREE.Vector3()).dispose());
+    await host.warm(() => {
+      paintPanorama(renderer).dispose();
+      skyRoom(renderer).dispose();
+    });
+    await host.warm(() => colony.reflections(renderer, cueAt(0, soft), { day: 1, gold: 1, wind: 0 }, new THREE.Vector3()).dispose());
   },
 };
 
-export const prepareShow = (host: Host, clock: { currentTime: number }, options: ShowOptions) => direct(PRODUCTION, host, clock, options);
+export const prepareShow = (host: Given, clock: { currentTime: number }, options: ShowOptions) => direct(PRODUCTION, host, clock, options);

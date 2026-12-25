@@ -6,6 +6,7 @@ import { B } from './fall';
 import { Fitout, furniture, roomPaint } from './fitout';
 import { buildPanes, type PaneLight } from './index';
 import { HALL } from './shaft';
+import { breathe } from '../../concert/turns';
 
 /** A whole floor of an office, lying across the canyon on its back: its window is the way in, and the one in its far wall the way out. */
 const SIZE = { width: 31, height: 14.5, depth: HALL.top - HALL.bottom } as const;
@@ -51,9 +52,13 @@ export async function buildHall(foot: THREE.Vector3, light: PaneLight, troupe: T
   shell.box([SIZE.width, 0.3, SIZE.depth], [0, SIZE.height + 0.15, -SIZE.depth / 2], { color: '#e8f1fb', gloss: 0.1 }, 0.02);
   for (const side of [-1, 1]) {
     shell.box([0.3, SIZE.height, SIZE.depth], [side * (SIZE.width / 2 + 0.15), SIZE.height / 2, -SIZE.depth / 2], wall, 0.02);
-    for (let i = 0; i < 4; i++) shell.prop('bookshelf', [side * (SIZE.width / 2 - 0.3), 0, -4.5 - i * 6.4], -side * (Math.PI / 2), 1.7);
+    for (let i = 0; i < 4; i++) {
+      await breathe();
+      shell.prop('bookshelf', [side * (SIZE.width / 2 - 0.3), 0, -4.5 - i * 6.4], -side * (Math.PI / 2), 1.7);
+    }
     for (let i = 0; i < 3; i++) shell.prop('rooftop-planter', [side * (SIZE.width / 2 - 1), 0, -7.7 - i * 6.4], Math.PI / 2, 1.2);
   }
+  await breathe();
   const [lounge, tennis, music] = RUGS;
   shell.prop('lounge-table', [0, 0.02, lounge], 0.3, 0.8);
   for (const [x, z, color] of [
@@ -77,11 +82,13 @@ export async function buildHall(foot: THREE.Vector3, light: PaneLight, troupe: T
       for (const z of [-2, 2]) shell.box([0.04, 1, 0.04], [x, SIZE.height - 0.5, -3.6 - i * 7 + z], { color: '#7f93b4' }, 0.01);
     }
   for (const x of BENCHES) {
+    await breathe();
     const long = PLACES * APART;
     shell.box([1.9, 0.08, long], [x, 0.76, -SIZE.depth / 2], { color: '#f2ead9', gloss: 0.55 }, 0.04);
     shell.box([0.06, 0.42, long], [x, 1.02, -SIZE.depth / 2], { color: '#5cab27', gloss: 0.3 }, 0.02);
     for (let i = 0; i <= PLACES; i++) shell.box([1.6, 0.74, 0.08], [x, 0.37, -SIZE.depth / 2 - long / 2 + i * APART * 0.985 + 0.2], { color: '#33496f', gloss: 0.4 }, 0.03);
   }
+  await breathe();
   const box = new THREE.Vector3(SIZE.width, SIZE.height, SIZE.depth);
   const awake = { value: 0 };
   const paint = roomPaint(
@@ -117,9 +124,11 @@ export async function buildHall(foot: THREE.Vector3, light: PaneLight, troupe: T
   }
   if (glow > 1.0 && glow < 2.0) glow *= 0.5 + awake;`,
   );
+  await breathe();
   const room = new THREE.Mesh(shell.merge(), paint);
   room.frustumCulled = false;
 
+  await breathe();
   const place = new Fitout()
     .prop('droid-computer', [0, 0.8, 0], Math.PI / 2, 1.35)
     .box([0.02, 0.42, 0.44], [0.2, 1.12, 0], { color: '#7fd2ff', glow: 1.6 }, 0.01)
@@ -138,6 +147,7 @@ export async function buildHall(foot: THREE.Vector3, light: PaneLight, troupe: T
         seats.push({ x: x + side * (0.12 + SEAT + 0.22), z, side });
       }
 
+  await breathe();
   const frames = await buildPanes(
     [
       { width: SIZE.width + 3, height: SIZE.height + 6, room: 'open', named: 'cubicles', unit: 1.5, seed: 0.9 },

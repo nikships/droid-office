@@ -4,7 +4,7 @@ import { CASTLE, markAt, TOP } from '../castle/shape';
 import { timeOfBeat } from '../../score';
 import { clamp01, mix } from '../../stage/kit';
 import { ease } from '../../monuments/motion';
-import { ON } from '../times';
+import { CALLED, ON } from '../times';
 import { CAR } from './car';
 
 const { sin, cos, PI, hypot, max, min, atan2 } = Math;
@@ -107,7 +107,7 @@ export function wayOut(from: From): number {
 }
 
 /** Which side of them it stops on: 1 is their right as they face down the road. The one with more castle. */
-export const kerbside = (owner: Owner) => (markAt(owner, ON.drive - 0.55).x > 0 ? -1 : 1);
+export const kerbside = (owner: Owner) => (markAt(owner, CALLED).x > 0 ? -1 : 1);
 const INSIDE = CASTLE.radius - 3.4;
 /** Where the car comes to a stop for them: with its back seat beside wherever they are, and inside the wall. */
 export function kerb(owner: Owner): From {
@@ -129,7 +129,7 @@ export function carAt(owner: Owner, time: number, floor: number): Pose {
   pose.u = travel(time);
   roadAt(pose.u, from, pose);
   if (time >= ON.aboard) return pose;
-  const k = clamp01((time - ON.drive + 0.55) / (ON.aboard - 0.12 - ON.drive + 0.55));
+  const k = clamp01((time - CALLED) / (ON.aboard - 0.12 - CALLED));
   const left = (1 - k) ** 2;
   const side = kerbside(owner);
   const spin = 2.4 * left * side;

@@ -24,6 +24,7 @@ import { buildStair } from '../street/stair';
 import { buildTallies } from '../street/tallies';
 import { barAt, BERTHS, buildTurn } from '../street/turn';
 import { ON } from '../street/times';
+import { breathe } from '../../concert/turns';
 
 export const verse1: MakeAct = async (kit) => {
   const scene = new THREE.Scene();
@@ -32,11 +33,21 @@ export const verse1: MakeAct = async (kit) => {
   const grade = look({ exposure: 0.88 });
   const heap = new Rubble();
   const assets = await deliver(kit.host.renderer, ['race', 'zero', 'years', 'paradise', 'conjecture', 'clock', 'bubble', 'office']);
-  const [start, digit, stair, tallies] = [buildStart(assets), buildDigit(assets), buildStair(assets), buildTallies(assets)];
+  const start = buildStart(assets);
+  await breathe();
+  const digit = buildDigit(assets);
+  await breathe();
+  const [stair, tallies] = [buildStair(assets), buildTallies(assets)];
+  await breathe();
   const folk = buildFolk(assets.quarry, [...kit.host.workers.map((w) => w.color), PALETTE.poppy, PALETTE.sky, PALETTE.wheat, PALETTE.mint, PALETTE.orange, PALETTE.gold]);
-  const [paradise, cup] = [buildParadise(assets), buildCup(assets, folk.audience)];
+  await breathe();
+  const paradise = await buildParadise(assets);
+  await breathe();
+  const cup = buildCup(assets, folk.audience);
   scene.add(start.group, digit.group, stair.group, tallies.group, paradise.group, cup.near, cup.far, cup.loose, cup.flags);
-  const turn = buildTurn(assets, kit.host.workers.length ? kit.host.workers.map((w) => w.color) : [PALETTE.poppy, PALETTE.sky, PALETTE.wheat, PALETTE.mint]);
+  await breathe();
+  const turn = await buildTurn(assets, kit.host.workers.length ? kit.host.workers.map((w) => w.color) : [PALETTE.poppy, PALETTE.sky, PALETTE.wheat, PALETTE.mint]);
+  await breathe();
   const dressing = buildDressing(assets.quarry);
   scene.add(folk.group, turn.group, dressing.group);
   const TALL = { race: 18, years: 11, dominoes: 8, paradise: 13, cup: 15 };
