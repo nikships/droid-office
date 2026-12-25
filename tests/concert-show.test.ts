@@ -38,8 +38,11 @@ for (const [name, { RUNNING_ORDER, cueAt, DURATION, timeOfBar }] of Object.entri
     RUNNING_ORDER.forEach((slot, i) => {
       if (i) assert.ok(slot.from > RUNNING_ORDER[i - 1].from);
       assert.ok(timeOfBar(slot.from) < DURATION);
-      assert.ok(slot.title.length > 0);
     });
+    // Whatever has no title is part of the place before it, so the first has to have one.
+    assert.ok(RUNNING_ORDER[0].title);
+    const titles = RUNNING_ORDER.map(({ title }) => title).filter(Boolean);
+    assert.equal(new Set(titles).size, titles.length);
   });
 }
 

@@ -99,9 +99,9 @@ export function stageHud(programme: Programme, captions: Captions | undefined) {
         if (text) prompt.textContent = text;
         prompt.classList.toggle('on', !!text);
       }
-      if (title !== named) {
+      if (title && title !== named) {
         named = title;
-        place.replaceChildren(...(title ? [h('span', {}, title)] : []));
+        place.replaceChildren(h('span', {}, title));
       }
       if (keys.isConnected && performance.now() - began > HINT_FOR) keys.remove();
     },
