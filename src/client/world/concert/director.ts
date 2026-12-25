@@ -120,7 +120,6 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
   const camera = new THREE.PerspectiveCamera(60, 1, 0.05, 4000);
   const beyond = camera.clone();
   const projection = new THREE.Matrix4();
-  const view = new THREE.Frustum();
   const gate = newGate();
   const hands = new THREE.Color();
   let handsOf: THREE.Material | null = null;
@@ -198,12 +197,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     throwable.show(inFlight(owner.deeds, cue), cue.time);
     act.scene.add(throwable.group);
     enlist(place, cue, into);
-    // A name can need depth beyond the fold, but not if the renderer will cull it.
-    if (owner.here && bounds) {
-      view.setFromProjectionMatrix(projection.multiplyMatrices(through.projectionMatrix, through.matrixWorldInverse));
-      figures.names.updateMatrixWorld();
-    }
-    const names = owner.here && figures.names.children.some((tag) => tag.visible && (!bounds || !tag.frustumCulled || tag.intersectsFrustum(view)));
+    const names = owner.here && figures.needsDepth(bounds ? through : null);
     const draw = !bounds || names || (bounds.x < bounds.z && bounds.y < bounds.w);
     post.plates[plate].deep(deep || names);
     remaster.gi.paused = true;
