@@ -7,6 +7,7 @@ import { setWorkerModel } from '../../src/client/world/character/worker-model';
 import type { Grip } from '../../src/client/world/concert/act';
 import type { Input } from '../../src/client/world/concert/body';
 import type { Show } from '../../src/client/world/concert/director';
+import { promptText } from '../../src/client/world/concert/prompt';
 import { inView, LENS } from '../../src/client/world/concert/squad';
 import { loadPropManifest, preloadProps, propScene } from '../../src/client/world/props';
 import { Remaster } from '../../src/client/world/remaster';
@@ -242,7 +243,7 @@ window.stage = {
       size: body.size,
       grounded: body.grounded,
       speed: +body.velocity.length().toFixed(1),
-      prompt: show.prompt,
+      prompt: promptText(show.prompt),
       arms: arms(),
       friends: show.here.owner.friends
         .filter(({ present, solid }) => present * solid > 0.1)

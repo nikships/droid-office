@@ -7,6 +7,7 @@ import { COUNT, CROSSES, lobby } from './lobby';
 import { readyDroid } from './crowd/droid';
 import { bearing, newOwner, watch, type Owner } from './owner';
 import { Post } from './post';
+import { type Prompt, samePrompt } from './prompt';
 import { drained, rehearsal } from './rehearsal';
 import { ramp, type Cue, type Score } from './score';
 import { depth, enclosed, flip, framed, link, lower, newGate, opening, outside, shape, type Arrival, type Link, type Seam } from './seam';
@@ -365,6 +366,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
   }
 
   let where: Place<K> | null = null;
+  let answered: Prompt | null = null;
   let joined: Link | null = null;
   /** The place that link leads into. One seam can begin in the very frame the last one ends. */
   let joins: Place<K> | null = null;
@@ -518,13 +520,17 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     get prompt() {
       return where?.act.prompt?.(now, where.owner) ?? null;
     },
+    /** The action a click actually took this frame, before it changed what the place asks for. */
+    get answered() {
+      return answered;
+    },
     /** Whether the place would still ask for what it asks for now in so many seconds, if they stayed as they are. */
     asksFor(seconds: number): boolean {
       if (!where || leaving) return false;
       const { slot, act, owner } = where;
       const then = cueAt(now.time + seconds, soft);
       const next = order[order.indexOf(slot) + 1];
-      return !(next && then.bar >= next.from) && act.prompt?.(then, owner) === act.prompt?.(now, owner);
+      return !(next && then.bar >= next.from) && samePrompt(act.prompt?.(then, owner) ?? null, act.prompt?.(now, owner) ?? null);
     },
     /** When `clock` starts for a show that opens around the owner in the live office: this long before the recording. */
     opens,
@@ -644,9 +650,12 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       gather(home, now);
       for (const { kind, strength } of body.cues) owner.deeds.note(kind, now.time, owner.at, owner.ahead, strength);
       doing.did = null;
+      answered = null;
       for (let i = 0; i < presses; i++) {
+        const asked = act.prompt?.(now, owner);
         owner.deeds.note('press', now.time, owner.at, owner.ahead);
         if (act.press?.(now, owner)) {
+          answered ??= asked ?? null;
           doing.did ??= { kind: 'press', side: 1 };
           continue;
         }
