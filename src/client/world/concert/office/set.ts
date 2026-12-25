@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { DESK_LAPTOP, DESKS, FLOOR, type DeskDef } from '../../../../shared/layout';
 import { loadFonts } from '../../../fonts';
 import type { Host } from '../act';
+import { breathe } from '../turns';
 import { indoorLampColorSlots, indoorLampSlots, MAX_INDOOR_LAMPS, MAX_SCREENS, screenColorSlots, screenDirSlots, screenSlots, skyUniforms } from '../../sky/shaders';
 import { roomUniforms } from '../../sky/room-light';
 import { officeVenue, type Venue } from '../venue';
@@ -59,27 +60,30 @@ const box = { lo: new THREE.Vector3(), hi: new THREE.Vector3() };
 const fillAt = new THREE.Vector3();
 
 /** Copies of the baked room light with the desk rows switched off one by one, from the east. */
-function rowsOff(source: THREE.Data3DTexture) {
+async function rowsOff(source: THREE.Data3DTexture) {
   const { data, width, height, depth } = source.image as { data: Uint8Array; width: number; height: number; depth: number };
-  return [0, 1, 2, 3, 4].map((rows) => {
+  const volumes: THREE.Data3DTexture[] = [];
+  for (const [rows, edge] of [-99, -13, -6, 2, -99].entries()) {
+    await breathe();
     const out = data.slice();
     // Rows go out at x = 2, -6 and -13.
-    const edge = [-99, -13, -6, 2, -99][rows];
     for (let i = 0; i < width; i++) {
       const x = FLOOR.minX + ((i + 0.5) / width) * (FLOOR.maxX - FLOOR.minX);
       const keep = 1 - THREE.MathUtils.smoothstep(x, edge - 1.2, edge + 1.2);
-      for (let k = 0; k < depth; k++)
-        for (let j = 0; j < height; j++) {
-          const o = (i + width * (j + height * k)) * 4;
-          for (const c of [0, 2, 3]) out[o + c] = Math.round(128 + (data[o + c] - 128) * keep);
-          if (!rows) out[o + 1] = 0;
-        }
+      if (keep === 1) continue;
+      for (let o = i * 4; o < out.length; o += width * 4) {
+        out[o] = Math.round(128 + (data[o] - 128) * keep);
+        out[o + 2] = Math.round(128 + (data[o + 2] - 128) * keep);
+        out[o + 3] = Math.round(128 + (data[o + 3] - 128) * keep);
+        if (!rows) out[o + 1] = 0;
+      }
     }
     const texture = new THREE.Data3DTexture(out, width, height, depth);
     texture.minFilter = texture.magFilter = THREE.LinearFilter;
     texture.needsUpdate = true;
-    return texture;
-  });
+    volumes.push(texture);
+  }
+  return volumes;
 }
 
 function findDesks(room: THREE.Object3D): DeskSpot[] {
@@ -145,7 +149,7 @@ async function openSet(kit: Borrower): Promise<OfficeSet> {
       }
     : await standIn(renderer);
   const lease = new Lease();
-  const volumes = rowsOff(roomUniforms.roomVolume.value!);
+  const volumes = await rowsOff(roomUniforms.roomVolume.value!);
   const u = skyUniforms;
   const set: OfficeSet = {
     ...parts,

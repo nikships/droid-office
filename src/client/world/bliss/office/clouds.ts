@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
+import { bands } from '../../concert/paint';
 
 /** Metres of sky one tile of the cloud layer covers. */
 const SPAN = 150;
@@ -98,29 +99,21 @@ const target = (width: number, height: number, wrap: THREE.Wrapping) =>
   new THREE.WebGLRenderTarget(width, height, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: wrap, wrapT: wrap, anisotropy: 8 });
 
 /** Marched once while the stage is built, then only ever sampled. */
-export function bakeClouds(renderer: THREE.WebGLRenderer) {
+export function* bakeClouds(renderer: THREE.WebGLRenderer): Generator<void, CloudMaps> {
   const layer = target(1024, 1024, THREE.RepeatWrapping);
   const puffs = target(1024, 512 * PUFFS, THREE.ClampToEdgeWrapping);
-  const before = renderer.getRenderTarget();
   const quad = new FullScreenQuad();
-  const bake = (into: THREE.WebGLRenderTarget, fragmentShader: string, uniforms: Record<string, THREE.IUniform> = {}) => {
+  function* bake(into: THREE.WebGLRenderTarget, fragmentShader: string, uniforms: Record<string, THREE.IUniform> = {}) {
     const material = new THREE.ShaderMaterial({ vertexShader: VERTEX, fragmentShader, uniforms, depthTest: false, depthWrite: false });
     quad.material = material;
-    renderer.setRenderTarget(into);
-    quad.render(renderer);
+    yield* bands(renderer, quad, into, 128);
     material.dispose();
-  };
-  const autoClear = renderer.autoClear;
-  renderer.autoClear = false;
-  bake(layer, LAYER);
-  puffs.scissorTest = true;
+  }
+  yield* bake(layer, LAYER);
   for (let i = 0; i < PUFFS; i++) {
     puffs.viewport.set(0, i * 512, 1024, 512);
-    puffs.scissor.copy(puffs.viewport);
-    bake(puffs, PUFF, { seed: { value: i * 3 + 2 } });
+    yield* bake(puffs, PUFF, { seed: { value: i * 3 + 2 } });
   }
-  renderer.setRenderTarget(before);
-  renderer.autoClear = autoClear;
   quad.dispose();
   return {
     layer: layer.texture,
@@ -131,7 +124,7 @@ export function bakeClouds(renderer: THREE.WebGLRenderer) {
     },
   };
 }
-export type CloudMaps = ReturnType<typeof bakeClouds>;
+export type CloudMaps = { layer: THREE.Texture; puffs: THREE.Texture; dispose(): void };
 
 /** The sky over the office, for anything that is a hole looking out at it. `hole` leaves the picture clear there, for another sky to show through. */
 export const skyDome = (maps: CloudMaps) => ({ hole: { value: 0 }, layer: { value: maps.layer }, time: { value: 0 }, day: { value: 1 }, sunrise: { value: 0 }, sunAt: { value: new THREE.Vector3(0.55, 0.62, -0.35).normalize() } });

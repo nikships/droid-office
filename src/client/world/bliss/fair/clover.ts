@@ -1,0 +1,119 @@
+import * as THREE from 'three';
+import type { Host } from '../../concert/act';
+import type { Owner } from '../../concert/owner';
+import { pad, sprung, type Pad } from '../../concert/rides';
+import { patch } from '../../whitepill/stage/kit';
+import type { Cue } from '../score';
+import type { Rise } from './rise';
+import { CLOVER, land } from './way';
+
+const LEAF = 2.25;
+const TOP = 0.52;
+
+/** How far its edge is from its middle, `a` radians round from the notch: a heart in polar form. */
+const edge = (a: number) => {
+  const notch = Math.exp(-((a / 0.42) ** 2));
+  const point = Math.exp(-(((Math.PI - Math.abs(a)) / 0.55) ** 2));
+  return LEAF * (0.96 - 0.3 * notch + 0.2 * point);
+};
+/** How thick it is, 0 in the middle to 1 on the edge: a cushion that legs can walk up the side of. */
+const swell = (k: number) => (k < 1 ? TOP * (1 - k ** 4) ** 0.8 : 0);
+
+/** One heart-shaped leaf, its point at the origin and its notch towards +z, with a soft swollen top. */
+function leaf(): THREE.BufferGeometry {
+  const [rings, spokes] = [16, 72];
+  const at: number[] = [];
+  const index: number[] = [];
+  for (let j = 0; j <= rings; j++)
+    for (let i = 0; i <= spokes; i++) {
+      const a = (i / spokes) * Math.PI * 2 - Math.PI;
+      const k = j / rings;
+      const r = edge(a) * k;
+      const crease = 0.09 * Math.exp(-((Math.sin(a) * r) ** 2) * 22) * (1 - k);
+      at.push(Math.sin(a) * r, swell(k) - crease, Math.cos(a) * r);
+    }
+  for (let j = 0; j < rings; j++)
+    for (let i = 0; i < spokes; i++) {
+      const n = j * (spokes + 1) + i;
+      index.push(n, n + spokes + 1, n + 1, n + 1, n + spokes + 1, n + spokes + 2);
+    }
+  const made = new THREE.BufferGeometry();
+  made.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
+  made.setIndex(index);
+  made.computeVertexNormals();
+  return made;
+}
+
+/** A clover as big as a room. Each leaf throws whoever stands on it somewhere else on the next kick. */
+export function buildClover(rise: Rise, to: readonly { to: (cue: Cue) => THREE.Vector3; high: number }[]) {
+  const group = new THREE.Group();
+  const y = land(CLOVER.x, CLOVER.z);
+  const shape = leaf();
+  const leaves = to.map(({ to: aim, high }, i) => {
+    const turn = Math.PI / 4 + (i * Math.PI) / 2;
+    const [x, z] = [CLOVER.x + Math.sin(turn) * (LEAF + 0.12), CLOVER.z + Math.cos(turn) * (LEAF + 0.12)];
+    const pressed = { value: 0 };
+    const mesh = new THREE.Mesh(
+      shape,
+      patch(
+        new THREE.MeshPhysicalMaterial({ color: '#0f7a3a', roughness: 0.42, clearcoat: 0.7, clearcoatRoughness: 0.22, sheen: 0.7, sheenColor: new THREE.Color('#7be08a') }),
+        'bliss-clover',
+        { pressed },
+        {
+          head: 'uniform float pressed;\nvarying vec2 vLeaf;',
+          vertex: { begin_vertex: /* glsl */ `vLeaf = position.xz;\n  { float r = length(position.xz) / ${LEAF.toFixed(2)}; transformed.y += pressed * 0.55 * (1.0 - smoothstep(0.0, 0.95, r)) * step(0.1, position.y); }` },
+          fragmentHead: 'varying vec2 vLeaf;',
+          fragment: {
+            color_fragment: `{
+          float r = length(vLeaf) / ${LEAF.toFixed(2)};
+          float a = abs(atan(vLeaf.x, vLeaf.y));
+          // The pale arrowhead every clover leaf wears, and veins running out to the edge.
+          float mark = r + 0.16 * cos(a) - 0.52;
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.95, 0.72), 0.92 * smoothstep(0.10, 0.045, abs(mark)));
+          float vein = abs(fract(a * 5.2 - r * 0.9) - 0.5);
+          diffuseColor.rgb *= 1.0 + 0.16 * smoothstep(0.44, 0.5, vein) * smoothstep(0.1, 0.5, r);
+          diffuseColor.rgb *= mix(1.0, 0.62, smoothstep(0.06, 0.0, abs(vLeaf.x)) * (1.0 - r));
+        }`,
+          },
+        },
+      ),
+    );
+    mesh.position.set(x, land(x, z), z);
+    mesh.rotation.y = turn;
+    mesh.castShadow = mesh.receiveShadow = true;
+    group.add(mesh);
+    const spring: Pad = { kind: `leaf-${i}`, at: new THREE.Vector3(x, 0, z), radius: LEAF * 0.86, to: new THREE.Vector3(), high };
+    return { mesh, pressed, spring, aim, turn };
+  });
+  /** Metres of leaf over the grass at x, z. */
+  const thick = (x: number, z: number) => {
+    let most = 0;
+    if (Math.hypot(x - CLOVER.x, z - CLOVER.z) > 3 * LEAF) return most;
+    for (const { spring, turn } of leaves) {
+      const [dx, dz] = [x - spring.at.x, z - spring.at.z];
+      const a = Math.atan2(dx, dz) - turn;
+      most = Math.max(most, swell(Math.hypot(dx, dz) / edge(Math.atan2(Math.sin(a), Math.cos(a)))));
+    }
+    return most;
+  };
+  return {
+    group,
+    /** Where its middle is. */
+    at: new THREE.Vector3(CLOVER.x, y, CLOVER.z),
+    thick,
+    play(cue: Cue, owner: Owner, host: Host) {
+      for (const { spring, aim } of leaves) {
+        spring.to.copy(aim(cue));
+        spring.at.y = land(spring.at.x, spring.at.z) + TOP + rise.at(spring.at.x, spring.at.z);
+        if (pad(spring, cue, owner)) host.sound('bounce', 1);
+      }
+    },
+    update(cue: Cue, owner: Owner) {
+      for (const { pressed, spring } of leaves) pressed.value = sprung(spring, cue, owner) + 0.05 * cue.kick;
+    },
+    dispose() {
+      shape.dispose();
+      for (const { mesh } of leaves) mesh.material.dispose();
+    },
+  };
+}

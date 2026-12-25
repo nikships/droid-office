@@ -3,16 +3,19 @@ import type { Host } from '../concert/act';
 import { gather, type Assembly } from '../concert/crowd/crowd';
 import { surveyed } from '../concert/crowd/ground';
 import { PALETTE } from './act';
+import type { Mound } from './hill/shape';
 import { KICKS, type Cue } from './score';
 
 export type Gathering = Pick<
   Assembly,
-  'present' | 'hype' | 'center' | 'clear' | 'lights' | 'lane' | 'wave' | 'glow' | 'glowColor' | 'daylight' | 'sea' | 'lie' | 'stroll' | 'run' | 'barefoot' | 'coarse' | 'front' | 'kerb' | 'detail' | 'owner'
+  'present' | 'hype' | 'center' | 'clear' | 'lights' | 'lane' | 'wave' | 'crest' | 'glow' | 'glowColor' | 'daylight' | 'sea' | 'lie' | 'stroll' | 'run' | 'barefoot' | 'coarse' | 'front' | 'kerb' | 'detail' | 'owner'
 > & {
   /** 'field' faces the stage from +z, 'ring' surrounds it, 'lawn' lies about on the grass looking up. */
   shape: 'field' | 'ring' | 'lawn';
   /** What they stand on: the hill unless given. Pass the same function every frame; each new one is surveyed (about 20 ms) when first seen. */
   ground?: 'flat' | ((x: number, z: number) => number);
+  /** A second hill that lifts whoever stands on it. */
+  mound?: Mound;
 };
 /** The owner's own workers, by colour, standing on whatever ground the act has. */
 export type Crowd = {
@@ -58,7 +61,8 @@ export function buildCrowd(workers: Host['workers'], heightAt: (x: number, z: nu
   });
   return {
     group: crowd.group,
-    update(cue, { ground: on, ...gathering }) {
+    update(cue, { ground: on, mound, ...gathering }) {
+      ground.swell(mound);
       if (on !== 'flat') ground.use(on ?? heightAt);
       crowd.update(cue, { sea: 120, ...gathering, land: on !== 'flat' });
     },

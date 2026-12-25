@@ -229,7 +229,7 @@ export async function buildBed(box: PaintBox, castle: Model, colors: readonly (r
   quiltMesh.receiveShadow = true;
   quiltMesh.frustumCulled = false;
   await breathe();
-  const head = buildHead(box, castle);
+  const head = await buildHead(box, castle);
   const puff: Patch = { key: 'gift-pillow', uniforms: uniforms, declare: 'uniform float uDown;', bend: 'transformed.xz *= 1.0 + 0.05 * uDown; transformed.y *= 1.0 - 0.12 * uDown;' };
   const pillow = new THREE.Mesh(await pillows(), box.paint(puff));
   pillow.customDepthMaterial = box.depth(puff);
