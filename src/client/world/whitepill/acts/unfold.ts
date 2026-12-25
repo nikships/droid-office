@@ -42,6 +42,8 @@ const sunk = (time: number) => mix(-2.4, -0.3, ramp(time, BREAK.joins - 0.9, BRE
 /** Two of somebody else's crew stand on each piece that is not ours. */
 const STRAYS = ISLANDS.flatMap(({ piece, stray }, i) => (stray === undefined ? [] : [-1, 1].map((side) => ({ i, x: piece.x + side * 0.9, z: piece.z + side * 0.5 }))));
 const UP = new THREE.Vector3(0, 1, 0);
+/** The furthest the bank of earth moves anybody in a frame, in metres. */
+const LED = 0.15;
 /** Metres outside the edge of the deck, negative on it. */
 const over = ({ x, z }: THREE.Vector3) => Math.max(FLOOR.minX - x, x - FLOOR.maxX, FLOOR.minZ - z, z - FLOOR.maxZ);
 
@@ -145,8 +147,10 @@ export const unfold: MakeAct = async (kit) => {
     if (over(at) > SILL + 0.7) return;
     const inset = (lead: number) => mix(-SILL, 1.5, bank * ramp(lead, 0.35, 0.8));
     const [ahead, aside] = [Math.cos(round), Math.sin(round)];
-    at.x = THREE.MathUtils.clamp(at.x, FLOOR.minX + inset(ahead), FLOOR.maxX - inset(-ahead));
-    at.z = THREE.MathUtils.clamp(at.z, FLOOR.minZ + inset(aside), FLOOR.maxZ - inset(-aside));
+    // Whoever drifts back in over an edge that has turned to the front is some way outside it, and is not put back in one go.
+    const led = (from: number, low: number, high: number) => from + THREE.MathUtils.clamp(THREE.MathUtils.clamp(from, low, high) - from, -LED, LED);
+    at.x = led(at.x, FLOOR.minX + inset(ahead), FLOOR.maxX - inset(-ahead));
+    at.z = led(at.z, FLOOR.minZ + inset(aside), FLOOR.maxZ - inset(-aside));
   };
   const adrift: Venue = { ...raft, ground: () => -Infinity };
   const weight = (time: number) => mix(ADRIFT, 1, ramp(time, BAR.ploughs, STOPPED)) * mix(1, 0.45, ramp(time, BAR.dive, BAR.dive + 0.8) * (1 - ramp(time, BAR.skims - 0.5, BAR.skims)));
