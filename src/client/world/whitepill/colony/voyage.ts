@@ -91,13 +91,13 @@ export const passing = (bar: number) => ({ x: across(timeOfBar(bar)), y: heightA
 /** It has stopped by then, a little before the next place comes in, so the two can be laid over one another. */
 export const STOPPED = timeOfBar(16.1);
 /**
- * The third touch sets it spinning, and it slides the rest of the way in sideways. `turn` is how far it has come round
+ * Its last touch sets it spinning, and it slides the rest of the way in sideways. `turn` is how far it has come round
  * when it stops, which puts the street in front of whoever is on board, whichever way they were looking. Whoever has it
  * ahead of them already gets as good a slide: the stern swings `out` and back.
  */
 export type Skid = { turn: number; out: number };
 export const STRAIGHT: Skid = { turn: 0, out: 0 };
-export const SPINS = SKIPS[2].time;
+export const SPINS = SKIPS[3].time;
 /** `toward` is the way they look on deck as it starts. */
 export function skidFor(toward: { x: number; z: number }): Skid {
   const turn = -wrap(Math.atan2(-toward.x, -toward.z) + RAFT.yaw);

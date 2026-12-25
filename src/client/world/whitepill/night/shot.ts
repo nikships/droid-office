@@ -1,4 +1,4 @@
-import { beatAt, ramp, sung, timeOfBar, timeOfBeat } from '../score';
+import { ramp, sung, timeOfBar } from '../score';
 
 /** When everything in the second chorus happens, and how high the owner is while it does. */
 export const T = {
@@ -30,8 +30,10 @@ export const T = {
   held: timeOfBar(83) - 0.35,
   end: timeOfBar(83),
 };
-/** When each letter of the name is lit, on every half beat up to its last word, and then the pill round it. */
-export const LETTERS = [...Array.from({ length: 9 }, (_, i) => timeOfBeat(Math.round(beatAt(T.pill) * 2) / 2 - (8 - i) / 2)), T.pill + 0.24];
+/** The name is written the way they look now, as late as it can be before it is lit. */
+export const TURNED = T.white - 0.3;
+/** When each letter of the name is lit, a word as it is sung, and then the pill round it. */
+export const LETTERS = [...Array.from({ length: 9 }, (_, i) => (i < 5 ? T.white + 0.05 * i : T.pill + 0.05 * (i - 5))), T.pill + 0.24];
 /** Seconds from the bang to the top. */
 export const FLIGHT = T.im + 0.19 - T.kick;
 

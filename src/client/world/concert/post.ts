@@ -181,31 +181,33 @@ float lip(vec3 p, float soft) {
 vec3 hull() {
   vec3 ray = forward + across * (vUv.x * 2.0 - 1.0) + upward * (vUv.y * 2.0 - 1.0);
   vec3 o = eye - gateAt, d = normalize(ray);
-  float b = metres(zTo, clipTo) / scaleTo;
+  bool within = length(o - gateNormal * clamp(dot(o, gateNormal), -gateHalf.x, gateHalf.x)) < gateRadius;
+  vec2 span = through(o, ray);
+  // Inside the glass there is no refraction. Anything before the far wall hides the next room altogether.
+  if (within && metres(zFrom, clipFrom) <= span.y) return frame(tFrom, tBloomFrom, vUv, from);
   vec3 next = frame(tTo, tBloomTo, vUv, to);
+  if (!within && (span.x > span.y || span.y <= 0.0)) return next;
+  vec3 lit = gateGlow / outputExposure;
+  vec3 back = o + ray * span.y, m = skin(back);
+  float beyond_ = smoothstep(0.0, 0.5, span.y / gateRadius);
+  float edge = 1.0 - clamp(dot(d, m), 0.0, 1.0);
+  vec3 far = next * (1.0 - 0.10 * beyond_) + lit * beyond_ * (shines(reflect(d, -m)) * 0.05 + pow(edge, 4.0) * 0.10 + lip(back, span.y * pixel / gateRadius) * 0.10);
+  if (within) return far;
+  float b = metres(zTo, clipTo) / scaleTo;
   // How near the ray comes to the skin, for an edge without steps.
   float along_ = dot(d, gateNormal), s = clamp((dot(o, gateNormal) - dot(o, d) * along_) / max(1.0 - along_ * along_, 1e-5), -gateHalf.x, gateHalf.x);
   vec3 away = o - gateNormal * s;
   float t = max(-dot(away, d), 0.0), cover = clamp(0.5 - (length(away + d * t) - gateRadius) / max(t * pixel, 1e-6), 0.0, 1.0);
-  bool within = length(o - gateNormal * clamp(dot(o, gateNormal), -gateHalf.x, gateHalf.x)) < gateRadius;
-  vec2 span = through(o, ray);
-  if (!within && (span.x > span.y || span.y <= 0.0)) return next;
   // Glass passing the eye itself neither bends nor shines, so going through it never jumps.
-  float in_ = within ? 0.0 : span.x;
-  float clear_ = smoothstep(0.0, 0.8, in_ / gateRadius), beyond_ = smoothstep(0.0, 0.5, span.y / gateRadius);
-  vec3 lit = gateGlow / outputExposure;
+  float in_ = span.x;
+  float clear_ = smoothstep(0.0, 0.8, in_ / gateRadius);
   vec3 front = o + ray * in_, n = skin(front);
-  float rim = within ? 0.0 : 1.0 - clamp(-dot(d, n), 0.0, 1.0);
-  vec2 bend = within ? vec2(0.0) : vec2(dot(n, normalize(across)), dot(n, normalize(upward))) * -0.035 * clear_ * rim * rim * min(1.0, gateRadius / max(in_, 1e-4));
+  float rim = 1.0 - clamp(-dot(d, n), 0.0, 1.0);
+  vec2 bend = vec2(dot(n, normalize(across)), dot(n, normalize(upward))) * -0.035 * clear_ * rim * rim * min(1.0, gateRadius / max(in_, 1e-4));
   vec2 uv = vUv + bend;
   float a = clipFrom.x * clipFrom.y / (clipFrom.y - texture2D(zFrom, insidePlate(uv, area)).x * (clipFrom.y - clipFrom.x));
-  vec3 back = o + ray * span.y, m = skin(back);
-  // Seen from inside, and through to the far side: the next place again, behind a second wall.
-  float edge = 1.0 - clamp(dot(d, m), 0.0, 1.0);
-  vec3 far = next * (1.0 - 0.10 * beyond_) + lit * beyond_ * (shines(reflect(d, -m)) * 0.05 + pow(edge, 4.0) * 0.10 + lip(back, span.y * pixel / gateRadius) * 0.10);
   bool held = a >= in_ * 0.98 && a <= span.y;
   vec3 c = held ? frame(tFrom, tBloomFrom, uv, from) : far;
-  if (within) return c;
   float f = 0.04 + 0.96 * pow(rim, 4.0);
   c *= mix(vec3(1.0), mix(vec3(1.0), vec3(0.78, 0.90, 0.92), rim * rim) * (1.0 - 0.7 * f), clear_);
   // Porcelain up to where the floor is, with a gilded line where the glass sits in it.
