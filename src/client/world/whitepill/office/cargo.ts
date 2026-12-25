@@ -21,13 +21,13 @@ export const CASH = sung('Universal high', 'Universal');
 export const OPENS = timeOfBar(8) + 0.35;
 export const DOWN = timeOfBar(9) - 0.12;
 /** When each lets go of the deck, and the wind has it. */
-export const LEAVES = { card: timeOfBar(9.75), washer: timeOfBar(10) } as const;
+export const LEAVES = { jukebox: timeOfBar(9.25), card: timeOfBar(9.75), washer: timeOfBar(10) } as const;
 /** Seconds until something that has let go is too far astern to see. */
-const AWAY = 5;
+export const AWAY = 5;
 const FALL = 9.8 * ADRIFT;
 
 /** Off the deck slowly, then away astern, which is the office's east. */
-const blown = (since: number, out: THREE.Vector3) => {
+export const blown = (since: number, out: THREE.Vector3) => {
   const t = Math.max(0, since);
   return out.set(0.8 * t * t + 0.9 * t ** 3, 1.5 * t + 0.35 * t * t - 0.02 * FALL * t ** 3, 0);
 };
