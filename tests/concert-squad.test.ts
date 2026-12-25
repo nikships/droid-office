@@ -353,6 +353,14 @@ test('a place can seat them, or go without them', () => {
   assert.ok(squad.friends.every(({ present }) => present === 0));
 });
 
+test('a seated friend stays on their perch but clears the view when approached', () => {
+  const { squad, owner, place, focus, time } = outing({ ground: () => 0 }, 2, () => ({}));
+  const seat = owner.eye.clone().addScaledVector(owner.ahead, 1.6);
+  squad.follow(cueAt(time), owner, place, { focus: (_, out) => out.copy(focus) }, [{ at: seat, yaw: 0, pose: 'sit' }]);
+  assert.ok(squad.friends[0].at.distanceTo(seat) < 1e-6);
+  assert.ok(squad.friends[0].solid < 0.01);
+});
+
 test('whoever clings keeps their hands where they were told, however their feet fly', () => {
   const { squad, owner, place, focus, time } = outing({ ground: () => 0 }, 1, () => ({}));
   const palm = (bone: number, { x, y, z }: THREE.Vector3) => {

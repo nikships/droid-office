@@ -166,6 +166,7 @@ export function outside(envMap: THREE.Texture) {
 
 /** The cables the owner climbs over, from the record the ground is made from. */
 export function roots(clock: THREE.IUniform<number>) {
+  const uniforms = { gain: { value: 1.5 } };
   const jacket = hazed(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42 }), clock, 'roots');
   const colors = ['#30343c', '#4a5564', '#2c56a8', '#3a3f49', '#6d7684'].map((c) => new THREE.Color(c));
   const tubes = ROOTS.map(({ thick, along }, i) => {
@@ -206,14 +207,14 @@ export function roots(clock: THREE.IUniform<number>) {
   const running = new THREE.Mesh(
     mergeGeometries(lines),
     new THREE.ShaderMaterial({
-      uniforms: { clock },
+      uniforms: { clock, gain: uniforms.gain },
       transparent: true,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       vertexShader: 'attribute vec2 run; varying vec2 vRun; varying float vUp; void main() { vRun = run; vUp = normal.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       // Everything the machine is told arrives along these, so the lights lead to it.
       fragmentShader: /* glsl */ `
-        uniform float clock;
+        uniform float clock, gain;
         varying vec2 vRun;
         varying float vUp;
         void main() {
@@ -221,12 +222,12 @@ export function roots(clock: THREE.IUniform<number>) {
           float at = fract((vRun.x + clock * (2.6 + 0.7 * vRun.y)) / 3.1 + vRun.y * 0.37);
           float pulse = 0.05 + smoothstep(0.0, 0.03, at) * exp(-at * 7.0);
           vec3 tint = mix(vec3(0.25, 0.62, 1.0), vec3(0.3, 1.0, 0.75), step(2.5, vRun.y));
-          gl_FragColor = vec4(tint * line * pulse * 1.5, 1.0);
+          gl_FragColor = vec4(tint * line * pulse * gain, 1.0);
         }`,
     }),
   );
   for (const line of lines) line.dispose();
   const group = new THREE.Group();
   group.add(mesh, running);
-  return group;
+  return { group, uniforms };
 }

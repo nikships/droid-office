@@ -37,6 +37,8 @@ const ABREAST = [
 /** The headliner rides backwards in front of them, to see their face, and once, down at the water, right beside them with a hand out. */
 const AHEAD = { x: 1.7, early: 0.085, size: 1.25 } as const;
 const BESIDE = { x: 1.24, early: 0.009, from: T.water - 0.5, until: T.water + 0.62 } as const;
+/** A hand held up this long before the headliner's gets there still meets it. */
+const OFFERS = BESIDE.until - 1.34;
 const beside = (time: number) => ramp(time, BESIDE.from, BESIDE.from + 0.36) * (1 - ramp(time, BESIDE.until - 0.42, BESIDE.until));
 const early = (time: number) => THREE.MathUtils.lerp(AHEAD.early, BESIDE.early, beside(time));
 /** Where the two hands meet, from the owner's eyes. */
@@ -45,6 +47,8 @@ const MEET = new THREE.Vector3(0.27, -0.09, -0.78);
 const PULL = 42;
 /** Somebody who comes in faster than this, in metres a second, is stood on the cloud over so many seconds, behind the white. */
 const CAUGHT = { speed: 9, over: 0.5 } as const;
+/** The last moment to let go of the ropes, before they let go by themselves. */
+const LETS_GO = T.silence + 0.4;
 /** Metres above the seat that hands take hold of the ropes. */
 const HANDS = 1.2;
 /** How deep a foot has to go to leave a wake. */
@@ -130,6 +134,12 @@ export const happy: MakeAct = async (kit) => {
   };
 
   const slapping = (time: number) => time > BESIDE.from + 0.12 && time < BESIDE.until - 0.1;
+  const slap = ({ deeds, eye, ahead, body }: Owner, time: number) => {
+    deeds.note('five', time, spot.copy(eye).add(MEET), ahead);
+    host.sound('clap', 1);
+    host.sound('chime', 0.9);
+    body.shake(0.35);
+  };
   const riding = (time: number) => time >= T.scoop && time < T.help;
   const seated = ({ deeds }: Owner) => deeds.log.find(({ kind }) => kind === 'seat');
   const airborne = ({ deeds }: Owner, time: number) => time - (deeds.last('leap')?.time ?? -Infinity) < AIRTIME;
@@ -228,7 +238,9 @@ export const happy: MakeAct = async (kit) => {
       };
       if (time < T.silence) step('pump', body.wish.ahead);
       step('lean', body.wish.way.x);
-      if (body.wish.jump && time > T.drop + 0.12 && time < T.silence + 0.3 && !airborne(owner, time)) {
+      const met = deeds.last('offer');
+      if (met && !deeds.last('five') && slapping(time)) slap(owner, time);
+      if (body.wish.jump && time > T.drop + 0.12 && time < LETS_GO && !airborne(owner, time)) {
         deeds.note('leap', time, at);
         host.sound('jump', 1);
       }
@@ -262,11 +274,9 @@ export const happy: MakeAct = async (kit) => {
         host.sound('ping', 1);
         return true;
       }
-      if (slapping(time) && !deeds.last('five')) {
-        deeds.note('five', time, spot.copy(eye).add(MEET), ahead);
-        host.sound('clap', 1);
-        host.sound('chime', 0.9);
-        owner.body.shake(0.35);
+      if (time > OFFERS && time < BESIDE.until - 0.1 && !deeds.last('five')) {
+        if (slapping(time)) slap(owner, time);
+        else if (!deeds.last('offer')) deeds.note('offer', time, eye, ahead);
         return true;
       }
       deeds.note('call', time, eye, ahead);
@@ -274,10 +284,12 @@ export const happy: MakeAct = async (kit) => {
       return true;
     },
     prompt({ time }, { deeds }) {
-      if (slapping(time)) return deeds.last('five') ? null : 'Click for a high five';
-      if (time > T.drop + 0.1 && time < T.water + 0.7 && pumped(deeds, time) < 0.15) return 'Hold W to swing higher';
-      if (time > T.water + 0.2 && time < T.silence - 0.2 && !deeds.last('leap')) return 'Space to let go';
-      if (time > T.silence + 0.2 && time < T.falls - 0.2 && wet && !deeds.last('ping')) return 'Click to touch the water';
+      // One after the other, each for as long as it takes to read.
+      if (time < T.scoop) return null;
+      if (time < OFFERS) return pumped(deeds, time) < 0.15 ? 'Hold W to swing higher' : null;
+      if (time < BESIDE.until - 0.1) return deeds.last('five') || deeds.last('offer') ? null : 'Click for a high five';
+      if (!deeds.last('leap')) return time < LETS_GO ? 'Space to let go' : null;
+      if (time > T.silence - 0.1 && time < T.falls - 0.16 && wet && !deeds.last('ping')) return 'Click to touch the water';
       return null;
     },
     grip({ time }, owner): Handle | 'free' | 'fly' | 'fall' {

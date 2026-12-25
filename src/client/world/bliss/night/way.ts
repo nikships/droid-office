@@ -30,8 +30,8 @@ export const T = {
 } as const;
 const { clamp, lerp } = THREE.MathUtils;
 
-/** Where the warm air off the machine sets the owner down, out of the pinball's drain. */
-export const SET_DOWN = new THREE.Vector3(0, 0, 8.8);
+/** Where the warm air off the machine sets the owner down, out of the pinball's drain: at the edge of the lamplight. */
+export const SET_DOWN = new THREE.Vector3(-0.3, 0, 6.3);
 /** They come in this fast, both forwards and down, and the air takes this long to take most of it off them. */
 const FALLING = 52;
 const SOFTENS = 0.25;
@@ -128,8 +128,9 @@ const OFFERED = T.macrohard + 0.3;
 const ALONE = T.floor - 0.08;
 const BESIDE = 1.9;
 const CALLED = 7;
-/** Whoever has come this near, and isn't leaving, is taken the rest of the way. */
+/** Whoever is on their way there and has come this near, or is all but there and isn't leaving, is taken the rest of the way. */
 const DRAWN = 5.8;
+const THERE = 3;
 const DRAWING = 1.15;
 const apart = ({ at }: Owner) => Math.hypot(at.x - BED.x, at.z - BED.z);
 /** Whether the owner starts on the last few steps to the bed right now. */
@@ -138,8 +139,13 @@ export function draws(time: number, owner: Owner, clicked = false): boolean {
   if (clicked) return apart(owner) < CALLED;
   const { x, z } = owner.velocity;
   const near = apart(owner);
-  return near < DRAWN && (x * (BED.x - owner.at.x) + z * (BED.z - owner.at.z)) / near > -0.8;
+  return near < DRAWN && (x * (BED.x - owner.at.x) + z * (BED.z - owner.at.z)) / near > (near < THERE ? -0.8 : 0.4);
 }
+/** Whether they can call for the blanket. The headliner looks round when it is ready, and then they are on their way. */
+export const asks = (time: number, owner: Owner): boolean => {
+  const { deeds } = owner;
+  return time > T.in + 0.7 && time < ALONE - 0.6 && !deeds.last('hem') && !deeds.last('drawn') && !deeds.last('asked') && apart(owner) < CALLED;
+};
 /** Where those steps have taken them, or null for somebody who isn't on them. */
 export function drawn(time: number, owner: Owner, out: THREE.Vector3): THREE.Vector3 | null {
   const from = owner.deeds.last('drawn');
