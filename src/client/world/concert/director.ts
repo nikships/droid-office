@@ -3,7 +3,7 @@ import type { EmoteId } from '../../../shared/emotes';
 import type { HandsOn } from '../hand-grips';
 import { look, type Act, type Grip, type Given, type Host, type MakeAct } from './act';
 import { Body, STILL, type Input } from './body';
-import { CROSSES, lobby } from './lobby';
+import { COUNT, CROSSES, lobby } from './lobby';
 import { readyDroid } from './crowd/droid';
 import { bearing, newOwner, watch, type Owner } from './owner';
 import { Post } from './post';
@@ -77,8 +77,6 @@ const QUICK = 0.5;
 const FALLING = 0.85;
 /** A step back in the song this long is somebody choosing to go back, and not the clock settling. */
 const BACK = 0.25;
-/** Beats between the lights going down in the office and the first note. */
-const COUNT = 8;
 /** Seconds either side of the first note in which the office gives way to the first place. */
 const OPENS = [1, 0.7] as const;
 /** Seconds the way home takes. The body crosses in the middle of it. */
@@ -132,7 +130,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
   figures.group.add(self.group);
   /** When the lights go down, before the recording starts. */
   const opens = host.office ? timeOfBeat(-COUNT) : 0;
-  const foyer = host.office && lobby(host.office, opens);
+  const foyer = host.office && lobby(host.office);
   const office: Place<K> | null = foyer && { slot: { id: 'office', title: '', from: 0, make: () => foyer.act, seam: 'cut', lead: 0, tail: 0 }, act: foyer.act, owner: newOwner(body) };
 
   /** `held` is where they wait for the office to reach them, unless they are standing in it. */
