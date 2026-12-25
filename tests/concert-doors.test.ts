@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
 import { frontOfHouse } from '../src/client/runtime/concert-front.js';
-import { type Doing, Hints } from '../src/client/runtime/concert-hints.js';
+import { answers, type Doing, Hints, Prompts, READ } from '../src/client/runtime/concert-hints.js';
 import { memories, type Outing, Tally } from '../src/client/runtime/concert-tally.js';
-import { type HintId, sayStep } from '../src/client/ui/concert.js';
+import { type HintId, sayStep, takeApart } from '../src/client/ui/concert.js';
 import type { Cue } from '../src/client/world/concert/score.js';
 import { CROSSES, lobby } from '../src/client/world/concert/lobby.js';
 import { newGate } from '../src/client/world/concert/seam.js';
@@ -142,4 +142,45 @@ test('a show that ends in the owner’s own room leaves its lights alone, and th
   }
   assert.deepEqual([here[0], here.at(-1)], [4, 0]);
   for (let i = 1; i < here.length; i++) assert.ok(here[i] <= here[i - 1]);
+});
+
+test('a prompt shows its keys as keys, and leaves every other word alone', () => {
+  const said = (prompt: string) =>
+    takeApart(prompt)
+      .map(({ word, control }) => (control ? `[${word}]` : word))
+      .join(' ');
+  assert.equal(said('Click to kick'), '[Click] to kick');
+  assert.equal(said('W A S D to walk'), '[W] [A] [S] [D] to walk');
+  assert.equal(said('Hold W to swing higher'), 'Hold [W] to swing higher');
+  assert.equal(said('A or D to climb the walls'), '[A] or [D] to climb the walls');
+  assert.equal(said('A for the big jump'), '[A] for the big jump');
+  assert.equal(said('Look at a screen to wake it'), 'Look at a screen to wake it');
+});
+
+test('a prompt is up long enough to be read, or not at all', () => {
+  const prompts = new Prompts();
+  const [never, always] = [() => false, () => true];
+  const FRAME = 0.1;
+  assert.equal(prompts.step('Click to jump', never, never, FRAME), null, 'it would be gone before anybody had read it');
+  assert.equal(prompts.step('Click to jump', always, never, FRAME), 'Click to jump');
+  let up = 0;
+  while (prompts.step(null, always, never, FRAME)) up += FRAME;
+  assert.ok(up > READ - 2 * FRAME && up < READ + FRAME, `it stayed for ${up.toFixed(1)} s`);
+
+  assert.equal(prompts.step('Click to jump', always, never, FRAME), 'Click to jump');
+  assert.equal(prompts.step('Space to climb', always, never, FRAME), 'Click to jump', 'the next one waits its turn');
+  assert.equal(prompts.step('Space to climb', always, always, FRAME), 'Space to climb', 'they did it');
+  assert.equal(prompts.step('Space to climb', never, always, FRAME), 'Space to climb', 'the place still asks for it');
+  assert.equal(prompts.step(null, always, never, FRAME), null, 'it had been answered');
+});
+
+test('a prompt is answered by the keys it names, and one without any by whatever they do', () => {
+  const still = { ahead: 0, right: 0, run: false, jump: false, down: false, yaw: 0, pitch: 0 };
+  assert.equal(answers('Click to kick', still, true), true);
+  assert.equal(answers('Click to kick', { ...still, ahead: 1, jump: true }, false), false);
+  assert.equal(answers('Hold W to swing higher', { ...still, ahead: 1 }, false), true);
+  assert.equal(answers('Hold W to swing higher', { ...still, ahead: -1 }, false), false);
+  assert.equal(answers('A or D to climb the walls', { ...still, right: -1 }, false), true);
+  assert.equal(answers('Look and swim', still, false), false);
+  assert.equal(answers('Look and swim', { ...still, ahead: 1 }, false), true);
 });

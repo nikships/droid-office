@@ -31,13 +31,18 @@ export class MetalLayers {
       shader.fragmentShader = 'void main(){ gl_FragColor=vec4(0.0); }';
     };
   }
-  private readonly collect = (object: THREE.Object3D) => {
-    if (!(object instanceof THREE.Mesh || object instanceof THREE.Sprite || object instanceof THREE.Points || object instanceof THREE.Line)) return;
+  private readonly sizePoints = (object: THREE.Object3D) => {
+    if (!(object instanceof THREE.Points)) return;
     const original = object.material;
     if (original instanceof THREE.PointsMaterial && !this.points.has(original)) {
       this.points.set(original, original.size);
       original.size *= original.sizeAttenuation ? this.attenuated : this.fixed;
     }
+  };
+  private readonly collect = (object: THREE.Object3D) => {
+    if (!(object instanceof THREE.Mesh || object instanceof THREE.Sprite || object instanceof THREE.Points || object instanceof THREE.Line)) return;
+    this.sizePoints(object);
+    const original = object.material;
     const label = Array.isArray(original) ? original.some(foreground) : foreground(original);
     const item = (this.changes[this.count] ??= { object, original, label });
     void ((item.object = object), (item.original = original), (item.label = label), this.count++);
@@ -46,12 +51,12 @@ export class MetalLayers {
   private readonly sceneMaterial = (m: THREE.Material) => (foreground(m) ? (!m.visible || m.transparent || m.alphaTest > 0 ? this.hidden : this.backing) : m);
   private readonly overlayMaterial = (m: THREE.Material) => (foreground(m) ? m : !m.visible || m.transparent || !m.depthWrite || m instanceof THREE.ShaderMaterial ? this.hidden : this.occluder);
 
-  drawScene(scene: THREE.Scene, camera: THREE.Camera, r: THREE.WebGLRenderer, height: number, outputHeight: number) {
+  drawScene(scene: THREE.Scene, camera: THREE.Camera, r: THREE.WebGLRenderer, height: number, outputHeight: number, separateLabels = true) {
     this.attenuated = pointSizeFactor(true, height, r.domElement.height, outputHeight);
     this.fixed = pointSizeFactor(false, height, r.domElement.height, outputHeight);
     this.count = 0;
     try {
-      scene.traverseVisible(this.collect);
+      scene.traverseVisible(separateLabels ? this.collect : this.sizePoints);
       r.render(scene, camera);
     } finally {
       for (const [m, size] of this.points) m.size = size;

@@ -359,6 +359,20 @@ test('being pushed over a stair by a moving boundary does not make still ground 
   assert.equal(body.pos.y, 0.5);
 });
 
+test('a platform sliding out from under the owner does not carry them down to the floor below', () => {
+  const body = new Body();
+  const platform = { x: 0, z: 0, half: [1, 1] as const, top: 0.42, moves: new THREE.Vector3() };
+  const venue = { ground: () => 0, solids: [platform] };
+  body.place(new THREE.Vector3(0, platform.top, 0));
+  body.step(DT, STILL, venue);
+  assert.ok(body.grounded);
+  platform.x = 2;
+  body.step(DT, STILL, venue);
+  assert.ok(!body.grounded && body.pos.y > 0.4);
+  live(body, venue, 0.5, STILL);
+  assert.ok(body.grounded && body.pos.y === 0);
+});
+
 test('a yielding floor has the rest of the landing frame to give under the feet', () => {
   for (const dt of [1 / 60, 1 / 120]) {
     const body = new Body();

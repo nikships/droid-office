@@ -19,7 +19,7 @@ const RUN_UP = 1.1;
 /** A wall with this many owner sizes of it either side of its middle has an inside, and they stay in there with the owner. */
 const LONG = 1.8;
 /** Seconds of the owner's way that go into where a friend is. */
-const WINDOW = 0.6;
+const WINDOW = 0.8;
 /** How far behind where they mean to be the owner can leave them, in owner sizes. */
 const SLACK = 1.1;
 /** A fence round the owner closer than this, in owner sizes, is theirs alone, or there would be no room for anybody. */
@@ -136,7 +136,7 @@ export class Squad {
   private readonly sights: { time: number; at: THREE.Vector3; wide: number }[] = [];
   private looked = 0;
   /** Where the owner looks, without the sharpest of the turns. */
-  private readonly gaze = { eye: new THREE.Vector3(), ahead: new THREE.Vector3(), size: 1, yaw: 0 };
+  private readonly gaze = { eye: new THREE.Vector3(), ahead: new THREE.Vector3(), size: 1, yaw: 0, turn: 0 };
 
   constructor(
     readonly friends: readonly Friend[],
@@ -177,7 +177,7 @@ export class Squad {
     const level = Math.cos(owner.pitch);
     this.gaze.eye.copy(owner.eye);
     this.gaze.ahead.set(-Math.sin(yaw) * level, Math.sin(owner.pitch), -Math.cos(yaw) * level);
-    Object.assign(this.gaze, { size: owner.size, yaw });
+    Object.assign(this.gaze, { size: owner.size, yaw, turn: Math.abs(turned) });
     for (const i of this.friends.keys()) this.one(i, cue, owner, here, act, spots?.[i] ?? null, last, groove);
   }
 
@@ -207,7 +207,7 @@ export class Squad {
     let [before, swung, unrest, half] = [view, 0, 0, 0];
     lately(cue.time - lag, WINDOW, (time, weight, change) => {
       trail.seen(time, step);
-      this.stand(i, time, owner, venue, this.sight(time, owner, act, cue.soft), last, cue);
+      this.stand(i, time, owner, venue, this.sight(time, owner, act, cue.soft), last);
       const { x, y, z, ok } = this.spot;
       // Bearings and distances are averaged rather than places, or a turn would take everyone straight through the owner.
       // They are counted from the focus of their moment, round their own side, so no average of them is ever in the view.
@@ -235,7 +235,8 @@ export class Squad {
     // However suddenly the owner sets off, nobody is left so far behind that catching up would take them through the owner.
     const [tx, tz] = [at.x - owner.at.x, at.z - owner.at.z];
     const trailing = Math.hypot(tx, tz);
-    const slack = SLACK * owner.size;
+    // In a tight corner the post itself is nearer. The usual slack would take it through the owner and out the other side.
+    const slack = Math.min(SLACK * owner.size, Math.max(0.01 * owner.size, 0.36 * away));
     const kept = trailing > 1e-6 ? (slack * Math.tanh(trailing / slack)) / trailing : 1;
     at.x = owner.at.x + tx * kept;
     at.z = owner.at.z + tz * kept;
@@ -336,12 +337,10 @@ export class Squad {
       friend.yaw += wrap(spot.yaw - friend.yaw) * settled;
       friend.size = lerp(size, spot.size ?? owner.size, settled);
       friend.present = Math.max(friend.present, settled);
-      if (FASTENED.has(spot.pose)) fast = settled;
+      // Crossing the view on the way to a seat, they can still step back until they actually take it.
+      if (FASTENED.has(spot.pose)) fast = ramp(settled, 0.85, 1);
       if (settled > 0) this.stepBack(friend, side, 1 - fast, venue);
     }
-    // A seat on a ride may be right beside the owner. Whoever sits on the floor has been walked up to, and is seen through like anybody else.
-    friend.solid = spot?.pose === 'floor' || spot?.pose === 'lie' ? solidity(owner, friend, 0.35) : lerp(solidity(owner, friend), 1, fast);
-
     const looked = this.lookedAt(cue.time, owner, at);
     const attention = Math.max(looked, chatty * (1 - 0.7 * moving));
     const look = (target: THREE.Vector3) => ({ yaw: wrap(friend.yaw - bearing(eye, target)), pitch: Math.atan2(target.y - eye.y, Math.hypot(target.x - eye.x, target.z - eye.z)) });
@@ -377,14 +376,16 @@ export class Squad {
     // They spring up out of the ground rather than appear.
     const risen = (friend.present *= act.joins?.(cue, i) ?? 1);
     bones(this.stance, at, friend.yaw, friend.size * risen, blink, -cue.beat * 0.8 - dice * 6, this.bones, i);
-    if (spot?.pose === 'cling' && settled > 0) at.add(pin(this.bones, i, spot.at, settled, pointed));
+    if (spot?.pose === 'cling' && fast > 0) at.add(pin(this.bones, i, spot.at, fast, pointed));
+    // A grip can move the whole body. Check the sight line where it ends up, not where it stood before reaching.
+    friend.solid = spot?.pose === 'floor' || spot?.pose === 'lie' ? solidity(owner, friend, 0.35) : lerp(solidity(owner, friend), 1, fast);
     const figure = this.figures[i];
     figure.floor = settled > 0.5 ? spot!.at.y : floor;
     figure.crown = at.y + (TALL + this.stance.get('hop') - this.stance.get('dip')) * friend.size;
   }
 
   /** Where somebody running after the owner would have been at one moment of the way here. */
-  private stand(i: number, time: number, owner: Owner, venue: Venue, { at: focus, wide }: { at: THREE.Vector3; wide: number }, last: Footprint, cue: Cue) {
+  private stand(i: number, time: number, owner: Owner, venue: Venue, { at: focus, wide }: { at: THREE.Vector3; wide: number }, last: Footprint) {
     const { step, early, spot } = this;
     const { trail } = owner;
     const { size } = step;
@@ -397,12 +398,13 @@ export class Squad {
     moved
       .setY(0)
       .multiplyScalar((WINDOW / 2 + 0.05 * i) * 0.85 * (past >= 0.1 ? 1 / past : 0))
-      .clampLength(0, 4.5 * size);
+      .clampLength(0, (4.5 - 3.5 * ramp(Math.abs(wrap(step.yaw - early.yaw)), 0.1, 0.5)) * size);
     const from = came.copy(step.at).add(last.carried).sub(step.carried);
     const air = flying(step);
 
-    const angle = lerp(lerp(RUNNING[i][0], RESTING[i][0], rest), FLYING[i][0], air) + 0.07 * Math.sin(cue.time * 0.45 + i * 2.1);
-    const away = lerp(lerp(RUNNING[i][1], RESTING[i][1], rest), FLYING[i][1], air) * (1 + 0.05 * Math.sin(cue.time * 0.37 + i * 1.3));
+    // Use the moment of each step: a sway now must not move every past footfall across a wall at once.
+    const angle = lerp(lerp(RUNNING[i][0], RESTING[i][0], rest), FLYING[i][0], air) + 0.07 * Math.sin(time * 0.45 + i * 2.1);
+    const away = lerp(lerp(RUNNING[i][1], RESTING[i][1], rest), FLYING[i][1], air) * (1 + 0.05 * Math.sin(time * 0.37 + i * 1.3));
     const side = Math.sign(RESTING[i][0]);
     const show = bearing(step.at, focus);
     const far = Math.hypot(focus.x - step.at.x, focus.z - step.at.z);
@@ -422,7 +424,7 @@ export class Squad {
       spot.x = out.x - dx;
       spot.z = out.z - dz;
       under(venue, out.x, out.z, from.y, size, this.foot);
-      const drift = (FLYING[i][2] ?? 0) + 0.25 * Math.sin(cue.time * 0.6 + i * 2);
+      const drift = (FLYING[i][2] ?? 0) + 0.25 * Math.sin(time * 0.6 + i * 2);
       spot.y = Math.max(this.foot.y, lerp(from.y - hopped(step) * size, from.y + drift * size, air));
       spot.ok = true;
       return;
@@ -505,7 +507,7 @@ export class Squad {
   /** How much further off somebody close up in the view ought to be, in owner sizes. */
   private crowds(friend: Friend): number {
     const { far, off } = inView(this.gaze, friend);
-    return (LENS.near + 0.12) * (1 - ramp(off, LENS.wide + 0.04, LENS.wide + 0.4)) - far;
+    return (LENS.near + 0.12 - far) * (1 - ramp(off, LENS.wide + 0.04, LENS.wide + 0.6));
   }
 
   /** Whoever is close up in the view backs off until they are not, by this much of the way. Going round would mean jumping from one side to the other. */
@@ -528,14 +530,14 @@ export class Squad {
 
   /** With something at their back that they can't step through, they go off to the side they are nearer to. */
   private slip({ at, size }: Friend, share = 1): boolean {
-    const { eye, yaw, ahead: gaze, size: own } = this.gaze;
+    const { eye, yaw, ahead: gaze, size: own, turn } = this.gaze;
     const { far } = inView(this.gaze, { at, size });
     const tight = ramp(LENS.near + 0.1 - far, 0, 0.25);
     const [dx, dz] = [at.x - eye.x, at.z - eye.z];
     const flat = Math.max(0.3 * own, Math.hypot(dx, dz));
     const from = wrap(Math.atan2(-dx, -dz) - yaw);
-    // Quick through the middle, so that a slow turn of the head leaves nobody there. The gaze here trails a turning head by a little, hence the room at the sides.
-    const to = ((LENS.wide + 0.22) / Math.max(0.6, Math.hypot(gaze.x, gaze.z))) * Math.tanh(from / 0.08);
+    // A slow glance needs a quick sidestep. During a spin the same response would fling them across the whole view in a frame.
+    const to = ((LENS.wide + 0.22) / Math.max(0.6, Math.hypot(gaze.x, gaze.z))) * Math.tanh(from / (0.08 + Math.min(0.2, turn * 0.65)));
     if (tight <= 0 || Math.abs(to) <= Math.abs(from)) return false;
     const way = yaw + lerp(from, to, tight);
     at.x = eye.x - Math.sin(way) * flat * share;
@@ -669,10 +671,16 @@ function sameSide({ x, z, top, bottom = -Infinity, half, yaw = 0 }: Solid, owner
   const [ux, uz] = flat ? [Math.cos(yaw), -Math.sin(yaw)] : [Math.sin(yaw), Math.cos(yaw)];
   const out = (p: THREE.Vector3) => (p.z - z) * ux - (p.x - x) * uz;
   const theirs = out(owner);
-  if (Math.abs(theirs) <= thin || Math.abs((at.x - x) * ux + (at.z - z) * uz) > long) return;
+  if (Math.abs(theirs) <= thin) return;
   const side = Math.sign(theirs);
   const short = thin + RADIUS * size - out(at) * side;
   if (short <= 0) return;
+  // A post can overshoot both walls at a corner. Test where the path crosses this wall, not just where it ends.
+  const across = (p: THREE.Vector3) => (p.x - x) * ux + (p.z - z) * uz;
+  if (Math.abs(across(at)) > long) {
+    const beyond = -out(at) * side;
+    if (beyond < 0 || Math.abs(lerp(across(owner), across(at), Math.abs(theirs) / (Math.abs(theirs) + beyond))) > long) return;
+  }
   at.x -= uz * side * short;
   at.z += ux * side * short;
 }

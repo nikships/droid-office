@@ -5,11 +5,12 @@ WHITEPILL (3:54) and BLISS (WINDOWS XP) (3:01) happen around the owner in the li
 ## Sub-features
 
 - `concert-entry` offers the three pills, the BLISS poster and Reduced motion above the ordinary player.
-- `concert-ticket` shows progress and Cancel in the bottom left corner while the show is built. The office goes on as usual, and a finished show waits until the owner is back in the room with no window open.
-- `concert-show` dims the office, counts in and starts around the owner where they stand. Walking, jumping, looking, clicking and emotes all work.
+- `concert-ticket` prints a paper ticket out of a slot in the bottom left corner as fast as the show is built, with Cancel beside it. The office goes on as usual, and a finished show waits until the owner is back in the room with no window open.
+- `concert-count` punches the ticket, dims the office and counts 4, 3, 2, 1 on the jukebox's glass, with one friend turning up on each number.
+- `concert-show` starts around the owner where they stand. Walking, jumping, looking, clicking and emotes all work. Each place puts its name in the top left corner for two bars, and a control the owner hasn't used yet is mentioned once at the bottom.
 - `concert-pause` opens on Esc, on losing the mouse and on a hidden tab. Any window stops the song. The menu has the set list, Lyrics, Resume and Leave the show.
 - `concert-call` says quietly who needs the owner while a show is on. **N** opens that worker's terminal and the show holds still behind it.
-- `concert-return` gives back the spot, chair, height, wand or gun, issue card, music and lights. A natural end leaves a white pill (WHITEPILL) or a tuft of grass (BLISS) on the jukebox.
+- `concert-return` closes the show up into the jukebox and gives back the spot, chair, height, wand or gun, issue card, music and lights. After more than 20 s in a show the ticket's stub comes back with what the owner did there, and stays tucked into the poster. A natural end also leaves a white pill on the jukebox (WHITEPILL) or a blade of grass between the keys of the boss's laptop (BLISS).
 
 ## How to get to it (user POV)
 
@@ -39,15 +40,18 @@ To check the real entry, use the poster and the keyboard:
 
 - **Open.** Run `await js(async () => { await office.camera('first'); await office.goTo('jukebox'); await office.interact('E') })`. The white pill has focus, so Enter starts WHITEPILL.
 - **Pills.** `getByRole('button', { name: 'Blue pill' })` puts on a tune, `'Red pill'` answers with one line, `'White pill: start WHITEPILL'` starts that show, and `'Yes: start BLISS'` or `'Also yes: start BLISS'` the other.
-- **Load.** Expect zero MP3 requests before a start and one `.concert-ticket` after it. A second start shows a toast. **Cancel** removes the ticket, and nothing may start afterwards. With a window open or on the roof, `.concert-say` reads `Ready when you are back in the room` until the owner is back.
+- **Load.** Expect zero MP3 requests before a start and one `.concert-doors` after it, with the progress in `.concert-feed[aria-valuenow]`. A second start shows a toast. **Cancel** removes the ticket at once, nothing may start afterwards, and another ticket bought straight away has to work. With a window open or on the roof, `.concert-say` reads `Ready when you are back in the room` until the owner is back.
+- **No recording.** `page.route('**/*.mp3', (r) => r.fulfill({ status: 404, body: '' }))` before a start. Within a moment a toast says `Couldn’t play …`, the ticket goes, and the jukebox reads `press E to play` again. A `200` with a body that is no song has to do the same. After `page.unroute` the next start works.
 - **Keys.** WASD, Shift, Space, C (down), click, G (emotes), L (lyrics), N (whoever needs you), Esc (menu).
-- **Return.** Compare `office.state()` before and after, and `window.__office.renderer.info.memory` after the first and second show of a session: position, seat, `eyeHeight`, `gun` and `carrying` must match and the counts must not grow. Somebody who leaves while they stand in the office itself (the first and last places) stays where they are standing.
+- **Return.** Compare `office.state()` before and after, and `window.__office.renderer.info.memory` after the first and second show of a session: position, seat, `eyeHeight`, `gun` and `carrying` must match and the counts must not grow. Somebody who leaves while they stand in the office itself (the first and last places) stays where they are standing. The stub is `.concert-stub`, about 1.1 s after they are back and for 16 s; on the poster it is `.ticket-tucked`.
 
 ## Gotchas
 
 - The first show of a session leaves its compiled programs and a few textures behind. Measure leaks from the first show to the second.
 - Sky and fog colours drift with the office's own clock, and are not a sign of a show leaving something behind.
 - The headless browser refuses the pointer lock, so losing the mouse has to be simulated. The song plays because office-run counts as a click.
+- Hints are remembered in `localStorage` (`droid-office.concert-hints`) and tickets in `droid-office.concert-tickets`. Remove the first to see the hints again.
+- `page.screenshot` takes longer than the whole way home. Copy `window.__office.renderer.domElement` to a small canvas inside `requestAnimationFrame` instead.
 - The browser may cache the fingerprinted MP3 on replay. Use a new browser session to verify the first request.
 - Editing a recording's tags changes its digest. The score tests identify the exact files used to choreograph the shows.
 - `node tools/concert/stage.mjs` previews any place without an office and is the quicker way to look at one. The way in from the office and out to it exists only in a clone.

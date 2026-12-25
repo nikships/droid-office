@@ -30,7 +30,7 @@ export type PresenterInputOptions = {
   page: InputPage;
   native: InputNative;
   shimSource: string;
-  setRenderScale?: (percent: RenderScale) => void;
+  setRenderScale?: (percent: RenderScale, concert?: boolean) => void;
   officeOrigin: () => string | undefined;
   focused: () => boolean;
   chooseFiles?: (options: ChooserOptions) => Promise<string[]>;
@@ -413,7 +413,7 @@ export class PresenterInput {
     void (this.trace(`host ${JSON.stringify(message)}`), this.hostMessage(message));
   }
   private hostMessage(m: HostMessage) {
-    if (m.t === 'scale') this.options.setRenderScale?.(m.percent);
+    if (m.t === 'scale') this.options.setRenderScale?.(m.percent, m.concert);
     else if (m.t === 'lock') this.lockRequested(m.id, m.raw, m.activation);
     else if (m.t === 'exit') {
       if (this.lock.pageExit()) this.releaseCapture();

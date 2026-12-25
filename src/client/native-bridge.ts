@@ -1,10 +1,15 @@
-type NativePresenterBridge = { stats(reset: boolean, plannedMs: number, samples: boolean): Promise<unknown>; setHdr(on: boolean): void };
+type NativePresenterBridge = {
+  stats(reset: boolean, plannedMs: number, samples: boolean): Promise<unknown>;
+  setHdr(on: boolean): void;
+  onConcertGap(callback: (percent: number, ms: number) => void): void;
+};
 function bridge(): NativePresenterBridge | null {
   if (typeof window === 'undefined') return null;
   const native = (window as unknown as { droidOfficeNative?: { presenter?: NativePresenterBridge } }).droidOfficeNative;
   return native?.presenter ?? null;
 }
 export const hasNativePresenter = () => !!bridge();
+export const onConcertGap = (callback: (percent: number, ms: number) => void) => bridge()?.onConcertGap(callback);
 let reportedHdr: boolean | null = null;
 export function reportHdr(on: boolean) {
   if (on === reportedHdr) return;
