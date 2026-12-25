@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { BALCONY, BALCONY_DOOR, FLOOR, LOFT, STAIRS } from '../../../../shared/layout';
 import { route } from '../../../../shared/nav';
-import type { Deed, Owner } from '../../concert/owner';
+import { type Deed, footprint, type Owner } from '../../concert/owner';
 import type { Venue } from '../../concert/venue';
+import { EYE_HEIGHT } from '../../../player';
 import { clamp01 } from '../../whitepill/stage/kit';
 import { timeOfBar } from '../score';
 
@@ -23,24 +24,54 @@ const WAY = new THREE.CatmullRomCurve3(
   false,
   'centripetal',
 );
+/** Whoever comes in backwards has only a wall behind the first way, so theirs keeps the door and the windows in sight and ends at the one in the loft. */
+const WINDOW = new THREE.Vector3(11, 3, 11.8);
+const BACKWARDS = new THREE.CatmullRomCurve3(
+  [
+    ...(
+      [
+        [-3.4, 0, 13.85],
+        [-3.2, 0, 12.4],
+        [-2.3, 0, 10],
+        [-0.3, 0, 9.3],
+        [1.6, 0, 10.6],
+        [3.1, 0, 11.95],
+        [6, 1.5, 12.05],
+        [9, 3, 12],
+      ] as const
+    ).map((at) => new THREE.Vector3(...at)),
+    WINDOW,
+  ],
+  false,
+  'centripetal',
+);
 /** It sets off gently and stops gently: shares of the time either takes. */
 const [OFF, STOP] = [0.2, 0.3];
 const START = timeOfBar(93);
 const LASTS = 4.7;
 
-type Way = { curve: THREE.Curve<THREE.Vector3>; from: number; lasts: number };
-const FIRST: Way = { curve: WAY, from: START, lasts: LASTS };
+/** `back` is how it goes for whoever has their back to the desks. */
+type Way = { curve: THREE.Curve<THREE.Vector3>; back: THREE.Curve<THREE.Vector3>; from: number; lasts: number };
+const FIRST: Way = { curve: WAY, back: BACKWARDS, from: START, lasts: LASTS };
 /** The foot of the stairs, and the rest of the way from there. */
 const FOOT = [1.9, 12.1] as const;
 const CLIMB = WAY.points.slice(3);
 /** In through the door, for whoever went back out on the balcony. */
 const INSIDE = [new THREE.Vector3(BALCONY_DOOR.u, 0, BALCONY.minZ + 0.4), new THREE.Vector3(BALCONY_DOOR.u + 0.3, 0, FLOOR.maxZ - 0.8)] as const;
 /** Metres a second they are carried at, and at most when there is not much time left. */
-const [EASY, BRISK] = [5, 6.5];
-/** When they had better be there, and when it is no use any more: the grass on their desk is nearly up. */
+const [EASY, BRISK] = [5, 7];
+/** When they had better be there, and when it is no use any more: the last note, with the grass on their desk up and the sun in it. */
 const DUE = 175.2;
-const LATE = 176.6;
+const LATE = 177.6;
+/** From the foot of the stairs to their desk. */
+const CLIMBS = 11.7;
 
+const through = (points: THREE.Vector3[]) =>
+  new THREE.CatmullRomCurve3(
+    points.filter((point, i) => !i || point.distanceTo(points[i - 1]) > 0.2),
+    false,
+    'centripetal',
+  );
 /** The way to their own desk from anywhere in the office, or undefined if it would take too long. */
 export function wayFrom(at: THREE.Vector3, time: number): Way | undefined {
   const points = [at.clone()];
@@ -53,14 +84,11 @@ export function wayFrom(at: THREE.Vector3, time: number): Way | undefined {
     for (const [px, pz] of route([x, z], [...FOOT]).slice(1)) points.push(new THREE.Vector3(px, 0, pz));
     points.push(...CLIMB);
   }
-  const curve = new THREE.CatmullRomCurve3(
-    points.filter((point, i) => !i || point.distanceTo(points[i - 1]) > 0.2),
-    false,
-    'centripetal',
-  );
+  const curve = through(points);
+  const back = through([...points.filter(({ x }, i) => !i || x < WINDOW.x - 0.5), WINDOW]);
   const length = curve.getLength();
   if (time + length / BRISK > LATE) return undefined;
-  return { curve, from: time, lasts: Math.max(1.2, length / BRISK, Math.min(length / EASY, DUE - time)) };
+  return { curve, back, from: time, lasts: Math.max(1.2, length / BRISK, Math.min(length / EASY, DUE - time)) };
 }
 const found = new WeakMap<Deed, Way | undefined>();
 /** The one they are on: the first, another from wherever their keys came to rest, or none while they walk by themselves. */
@@ -72,6 +100,25 @@ function taken({ deeds }: Owner) {
   return found.get(last);
 }
 const along = ({ curve, from, lasts }: Way, time: number, out: THREE.Vector3) => curve.getPointAt(eased(clamp01((time - from) / lasts)), out);
+
+/** Seconds somebody has their back turned before it counts, and until they are on the other way. */
+const [MEANT, OVER] = [0.35, 1.3];
+/** How far the way behind their back is theirs, 0 to 1, from every time they have turned. */
+function turned({ deeds }: Owner, time: number) {
+  let [share, goal, since] = [0, 0, -Infinity];
+  const now = (at: number) => THREE.MathUtils.lerp(share, goal, THREE.MathUtils.smoothstep(at - since, 0, OVER));
+  for (const { kind, time: at } of deeds.log) if (kind === 'backs' || kind === 'faces') [share, goal, since] = [now(at), Number(kind === 'backs'), at];
+  return now(time);
+}
+const step = footprint();
+/** 1 looks out of the south windows, -1 at the desks. */
+const south = ({ trail }: Owner, time: number) => -Math.cos(trail.seen(time, step)?.yaw ?? 0);
+/** Where they should be by now. */
+function goal(way: Way, owner: Owner, time: number, out: THREE.Vector3) {
+  const share = turned(owner, time);
+  along(way, time, out);
+  return share ? out.lerp(way.back.getPointAt(eased(clamp01((time - way.from) / way.lasts)), aside), share) : out;
+}
 
 /** Share of the way behind them after a share of the time. */
 function eased(k: number) {
@@ -88,13 +135,43 @@ export const wayIn = {
   /** What carries them, or undefined once they walk by themselves or have arrived. */
   drift(time: number, owner: Owner): Venue['drift'] {
     const way = taken(owner);
-    if (!way || time <= way.from || time >= way.from + way.lasts) return undefined;
-    along(way, time + 0.01, ahead)
-      .sub(along(way, time - 0.01, behind))
+    const turns = owner.deeds.last('backs');
+    if (!way || time <= way.from || (!turns && time >= way.from + way.lasts)) return undefined;
+    goal(way, owner, time + 0.01, ahead)
+      .sub(goal(way, owner, time - 0.01, behind))
       .divideScalar(0.02);
     // Whatever they brush against on the way must not leave them standing beside it.
-    if (way !== FIRST) ahead.addScaledVector(along(way, time, behind).sub(owner.at).clampLength(0, 1.5), 2.5);
+    if (way !== FIRST || turns) ahead.addScaledVector(goal(way, owner, time, behind).sub(owner.at).setY(0).clampLength(0, 1.5), 2.5);
     return ahead.setY(0);
+  },
+  /** Notes when whoever is on the way turns their back on the desks, and when they turn round again, which still takes them to their own once they have arrived. */
+  watch(time: number, owner: Owner) {
+    const way = taken(owner);
+    if (!way || time < way.from) return;
+    const { deeds, at } = owner;
+    const back = (deeds.last('backs')?.time ?? -Infinity) > (deeds.last('faces')?.time ?? -Infinity);
+    if (back && south(owner, time) < 0.2) deeds.note('faces', time, at);
+    else if (!back && time < way.from + way.lasts - OVER && Math.min(south(owner, time), south(owner, time - MEANT)) > 0.5) deeds.note('backs', time, at);
+  },
+  /** At their own desk, or near enough to be left alone there. */
+  home: ({ x, y }: THREE.Vector3) => y > LOFT.y - 0.3 && x > LOFT.minX + 1.5,
+  /**
+   * Where whoever has walked about had better go: to the foot of the stairs, and wherever they are taken from there.
+   * False for whoever never touched a key, whoever is there already, and whoever cannot be there in time.
+   */
+  leads(time: number, owner: Owner, out: THREE.Vector3) {
+    const way = taken(owner);
+    if (way === FIRST || this.home(owner.at)) return false;
+    if (way) {
+      if (time >= way.from + way.lasts) return false;
+      along(way, time + 0.5, out);
+    } else {
+      const { x, y, z } = owner.at;
+      if (y > 1.5 || time + (Math.hypot(FOOT[0] - x, FOOT[1] - z) + CLIMBS) / BRISK > LATE) return false;
+      out.set(FOOT[0], 0, FOOT[1]);
+    }
+    out.y += EYE_HEIGHT;
+    return true;
   },
 };
 /** Metres from the middle of somebody to whatever they lean against. */
@@ -108,6 +185,7 @@ export function indoors(at: THREE.Vector3) {
 }
 const ahead = new THREE.Vector3();
 const behind = new THREE.Vector3();
+const aside = new THREE.Vector3();
 
 /**
  * The balcony stands out in the open, so the country outside the windows goes all the way round it, and hides the

@@ -164,6 +164,25 @@ test('whoever can’t get out of the way in time is seen through until they can,
   assert.ok(near > 0 && thin > near, `${near} ${thin}`);
 });
 
+test('a spin against the wall of a small room does not fling a friend across the view', () => {
+  const walls = [-1, 1].flatMap((side) => [
+    { x: side * 3.2, z: 0, half: [0.4, 4] as const, top: 3 },
+    { x: 0, z: side * 3.2, half: [4, 0.4] as const, top: 3 },
+  ]);
+  const was = workers.map(() => new THREE.Vector3());
+  outing(
+    { ground: () => 0, solids: walls },
+    10,
+    (time) => ({ ahead: 1, run: true, jump: time % 2 < 0.05, yaw: 2.4 * time }),
+    ({ time, squad }) =>
+      squad.friends.forEach(({ at, present }, i) => {
+        if (time > 1 / 60 && present > 0.1) assert.ok(at.distanceTo(was[i]) < 0.3, `${i} moved ${at.distanceTo(was[i])} m at ${time}`);
+        was[i].copy(at);
+      }),
+    { at: new THREE.Vector3(1.6, 0, 1.8) },
+  );
+});
+
 test('in a room full of desks they stay in it, hop over the desks and move smoothly', () => {
   const walls = [-1, 1].flatMap((side) => [
     { x: side * 7, z: 0, half: [0.2, 7] as const, top: 3 },

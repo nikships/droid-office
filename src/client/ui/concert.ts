@@ -115,6 +115,7 @@ export function stageHud(programme: Programme, captions: Captions | undefined) {
     },
     /** The office is coming back, and it has its own things on the glass. */
     leave: () => void el.classList.add('leaving'),
+    encore: (on: boolean) => void el.classList.toggle('encore', on),
     toggleWords(on = !!captions?.el.classList.contains('off')) {
       captions?.el.classList.toggle('off', !on);
     },

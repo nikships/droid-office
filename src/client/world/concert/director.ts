@@ -517,7 +517,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     },
     /** Starts the way back to a spot in the office, or, given none, to where they are because they already stand in it. `ended` when they heard all of it. Keep stepping until `left` is 1. */
     exit(to: Pose | null, ended = false) {
-      if (!foyer || leaving) return;
+      if (!foyer || (leaving && (!leaving.lingers || ended))) return;
       entering = false;
       const from = where ?? scene.home;
       const lingers = ended && !to && after > 0 && from.slot === order.at(-1);
@@ -546,6 +546,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     },
     /** Puts the owner where the place on stage starts them, whatever they were doing. */
     appear() {
+      if (leaving?.lingers) leaving = null;
       where = null;
       entering = false;
     },
