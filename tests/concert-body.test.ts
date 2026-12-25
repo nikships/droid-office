@@ -328,6 +328,18 @@ test('the view never leaves its place by much, and not at all in reduced motion'
   assert.ok(soft.drop < 0.02 && soft.rise < 0.04 && soft.bank === 0 && soft.nod === 0, JSON.stringify(soft));
 });
 
+test('jumping as a foot lands on a stair does not stack two rises in a frame', () => {
+  const body = new Body();
+  const stair = { ground: (x: number) => (x > 0 ? 0.29 : 0) };
+  body.place(new THREE.Vector3(-0.005, 0, 0));
+  body.step(DT, go({ right: 1, jump: true }), stair);
+  assert.ok(body.pos.x > 0 && body.pos.y >= 0.29 && body.pos.y <= 0.3);
+  assert.ok(body.cues.some(({ kind }) => kind === 'jump'));
+  assert.ok(!body.grounded && !body.cues.some(({ kind }) => kind === 'land'));
+  live(body, stair, 0.3, go({ jump: true }));
+  assert.ok(body.pos.y > 1.3);
+});
+
 test('being pushed over a stair by a moving boundary does not make still ground throw the owner', () => {
   const body = new Body();
   body.place(new THREE.Vector3(-0.1, 0, 0));

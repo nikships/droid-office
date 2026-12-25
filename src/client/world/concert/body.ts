@@ -463,7 +463,7 @@ export class Body {
     }
     if (this.grounded) this.tread(dt, top, slick, gravity, venue);
     else this.steer(dt, top);
-    const { x, z } = this.pos;
+    const { x, y, z } = this.pos;
     const vx = this.legs.x + this.push.x + this.floor.x + (venue.drift?.x ?? 0);
     const vz = this.legs.z + this.push.z + this.floor.z + (venue.drift?.z ?? 0);
     const steps = Math.min(8, Math.max(1, Math.ceil((Math.hypot(vx, vz) * dt) / (0.22 * size))));
@@ -473,7 +473,10 @@ export class Body {
 
     under(venue, this.pos.x, this.pos.z, this.pos.y, size, this.foot);
     let ground = this.foot.y;
-    if (!this.jump(venue) && this.grounded && ground < this.pos.y && this.pos.y - ground <= (STEP + 0.05) * size) {
+    // The feet already climbed the stair this frame. A jump off its top starts there, not another stride above it.
+    const climbed = this.grounded && this.pos.y > y + 0.06 * size;
+    const jumped = this.jump(venue);
+    if (!jumped && this.grounded && ground < this.pos.y && this.pos.y - ground <= (STEP + 0.05) * size) {
       const down = this.pos.y - ground;
       if (down > 0.06 * size) this.smooth += down;
       this.pos.y = ground;
@@ -483,8 +486,9 @@ export class Body {
     if (!this.grounded || ground < this.pos.y - 1e-3 * size) {
       // Letting go of the key on the way up makes it a small jump.
       const pull = gravity * (this.leapt && this.rise > 0 && !input.jump ? 2 : 1);
-      this.pos.y += this.rise * dt - 0.5 * pull * dt * dt;
-      this.rise = Math.max(this.rise - pull * dt, -1.3 * TERMINAL * size);
+      const flight = jumped && climbed ? 0 : dt;
+      this.pos.y += this.rise * flight - 0.5 * pull * flight * flight;
+      this.rise = Math.max(this.rise - pull * flight, -1.3 * TERMINAL * size);
       // Only what was over the head before: something that slides in at the side of it pushes them out sideways instead.
       const low = overhead(venue, this.pos.x, this.pos.z, this.before.y + (HEIGHT - 0.4) * size, size);
       if (this.pos.y + HEIGHT * size > low && this.rise > 0) {
@@ -499,7 +503,7 @@ export class Body {
       venue.impact(this.pos, -this.rise / size, left);
       ground = venue.ground(this.pos.x, this.pos.z, this.pos.y);
     }
-    this.land(ground, venue);
+    if (!(climbed && jumped)) this.land(ground, venue);
     const pace = this.legs.length() / size;
     const walking = this.moving && this.grounded && this.sliding < 0.5 && pace > 0.5;
     const was = Math.floor(this.stride / Math.PI);
