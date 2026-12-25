@@ -5,6 +5,7 @@ import { feet } from '../hill/feet';
 import { heightAt } from '../hill/shape';
 import { breathe } from '../../concert/turns';
 import { buildAlive } from '../render/alive';
+import { unfinishedArms } from '../render/arms';
 import { buildCountry } from '../render/country';
 import { beatenAt, BROW, Course, type Detail, DOUBLINGS, floorAt, FOLD, FOOT, LIGHT, lightAt, newDetail, spread, STOP } from '../render/course';
 import { buildField } from '../render/field';
@@ -32,11 +33,12 @@ export const render: MakeAct = async ({ host, performer, crowd, hill }) => {
   await breathe();
   const rough = unfinished(performer.group, country.light);
   await breathe();
+  const arms = unfinishedArms();
   const sun = buildSun();
   const course = new Course();
   const fold = await buildFold(host);
   const grade = look();
-  world.add(country.group, alive.group, rough.group, sun.group, fold.group);
+  world.add(country.group, alive.group, rough.group, sun.group, fold.group, arms.linked);
   const [ground, grass, heaven] = hill.group.children;
 
   const near = new THREE.Vector3();
@@ -247,6 +249,8 @@ export const render: MakeAct = async ({ host, performer, crowd, hill }) => {
       const { detail } = course.at(cue, owner);
       const lit = pose(cue, owner, detail, cue.time, 0);
 
+      // One step a bar, however far ahead the ground at their feet is.
+      grade.handsOf = arms.at(detail.level + Math.min(1, detail.since / 0.2));
       const step = detail.since > 0 ? Math.exp(-detail.since * 6) : 0;
       const away = live.time < FOLD.close ? 0 : awayAt(live.time, owner);
       const left = lightLeft(live.time, away);
