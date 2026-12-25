@@ -29,6 +29,19 @@ test('the door limits the view on the far side whichever way the owner goes thro
   eyes.rotation.set(0, Math.PI / 4, 0);
   eyes.updateMatrixWorld();
   assert.equal(opening('door', gate, eyes, bounds), null);
+  eyes.rotation.set(0, Math.PI, 0);
+  eyes.updateMatrixWorld();
+  assert.equal(opening('door', gate, eyes, bounds), 1);
+  assert.equal(bounds.z - bounds.x, 0);
+  eyes.position.set(8, 0, 4);
+  eyes.rotation.set(0, 0, 0);
+  eyes.updateMatrixWorld();
+  assert.equal(opening('door', gate, eyes, bounds), 1);
+  assert.ok(Math.abs(bounds.z - bounds.x - 0.125) < 1e-10);
+  eyes.position.x = 11;
+  eyes.updateMatrixWorld();
+  assert.equal(opening('door', gate, eyes, bounds), 1);
+  assert.equal(bounds.z - bounds.x, 0);
 });
 
 test('the horizon never cuts off a ray into the other place, even looking down a slope while banking', () => {
