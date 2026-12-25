@@ -5,7 +5,7 @@ import { RenderLoop } from '../render-loop';
 import type { Sky } from '../world/sky';
 import { $, modalOpen } from '../ui/dom';
 import { FrameStats, pacingText } from '../frame-stats';
-import { presenterStats } from '../native-bridge';
+import { onConcertGap, presenterStats } from '../native-bridge';
 import { GpuTimer } from '../gpu-timer';
 import { ConcertFrames } from './concert-frames';
 import { gpuBusy, statsText } from '../graphics';
@@ -146,6 +146,7 @@ export function createFrameLoop(host: FrameLoopHost) {
     void (await shadersReady, warmup.seed(renderer.info.programs?.length ?? 0), renderLoop.start());
   }
   function mountWakeListeners() {
+    onConcertGap((percent, ms) => concertFrames.presented(percent, ms));
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') activeAt = performance.now();
       renderWake();

@@ -574,7 +574,7 @@ const remasterPipeline = createRemasterPipeline({
 });
 const { remaster } = remasterPipeline;
 remasterPipeline.applyRemaster();
-remasterResized = (percent, height, packed) => void (concertFrames.reset(), remaster.resized(percent / 100, height, packed));
+remasterResized = (percent, height, packed) => void (concertFrames.reset(packed), remaster.resized(percent / 100, height, packed));
 setRenderScale(settings.graphics.renderScale);
 frames.mountWakeListeners();
 function renderWake() {
@@ -681,7 +681,7 @@ function drawFrame(dt: number, t: number, frame: { at: number; paced: boolean })
   else if (timing) gpuScene.begin();
   const stage = concert.show;
   const quality = stage
-    ? concertFrames.begin(stage, Math.min(settings.graphics.renderScale, Math.round(remaster.resolution * 100)), !concert.moving(), Math.max(1000 / settings.graphics.fpsCap, renderLoop.refreshMs), gpuScene.supported)
+    ? concertFrames.begin(stage, Math.min(settings.graphics.renderScale, Math.round(remaster.resolution * 100)), !concert.moving(), Math.max(1000 / settings.graphics.fpsCap, renderLoop.refreshMs), gpuScene.supported, frame.at)
     : null;
   if (!stage && concertFrames.percent !== null) concertFrames.reset();
   renderer.info.reset();

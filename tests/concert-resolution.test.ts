@@ -5,6 +5,73 @@ import { ConcertResolution } from '../src/client/world/concert/resolution.js';
 
 const interval = 1000 / 120;
 
+test('native pacing holds a sharp picture despite overlapping 25 ms GPU queries, cuts on shown misses and recovers', () => {
+  const frames = new ConcertFrames();
+  frames.reset(true);
+  let at = 0;
+  const draw = (paused = false) => {
+    at += interval;
+    const f = frames.begin({ cue: { time: at / 1000 }, ahead: null }, 100, paused, interval, true, at);
+    f.measured?.(25);
+    return f.percent;
+  };
+  for (let i = 0; i < 240; i++) assert.equal(draw(), 100);
+  at += interval;
+  assert.equal(draw(), 100);
+  frames.presented(100, 16.667);
+  const lower = draw();
+  assert.ok(lower < 100 && lower >= 94);
+  frames.presented(100, 16.667);
+  assert.equal(draw(), lower);
+  for (let i = 0; i < 30; i++) assert.equal(draw(), lower);
+  frames.presented(lower, 16.667);
+  let percent = draw();
+  assert.ok(percent < lower);
+  for (let i = 0; i < 20; i++) {
+    frames.presented(percent, 16.667);
+    percent = draw();
+  }
+  assert.equal(percent, 60);
+  for (let i = 0; i < 500; i++) {
+    const next = draw();
+    assert.ok(next >= percent && next <= percent + 1);
+    percent = next;
+  }
+  assert.equal(percent, 100);
+  draw(true);
+  frames.presented(100, 50);
+  assert.equal(draw(), 100);
+});
+
+test('planned presentation intervals under a cap are not missed refreshes', () => {
+  for (const fps of [40, 60, 120]) {
+    const frames = new ConcertFrames();
+    frames.reset(true);
+    const draw = (at: number) => frames.begin({ cue: { time: at / 1000 }, ahead: null }, 85, false, 1000 / fps, false, at).percent;
+    assert.equal(draw(0), 85);
+    frames.presented(85, 1000 / fps + 0.01);
+    assert.equal(draw(25), 85);
+    frames.presented(85, 2000 / fps);
+    assert.ok(draw(50) < 85);
+  }
+});
+
+test('browser and fallback use drawn pacing even without GPU queries and ignore gaps across a seek', () => {
+  const frames = new ConcertFrames();
+  const draw = (at: number) => frames.begin({ cue: { time: at / 1000 }, ahead: null }, 75, false, interval, false, at).percent;
+  frames.reset(true);
+  assert.equal(draw(0), 75);
+  frames.reset(false);
+  assert.equal(draw(200), 75);
+  frames.presented(75, 33);
+  assert.equal(draw(208), 75);
+  assert.equal(draw(1500), 75);
+  const lower = draw(1517);
+  assert.ok(lower < 75);
+  for (let i = 1; i <= 100; i++) draw(1517 + i * interval);
+  assert.equal(frames.percent, 75);
+});
+
 test('a pause, seek, resize or changed display pace discards old queries', () => {
   const frames = new ConcertFrames();
   const begin = (time: number, paused = false, ms = interval) => frames.begin({ cue: { time }, ahead: null }, 100, paused, ms, true);

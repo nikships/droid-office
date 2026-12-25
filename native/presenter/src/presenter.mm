@@ -359,6 +359,7 @@ class Core : public std::enable_shared_from_this<Core> {
     id<MTLTexture> drawableTexture = drawable.texture;
     auto self = shared_from_this();
     Sample sample{(double)f.id, f.submittedAt, now, target, 0, 0, percent};
+    bool concert = f.concert;
     {
       std::lock_guard<std::mutex> g(lock);
       counters.inFlight++;
@@ -371,6 +372,10 @@ class Core : public std::enable_shared_from_this<Core> {
       if (s.presentedAt > 0) {
         double prev = self->lastPresented.load();
         if (s.presentedAt > prev) self->lastPresented.store(s.presentedAt);
+        // Only report gaps, never the entire stats ring. The page knows whether its own cap planned this gap.
+        if (concert && prev > 0 && s.presentedAt - prev > 1.5 * self->period.load()) {
+          self->emitState(@{@"type" : @"concertGap", @"percent" : @(s.percent), @"ms" : @((s.presentedAt - prev) * 1000)});
+        }
         if (self->paced) self->learn(s, presentAt, calibrating);
       }
       s.gpuMs = (cb.GPUEndTime - cb.GPUStartTime) * 1000.0;

@@ -10,6 +10,8 @@ During a concert even 100 is packed. For a visible height of `h` points, add `ce
 
 Round each physical output dimension times `percent / 100` to the nearest pixel. Blit that rectangle from the bottom left and set `inputContentWidth` and `inputContentHeight` on the same scaler. Only a capacity, output or format change needs new textures. At a 100 ceiling the first encode warms MetalFX, but native frames sample the page directly: MetalFX sharpens even at 1:1. Fade in by at most a tenth per frame below 100 and limit the mix to a tenth per point below native on the way back. `office.presenterStats({ samples: true })` includes `scales` in sample order and `badMarkers`; frames with no displayed timestamp are not presentation samples.
 
+For a packed concert drawable, a gap longer than 1.5 display periods between positive Metal `presentedTime` values sends `concertGap` through `onState`. The host forwards just the decoded percent and gap in milliseconds via `presenter:concert-gap` to the preload's `onConcertGap` callback. This feedback can lower the scale of a **future** draw; it never chooses how to read the current surface. Ignore stale sizes, pauses and intervals planned by the user's frame cap. A slow WebGL query alone is not a missed refresh: it can include time queued behind other frames. The controller does not poll or clear the measurement ring.
+
 Keep the packed canvas anchored to the transformed body, outside `#app`'s overflow clip. Only the canvas may extend below the visible area. Even the translucent shadow of a ticket sliding off the bottom can change the alpha code or tint the scene.
 
 ## Input

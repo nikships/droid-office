@@ -225,6 +225,7 @@ export class PresenterWindow {
   }
   private nativeState(state: Record<string, unknown>) {
     if (state.type === 'display') this.applyDisplay(state as unknown as DisplayState);
+    else if (state.type === 'concertGap' && this.concert) this.onPage((page) => page.send('presenter:concert-gap', state.percent, state.ms));
     else if (state.type === 'scalerFailed' && state.percent === this.renderScale && state.concert === this.concert) {
       const event = this.concert ? 'office:concert-scale-failed' : 'office:scale-failed';
       this.setRenderScale(100);
