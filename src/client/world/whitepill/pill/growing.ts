@@ -162,7 +162,7 @@ export class Ways {
       gate: (cue, _owner, _progress, gate) => {
         const { bar } = cue;
         const { at, along } = way(n);
-        const size = room.size * closing(bar, n, LEADS[n]);
+        const size = room.size * closing(bar, n, LEADS[n], room.hull?.far);
         gate.at.copy(at);
         gate.normal.copy(along);
         gate.radius = hull.radius * size;

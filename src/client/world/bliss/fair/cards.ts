@@ -6,7 +6,7 @@ import type { Solid } from '../../concert/venue';
 import { breathe, soon } from '../../concert/turns';
 import type { Cue } from '../score';
 import type { Rise } from './rise';
-import { land, on, PERCH, T } from './way';
+import { land, on, PERCH, springs } from './way';
 
 const WIDE = 2.1;
 const LONG = 2.94;
@@ -14,8 +14,8 @@ const THICK = 0.05;
 /** From one card up to the next. Legs take 0.3 without a jump. */
 const RISER = 0.285;
 /** Seconds between two cards being dealt, and that one is in the air. */
-const APART = 0.045;
-const FLIGHT = 0.75;
+const APART = 0.032;
+const FLIGHT = 0.7;
 
 const RANKS = ['K', 'Q', 'J', '10', '9', '8', '7', '6', '5', '4', '3', '2', 'A'] as const;
 /** Black on red on black, as the game wants it. */
@@ -126,7 +126,7 @@ export async function buildCards(rise: Rise) {
     map.value ??= soon(painting);
   };
 
-  const lands = (i: number) => T.touch + i * APART + FLIGHT;
+  const lands = (i: number) => springs(PERCH.x, PERCH.z) - 0.35 + i * APART + FLIGHT;
   const solids = steps.map(({ at: { x, y, z }, yaw }): Solid => ({ x, z, top: y, bottom: y - THICK, half: [WIDE / 2, LONG / 2], yaw, footing: 'soft' }));
   const matrix = new THREE.Matrix4();
   const tilt = new THREE.Quaternion();

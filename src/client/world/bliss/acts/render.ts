@@ -8,7 +8,7 @@ import { breathe } from '../../concert/turns';
 import { buildAlive } from '../render/alive';
 import { unfinishedArms } from '../render/arms';
 import { buildCountry } from '../render/country';
-import { beatenAt, BROW, Course, type Detail, DOUBLINGS, floorAt, FOLD, FOOT, LIFT, LIGHT, lightAt, newDetail, spread, STOP } from '../render/course';
+import { BROW, Course, type Detail, DOUBLINGS, floorAt, FOLD, FOOT, leadingAt, LIFT, LIGHT, lightAt, newDetail, spread, STOP } from '../render/course';
 import { buildField } from '../render/field';
 import { buildFold } from '../render/fold';
 import { ITSELF, unfinished } from '../render/hero';
@@ -221,7 +221,7 @@ export const render: MakeAct = async ({ host, performer, crowd, hill }) => {
       if (cue.time < DOUBLINGS[0]) return out;
       const { at, hop } = course.at(held(cue), owner).hero;
       // Nobody is to turn round for it while it is behind them.
-      return out.lerp(near.copy(at).setY(at.y + hop + 1.2), 1 - ramp(beatenAt(cue.time), 0, 0.5));
+      return out.lerp(near.copy(at).setY(at.y + hop + 1.2), leadingAt(cue.time));
     },
     squad(cue, owner) {
       if (cue.time < GREEN) return 'away';

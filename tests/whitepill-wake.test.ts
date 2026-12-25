@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Solid } from '../src/client/world/concert/venue';
-import { covered, inTheWay, landing, NEAREST, onBoard, onDeck } from '../src/client/world/whitepill/office/places';
+import { piled, pressure } from '../src/client/world/whitepill/colony/plough';
+import { BREAK } from '../src/client/world/whitepill/office/plan';
+import { covered, inTheWay, landing, NEAREST, onBoard, onDeck, SILL } from '../src/client/world/whitepill/office/places';
 import { cardSolids, leaning, pushed, TOPPLES } from '../src/client/world/whitepill/office/topple';
 import { DESK_SIZE, DESKS, FLOOR, LOFT, STAIRS } from '../src/shared/layout';
 
@@ -13,6 +15,18 @@ const solids: Solid[] = [
   { x: 13, z: 0, half: [0.8, 0.8], top: 0.46 },
 ];
 const near = inTheWay(solids, TALL);
+
+test('the bow rejoins the deck without shoving somebody back a whole step at once', () => {
+  assert.ok(piled(BREAK.whole) > 0.4);
+  let x = -17.882;
+  for (let frame = Math.ceil(BREAK.whole * 60); frame <= (BREAK.whole + 0.5) * 60; frame++) {
+    const bank = pressure(frame / 60);
+    const next = Math.max(x, FLOOR.minX - SILL + (SILL + 1.5) * bank);
+    assert.ok(next - x < 0.3);
+    x = next;
+  }
+  assert.equal(x, FLOOR.minX + 1.5);
+});
 
 test('the floating deck extends under the wall without carrying the street below it', () => {
   assert.ok(onDeck(FLOOR.maxX + 0.01, 2.38));

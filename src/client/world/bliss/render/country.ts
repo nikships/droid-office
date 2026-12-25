@@ -55,46 +55,60 @@ vec3 glowing(vec2 p, float level) {
   return mix(vec3(1.0, 0.95, 0.86), vec3(1.0, 0.72, 0.26), min(level * 0.5, 1.0)) * (line * 1.5 + making(level) * 0.07) * step(0.02, level) + vec3(1.0, 0.58, 0.16) * bar * step(0.5, level);
 }`;
 
+/** Patches of blocks a side. Whatever is out of sight goes a patch at a time. */
+const PATCHES = 8;
+/** How far down a block goes, by how wide it is. */
+const tallAt = (wide: number) => 7 + wide * 1.5;
+
 /** The country in columns. Every one knows how tall it is at each level, so four blocks rise out of the one they were. */
-async function buildBlocks(hill: THREE.ShaderMaterial, field: Field): Promise<THREE.Mesh> {
+async function buildBlocks(hill: THREE.ShaderMaterial, field: Field): Promise<THREE.Group> {
   const line = lines(FINE, 64, 1500, 1.17);
   const n = line.length - 1;
   const box = new THREE.BoxGeometry(1, 1, 1).translate(0, -0.5, 0);
   // Nobody will see underneath.
   box.setIndex([...box.index!.array].filter((_, i) => i < 18 || i >= 24));
-  const geometry = new THREE.InstancedBufferGeometry();
-  geometry.index = box.index;
-  geometry.setAttribute('position', box.attributes.position);
-  geometry.setAttribute('normal', box.attributes.normal);
-  const at = new Float32Array(n * n * 4);
-  const tops = new Float32Array(n * n * 4);
-  const last = new Float32Array(n * n);
   const top = (level: number, x: number, z: number, wide: number) => {
     const tile = TILE[level];
     if (tile < wide * 1.01) return blockTop(level, x, z, wide);
     return blockTop(level, (Math.floor(x / tile) + 0.5) * tile, (Math.floor(z / tile) + 0.5) * tile);
   };
-  for (let j = 0, i = 0; j < n; j++) {
-    await breathe();
-    for (let k = 0; k < n; k++, i++) {
-      const [w, d] = [line[k + 1] - line[k], line[j + 1] - line[j]];
-      const [x, z] = [HEART.x + line[k] + w / 2, HEART.z + line[j] + d / 2];
-      const wide = Math.max(w, d);
-      at.set([x, z, w, d], i * 4);
-      tops.set([top(1, x, z, wide), top(2, x, z, wide), top(3, x, z, wide), top(4, x, z, wide)], i * 4);
-      last[i] = heightAt(x, z) + lumpy(5, x, z);
+  const cut = (patch: number) => Math.round((patch * n) / PATCHES);
+  const patches: THREE.InstancedBufferGeometry[] = [];
+  for (let patch = 0; patch < PATCHES * PATCHES; patch++) {
+    const [a, b] = [patch % PATCHES, Math.floor(patch / PATCHES)];
+    const [at, tops, last]: number[][] = [[], [], []];
+    let [low, high] = [Infinity, -Infinity];
+    for (let j = cut(b); j < cut(b + 1); j++) {
+      await breathe();
+      for (let k = cut(a); k < cut(a + 1); k++) {
+        const [w, d] = [line[k + 1] - line[k], line[j + 1] - line[j]];
+        const [x, z] = [HEART.x + line[k] + w / 2, HEART.z + line[j] + d / 2];
+        const wide = Math.max(w, d);
+        const heights = [top(1, x, z, wide), top(2, x, z, wide), top(3, x, z, wide), top(4, x, z, wide), heightAt(x, z) + lumpy(5, x, z)];
+        at.push(x, z, w, d);
+        tops.push(...heights.slice(0, 4));
+        last.push(heights[4]);
+        low = Math.min(low, Math.min(...heights) - tallAt(w));
+        // The wave that goes through them lifts them this far at most.
+        high = Math.max(high, Math.max(...heights) + 2);
+      }
     }
+    const geometry = new THREE.InstancedBufferGeometry();
+    geometry.index = box.index;
+    geometry.setAttribute('position', box.attributes.position);
+    geometry.setAttribute('normal', box.attributes.normal);
+    geometry.setAttribute('aAt', new THREE.InstancedBufferAttribute(new Float32Array(at), 4));
+    geometry.setAttribute('aTops', new THREE.InstancedBufferAttribute(new Float32Array(tops), 4));
+    geometry.setAttribute('aLast', new THREE.InstancedBufferAttribute(new Float32Array(last), 1));
+    const all = new THREE.Box3(new THREE.Vector3(HEART.x + line[cut(a)], low, HEART.z + line[cut(b)]), new THREE.Vector3(HEART.x + line[cut(a + 1)], high, HEART.z + line[cut(b + 1)]));
+    geometry.boundingSphere = all.getBoundingSphere(new THREE.Sphere());
+    patches.push(geometry);
   }
-  geometry.setAttribute('aAt', new THREE.InstancedBufferAttribute(at, 4));
-  geometry.setAttribute('aTops', new THREE.InstancedBufferAttribute(tops, 4));
-  geometry.setAttribute('aLast', new THREE.InstancedBufferAttribute(last, 1));
-  const mesh = new THREE.Mesh(
-    geometry,
-    new THREE.ShaderMaterial({
-      uniforms: { ...hill.uniforms, ...field.uniforms },
-      vertexShader: /* glsl */ `
+  const uniforms = { ...hill.uniforms, ...field.uniforms };
+  const vertexShader = /* glsl */ `
 attribute vec4 aAt, aTops; attribute float aLast;
 varying vec3 vAt, vN; varying float vDepth, vWide; varying vec2 vIn;
+invariant gl_Position;
 ${FIELD_GLSL}
 float topAt(int k) { return k < 1 ? aTops.x : k > 4 ? aLast : aTops[k - 1]; }
 void main() {
@@ -109,8 +123,28 @@ void main() {
   vec3 p = vec3(aAt.x + position.x * aAt.z, top + position.y * tall, aAt.y + position.z * aAt.w);
   vAt = p; vN = normal; vDepth = -position.y * tall; vWide = max(aAt.z, aAt.w); vIn = (0.5 - abs(position.xz)) * aAt.zw;
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+}`;
+  // Where a shader may leave pixels out, everything behind them is shaded too, and there are a dozen blocks behind each other.
+  // So the nearest are found first, for next to nothing.
+  const nearest = new THREE.ShaderMaterial({
+    uniforms,
+    vertexShader,
+    fragmentShader: /* glsl */ `
+varying vec3 vAt;
+${FIELD_GLSL}
+void main() {
+  if (levelOf(vAt.xz) > 4.9) discard;
+  gl_FragColor = vec4(0.0);
 }`,
-      fragmentShader: /* glsl */ `#define IN_VERTEX
+    colorWrite: false,
+  });
+  const shaded = new THREE.ShaderMaterial({
+    uniforms,
+    vertexShader,
+    // Only what the first pass left in front.
+    depthFunc: THREE.EqualDepth,
+    depthWrite: false,
+    fragmentShader: /* glsl */ `#define IN_VERTEX
 varying vec3 vAt, vN; varying float vDepth, vWide; varying vec2 vIn;
 ${LIGHT_GLSL}
 ${FIELD_GLSL}
@@ -119,22 +153,12 @@ ${GLOW}
 float diceAt(vec3 p) { return fract(sin(dot(p, vec3(12.98, 78.23, 37.72))) * 43758.5); }
 void main() {
   float level = levelOf(vAt.xz);
-  if (level > 4.9) discard;
   float size = 12.8 / exp2(clamp(floor(level + 0.5), 1.0, 4.0));
   vec3 n = normalize(vN);
-  float texel = max(size, vWide) / 8.0;
-  vec3 q = floor((vAt - n * 0.02) / texel);
-  float dice = diceAt(q);
-  vec3 c = fieldAt((q.xz + 0.5) * texel) * (0.74 + 0.52 * dice);
-  // Turf on top, hanging a ragged edge over the earth.
-  float lip = texel * (1.0 + floor(2.6 * diceAt(vec3(q.xz, 4.0))));
-  if (n.y < 0.5 && vDepth > lip) c = mix(vec3(0.115, 0.062, 0.03), vec3(0.2, 0.118, 0.062), dice);
   // A worn edge round the top of each, and less light down between them.
   vec2 in1 = vWide > ${(FINE * 1.01).toFixed(3)} ? vIn : min(fract(vAt.xz / size), 1.0 - fract(vAt.xz / size)) * size;
-  float edge = min(in1.x, in1.y), blur = fwidth(edge);
-  if (n.y > 0.5) c *= 1.0 + 0.5 * smoothstep(texel * 0.55 + blur, texel * 0.4, edge) * (1.0 - smoothstep(texel * 0.3, texel, blur));
-  else c *= mix(1.0, 0.45, smoothstep(0.0, size * 1.3, vDepth));
-  c *= lightOn(n, cloudShade((q.xz + 0.5) * texel));
+  float edge = min(in1.x, in1.y), blur = fwidth(edge), pixel = length(fwidth(vAt)) * 0.75;
+  vec3 c;
   if (level < 1.5) {
     // Every block is drawn with its diagonals, so a screen of them reads as a mesh.
     vec2 part = vWide > ${(FINE * 1.01).toFixed(3)} ? vIn : in1;
@@ -143,17 +167,32 @@ void main() {
     float slant = abs(at.x - at.y) * mesh * 0.7071;
     vec2 fine = min(at, 1.0 - at) * mesh;
     float off = n.y > 0.5 ? min(min(fine.x, fine.y), slant) : min(abs(n.x) > 0.5 ? part.y : part.x, vDepth);
-    c = wired(off, length(fwidth(vAt)) * 0.75, n.y > 0.5 ? mesh : size, level);
+    c = wired(off, pixel, n.y > 0.5 ? mesh : size, level);
   } else if (level < 2.5) c = n.y > 0.5 ? FOUR[1] : FOUR[1] * vec3(0.42, 0.5, 0.6);
-  else if (level < 3.5) c = inColors(c * 1.25, level, n.y > 0.5 ? q.xz : vec2(q.x + q.z, q.y));
-  else c = throughAir(c, vAt);
+  else {
+    float texel = max(size, vWide) / 8.0;
+    vec3 q = floor((vAt - n * 0.02) / texel);
+    float dice = diceAt(q);
+    c = fieldAt((q.xz + 0.5) * texel) * (0.74 + 0.52 * dice);
+    // Turf on top, hanging a ragged edge over the earth.
+    float lip = texel * (1.0 + floor(2.6 * diceAt(vec3(q.xz, 4.0))));
+    if (n.y < 0.5 && vDepth > lip) c = mix(vec3(0.115, 0.062, 0.03), vec3(0.2, 0.118, 0.062), dice);
+    if (n.y > 0.5) c *= 1.0 + 0.5 * smoothstep(texel * 0.55 + blur, texel * 0.4, edge) * (1.0 - smoothstep(texel * 0.3, texel, blur));
+    else c *= mix(1.0, 0.45, smoothstep(0.0, size * 1.3, vDepth));
+    c *= lightOn(n, cloudShade((q.xz + 0.5) * texel));
+    c = level < 3.5 ? inColors(c * 1.25, level, n.y > 0.5 ? q.xz : vec2(q.x + q.z, q.y)) : throughAir(c, vAt);
+  }
   gl_FragColor = vec4(c + glowing(vAt.xz, level), 1.0);
 }`,
-    }),
-  );
-  mesh.frustumCulled = false;
-  mesh.renderOrder = 2;
-  return mesh;
+  });
+  const group = new THREE.Group();
+  for (const [order, material] of [nearest, shaded].entries())
+    for (const geometry of patches) {
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.renderOrder = order + 1;
+      group.add(mesh);
+    }
+  return group;
 }
 
 /** The same country in triangles. */

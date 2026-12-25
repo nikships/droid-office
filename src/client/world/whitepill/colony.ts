@@ -88,6 +88,8 @@ export type Colony = {
   fog: THREE.FogExp2;
   /** Four soft fields of noise that tile, for anything that should move with the land's own weather. */
   noise: THREE.Texture;
+  /** Four clouds side by side: how lit in red, how thick in green, and their shape in alpha. For clouds of your own. */
+  clouds: THREE.Texture;
   /** What `AIR_GLSL` reads, for things of your own that should stand in the same light and haze as the land. */
   air: AirUniforms;
   update(cue: Cue, light: ColonyLight): void;
@@ -120,6 +122,7 @@ export async function buildColony(soft: boolean): Promise<Colony> {
     sun: lights.sun,
     fog,
     noise,
+    clouds,
     air: u,
     update(cue, light) {
       (light.afloat ?? STILL).decompose(group.position, group.quaternion, group.scale);

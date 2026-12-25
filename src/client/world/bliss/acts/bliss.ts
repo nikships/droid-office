@@ -12,11 +12,13 @@ import { buildHome } from '../fair/home';
 import { buildPlanting } from '../fair/planting';
 import { buildPond, overWater } from '../fair/pond';
 import { buildRise } from '../fair/rise';
+import { buildSurf } from '../fair/surf';
 import { buildVolley } from '../fair/volley';
-import { land, on, PERCH, POND, ROOM, STAGE, START, START_BEAT, T } from '../fair/way';
+import { CLOVER, land, on, PERCH, POND, ROOM, springs, STAGE, START, START_BEAT, T } from '../fair/way';
 import { buildWire } from '../fair/wire';
 import { waveReach } from '../hill';
 import { feet } from '../hill/feet';
+import { liftAt } from '../hill/shape';
 import { cueAt, ramp, type Cue } from '../score';
 import { buildFlowers, type Bloom } from '../toys/flowers';
 
@@ -28,6 +30,15 @@ const DRIFTING = (2 * DROP) / FALL ** 2 / GRAVITY;
 const WAVE = 8;
 /** Every so many steps, flowers come up in one. */
 const STRIDES = 3;
+/** What can be heard coming up out of the grass, and where. */
+const SPRUNG = [
+  [CLOVER.x, CLOVER.z, 'pop'],
+  [-14, 58, 'launch'],
+  [0, 41, 'whoosh'],
+  [PERCH.x, PERCH.z, 'pop'],
+] as const;
+/** The day goes by with the song: noon until the hill is planted, and for the last words a low sun from the side, that throws everybody's shadow across the grass. */
+const hourAt = (time: number) => 1 + 0.62 * ramp(time, T.plant + 0.6, T.place);
 
 export const bliss: MakeAct = async ({ host, hill, performer, crowd, ex }) => {
   const scene = new THREE.Scene();
@@ -47,9 +58,10 @@ export const bliss: MakeAct = async ({ host, hill, performer, crowd, ex }) => {
   const pond = buildPond();
   const wire = buildWire(rise);
   await breathe();
-  const flight = buildFlight();
+  const flight = buildFlight(rise);
   await breathe();
   const volley = buildVolley(rise);
+  const surf = buildSurf(ground);
   const landings = buildFlowers(12, 90, land);
   const steps = buildFlowers(40, 7, land);
   const perch = new THREE.Vector3(PERCH.x + 0.3, PERCH.y, PERCH.z);
@@ -64,14 +76,19 @@ export const bliss: MakeAct = async ({ host, hill, performer, crowd, ex }) => {
   await breathe();
   const home = buildHome(ground);
   const toys = new THREE.Group();
-  toys.add(cards.mesh, flume.group, pond.mesh, clover.group, wire.group, flight.group, volley.mesh, landings.mesh, steps.mesh);
-  scene.add(toys);
+  toys.add(cards.mesh, pond.mesh, flight.group, volley.mesh, landings.mesh, steps.mesh);
+  scene.add(toys, flume.group, clover.group, wire.group);
+  // The first picture is the hill, the sky and the headliner. What stands on the grass comes up out of it.
+  rise.carry(flume.group, 11);
+  rise.carry(wire.group, 10);
+  rise.carry(clover.group, 1);
   rise.carry(toys);
   scene.add(planting.group, home.group);
   /** The ground under everything, as it is at that moment. Ask before anything is stood on, ridden or drawn. */
   const lift = (cue: Cue, owner: Owner) => {
     const mound = planting.mound(cue, owner);
-    rise.set(mound);
+    rise.set(mound, cue.time);
+    clover.set(cue);
     return mound;
   };
 
@@ -109,9 +126,9 @@ export const bliss: MakeAct = async ({ host, hill, performer, crowd, ex }) => {
     id: 'bliss',
     scene,
     look: grade,
-    spawn({ time }) {
-      const k = Math.min(1, Math.max(0, time - T.start) / FALL);
-      return { at: START.clone().setY(START.y + DROP * (1 - k * k)), yaw: 0 };
+    spawn(cue) {
+      const k = Math.min(1, Math.max(0, cue.time - T.start) / FALL);
+      return { at: START.clone().setY(START.y + DROP * (1 - k * k) + liftAt(planting.mound(cue), START.x, START.z)), yaw: 0 };
     },
     venue(cue, owner) {
       const { at, deeds } = owner;
@@ -122,40 +139,45 @@ export const bliss: MakeAct = async ({ host, hill, performer, crowd, ex }) => {
       venue.footing = wet ? 'water' : clover.thick(at.x, at.z) > 0.1 ? 'soft' : 'grass';
       venue.slick = wet ? 0.86 : 0;
       venue.bounce = wet ? 0.64 : 0;
-      wire.place();
       solids.length = 0;
-      solids.push(flume.floor(), wire.solid, ...cards.dealt(cue.time), ...home.walls(cue, owner));
+      solids.push(...flume.floor(cue.time), ...wire.floor(cue.time), ...cards.dealt(cue.time), ...home.walls(cue, owner));
       return venue;
     },
     wide: (cue) => (cue.time > T.bliss ? 6 : 0),
     focus: (cue, out, owner) => (cue.time > T.bliss ? home.door(cue, owner, out) : out.set(0, 24, -20)),
-    play(cue, owner) {
+    play(cue, owner, dt) {
       lift(cue, owner);
+      for (const [x, z, how] of SPRUNG) if (springs(x, z) <= cue.time && springs(x, z) > cue.time - dt) host.sound(how, 0.7);
       planting.play(cue, owner, host);
       pond.play(cue, owner);
-      if (flume.play(cue, owner, host) || flight.play(cue, owner, host) || wire.play(cue, owner, host)) return;
+      if (flume.play(cue, owner, host) || flight.play(cue, owner, host) || wire.play(cue, owner, host) || surf.play(cue, owner, host, dt)) return;
       clover.play(cue, owner, host);
       volley.play(cue, owner, host);
     },
     press: (cue, owner) => volley.press(cue, owner, host),
-    prompt: (cue, owner) => flight.prompt(cue, owner) ?? wire.prompt(cue, owner) ?? volley.prompt(cue, owner),
+    prompt: (cue, owner) => flight.prompt(cue, owner) ?? wire.prompt(cue, owner) ?? volley.prompt(cue, owner) ?? surf.prompt(cue, owner),
     grip: (cue, owner) => flight.grip(cue, owner) ?? wire.grip(cue, owner) ?? volley.grip(cue, owner),
     self(cue, owner) {
-      if (flume.riding(owner, cue.time) || wire.riding(owner, cue.time)) return { pose: 'sit' };
+      if (flume.riding(owner, cue.time) || wire.riding(owner, cue.time) || surf.riding(owner, cue.time)) return { pose: 'sit' };
       return flight.riding(owner, cue.time) >= 0 ? { pose: 'hang' } : null;
     },
     squad: (cue, owner) => flight.squad(cue, owner) ?? flume.squad(cue, owner),
+    doorstep(cue, owner) {
+      lift(cue, owner);
+      return home.step(cue, owner);
+    },
     gate: (cue, owner, _progress, gate) => {
       lift(cue, owner);
       home.gate(cue, owner, gate);
     },
     update(cue, owner) {
       const mound = lift(cue, owner);
+      const late = ramp(cue.time, T.plant + 0.6, T.place);
       scene.add(hill.group, performer.group, crowd.group, ex.group);
       const waves = pulses(cue, owner);
       hill.update(cue, {
-        hour: 1,
-        wind: 0.6,
+        hour: hourAt(cue.time),
+        wind: 0.6 - 0.35 * late,
         clouds: 0.55,
         meadow: 1,
         basin: POND,
@@ -179,8 +201,11 @@ export const bliss: MakeAct = async ({ host, hill, performer, crowd, ex }) => {
         ground: land,
         mound,
         crest: last && { at: last.at, radius: waveReach(age), high: last.strong * (1 - age / WAVE) },
-        wave: 0,
+        wave: ramp(cue.time, T.bliss, T.place),
         owner,
+        bears: surf.borne(cue, owner),
+        fives: 1,
+        room: 1.55,
       });
       cards.update(cue, owner);
       clover.update(cue, owner);
@@ -194,6 +219,7 @@ export const bliss: MakeAct = async ({ host, hill, performer, crowd, ex }) => {
       planting.update(cue, owner);
       home.update(cue, owner);
       // Eyes that have been in the dark need a moment.
+      scene.environmentIntensity = 0.5 - 0.22 * late;
       grade.exposure = 1 + 0.7 * (1 - ramp(cue.time, T.start, T.start + 0.8));
     },
     dispose() {

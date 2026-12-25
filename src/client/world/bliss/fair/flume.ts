@@ -100,10 +100,10 @@ export function buildFlume(rise: Rise) {
   return {
     group: slide.group,
     /** The landing at the top, at the height the ground has it. */
-    floor(): Solid {
+    floor(time: number): readonly Solid[] {
       floor.top = PERCH.y + rise.at(PERCH.x, PERCH.z);
       floor.bottom = floor.top - 0.22;
-      return floor;
+      return rise.up(PERCH.x, PERCH.z, time) > 0.9 ? [floor] : [];
     },
     line,
     riding,
@@ -112,7 +112,7 @@ export function buildFlume(rise: Rise) {
       const { body, deeds, at, size } = owner;
       let now = riding(owner, cue.time);
       if (!now) {
-        if (body.riding || since(deeds.last('flume-off'), cue) < 0.8) return false;
+        if (body.riding || rise.up(PERCH.x, PERCH.z, cue.time) < 0.9 || since(deeds.last('flume-off'), cue) < 0.8) return false;
         const along = from(at);
         line.at(along, side);
         const near = spot

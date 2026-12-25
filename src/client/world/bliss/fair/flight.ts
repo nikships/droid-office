@@ -6,6 +6,7 @@ import { clamp01 } from '../../whitepill/stage/kit';
 import { PALETTE } from '../act';
 import { ramp, type Cue } from '../score';
 import { buildKites, flown, flyers, type Kite } from '../toys/kites';
+import type { Rise } from './rise';
 import { land, on, PERCH, T } from './way';
 
 /** Hands on a bar hang this high over the ground while it waits: a jump away. */
@@ -63,11 +64,26 @@ const FLIGHTS: readonly (readonly Turn[])[] = [
   ],
 ];
 
+/** A line in the air over ground that comes up: whoever hangs from it goes up as well. */
+class Lofted extends Line {
+  constructor(
+    points: readonly THREE.Vector3[],
+    private readonly rise: Rise,
+  ) {
+    super(points);
+  }
+  override at(along: number, out: THREE.Vector3) {
+    super.at(along, out);
+    out.y += this.rise.at(out.x, out.z);
+    return out;
+  }
+}
+
 /** Every window the show has shut, thrown open again on a string. Three of them are big enough to be carried off by. */
-export function buildFlight() {
+export function buildFlight(rise: Rise) {
   const rails = FLIGHTS.map((turns, i): Rail => {
     const [[x, , z], ...rest] = turns;
-    return { kind: `kite-${i}`, how: 'zip', way: 1, speed: 13, reach: 1, line: new Line([on(x, z, WAITS), ...rest.map((at) => new THREE.Vector3(...at))]) };
+    return { kind: `kite-${i}`, how: 'zip', way: 1, speed: 13, reach: 1, line: new Lofted([on(x, z, WAITS), ...rest.map((at) => new THREE.Vector3(...at))], rise) };
   });
   const big = rails.map(({ line }, i): Kite => ({ hand: line.at(0, new THREE.Vector3()), line: 8.5, lift: 0.95, bearing: -Math.PI / 2, scale: 3.1, color: [PALETTE.luna, PALETTE.start, '#d8456b'][i] }));
   const small = flyers(120, new THREE.Vector3(3, 0, 20), 46, land)
@@ -183,6 +199,8 @@ export function buildFlight() {
       rails.forEach((_, i) => {
         handAt(i, cue, owner, bar);
         course(i);
+        // What is drawn goes up with the ground by itself.
+        bar.y -= rise.at(bar.x, bar.z);
         flock[i].hand.copy(bar);
         const shown = open(cue.time, i) > 0.02;
         flown(flock[i], i, cue.time, 0.9, open(cue.time, i), middle).add(bar);

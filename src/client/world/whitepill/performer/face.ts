@@ -23,6 +23,9 @@ export const eyeUniforms = () => ({
 });
 export type EyeUniforms = ReturnType<typeof eyeUniforms>;
 
+/** Where the middle of an eye is, in the units below, and how far it goes to either side and up when it looks that way. */
+export const EYE_AT = { x: 0.58, glanceX: 0.24, glanceY: 0.16 } as const;
+
 // Two small upright pills of amber light, let straight into the white glaze. They are drawn
 // rather than textured so they stay crisp when the headliner is 170 metres tall.
 // Units are decimetres along the shell from between the eyes.
@@ -32,7 +35,7 @@ uniform vec2 look;
 uniform float lids, joy, wide;
 float eyeDistance(vec2 p) {
   float side = p.x < 0.0 ? -1.0 : 1.0;
-  vec2 q = p - vec2(side * 0.58, 0.0) - look * vec2(0.24, 0.16);
+  vec2 q = p - vec2(side * ${EYE_AT.x}, 0.0) - look * vec2(${EYE_AT.glanceX}, ${EYE_AT.glanceY});
   float open = 1.0 - lids;
   float grow = 1.0 + 0.24 * wide;
   float r = mix(0.044, 0.165 * grow, open);

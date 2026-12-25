@@ -5,7 +5,7 @@ import type { Collider } from '../office';
 
 export const LENS = 60;
 /** The office's own camera, so that walking out of the last place changes nothing. */
-const OFFICE_LENS = 55;
+export const OFFICE_LENS = 55;
 
 /** What the ground is made of, for the sound of it. */
 export type Footing = 'floor' | 'metal' | 'glass' | 'sand' | 'grass' | 'water' | 'soft';
