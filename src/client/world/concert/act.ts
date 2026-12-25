@@ -134,6 +134,8 @@ export const look = (over: Partial<Look> = {}): Look => ({
 export type Act = {
   id: string;
   scene: THREE.Scene;
+  /** Can be drawn through a narrow, off-centre lens. Not for a scene that samples the full view, such as a mirror. */
+  windowed?: boolean;
   look: Look;
   /** Where somebody stands who comes from nowhere: the first frame of the show, or a jump in the set list. */
   spawn(cue: Cue): Arrival;
