@@ -1,14 +1,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type * as THREE from 'three';
-import { STILL, type Input } from '../src/client/world/concert/body.js';
-import type { Owner } from '../src/client/world/concert/owner.js';
+import { Vector3 } from 'three';
+import { Body, STILL, type Input } from '../src/client/world/concert/body.js';
+import { newOwner, type Owner } from '../src/client/world/concert/owner.js';
+import { company } from '../src/client/world/concert/squad.js';
 import { host, visit, workers } from './helpers/concert.js';
 import { loadModelsFromDisk } from './helpers/models.js';
 
 loadModelsFromDisk();
 const { bliss } = await import('../src/client/world/bliss/acts/bliss.js');
-const { CLOVER, PERCH, T } = await import('../src/client/world/bliss/fair/way.js');
+const { buildLarks } = await import('../src/client/world/bliss/fair/larks.js');
+const { buildRise } = await import('../src/client/world/bliss/fair/rise.js');
+const { GIANT, TOP } = await import('../src/client/world/bliss/fair/planting.js');
+const { buildVolley } = await import('../src/client/world/bliss/fair/volley.js');
+const { CLOVER, land, PERCH, T } = await import('../src/client/world/bliss/fair/way.js');
 const { cueAt } = await import('../src/client/world/bliss/score.js');
 const { buildCrowd } = await import('../src/client/world/bliss/crowd.js');
 const { buildEx } = await import('../src/client/world/bliss/ex.js');
@@ -17,12 +23,13 @@ const { buildPerformer } = await import('../src/client/world/bliss/performer.js'
 
 const RATE = 60;
 type Way = readonly [x: number, z: number];
-type Frame = { time: number; at: THREE.Vector3; grounded: boolean };
+type Frame = { time: number; at: THREE.Vector3; grounded: boolean; face: number };
 
 async function festival() {
   const hill = await buildHill(false);
   const [performer, double, ex] = await Promise.all([buildPerformer(false), buildPerformer(false), buildEx(false)]);
   const { act, owner, body, enter, live } = await visit(bliss, { host, soft: false, hill, performer, double, ex, crowd: buildCrowd(workers, hill.heightAt, false) }, false);
+  const spot = new Vector3();
   /** Somebody who runs to one place after another, and then does whatever `keys` says. */
   return (from: number, seconds: number, ways: readonly Way[], keys: (time: number, owner: Owner) => Partial<Input> = () => ({}), press?: (time: number, owner: Owner) => boolean) => {
     enter(cueAt(from));
@@ -42,7 +49,7 @@ async function festival() {
       } else Object.assign(input, keys(time, owner));
       live(cueAt(time), 1 / RATE, input);
       if (press?.(time, owner)) act.press?.(cueAt(time), owner);
-      frames.push({ time, at: owner.at.clone(), grounded: owner.grounded });
+      frames.push({ time, at: owner.at.clone(), grounded: owner.grounded, face: act.focus(cueAt(time), spot, owner).distanceTo(owner.eye) });
     }
     const did = (kind: string) => owner.deeds.all(kind).map(({ time }) => time);
     const { at } = act.doorstep!(cueAt(from + seconds), owner);
@@ -69,15 +76,46 @@ test('the BLISS kites are a jump away, and each carries people up over the crest
     [
       [-6, 69],
       [12, 68],
-      [1, 50],
+      [-7, 52],
     ] as const
   ).entries()) {
-    // The last waits behind the clover, so they come round it.
-    const { frames, did } = go(T.kites + 1, 13, i === 2 ? [[8, 70], [9, 55], way] : [way], jump);
+    // The last waits behind the clover, so they come round it, on the side where no other kite can take them.
+    const { frames, did } = i === 2 ? go(T.kites + 2.4, 11, [[8, 70], [9, 56], way], jump) : go(T.kites + 1, 13, [way], jump);
     assert.equal(did(`kite-${i}`).length, 1, `kite ${i}`);
     assert.equal(did(`kite-${i}-off`).length, 0, `kite ${i} dropped somebody`);
     assert.ok(Math.max(...frames.map(({ at }) => at.y)) > 20, `kite ${i} stays low`);
+    const near = Math.min(...frames.filter(({ time }) => time < T.plant).map(({ face }) => face));
+    assert.ok(near > 0.26 * GIANT + 1, `kite ${i} takes them ${near.toFixed(1)} m from the middle of the headliner's helmet`);
   }
+});
+
+test('a BLISS kite can still be caught while the planted hill comes up under it', async () => {
+  const go = await visiting;
+  const { did } = go(T.plant + 0.2, 3.3, [[-6, 69]], jump);
+  assert.equal(did('kite-0').length, 1);
+});
+
+test('whoever the BLISS clover throws on to the small office lands on its roof, and still gets to its door', async () => {
+  const go = await visiting;
+  // It comes up behind the clover just as they run on to that, and they steer for it in the air.
+  const { frames, missed } = go(T.bliss - 1, 5.4, [[CLOVER.x - 0.4, CLOVER.z + 1.2]], (_, { at }) => ({ ahead: Math.hypot(at.x + 2.4, at.z - 59.4) > 0.6 ? 1 : 0, yaw: Math.atan2(at.x + 2.4, at.z - 59.4) }));
+  const roof = frames.filter(({ time, grounded, at }) => time > T.bliss + 1 && grounded && at.y > TOP + 0.3);
+  assert.ok(roof.length > 30, `${roof.length} frames on the roof`);
+  assert.ok(missed < 3, `${missed.toFixed(1)} m from its door`);
+});
+
+test('the BLISS ball goes on from where it was hit, on the planted hill as well', () => {
+  const rise = buildRise();
+  const cue = cueAt(T.plant + 4);
+  rise.set({ at: { x: 30, z: 62 }, radius: 56, high: 20 }, cue.time);
+  const volley = buildVolley(rise);
+  const owner = newOwner(new Body(false));
+  const [before, after] = [new Vector3(), new Vector3()];
+  volley.at(owner, cue.beat, before);
+  owner.eye.copy(before).x += 7;
+  assert.ok(volley.press(cue, owner, host));
+  volley.at(owner, cue.beat, after);
+  assert.ok(after.distanceTo(before) < 0.01, `it jumps ${after.distanceTo(before).toFixed(1)} m`);
 });
 
 test('the BLISS swing takes people as they walk on to it, and letting go lands them on the net', async () => {
@@ -177,4 +215,28 @@ test('the BLISS clouds take people from the grass to the duck and on to the slid
     assert.equal(did('flume').length, 1, ahead ? 'running' : 'looking');
     assert.ok(did('flume')[0] < T.touch2, 'in time to be back for the planting');
   }
+});
+
+test('the BLISS friends each have their own fun close to the owner, move there without a jump, and are back for the planting', async () => {
+  const owner = newOwner(new Body(false));
+  owner.friends = company(workers);
+  const larks = buildLarks();
+  const nobody = owner.friends.map(() => null);
+  const before: (THREE.Vector3 | null)[] = owner.friends.map(() => null);
+  const seen = new Set<string>();
+  for (let time = T.stomps[0] - 2; time < T.plant; time += 1 / RATE) {
+    // Up the hill at a run, as whoever goes to see the headliner does.
+    const z = 60 - 5 * (time - T.stomps[0] + 2);
+    owner.at.set(0, land(0, z), z);
+    owner.trail.note({ time, at: owner.at, yaw: 0, pitch: 0, size: 1, grounded: true, flying: false, stride: 0, carried: new Vector3() });
+    larks.squad(cueAt(time), owner, nobody).forEach((spot, i) => {
+      const at = spot && spot.settled! > 0.98 ? spot.at.clone() : null;
+      if (at && before[i]) assert.ok(at.distanceTo(before[i]) < 0.9, `friend ${i} jumps ${at.distanceTo(before[i]).toFixed(2)} m at ${time.toFixed(2)}`);
+      if (at) assert.ok(at.distanceTo(owner.at) < 20, `friend ${i} is ${at.distanceTo(owner.at).toFixed(1)} m away at ${time.toFixed(2)}`);
+      if (at) seen.add(`${i}`);
+      before[i] = at;
+      if (time > T.touch2) assert.equal(spot, null, `friend ${i} is still away at ${time.toFixed(2)}`);
+    });
+  }
+  assert.equal(seen.size, owner.friends.length);
 });

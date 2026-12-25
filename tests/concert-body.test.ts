@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { Body, STILL, type Input } from '../src/client/world/concert/body.js';
 import { air, heard } from '../src/client/world/concert/heard.js';
 import { bearing, footprint, newOwner, Trail, watch } from '../src/client/world/concert/owner.js';
-import { link } from '../src/client/world/concert/seam.js';
+import { link, lower } from '../src/client/world/concert/seam.js';
 import type { Venue } from '../src/client/world/concert/venue.js';
 
 const DT = 1 / 60;
@@ -328,6 +328,18 @@ test('the view never leaves its place by much, and not at all in reduced motion'
   assert.ok(soft.drop < 0.02 && soft.rise < 0.04 && soft.bank === 0 && soft.nod === 0, JSON.stringify(soft));
 });
 
+test('jumping as a foot lands on a stair does not stack two rises in a frame', () => {
+  const body = new Body();
+  const stair = { ground: (x: number) => (x > 0 ? 0.29 : 0) };
+  body.place(new THREE.Vector3(-0.005, 0, 0));
+  body.step(DT, go({ right: 1, jump: true }), stair);
+  assert.ok(body.pos.x > 0 && body.pos.y >= 0.29 && body.pos.y <= 0.3);
+  assert.ok(body.cues.some(({ kind }) => kind === 'jump'));
+  assert.ok(!body.grounded && !body.cues.some(({ kind }) => kind === 'land'));
+  live(body, stair, 0.3, go({ jump: true }));
+  assert.ok(body.pos.y > 1.3);
+});
+
 test('being pushed over a stair by a moving boundary does not make still ground throw the owner', () => {
   const body = new Body();
   body.place(new THREE.Vector3(-0.1, 0, 0));
@@ -580,6 +592,23 @@ test('a seam puts the owner on their mark with their eyes on the focus, at the n
   assert.ok(Math.abs(body.size - 0.1) < 1e-9);
   body.shift(back, -turn, 1 / scale);
   assert.ok(body.pos.distanceTo(new THREE.Vector3(3, 0, 8)) < 1e-6 && Math.abs(body.yaw - 0.7) < 1e-6);
+});
+
+test('a floor opening under a falling owner meets their feet and stays down when they jump', () => {
+  const body = new Body();
+  const owner = newOwner(body);
+  body.place(new THREE.Vector3(2, 11, -4), 0.5);
+  watch(owner, body);
+  const at = new THREE.Vector3(-3, 2, 7);
+  const crossing = link(owner, { at }, new THREE.Vector3(), 0.2, body.safe.y, 1);
+  crossing.floor = at.y;
+  for (const feet of [11, 9, 4, 0, 0.5]) {
+    lower(crossing, feet);
+    const here = body.pos.clone().setY(feet);
+    const there = here.clone().applyMatrix4(crossing.to);
+    assert.ok(Math.abs(there.y - at.y - (feet === 0.5 ? 0.1 : 0)) < 1e-6);
+    assert.ok(there.applyMatrix4(crossing.back).distanceTo(here) < 1e-6);
+  }
 });
 
 test('the way they came can be walked back, also from the far side of a seam', () => {
