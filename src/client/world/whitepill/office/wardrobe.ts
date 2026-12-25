@@ -2,19 +2,19 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { SANS } from '../../../fonts';
 import { toonUnique } from '../../toon';
+import { sharedAsset } from '../asset';
 import url from './props.glb?url';
 
 type Props = Record<'Sock' | 'Basket' | 'Clock', THREE.BufferGeometry>;
-let loading: Promise<Props> | null = null;
 /** Modelled by tools/whitepill/office-props.py. */
-export const loadProps = (): Promise<Props> =>
-  (loading ??= new GLTFLoader().loadAsync(url).then(({ scene }) => {
-    const found: Partial<Props> = {};
-    scene.traverse((node) => {
-      if (node instanceof THREE.Mesh) found[node.name as keyof Props] = node.geometry;
-    });
-    return found as Props;
-  }));
+export const loadProps = sharedAsset(async () => {
+  const { scene } = await new GLTFLoader().loadAsync(url);
+  const found: Partial<Props> = {};
+  scene.traverse((node) => {
+    if (node instanceof THREE.Mesh) found[node.name as keyof Props] = node.geometry;
+  });
+  return found as Props;
+});
 
 const YARN = ['#e8452f', '#2f6fb8', '#f0a526', '#2c8f6b', '#8a4bb0', '#e86a92', '#1f9fb0'];
 
