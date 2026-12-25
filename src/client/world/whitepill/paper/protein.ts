@@ -139,7 +139,7 @@ void main() {
   float at = vPlace.y + 0.5;
   int residue = int(clamp(floor(at), 0.0, ${(N - 1).toFixed(1)}));
   vec2 q = vec2(fract(at) - 0.5, vPlace.x * vPlace.z * ${(TAPE.wide / TAPE.long / 2).toFixed(3)});
-  if (vPlace.z > 0.0) q.y = -q.y;
+  if (vPlace.z < 0.0) q.x = -q.x;
   float d = glyph(int(uLetters[residue].x + 0.5), q / 1.05 + 0.5);
   float w = max(fwidth(d), 0.004);
   float show = abs(vPlace.z) * (vKind < 0.5 ? 1.0 - vFolded : 1.0);

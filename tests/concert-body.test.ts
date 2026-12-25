@@ -71,6 +71,24 @@ test('a ceiling stops a jump, and one that slides in over somebody in the air do
   assert.ok(fastest < 6, `knocked down at ${fastest} m/s`);
 });
 
+test('something wide that sinks onto the head of somebody in the air takes them down with it, not out at its side', () => {
+  for (const size of SIZES)
+    for (const mode of ['walk', 'fly'] as const) {
+      const body = new Body();
+      body.place(new THREE.Vector3(0, mode === 'fly' ? size : 0, 0), 0, size);
+      const slab = (time: number): Venue => ({ ground: () => 0, mode, size, solids: [{ x: 0.5 * size, z: 0, half: [4.5 * size, 2.5 * size], bottom: (2.75 - 0.35 * time) * size, top: (3 - 0.35 * time) * size }] });
+      let [aside, met] = [0, false];
+      const was = body.pos.clone();
+      live(body, slab, 0.9, go({ jump: true }), () => {
+        aside = Math.max(aside, Math.hypot(body.pos.x - was.x, body.pos.z - was.z));
+        met ||= body.cues.some(({ kind }) => kind === 'bump');
+        was.copy(body.pos);
+      });
+      assert.ok(mode === 'fly' || met, `size ${size} never reached it`);
+      assert.ok(aside < 1e-3 * size, `size ${size} in ${mode} went ${(aside / size).toFixed(2)} sizes aside in a frame`);
+    }
+});
+
 test('they get going and stop with a little weight, and move the same at every size', () => {
   for (const size of SIZES) {
     const venue: Venue = { ground: () => 0, size };
@@ -208,6 +226,17 @@ test('a mattress takes their feet down at the speed they land with and up again,
       }
       assert.ok(speed > 15 && lowest < -1.5, `came down at ${speed} and sank ${lowest}`);
     }
+});
+
+test('somebody falling fast comes down on a thin roof, wherever over it they are, and not out of its side', () => {
+  const roof: Venue = { ground: () => 0, mode: 'fall', gravity: 4, solids: [{ x: 0, z: 0, half: [3, 3], bottom: 4, top: 4.3 }] };
+  for (let from = 90; from < 92; from += 0.1) {
+    const body = new Body();
+    body.place(new THREE.Vector3(2, from, 0));
+    body.grounded = false;
+    while (!body.grounded) body.step(DT, go(), roof);
+    assert.deepEqual([body.pos.x, body.pos.y], [2, 4.3], `dropped from ${from}`);
+  }
 });
 
 test('a moving floor and a turning one take them along, and a jump off keeps the speed', () => {

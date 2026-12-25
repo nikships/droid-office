@@ -38,7 +38,7 @@ export const RUNNING_ORDER: readonly Slot<Kit>[] = [
   { id: 'accept', title: 'Yes to all', from: 37, make: accept, seam: 'door', lead: 2, tail: 0.75 },
   { id: 'night', title: 'The night shift', from: 41, make: night, seam: 'mix', lead: 0.5, tail: 0.1 },
   { id: 'happy', title: 'It looks like you’re trying to be happy', from: 49, make: happy, seam: 'door', lead: 1.9, tail: 0.75 },
-  { id: 'city', title: 'Lights out', from: 53, make: city, seam: 'white', lead: 0.5, tail: 1 },
+  { id: 'city', title: 'Lights out', from: 53, make: city, seam: 'cut', lead: 0, tail: 0 },
   { id: 'yellowstone', title: 'I can’t touch grass', from: 61, make: yellowstone, seam: 'mix', lead: 2, tail: 2 },
   { id: 'render', title: 'You can', from: 69, make: render, seam: 'cut', lead: 0, tail: 0 },
   { id: 'bliss', title: 'Bliss is a real place', from: 79, make: bliss, seam: 'white', lead: 0.5, tail: 0.5 },

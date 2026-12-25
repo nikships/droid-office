@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { glyphChunk, GLYPHS } from './glyphs';
 import { DARK, paperChunk } from './light';
 import { HALF, SIDE } from './page';
 
 /** The basket: metres from its middle to its sides, and how high they are. Its floor is the origin of the whole balloon. */
-export const BASKET = { half: 1.5, high: 1.04 };
+export const BASKET = { half: 1.5, high: 1.12 };
 /** Metres from the floor of the basket to the mouth of the envelope, and the size of the envelope: its widest is one of these from its middle. */
 const MOUTH = 3.9;
 const SIZE = 8.6;
@@ -102,6 +103,7 @@ const wovenChunk = /* glsl */ `
 // Strips of paper, over and under.
 vec3 woven(vec3 p, float part, vec3 one, vec3 two, out float dent) {
   dent = 1.0;
+  if (part > 5.5) return mix(one, two, step(0.5, fract(p.y * 21.0)));
   if (part > 3.5) return vec3(0.2, 0.085, 0.04);
   if (part > 2.5) return vec3(0.42, 0.24, 0.1);
   if (part > 1.5) { dent = 0.8 + 0.2 * step(0.18, fract((p.x + p.z + p.y) * 5.0)); return one; }
@@ -188,6 +190,15 @@ void main() {
   };
 }
 
+/** A cord from the burner down to the hand, as one metre of line that the shader stretches, and a striped grip for the end of it. */
+function cordParts() {
+  const parts = [paint(new THREE.CylinderGeometry(0.008, 0.008, 1, 6).translate(0, 0.5, 0), 5), paint(new THREE.CapsuleGeometry(0.019, 0.11, 6, 12), 6)];
+  for (const part of parts) part.setAttribute('hinge', new THREE.BufferAttribute(new Float32Array(part.getAttribute('position').count), 1));
+  return parts;
+}
+
+/** What it says inside, a word to a row, over and over all the way round. */
+const LAST = ['WORK', ' IS ', 'OVER'];
 const RINGS = 44;
 const ROUND = 72;
 /** The sheet itself, for as far round them as is taken up, and what it becomes: a bowl, a bud with them inside it, and an envelope over them. */
@@ -215,11 +226,22 @@ export function buildOwn(uniforms: Record<string, THREE.IUniform>, page: THREE.T
   geometry.setAttribute('position', new THREE.BufferAttribute(position, 3));
   geometry.setAttribute('aPear', new THREE.BufferAttribute(pear, 4));
   geometry.setIndex(index);
-  const own = { ...uniforms, tPage: { value: page }, uNow: now, uAt: { value: new THREE.Vector4() }, uCurl: { value: 0 }, uUp: { value: 0 }, uBurn: { value: 0 }, uTime: { value: 0 } };
+  const own = {
+    ...uniforms,
+    tPage: { value: page },
+    uNow: now,
+    uAt: { value: new THREE.Vector4() },
+    uCurl: { value: 0 },
+    uUp: { value: 0 },
+    uBurn: { value: 0 },
+    uTime: { value: 0 },
+    uCord: { value: new THREE.Vector3() },
+    uSung: { value: new THREE.Vector3() },
+  };
   const vertex = /* glsl */ `
 uniform sampler2D tPage; uniform vec3 uNow; uniform vec4 uAt; uniform float uCurl, uUp;
 attribute vec4 aPear;
-varying vec3 vWorld, vFlat; varying vec2 vWhere;
+varying vec3 vWorld, vFlat, vRound; varying vec2 vWhere;
 void main() {
   float a = position.x, s = position.y, along = s * ${TAKEN.toFixed(1)};
   float k = max(uCurl, 0.0005) * ${(Math.PI / TAKEN).toFixed(5)};
@@ -238,6 +260,7 @@ void main() {
   float h = texture2D(tPage, ((at / ${HALF.toFixed(1)} * 0.5 + 0.5) * ${(SIDE - 1).toFixed(1)} + 0.5) / ${SIDE.toFixed(1)}).r;
   world.y += h * (1.0 - smoothstep(0.0, 0.3, uCurl)) + 0.05;
   vWorld = world; vFlat = vec3(out1.x * n.x, n.y, out1.y * n.x); vWhere = vec2(a / 6.2831853, s);
+  vRound = vec3(out1.y, 0.0, -out1.x);
   gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
 }`;
   const mesh = new THREE.Mesh(
@@ -249,26 +272,54 @@ void main() {
       fragmentShader: /* glsl */ `
 ${paperChunk}
 ${silkChunk}
+${glyphChunk}
+const int LAST[12] = int[12](${LAST.flatMap((word) => [...word].map((letter) => (letter === ' ' ? 99 : GLYPHS.indexOf(letter)))).join(', ')});
+uniform vec3 uSung;
 uniform float uBurn, uUp, uCurl;
-varying vec3 vWorld, vFlat; varying vec2 vWhere;
+varying vec3 vWorld, vFlat, vRound; varying vec2 vWhere;
 void main() {
-  vec3 view = normalize(cameraPosition - vWorld), n = normalize(vFlat);
+  // Sixteen gores, each of them folded down its middle and across, that fill out when the air is hot.
+  float gore = fract(vWhere.x * 16.0) - 0.5, tuck = abs(fract(vWhere.y * 9.0) - 0.5) * 2.0;
+  vec3 up = normalize(cross(vFlat, vRound));
+  vec3 view = normalize(cameraPosition - vWorld);
+  vec3 n = normalize(normalize(vFlat) + normalize(vRound) * mix(0.42 * sign(gore), 0.9 * gore, uUp) + up * 0.2 * (1.0 - uUp) * sign(fract(vWhere.y * 9.0) - 0.5));
   if (dot(n, view) < 0.0) n = -n;
   vec3 base = silk(vWhere.x, vWhere.y, vec3(0.62, 0.03, 0.025), vec3(0.9, 0.79, 0.58), 8.0);
+  // The last words are on the inside, and each lights up as it is sung. They have gone by the time it is a balloon.
+  float row = (0.43 - vWhere.y) / 0.094, soft = max(1.2 * fwidth(row), 0.004), printed = 1.0 - smoothstep(0.62, 0.92, uUp);
+  vec3 lit = vec3(0.0);
+  if (row > -0.18 && row < 3.18 && printed > 0.0) {
+    vec3 red = mix(vec3(0.62, 0.03, 0.025), vec3(0.4, 0.015, 0.02), step(0.5, fract(vWhere.x * 8.0)));
+    float rim = min(row + 0.18, 3.18 - row);
+    vec3 poster = mix(vec3(0.93, 0.83, 0.62), red, step(0.06, rim));
+    float at = fract(-vWhere.x * 4.0 + 0.5) * 5.0 - 0.5;
+    int line = int(clamp(floor(row), 0.0, 2.0));
+    if (at > 0.0 && at < 4.0 && row > 0.0 && row < 3.0) {
+      int which = LAST[line * 4 + int(at)];
+      if (which < 90) {
+        float d = glyph(which, vec2(fract(at), 1.0 - fract(row)) * vec2(1.0, 1.06) - vec2(0.0, 0.03));
+        float ink = smoothstep(-soft, soft, d);
+        poster = mix(poster, vec3(0.95, 0.85, 0.64), ink);
+        lit = vec3(2.3, 1.25, 0.38) * (ink + 0.35 * smoothstep(-0.12, 0.0, d) * (1.0 - ink)) * uSung[line];
+      }
+    }
+    base = mix(base, poster, printed);
+    lit *= printed;
+  }
   // Printed to be cut out: scissors go along the dashes.
   float dash = step(0.985, vWhere.y) * step(0.5, fract(vWhere.x * 90.0));
   base = mix(base, vec3(0.05, 0.04, 0.05), dash);
   // Creases where each panel was folded.
   float panel = abs(fract(vWhere.x * 16.0) - 0.5) * 2.0;
-  float dent = 1.0 - 0.22 * smoothstep(0.93, 1.0, panel);
+  float dent = 1.0 - 0.3 * smoothstep(0.93, 1.0, panel) - 0.16 * smoothstep(0.95, 1.0, tuck) * (1.0 - uUp) - 0.12 * smoothstep(0.06, 0.0, abs(gore)) * (1.0 - uUp);
   vec3 c = paper(vWorld, n, view, vWhere * vec2(60.0, 27.0), base * dent, 0.9, 0.0);
-  c += lantern(base * dent, vWhere.y, uBurn);
+  c += lantern(base * dent, vWhere.y, uBurn) + lit * dent;
   gl_FragColor = vec4(c, 1.0);
 }`,
     }),
   );
   const caster = new THREE.Mesh(geometry, new THREE.ShaderMaterial({ uniforms: own, side: THREE.DoubleSide, vertexShader: vertex, fragmentShader: DARK }));
-  const parts = basketParts();
+  const parts = [...basketParts(), ...cordParts()];
   const basketGeometry = mergeGeometries(parts);
   for (const part of parts) part.dispose();
   const shut = { value: 0 };
@@ -277,7 +328,7 @@ void main() {
     new THREE.ShaderMaterial({
       uniforms: { ...own, uShut: shut },
       vertexShader: /* glsl */ `
-uniform float uShut;
+uniform float uShut; uniform vec3 uCord;
 attribute float part, hinge;
 varying vec3 vWorld, vFlat, vPlace; varying float vPart;
 void main() {
@@ -295,7 +346,11 @@ void main() {
     vec2 m = vec2(no * c + n.y * s, n.y * c - no * s);
     n.xz += out1 * (m.x - no);
     n.y = m.y;
-  } else if (part > 3.5) p.y = mix(-0.4, p.y, smoothstep(0.7, 1.0, uShut));
+  } else if (part > 3.5) {
+    if (part > 5.5) p += uCord;
+    else if (part > 4.5) p = mix(uCord + vec3(0.0, 0.06, 0.0), vec3(0.12, 2.82, -0.12), p.y) + vec3(p.x, 0.0, p.z);
+    p.y = mix(-0.4, p.y, smoothstep(0.7, 1.0, uShut));
+  }
   vec4 world = modelMatrix * vec4(p, 1.0);
   vWorld = world.xyz; vFlat = mat3(modelMatrix) * n; vPlace = position; vPart = part;
   gl_Position = projectionMatrix * viewMatrix * world;
@@ -337,12 +392,13 @@ void main() {
       }`,
       fragmentShader: `uniform float uBurn, uTime; varying vec2 vUv2;
       void main() {
-        float y = clamp(vUv2.y / 2.9, 0.0, 1.0);
-        float lick = 0.07 * sin(vUv2.y * 6.0 - uTime * 31.0) * y + 0.04 * sin(vUv2.y * 13.0 - uTime * 47.0);
-        float wide = 0.34 * pow(y + 0.02, 0.35) * pow(1.0 - y, 0.8);
-        float d = abs(vUv2.x + lick) / max(wide, 0.001);
-        float core = exp(-d * d * 3.5) * step(0.0, vUv2.y);
-        vec3 c = mix(vec3(0.35, 0.6, 1.4), vec3(3.2, 1.7, 0.55), smoothstep(0.0, 0.22, y)) * core + vec3(0.9, 0.34, 0.08) * exp(-dot(vUv2 - vec2(0.0, 1.0), vUv2 - vec2(0.0, 1.0)) * 1.6) * 0.5;
+        float y = clamp(vUv2.y / (2.2 + 0.9 * uBurn), 0.0, 1.0);
+        float lick = (0.10 * sin(vUv2.y * 2.6 - uTime * 17.0) + 0.05 * sin(vUv2.y * 5.3 - uTime * 29.0)) * y;
+        float wide = 0.3 * sqrt(y + 0.03) * pow(1.0 - y, 0.9) + 0.01;
+        float d = abs(vUv2.x + lick) / wide;
+        float body = exp(-d * d * 1.6) * smoothstep(-0.05, 0.1, vUv2.y) * smoothstep(1.0, 0.8, y);
+        vec3 c = mix(vec3(0.25, 0.5, 1.5), mix(vec3(4.2, 2.5, 0.9), vec3(2.6, 0.8, 0.14), y), smoothstep(0.03, 0.2, y)) * body;
+        c += vec3(0.8, 0.3, 0.07) * exp(-dot(vUv2 - vec2(0.0, 0.9), vUv2 - vec2(0.0, 0.9)) * 3.2) * 0.5;
         gl_FragColor = vec4(c * uBurn, 1.0);
       }`,
     }),
@@ -353,12 +409,19 @@ void main() {
     group,
     caster,
     /** `ground` is where the sheet lies, `floor` the bottom of the basket. `curl` closes it over them, `up` makes an envelope of it. */
-    update(x: number, z: number, yaw: number, { ground, floor, sides, curl, up, burn, time }: { ground: number; floor: number; sides: number; curl: number; up: number; burn: number; time: number }) {
+    update(
+      x: number,
+      z: number,
+      yaw: number,
+      { ground, floor, sides, curl, up, burn, cord, sung, time }: { ground: number; floor: number; sides: number; curl: number; up: number; burn: number; cord: THREE.Vector3; sung: readonly number[]; time: number },
+    ) {
       group.visible = caster.visible = sides > 0;
       own.uAt.value.set(x, ground + (floor - ground) * up, z, yaw);
       own.uCurl.value = curl;
       own.uUp.value = up;
       own.uBurn.value = burn;
+      own.uCord.value.copy(cord);
+      own.uSung.value.fromArray(sung);
       own.uTime.value = time;
       mesh.visible = caster.visible = curl > 0;
       shut.value = sides;

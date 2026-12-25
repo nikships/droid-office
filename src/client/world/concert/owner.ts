@@ -223,6 +223,8 @@ export type Friend = {
   size: number;
   /** 0 not here, 1 all here. */
   present: number;
+  /** Below 1 the owner sees through them, for as long as they can't get out of the way. */
+  solid: number;
 };
 
 /** The owner as one place sees them, in that place's own metres. */

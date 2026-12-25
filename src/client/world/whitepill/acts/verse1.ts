@@ -237,15 +237,17 @@ export const verse1: MakeAct = async (kit) => {
       folk.show(cue, owner, street, heave && ((x, z) => heaveAt(heave, x, z)));
       turn.show(cue, owner, street, doom, night);
       for (const [material, full] of days) material.envMapIntensity = full * mix(mix(1, 0.3, doom), 0.14, night);
-      if (street.stage && time > AT.tonight + 0.2) {
+      // Where the stage is they know from the moment they take the string. Until it is there everybody finds their place.
+      if (street.stage && time > AT.tonight + 0.02) {
         scene.add(kit.crowd.group);
         kit.crowd.update(cue, {
           shape: 'field',
-          present: ease(time, AT.tonight + 0.2, 2.4),
+          present: ease(time, AT.tonight + 0.35, 2.3),
           hype: 0.4,
           lights: 0.55 * ease(time, AT.tonight + 1, 1.5),
           center: middle.set(street.stage.x, 0, street.stage.z),
-          clear: 19,
+          // Not to the metre what the chorus asks for, or both would seat the same crowd over and over while they overlap.
+          clear: 19.1,
           glow: 0.12 * night,
           owner,
         });

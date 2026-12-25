@@ -408,6 +408,8 @@ export function whaleAt(time: number, out: THREE.Matrix4): THREE.Matrix4 {
   return out.makeBasis(across, over, ahead.negate()).setPosition(here);
 }
 export const WHALE_SHOWS = { from: timeOfBar(10.75), to: timeOfBar(16.4) } as const;
+/** The eye on one side of it, in the whale's own metres. Its left is −1. */
+export const whaleEye = (side: number, out: THREE.Vector3) => out.set(side * 4.2, -1.1, -10.2);
 /** Half the whale's width, its length, and how far its belly hangs under its middle. */
 export const WHALE_SIZE = { half: 5.8, long: WHALE, belly: 5.1 } as const;
 

@@ -8,13 +8,16 @@ import { ROAD } from '../ride/shape';
 import { ON } from '../times';
 
 const { abs, min, max, exp, hypot, sin, cos, ceil, PI } = Math;
-export const GRAVITY = 18;
+const FALL = 18;
+/** On the bed they are pulled down harder than anywhere else, so that the same beats throw them higher. */
+export const BOUNCY = 1.36;
+export const GRAVITY = FALL * BOUNCY;
 
 /** The best bed in the world. `z` is its middle; its head is at the far end. */
 export const BED = { x: 0, z: -213, half: 27, top: 2.8, patch: 3.6, inside: 25.4 };
 
 /** Out of the top window of the school, round one bend and off the end over the foot of the bed. */
-export const SLIDE = { wide: 3.2, deep: 1.5 };
+export const SLIDE = { wide: 3.2, deep: 0.85 };
 export const slide = new Line(
   (
     [
@@ -53,7 +56,7 @@ export const CONTACT = 0.3;
 /** How much further than anybody else somebody goes who holds jump. */
 export const PUMP = 1.28;
 /** Metres a second at which the last throw leaves the mattress. */
-const LAST = 25.4;
+const LAST = 34;
 const { throws } = ON;
 /** How fast somebody has to leave at one moment to be back in time for another. */
 const until = (from: number, to: number) => (GRAVITY * (to - from - CONTACT)) / 2;
@@ -192,9 +195,9 @@ export function keep(at: THREE.Vector3) {
 export function thrownOut(from: THREE.Vector3, time: number, out: THREE.Vector3): THREE.Vector3 {
   const whole = ON.slide - ON.eject;
   const t = min(whole, max(0, time - ON.eject));
-  const up = (WINDOW.y - from.y) / whole + (GRAVITY / 2) * whole;
+  const up = (WINDOW.y - from.y) / whole + (FALL / 2) * whole;
   out.lerpVectors(from, WINDOW, t / whole);
-  out.y = from.y + up * t - (GRAVITY / 2) * t * t;
+  out.y = from.y + up * t - (FALL / 2) * t * t;
   return out;
 }
 

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { GLOBE_GLSL, globeUniforms } from '../city/globe';
 import { KERB } from '../city/plan';
 import { WATER } from './arc';
 import { AIR, DUSK_GLSL } from './dusk';
@@ -18,13 +19,14 @@ const HAZE = /* glsl */ `
 vec3 hazed(vec3 c, float far) { return mix(c, uAir * 0.95 + vec3(0.16, 0.07, 0.04), 0.7 * (1.0 - exp(-max(0.0, far - 60.0) / 420.0))); }`;
 
 /** Paving, and streets with the evening's traffic in them. */
-function streets(uniforms: Record<string, THREE.IUniform>) {
+function streets(uniforms: Record<string, THREE.IUniform>, park: number) {
   const outline = new THREE.Shape([new THREE.Vector2(-700, -700), new THREE.Vector2(700, -700), new THREE.Vector2(700, 700), new THREE.Vector2(-700, 700)]);
   const { half, mouth, end } = CANAL;
   // Shapes lie in x and -z.
   outline.holes.push(new THREE.Path([new THREE.Vector2(-half, -mouth), new THREE.Vector2(half, -mouth), new THREE.Vector2(half, -end), new THREE.Vector2(-half, -end)]));
+  if (park) outline.holes.push(new THREE.Path().absarc(0, 0, park, 0, Math.PI * 2, true));
   const mesh = new THREE.Mesh(
-    new THREE.ShapeGeometry(outline).rotateX(-Math.PI / 2).translate(0, WATER + 0.5, 0),
+    new THREE.ShapeGeometry(outline, 48).rotateX(-Math.PI / 2).translate(0, WATER + 0.5, 0),
     new THREE.ShaderMaterial({
       uniforms,
       vertexShader: 'varying vec3 vAt; void main() { vAt = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -32,6 +34,7 @@ function streets(uniforms: Record<string, THREE.IUniform>) {
 varying vec3 vAt;
 uniform vec3 uAir, uHigh;
 uniform float uTime;
+${GLOBE_GLSL}
 ${NOISE}
 ${HAZE}
 // One street: across it, along it, and which one it is.
@@ -82,6 +85,8 @@ void main() {
     else if (across) c = street(q.y, vAt.x, block.y + 40.5, px);
     c += vec3(1.0, 0.55, 0.24) * 0.07 * float(down || across);
   }
+  c += vec3(0.17, 0.17, 0.2) * dayOn(vAt, vec3(0.0, 1.0, 0.0));
+  c += wetAt(vAt, to / far, (vec2(noise2(vAt.xz * 1.7), noise2(vAt.xz * 1.9 + 9.0)) - 0.5) * 0.1) * 0.55;
   gl_FragColor = vec4(hazed(c, far), 1.0);
 }`,
     }),
@@ -108,9 +113,10 @@ varying vec4 vUv;
 varying vec3 vAt;
 uniform sampler2D tDiffuse;
 uniform vec3 uAir, uHigh;
-uniform float uTime;
+uniform float uTime, uMirror, uDusk, uLit;
 uniform vec4 uWakes[${WAKES}];
 ${DUSK_GLSL}
+${GLOBE_GLSL}
 ${NOISE}
 ${HAZE}
 void main() {
@@ -132,9 +138,28 @@ void main() {
     slope.x += sign(vAt.x - k.x) * wave * 0.34 * sin(front * 4.2) * exp(front * 0.22);
     foam += k.w * (exp(-age * 2.6) * exp(-d * d * 5.0) * (0.5 + noise2(w * vec2(7.0, 2.0))) + 0.5 * exp(-age * 1.4) * exp(-front * front * 7.0) * noise2(w * 5.0));
   }
-  vec4 uv = vUv;
-  uv.xy += slope * uv.w * vec2(0.55, 1.1) * min(1.0, 14.0 / far + 0.35);
-  vec3 seen = min(texture2DProj(tDiffuse, uv).rgb, vec3(6.0));
+  vec3 seen = vec3(0.0);
+  if (uMirror < 1.0) {
+    // Without a second picture of the place: the sky, and the towers on both quays as two walls of windows.
+    vec3 ray = reflect(to / far, normalize(vec3(slope.x, 1.0, slope.y)));
+    ray.y = abs(ray.y);
+    seen = mix(mix(uAir, uHigh, smoothstep(0.0, 0.7, ray.y)), duskAt(ray), uDusk);
+    float side = sign(ray.x), t = (28.0 - vAt.x * side) / max(1e-3, abs(ray.x));
+    vec3 hit = vAt + ray * t;
+    float block = floor(hit.z / 40.0);
+    float roof = 34.0 + 74.0 * hash2(vec2(block, side + 3.0));
+    float wall = step(hit.y, roof) * smoothstep(17.5, 16.0, abs(hit.z - (block + 0.5) * 40.0));
+    vec2 pane = vec2(hit.z / 3.4, hit.y / 3.6);
+    // Too small to count from further off, so there it is only a glow.
+    float lit = 0.62 * mix(step(0.18, hash2(floor(pane) + side * 9.0)), 0.8, smoothstep(12.0, 50.0, far + t));
+    seen = mix(seen, uAir * 0.35 + vec3(1.0, 0.66, 0.31) * lit * uLit, wall);
+    if (uDay.b > 0.0) seen += globeIn(vAt, ray);
+  }
+  if (uMirror > 0.0) {
+    vec4 uv = vUv;
+    uv.xy += slope * uv.w * vec2(0.55, 1.1) * min(1.0, 14.0 / far + 0.35);
+    seen = mix(seen, min(texture2DProj(tDiffuse, uv).rgb, vec3(6.0)), uMirror);
+  }
   float face = max(0.05, -normalize(to + vec3(slope.x, 0.0, slope.y) * far).y);
   float mirror = 0.12 + 0.88 * pow(1.0 - face, 4.0);
   vec3 c = mix(vec3(0.012, 0.03, 0.07), seen, mirror);
@@ -217,17 +242,32 @@ function lamps(uniforms: Record<string, THREE.IUniform>) {
   return solid;
 }
 
-/** The avenue everybody swings along: water, quays, lamps and the streets behind them. */
-export function buildCanal(sky: { tDusk: THREE.IUniform }, soft: boolean) {
+/** The avenue everybody swings along: water, quays, lamps and the streets behind them. `park` leaves a hole that many metres round its middle. */
+export function buildCanal(sky: { tDusk: THREE.IUniform }, soft: boolean, park = 0) {
   const uniforms = {
     ...sky,
     uAir: { value: AIR.air },
     uHigh: { value: AIR.high },
     uTime: { value: 0 },
+    /** How much of what the water shows is really there. At 0 the place isn't drawn a second time. */
+    uMirror: { value: 1 },
+    /** Without the mirror: how much is left of the dusk, and of the light in the windows. */
+    uDusk: { value: 1 },
+    uLit: { value: 1 },
+    ...globeUniforms(),
     uWakes: { value: Array.from({ length: WAKES }, () => new THREE.Vector4()) },
   };
   const group = new THREE.Group();
   const plane = water(uniforms, soft);
+  const mirror = plane.onBeforeRender;
+  let unseen: readonly THREE.Object3D[] = [];
+  plane.onBeforeRender = (...given) => {
+    if (uniforms.uMirror.value <= 0) return;
+    const shown = unseen.filter(({ visible }) => visible);
+    for (const node of shown) node.visible = false;
+    mirror.apply(plane, given);
+    for (const node of shown) node.visible = true;
+  };
   const kerbs = new THREE.InstancedMesh(
     new THREE.BoxGeometry(1, 0.72, 1),
     new THREE.ShaderMaterial({
@@ -248,19 +288,13 @@ export function buildCanal(sky: { tDusk: THREE.IUniform }, soft: boolean) {
     kerbs.setMatrixAt(5 + side, m.makeScale(2.2, 0.6, 2.2).setPosition(x, WATER + 6.7, PARK.z));
   }
   kerbs.frustumCulled = false;
-  group.add(streets(uniforms), plane, kerbs, lamps(uniforms), ...railing(uniforms));
+  group.add(streets(uniforms, park), plane, kerbs, lamps(uniforms), ...railing(uniforms));
   return {
     group,
     uniforms,
     /** The water draws the place a second time, from below. These are left out of that. */
     unmirrored(hidden: readonly THREE.Object3D[]) {
-      const mirror = plane.onBeforeRender;
-      plane.onBeforeRender = (...given) => {
-        const shown = hidden.filter(({ visible }) => visible);
-        for (const node of shown) node.visible = false;
-        mirror.apply(plane, given);
-        for (const node of shown) node.visible = true;
-      };
+      unseen = hidden;
     },
     dispose: () => plane.dispose(),
   };
