@@ -149,9 +149,36 @@ export type Runner = {
   yaw: number;
   /** Beats of its own run that it has got through, so its feet go as fast as the ground does. */
   steps: number;
-  /** Metres a second. */
+  /** Metres a second, and how much of a run that is. */
   speed: number;
+  running: number;
+  /** How far it has turned round to the owner, 0 to 1. */
+  turned: number;
+  /** The last thing it does is jump for joy: how much of that there is, and metres off the ground. */
+  leap: number;
+  hop: number;
 };
+
+const BEAT = timeOfBeat(1) - timeOfBeat(0);
+/** When it turns to the owner and when it turns away again: to fetch them, to run backwards in front of them, to see their face in the sun, and in the air at the very end. */
+const LEAP = STOP - 0.42;
+const TURN = 0.5;
+const TURNS = [
+  [START - 9, DOUBLINGS[0] + 0.3],
+  [DOUBLINGS[2] + BEAT, DOUBLINGS[3] + 1.5 * BEAT],
+  [LIGHT + 0.5 * BEAT, DOUBLINGS[7] - BEAT],
+  [STOP - TURN, STOP + 9],
+] as const;
+export const turnedAt = (time: number) => TURNS.reduce((most, [from, to]) => Math.max(most, ramp(time, from, from + TURN) * (1 - ramp(time, to, to + TURN))), 0);
+/** From here on the owner gets past it, and from there on it gets past them. */
+const PASSED = DOUBLINGS[4] - 0.3;
+const PASSES = DOUBLINGS[5] + 0.2;
+/** How much of the way back from its place in front of the owner to one behind them it has fallen. */
+export const beatenAt = (time: number) => ramp(time, PASSED, PASSED + 2) * (1 - ramp(time, PASSES, PASSES + 1.5));
+/** It takes a run-up on the spot for the jump. */
+const runningAt = (time: number, speed: number) => Math.max(ramp(speed, 0.6, 3.4), ramp(time, LEAP - 0.35, LEAP));
+/** Beats into the dance's pair of jumps at which its arms and legs are furthest out. */
+const WIDEST = 1.62;
 
 /** Seconds between the places in the headliner's way that are looked at, and between the footprints that go on spreading. */
 const GRID = 0.15;
@@ -167,13 +194,14 @@ const ROOMY = 4;
 /** Everything about the run that follows from the song and from what the owner has done in it. */
 export class Course {
   readonly detail = newDetail();
-  readonly hero: Runner = { at: new THREE.Vector3(), yaw: 0, steps: 0, speed: 0 };
+  readonly hero: Runner = { at: new THREE.Vector3(), yaw: 0, steps: 0, speed: 0, running: 0, turned: 0, leap: 0, hop: 0 };
   /** Whoever lands on its head goes up again. */
   private readonly solid: Solid = { x: 0, z: 0, top: 0, radius: 0.5, bounce: 0.9, moves: new THREE.Vector3() };
   private readonly gust = new THREE.Vector3();
   private known = '';
   private readonly step = footprint();
   private readonly spot = new THREE.Vector3();
+  private readonly past = new THREE.Vector3();
   private readonly way: THREE.Vector3[] = [];
 
   /** Works it all out for one moment. Asking again for the same one costs nothing. */
@@ -185,7 +213,8 @@ export class Course {
     this.known = known;
     this.run(time, owner);
     this.survey(time, owner);
-    const { at, yaw, speed } = this.hero;
+    const { at, speed } = this.hero;
+    const yaw = this.heading(time);
     at.y = this.footing(at.x, at.z);
     Object.assign(this.solid, { x: at.x, z: at.z, top: at.y + TALL, bottom: at.y + TALL - 0.3 });
     this.solid.moves!.set(Math.sin(yaw), 0, Math.cos(yaw)).multiplyScalar(speed);
@@ -241,7 +270,7 @@ export class Course {
     return this.gust.multiplyScalar((over * 14) / off);
   }
 
-  /** Just ahead of the owner and to one side. For somebody who stands and watches it runs a figure of eight in front of them instead. */
+  /** Just ahead of the owner and to one side, but for two bars in which they get past it. For somebody who stands and watches it runs a figure of eight in front of them instead, and stops for a word with them. */
   private spotAt(time: number, owner: Owner, out: THREE.Vector3) {
     let [x, z, vx, vz] = [0, 0, 0, 0];
     lately(time, 0.9, (moment, weight, change) => {
@@ -253,8 +282,10 @@ export class Course {
     });
     const moving = ramp(Math.hypot(vx, vz), 0.8, 4.4);
     const round = (time - START) * 0.85;
-    const [ex, ez] = [5.2 * Math.sin(round + 0.3), -7 - 2.4 * Math.cos(round * 2 + 0.6)];
-    out.set(x + vx * AHEAD + lerp(ex, 1.35, moving), 0, z + vz * AHEAD + lerp(ez, -4.6, moving));
+    const loose = 1 - turnedAt(time + AHEAD);
+    const [ex, ez] = [5.2 * loose * Math.sin(round + 0.3), -5.6 - loose * (1.4 + 2.4 * Math.cos(round * 2 + 0.6))];
+    const beaten = beatenAt(time);
+    out.set(x + vx * AHEAD + lerp(ex, 2 + 1.2 * beaten + 0.5 * ramp(time, LIGHT, DOUBLINGS[7]), moving), 0, z + vz * AHEAD + lerp(ez, -4.6 + 6.2 * beaten, moving));
     // It is the first to the brow, and waits there for the owner's last step.
     out.z = WAITS + 0.8 * Math.log(1 + Math.exp((out.z - WAITS) / 0.8));
     return out;
@@ -262,16 +293,11 @@ export class Course {
   /** It goes after its spot no faster than it can run. The whole chase is run again from the first bar line, so nothing is remembered. */
   private run(time: number, owner: Owner) {
     const { hero, way, spot } = this;
-    const beats = Math.max(0, (time - START) / GRID);
-    const count = Math.floor(beats);
-    const f = beats - count;
+    const count = Math.floor(Math.max(0, time - START) / GRID);
     way.length = Math.min(way.length, count + 3);
     this.spotAt(START, owner, (way[0] ??= new THREE.Vector3()));
     (way[1] ??= new THREE.Vector3()).copy(way[0]);
-    let gone = 0;
-    let [was, is] = [0, 0];
     for (let i = 2; i < count + 3; i++) {
-      gone += (was + is) / 2;
       const moment = START + (i - 2) * GRID;
       this.spotAt(moment, owner, spot)
         .sub(way[i - 1])
@@ -279,21 +305,72 @@ export class Course {
       this.dodge(moment, owner, way[i - 1], spot);
       spot.clampLength(0, FASTEST * GRID);
       (way[i] ??= new THREE.Vector3()).addVectors(way[i - 1], spot);
-      was = is;
-      is = spot.length();
     }
-    // A curve through the middles of the stretches, so it never turns or starts with a jerk.
-    const [a, b, c] = way.slice(count, count + 3);
-    hero.at
-      .copy(a)
+    const { speed } = this.moving(time, hero.at);
+    const yaw = this.heading(time);
+    hero.speed = speed;
+    hero.running = runningAt(time, speed);
+    hero.turned = turnedAt(time);
+    hero.steps = this.stepsAt(Math.min(time, LEAP));
+    hero.leap = ramp(time, LEAP, LEAP + 0.2);
+    const up = clamp((time - LEAP) / (STOP - LEAP), 0, 1);
+    hero.hop = 0.7 * up * (2 - up);
+    if (up > 0) {
+      // The jump is at its widest on every other beat of its own, so the clock is hurried on to the next of those.
+      const goal = hero.steps + 0.5 + ((((WIDEST - hero.steps - 0.5) % 2) + 2) % 2);
+      hero.steps = lerp(hero.steps, goal, up);
+    }
+    hero.yaw = yaw;
+    if (hero.turned <= 0) return;
+    // Which way round it goes is settled when it starts to turn, or it could change its mind half way.
+    const since = TURNS.findLast(([from]) => time >= from) ?? TURNS[0];
+    const start = Math.max(START, time >= since[1] ? since[1] : since[0]);
+    const going = this.heading(start);
+    this.moving(start, this.past);
+    const set = this.away(start, owner, going, this.past);
+    const first = Math.atan2(Math.sin(set), Math.cos(set));
+    const now = this.away(time, owner, yaw, hero.at);
+    hero.yaw = yaw + hero.turned * (first + Math.atan2(Math.sin(now - first), Math.cos(now - first)));
+  }
+  /** Where it is on its way at a moment, how fast, and which way that is. A curve through the middles of the stretches, so it never turns or starts with a jerk. */
+  private moving(time: number, at: THREE.Vector3) {
+    const beats = Math.max(0, time - START) / GRID;
+    const count = Math.floor(beats);
+    const f = beats - count;
+    const [a, b, c] = this.way.slice(count, count + 3);
+    at.copy(a)
       .multiplyScalar((1 - f) ** 2 / 2)
       .addScaledVector(b, 0.5 + f - f * f)
       .addScaledVector(c, (f * f) / 2);
     const [dx, dz] = [lerp(b.x - a.x, c.x - b.x, f) / GRID, lerp(b.z - a.z, c.z - b.z, f) / GRID];
-    hero.speed = Math.hypot(dx, dz);
-    hero.steps = 4 + (gone + was * (f - (f * f) / 2) + (is * f * f) / 2) / RUN;
-    // Standing still it faces the brow.
-    hero.yaw = Math.atan2(dx, dz - 0.8);
+    return { speed: Math.hypot(dx, dz), dx, dz };
+  }
+  /** The way it has been going lately: a body does not turn on the spot. Standing still it faces the brow. */
+  private heading(time: number) {
+    let [x, z] = [0, -0.8];
+    for (let i = 0; i < 6; i++) {
+      const { dx, dz } = this.moving(time - i * 0.06, this.past);
+      x += dx / 6;
+      z += dz / 6;
+    }
+    return Math.atan2(x, z);
+  }
+  /** From the way it is going round to the owner. */
+  private away(time: number, owner: Owner, yaw: number, from: THREE.Vector3) {
+    const { at } = owner.trail.seen(time, this.step) ?? owner;
+    return Math.atan2(at.x - from.x, at.z - from.z) - yaw;
+  }
+  /** Its feet go as fast as the ground under them, backwards too, and on the beat when it stands. */
+  private stepsAt(time: number) {
+    let steps = 4;
+    for (let from = START; from < time; from += GRID) {
+      const long = Math.min(GRID, time - from);
+      const middle = from + long / 2;
+      const { speed } = this.moving(middle, this.past);
+      const running = runningAt(middle, speed);
+      steps += long * ((running * Math.max(speed, 3) * (1 - 2 * turnedAt(middle))) / RUN + (1 - running) / BEAT);
+    }
+    return steps;
   }
 
   /** Whoever runs straight at it finds it has stepped to one side. */
@@ -304,7 +381,9 @@ export class Course {
     // Where they will be by the time it has moved.
     const [vx, vz] = [x - before.at.x, z - before.at.z];
     const [ox, oz] = [from.x - x - vx * 2, from.z - z - vz * 2];
-    const shy = ramp(ROOMY - Math.min(Math.hypot(ox, oz), Math.hypot(from.x - x, from.z - z)), 0, 1.6);
+    // Side by side they are closer.
+    const roomy = lerp(ROOMY, 2.7, beatenAt(time));
+    const shy = ramp(roomy - Math.min(Math.hypot(ox, oz), Math.hypot(from.x - x, from.z - z)), 0, 1.6);
     if (shy <= 0) return;
     const side = Math.sign(vx * (from.z - z) - vz * (from.x - x)) || 1;
     const fast = Math.hypot(vx, vz) || 1;
