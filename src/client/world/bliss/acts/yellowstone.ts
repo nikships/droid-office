@@ -201,7 +201,7 @@ export const yellowstone: MakeAct = async ({ host, performer, soft }) => {
       if (time >= STAR.leaves && time - dt < STAR.leaves) host.sound('whoosh', 0.7);
       if (time >= T.lit && time - dt < T.lit) {
         host.sound('spark', 1);
-        host.sound('touched', 1);
+        host.sound('chime', 0.6);
       }
       if (hears(time, owner)) deeds.note('heard', time, owner.at);
       if (sits(time, owner, !deeds.last('sit') && Boolean(deeds.last('wants')))) {
