@@ -96,6 +96,16 @@ export function hangs(time: number, stand: Stand, called: Deed | undefined, chas
   const far = mix(Math.hypot(out.x - called.at.x, out.z - called.at.z), ARMS * Math.hypot(called.toward.x, called.toward.z), goes);
   out.set(called.at.x - Math.sin(round) * far, mix(stand.pill.y, HIGH, sinks) + lift(called.toward.y) * goes, called.at.z - Math.cos(round) * far);
   chase.on(out, ramp(time, called.time, called.time + 2.2) * chase.further(FOLLOWS), 0);
+  const { round: back } = chase;
+  if (back) {
+    const k = ramp(time, back.time, back.time + 1.1);
+    const [dx, dz] = [back.at.x - out.x, back.at.z - out.z];
+    const from = Math.atan2(dx, dz);
+    const to = from + wrap(Math.atan2(-back.toward.x, -back.toward.z) - from) * k;
+    const off = mix(Math.hypot(dx, dz), ARMS, k);
+    out.x = back.at.x - Math.sin(to) * off;
+    out.z = back.at.z - Math.cos(to) * off;
+  }
   return stand.yaw + wrap(yaw - stand.yaw) * goes;
 }
 

@@ -79,6 +79,13 @@ export const home: MakeAct = async (kit) => {
         host.sound('whoosh', 0.5);
       }
       const called = deeds.last('called');
+      if (called && time < T.back - 1.1 && !deeds.last('round')) {
+        pose(cue, owner);
+        if (crew.missed(time, owner, called, chase, pill.position)) {
+          deeds.note('round', time, owner.at, owner.ahead);
+          host.sound('whoosh', 0.5);
+        }
+      }
       if (called) for (const n of [0, 1, 2]) once(`hello ${n}`, called.time + 1.25 + 0.16 * n, () => host.sound('greeted', 1));
       once('left', T.leaves, () => host.sound('whoosh', 0.7));
       once('lies', T.lands, () => host.sound('chime', 0.8));

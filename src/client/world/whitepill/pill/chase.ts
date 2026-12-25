@@ -1,4 +1,5 @@
-import type * as THREE from 'three';
+import * as THREE from 'three';
+import { FLOOR } from '../../../../shared/layout';
 import { type Deed, type Footprint, footprint, lately, type Owner } from '../../concert/owner';
 import { clear, type Venue } from '../../concert/venue';
 import { ramp } from '../score';
@@ -13,9 +14,14 @@ const JOIN = 1.6;
 const EASE = 0.8;
 /** Room a chair needs. */
 const TALL = 1.2;
+const WALLS = 0.32;
+
+const { clamp } = THREE.MathUtils;
 
 /** Whoever walks off while everybody is coming over is come after, in their own steps, which never lead through a table. */
 export class Chase {
+  /** When they stood there with their back to everybody, who then came round. Nobody goes after them from there. */
+  round: Deed | undefined;
   private owner: Owner | null = null;
   private called: Deed | undefined;
   private time = 0;
@@ -29,6 +35,9 @@ export class Chase {
   /** Says for which moment everything else is asked. */
   follow(time: number, owner: Owner, called: Deed | undefined) {
     const { step, right } = this;
+    const round = owner.deeds.last('round');
+    this.round = called && round && round.time > called.time && round.time <= time ? round : undefined;
+    if (this.round) time = this.round.time;
     Object.assign(this, { time, owner, called, left: Infinity });
     if (!called || time <= called.time || !owner.trail.when(called.time, step)) return;
     this.from = step.path;
@@ -70,7 +79,8 @@ export class Chase {
     const k = ramp(metres, 0, JOIN);
     let x = step.at.x + Math.cos(step.way) * aside;
     let z = step.at.z - Math.sin(step.way) * aside;
-    if (venue) ({ x, z } = clear(venue, x, z, 0, TALL, 1));
+    // Never on the far side of an outer wall.
+    if (venue) ({ x, z } = clear(venue, clamp(x, FLOOR.minX + WALLS, FLOOR.maxX - WALLS), clamp(z, FLOOR.minZ + WALLS, FLOOR.maxZ - WALLS), 0, TALL, 1));
     at.x = mix(at.x, x, k);
     at.z = mix(at.z, z, k);
   }

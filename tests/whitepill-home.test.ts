@@ -7,13 +7,20 @@ import * as THREE from 'three';
 registerHooks({
   resolve: (specifier, context, next) => (specifier.endsWith('?url') ? { url: `data:text/javascript,export default ${encodeURIComponent(JSON.stringify(specifier))}`, format: 'module', shortCircuit: true } : next(specifier, context)),
 });
-const { all, along, busiest, comes, gather, TABLES, under } = await import('../src/client/world/whitepill/pill/crew.js');
+const { all, along, busiest, comes, comesRound, gather, roundIn, rounds, TABLES, under } = await import('../src/client/world/whitepill/pill/crew.js');
 const { Chase } = await import('../src/client/world/whitepill/pill/chase.js');
 const { Body } = await import('../src/client/world/concert/body.js');
 const { newOwner, wrap } = await import('../src/client/world/concert/owner.js');
-const { DESK_SIZE, DESKS } = await import('../src/shared/layout.js');
+const { DESK_SIZE, DESKS, FLOOR } = await import('../src/shared/layout.js');
 
-const solids = DESKS.map(({ x, z }) => ({ x, z, half: [DESK_SIZE.width / 2 - 0.05, DESK_SIZE.depth / 2 - 0.02] as const, top: DESK_SIZE.height }));
+const walls = [
+  { x: FLOOR.minX - 0.25, z: 0, half: [0.25, 14] as const, top: 6 },
+  { x: FLOOR.maxX + 0.25, z: 0, half: [0.25, 14] as const, top: 6 },
+  { x: 0, z: FLOOR.minZ - 0.25, half: [19, 0.25] as const, top: 6 },
+  { x: 0, z: FLOOR.maxZ + 0.25, half: [19, 0.25] as const, top: 6 },
+];
+const tables = DESKS.map(({ x, z }) => ({ x, z, half: [DESK_SIZE.width / 2 - 0.05, DESK_SIZE.depth / 2 - 0.02] as const, top: DESK_SIZE.height }));
+const solids = [...tables, ...walls];
 const YAWS = Array.from({ length: 24 }, (_, i) => (i * Math.PI) / 12);
 /** Everybody at one table, called over by an owner who stands on either side of it. */
 const calls = TABLES.flatMap((table) =>
@@ -141,4 +148,54 @@ test('they come after somebody who walks off, round every table and never throug
 test('nobody is come after for a few steps', () => {
   const { rides, frames } = followed([[start[0] + 1.8, start[1]]]);
   for (const [n, { way }] of rides.entries()) assert.ok(frames.at(-1)!.at[n].distanceTo(way.at(-1)!) < 1e-6);
+});
+
+test('whoever ran off and stands with their back to everybody has them come round into the picture, and on with their eyes', () => {
+  /** Where they stop, where they look, where they look a little later, and how many there is room for in that picture. */
+  const stands = {
+    'along a wall': [[-17.68, 8.68], 3, 3.69, 3],
+    'into the wall, and then along it': [[-17.68, 8.68], 2.9, 3.69, 3],
+    'out into the room': [[4, 4], -2.7, -2.9, 3],
+    'over the tables': [[4, 0], -1.5, -1.5, 3],
+    'by the far wall': [[14, -12.4], -0.9, -1.4, 2],
+  } as const;
+  for (const [stand, [to, yaw, later, fit]] of Object.entries(stands)) {
+    const { owner, called, been } = walker(start, [[to[0], start[1]], to]);
+    const rides = gather(crew, called.at, 0, solids);
+    const chase = new Chase();
+    const from = 5;
+    const { steps } = owner.trail;
+    for (const one of steps) one.yaw = one.time < from + 0.1 ? yaw : later;
+    const ends = rides.map(() => new THREE.Vector3());
+    const toes = been.at(-1)!;
+    owner.deeds.note('round', from, toes, new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)));
+    chase.follow(from, owner, called);
+    comes(rides, 1e4, chase, venue, ends);
+    const behind = ends.map(({ x, z }) => Math.abs(wrap(Math.atan2(toes.x - x, toes.z - z) - yaw)));
+    assert.ok(Math.min(...behind) > 0.6, `${stand}: somebody is in the picture as it is, ${behind.map((by) => by.toFixed(1))}`);
+    const round = rounds(
+      rides,
+      ends.map((end) => end.clone()),
+      toes,
+      yaw,
+      solids,
+    );
+    assert.ok(roundIn(round) < 2, `${stand}: that takes ${roundIn(round).toFixed(1)} s`);
+    let was: THREE.Vector3[] = [];
+    for (let time = from - 0.1; time < from + 3; time += 1 / 60) {
+      chase.follow(time, owner, called);
+      comes(rides, time, chase, venue, ends);
+      comesRound(round, rides, time, time - from, chase, owner, venue, ends);
+      const where = `${stand}, ${(time - from).toFixed(2)} s`;
+      for (const [n, end] of ends.entries()) {
+        if (was.length) assert.ok(end.distanceTo(was[n]) < 0.25, `${where}: ${n} jumps ${end.distanceTo(was[n]).toFixed(2)} m`);
+        assert.ok(Math.hypot(end.x - toes.x, end.z - toes.z) > 0.9, `${where}: ${n} over the owner's toes`);
+        assert.ok(end.x > FLOOR.minX && end.x < FLOOR.maxX && end.z > FLOOR.minZ && end.z < FLOOR.maxZ, `${where}: ${n} in the wall`);
+        for (const other of ends.slice(0, n)) assert.ok(end.distanceTo(other) > 0.4, `${where}: ${n} through somebody, ${end.distanceTo(other).toFixed(2)} m`);
+      }
+      was = ends.map((end) => end.clone());
+    }
+    const seen = was.filter(({ x, z }) => Math.abs(wrap(Math.atan2(toes.x - x, toes.z - z) - later)) < 0.7);
+    assert.ok(seen.length >= fit, `${stand}: ${seen.length} in the picture`);
+  }
 });
