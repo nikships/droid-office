@@ -42,6 +42,8 @@ export type Handle = {
 export type Self = {
   /** 'sit' has their feet out in front, 'hang' has them swinging, and 'away' is for wherever there is something else to see. */
   pose?: 'free' | 'sit' | 'hang' | 'away';
+  /** For 'sit', where their soles would be if they sat up straight, while they lean out of the seat. */
+  seat?: THREE.Vector3;
   /** False where the ground answers a landing in its own way, and no dust should fly. */
   dust?: boolean;
 };
