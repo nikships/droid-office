@@ -88,7 +88,7 @@ export const hello: MakeAct = async (kit) => {
     prompt: ({ time }, owner) => (time > SAID.awake - 0.4 && time < ALL && owner.deeds.all('woke').length < 6 ? 'Look at a screen to wake it' : null),
     update(cue, owner) {
       set.begin();
-      set.guard(() => rooms.show(0, cue, owner, ways.little(0, cue.bar), []));
+      set.guard(() => rooms.show(0, cue, owner, ways.little(0, cue.bar), 0));
     },
     drawn: () => set.end(),
     dispose: close,
