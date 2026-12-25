@@ -81,7 +81,10 @@ export const shutdown: MakeAct = async (kit) => {
   const real = new RealBlade();
   await breathe();
   const ink = pages(maps);
+  // What is left of the black glass at the end is seen through, before whatever glass stands in front of it.
+  ink.transparent = true;
   const screens = new Screens(set, ink, true);
+  for (const part of screens.group.children) part.renderOrder = -9;
   await breathe();
   const shift = new Shift(set, undefined, host.workers);
   await breathe();
