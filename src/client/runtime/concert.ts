@@ -13,7 +13,7 @@ import type { Show } from '../world/concert/director';
 import { air, heard, whence } from '../world/concert/heard';
 import { bearing, PARTY } from '../world/concert/owner';
 import type { Footing } from '../world/concert/venue';
-import { canStand, type Checked } from './cloakroom';
+import { canStand, type Checked, SAME_SPOT } from './cloakroom';
 import { pictureTime } from './concert-clock';
 import { frontOfHouse, type FrontHost } from './concert-front';
 import { answers, Hints, Prompts, READ } from './concert-hints';
@@ -77,6 +77,7 @@ type Live = {
   setList: readonly { id: string; title: string; at: number }[];
   clock: { currentTime: number };
   checked: Checked;
+  walked: boolean;
   menu: { close(): void } | null;
   locked: boolean;
   /** The browser wants a click before it plays anything. */
@@ -239,6 +240,7 @@ export function createConcert(host: ConcertHost) {
       setList,
       clock,
       checked,
+      walked: false,
       menu: null,
       locked: player.locked,
       blocked: false,
@@ -275,15 +277,16 @@ export function createConcert(host: ConcertHost) {
     const { body } = show;
     const stood = body.pos.clone();
     if (!body.grounded) stood.y = player.groundBelow(stood.x, stood.z, stood.y + STEP);
-    const walked = inOffice(show) && Math.abs(body.size - 1) < 0.1 && canStand(player, stood);
+    // The last ride can be inside the real office. Leaving it early is not choosing to stay where it put them.
+    const stay = inOffice(show) && (ended || live.walked || stood.distanceTo(checked.at) < SAME_SPOT) && Math.abs(body.size - 1) < 0.1 && canStand(player, stood);
     live.leaving = { ended, volume: audio.volume };
     host.hush();
     live.prompts.clear();
     // It is part of the office the show opens on to.
     if (ended) host.keepsake(live.programme.id);
     hud.leave();
-    front.leave(!inOffice(show));
-    show.exit(walked ? null : checked);
+    front.leave(!stay);
+    show.exit(stay ? null : checked);
     host.renderWake();
   }
   function arrived() {
@@ -349,6 +352,7 @@ export function createConcert(host: ConcertHost) {
     if (!live || live.leaving) return;
     live.audio.currentTime = live.clock.currentTime = Math.min(time + 0.01, live.audio.duration - 0.1);
     live.show.appear();
+    live.walked = false;
     host.hush();
     live.prompts.clear();
     host.renderWake();
@@ -535,6 +539,9 @@ export function createConcert(host: ConcertHost) {
       input.yaw = player.camYaw;
       input.pitch = player.lookPitch;
       show.step(went, input, presses);
+      const here = inOffice(show);
+      if (!here) live.walked = false;
+      else if (went && show.body.moving && !show.body.riding) live.walked = true;
       const clicked = presses > 0;
       presses = 0;
       if (!went || live.leaving) host.wind(0, 0);
@@ -558,7 +565,7 @@ export function createConcert(host: ConcertHost) {
       hud.update(clock.currentTime, { title: show.here.slot.title, n: n + 1, of: setList.length }, prompt, learn(live, went));
       watch(hud);
       if (show.left >= 1) return arrived();
-      if (!inOffice(show)) return;
+      if (!here) return;
       show.see(camera);
       camera.updateProjectionMatrix();
     },
