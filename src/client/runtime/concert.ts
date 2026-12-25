@@ -26,7 +26,7 @@ export type ConcertHost = {
   sound(kind: Sound, strength?: number, footing?: Footing): void;
   /** The air going past them, 0 to 1, and which ear is into it. */
   wind(rush: number, from: number): void;
-  /** Leaves something of the show on the jukebox. */
+  /** Leaves something of the show in the office. */
   keepsake(id: ConcertId): void;
   renderWake(): void;
   /** A show started or stopped. */
@@ -193,13 +193,15 @@ export function createConcert(host: ConcertHost) {
     const { body } = show;
     const walked = inOffice(show) && body.grounded && canStand(player, body.pos);
     live.leaving = { ended, volume: audio.volume };
+    // It is part of the office the show opens on to.
+    if (ended) host.keepsake(live.programme.id);
     hud.leave();
     show.exit(walked ? null : checked);
     host.renderWake();
   }
   function arrived() {
     if (!live) return;
-    const { show, programme, checked, release, leaving } = live;
+    const { show, checked, release } = live;
     const { body } = show;
     live = null;
     document.removeEventListener('visibilitychange', hidden);
@@ -213,7 +215,6 @@ export function createConcert(host: ConcertHost) {
     landing.from.sub(camera.position);
     host.setAudio(null);
     host.wind(0, 0);
-    if (leaving?.ended) host.keepsake(programme.id);
     host.changed();
     host.renderWake();
   }
