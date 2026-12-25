@@ -11,7 +11,7 @@
 //   node tools/concert/stage.mjs links --show bliss --from 0 --to 175              every shader linked in the middle of it, where a frame is dropped
 //   node tools/concert/stage.mjs play  --act verse1 --t 30                         a URL to walk through it yourself
 //
-// The owner is a bot: --bot follow (default), stand, roam, spin, jump, or keys and seconds such as "W@0-2.5,Space@1,Click@2,dance@3".
+// The owner is a bot: --bot follow (default), stand, away, roam, "roam 7", spin, jump, or keys and seconds such as "W@0-2.5,Space@1,Click@2,dance@3".
 // --yaw and --pitch turn a shot away from where the bot looks, in degrees. --lead is how many seconds it lives through
 // before a shot (4). --lyrics shows the words, --soft is reduced motion.
 // --grip fly, fall, hang, hold, steer or push puts the owner's hands in that grip, whatever the place asks for.
