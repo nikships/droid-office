@@ -37,7 +37,7 @@ export const RUNNING_ORDER: readonly Slot<Kit>[] = [
   { id: 'chorus2', title: 'Love you still', from: 69, make: chorus2, seam: 'level', lead: 1, tail: 1 },
   { id: 'breakdown', title: 'Proteins folded', from: 83, make: breakdown, seam: 'level', lead: 2, tail: 0.6 },
   { id: 'bridge', title: 'Fourteen million endings', from: 90, make: bridge, seam: 'mix', lead: 4, tail: 1 },
-  { id: 'finale', title: 'Free in every one', from: 99, make: finale, seam: 'white', lead: 1, tail: 1 },
+  { id: 'finale', title: 'Free in every one', from: 99, make: finale, seam: 'white', lead: 0.25, tail: 0.25 },
   { id: 'hello', title: 'Two-fourteen', from: 111, make: hello, seam: 'cut', lead: 0, tail: 0 },
   { id: 'nested', title: 'Hello, world', from: 115, make: nested, seam: 'mix', lead: 2, tail: 2 },
 ];

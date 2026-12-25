@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { seeded } from '../../concert/crowd/seating';
 import { breathe } from '../../concert/turns';
 import { LIGHT_GLSL } from '../hill/light';
@@ -8,8 +7,6 @@ import { ramp } from '../score';
 import { BROW, DOUBLINGS, FOOT, spread } from './course';
 import { COLORS_GLSL, FIELD_GLSL, type Field } from './field';
 
-const FLOWERS = 11000;
-const BUTTERFLIES = 460;
 const MOTES = 1500;
 /** Droids in the valley. */
 const FOLK = 10000;
@@ -23,12 +20,7 @@ const LAST = DOUBLINGS[7];
 const READS = /* glsl */ `#define IN_VERTEX
 ${LIGHT_GLSL}
 ${FIELD_GLSL}
-float diceAt(float n) { return fract(sin(n * 78.233) * 43758.5453); }
-/** Out of the ground, a little too far, and back. */
-float arrived(vec2 p) {
-  float k = clamp(levelOf(p) - 7.0, 0.0, 1.0);
-  return k * k * (3.0 - 2.0 * k) + 0.55 * sin(k * 3.14159) * k;
-}`;
+float diceAt(float n) { return fract(sin(n * 78.233) * 43758.5453); }`;
 
 type Uniforms = Record<string, THREE.IUniform>;
 const instanced = (from: THREE.BufferGeometry, count: number) => {
@@ -43,160 +35,6 @@ const mesh = (geometry: THREE.BufferGeometry, material: THREE.ShaderMaterialPara
   made.frustumCulled = false;
   return made;
 };
-
-/** Where somebody can be when it happens: under the brow, at the foot where they came in, or on the way between. */
-function haunt(dice: () => number, wide: number): [number, number] {
-  const where = dice();
-  const side = (dice() - 0.5) * wide;
-  // Whoever is up there looks out over the far side.
-  if (where < 0.45) return [FOOT.x + side * 0.6, BROW - 20 + 23 * dice()];
-  if (where < 0.7) return [FOOT.x + side * 0.6, FOOT.z - 17 + 20 * dice()];
-  return [FOOT.x + side, BROW + 10 + (FOOT.z - BROW - 20) * dice()];
-}
-
-/** Daisies, buttercups, cornflowers and pink poppies, thickest along the way they ran. */
-function buildFlowers(uniforms: Uniforms) {
-  const random = seeded(41);
-  const at = new Float32Array(FLOWERS * 4);
-  const kind = new Float32Array(FLOWERS * 4);
-  for (let i = 0; i < FLOWERS; i++) {
-    // They grow in patches, a kind to a patch.
-    const patch = Math.floor(random() * 110);
-    const dice = seeded(900 + patch);
-    const [px, pz] = haunt(dice, 56);
-    const wide = 1.6 + dice() * 4.2;
-    const [turn, off] = [random() * Math.PI * 2, wide * Math.sqrt(random())];
-    const [x, z] = [px + Math.cos(turn) * off, pz + Math.sin(turn) * off];
-    at.set([x, heightAt(x, z), z, 0.8 + 0.5 * random()], i * 4);
-    kind.set([random() < 0.86 ? Math.floor(dice() * 4) : Math.floor(random() * 4), random() * Math.PI * 2, 0.15 + 0.6 * random(), random()], i * 4);
-  }
-  const head = new THREE.CircleGeometry(1, 7).rotateX(-Math.PI / 2).translate(0, 1, 0);
-  const stem = new THREE.CylinderGeometry(1, 1, 1, 3, 1, true).translate(0, -0.5, 0);
-  const part = (geometry: THREE.BufferGeometry, value: number) => {
-    const plain = geometry.toNonIndexed();
-    geometry.dispose();
-    plain.setAttribute('aPart', new THREE.BufferAttribute(new Float32Array(plain.attributes.position.count).fill(value), 1));
-    return plain;
-  };
-  const both = mergeGeometries([part(head, 1), part(stem, 0)]);
-  const geometry = instanced(both, FLOWERS);
-  geometry.setAttribute('aAt', new THREE.InstancedBufferAttribute(at, 4));
-  geometry.setAttribute('aKind', new THREE.InstancedBufferAttribute(kind, 4));
-  return mesh(geometry, {
-    uniforms,
-    side: THREE.DoubleSide,
-    vertexShader: /* glsl */ `
-attribute float aPart; attribute vec4 aAt, aKind;
-varying vec2 vPetal; varying vec3 vAt, vN; varying float vPart, vKind;
-${READS}
-void main() {
-  float up = arrived(aAt.xz);
-  float high = (0.31 + 0.17 * aKind.w) * aAt.w * up;
-  vec2 lean = WIND * (0.05 + 0.13 * gustAt(aAt.xz) + 0.02 * sin(clock * 3.0 + aKind.w * 40.0)) * up;
-  vPart = aPart; vKind = aKind.x; vPetal = position.xz;
-  vec3 p;
-  if (aPart > 0.5) {
-    float c = cos(aKind.y), s = sin(aKind.y), wide = 0.082 * aAt.w * up;
-    vec3 flat_ = vec3(position.x, 0.35 * dot(position.xz, position.xz), position.z) * wide;
-    // Every head is turned a little its own way, and most of them to the sun.
-    vec3 n = normalize(vec3(c * aKind.z, 1.0, s * aKind.z) + vec3(sunDir.x, 0.0, sunDir.z) * 0.7);
-    vec3 a = normalize(cross(n, vec3(0.0, 0.0, 1.0))), b = cross(a, n);
-    p = a * flat_.x + n * flat_.y + b * flat_.z + vec3(lean.x, high, lean.y);
-    vN = n;
-  } else {
-    float t = position.y + 1.0;
-    p = vec3(position.x * 0.0035 + lean.x * t * t, t * high, position.z * 0.0035 + lean.y * t * t);
-    vN = vec3(position.x, 0.4, position.z);
-  }
-  vAt = aAt.xyz + p;
-  gl_Position = up <= 0.0 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(vAt, 1.0);
-}`,
-    fragmentShader: /* glsl */ `#define IN_VERTEX
-varying vec2 vPetal; varying vec3 vAt, vN; varying float vPart, vKind;
-${LIGHT_GLSL}
-void main() {
-  vec3 c = vec3(0.07, 0.2, 0.02);
-  float through = 0.3;
-  if (vPart > 0.5) {
-    float r = length(vPetal), a = atan(vPetal.y, vPetal.x);
-    int kind = int(vKind + 0.5);
-    float petals = kind == 0 ? 13.0 : kind == 1 ? 5.0 : kind == 2 ? 9.0 : 4.0;
-    float notch = abs(cos(a * petals * 0.5));
-    float edge = kind == 0 ? 0.62 + 0.36 * sqrt(notch) : kind == 2 ? 0.55 + 0.43 * notch : 0.78 + 0.2 * sqrt(notch);
-    if (r > edge) discard;
-    vec3 petal = kind == 0 ? vec3(0.92, 0.94, 0.96) : kind == 1 ? vec3(0.98, 0.72, 0.02) : kind == 2 ? vec3(0.13, 0.24, 0.92) : vec3(0.95, 0.16, 0.42);
-    vec3 middle = kind == 0 ? vec3(0.96, 0.62, 0.02) : kind == 1 ? vec3(0.8, 0.5, 0.01) : kind == 2 ? vec3(0.30, 0.08, 0.5) : vec3(0.06, 0.02, 0.05);
-    c = mix(petal * (0.74 + 0.26 * notch), middle, smoothstep(0.34, 0.26, r));
-    through = 0.75;
-  }
-  vec3 dir = normalize(vAt - cameraPosition);
-  vec3 lit = c * lightOn(normalize(vN), 1.0) + c * sunColor * throughLeaf(dir) * through;
-  gl_FragColor = vec4(throughAir(lit, vAt), 1.0);
-}`,
-  });
-}
-
-/** They go up out of the grass where the light has passed. */
-function buildButterflies(uniforms: Uniforms) {
-  const random = seeded(77);
-  const at = new Float32Array(BUTTERFLIES * 4);
-  const own = new Float32Array(BUTTERFLIES * 4);
-  for (let i = 0; i < BUTTERFLIES; i++) {
-    const [x, z] = haunt(random, 34);
-    at.set([x, heightAt(x, z), z, 0.4 + 2.1 * random() ** 1.4], i * 4);
-    own.set([Math.floor(random() * 4), random(), 0.11 + 0.09 * random(), random() * Math.PI * 2], i * 4);
-  }
-  const wing = new THREE.PlaneGeometry(1, 1, 1, 1).rotateX(-Math.PI / 2).translate(0.5, 0, 0);
-  const other = wing.clone().scale(-1, 1, 1);
-  const geometry = instanced(mergeGeometries([wing, other]), BUTTERFLIES);
-  geometry.setAttribute('aAt', new THREE.InstancedBufferAttribute(at, 4));
-  geometry.setAttribute('aOwn', new THREE.InstancedBufferAttribute(own, 4));
-  return mesh(geometry, {
-    uniforms,
-    side: THREE.DoubleSide,
-    vertexShader: /* glsl */ `
-attribute vec4 aAt, aOwn;
-varying vec2 vWing; varying vec3 vAt, vN; varying float vKind;
-${READS}
-void main() {
-  float up = clamp((levelOf(aAt.xz) - 7.0) * 1.0, 0.0, 1.0);
-  float t = clock * 0.9 + aOwn.y * 60.0;
-  vec3 home = vec3(aAt.x + 1.1 * sin(t * 1.3) + 0.5 * sin(t * 2.9), aAt.y + 0.18 + aAt.w * up * up * (3.0 - 2.0 * up) + 0.16 * sin(t * 4.3), aAt.z + 1.1 * cos(t * 1.1) + 0.5 * cos(t * 3.1));
-  float yaw = aOwn.w + t * 0.8 + 0.9 * sin(t * 1.7);
-  // Down hard, and a slower way back up.
-  float beat = sin(clock * (15.0 + 7.0 * aOwn.y) + aOwn.w * 9.0);
-  float open = 0.35 + 0.95 * beat;
-  vec3 p = vec3(sign(position.x) * abs(position.x) * cos(open), abs(position.x) * sin(open), position.z * 0.95) * aOwn.z;
-  p.y += beat * -0.02;
-  float c = cos(yaw), s = sin(yaw);
-  p = vec3(c * p.x + s * p.z, p.y + 0.3 * p.z, -s * p.x + c * p.z);
-  vWing = vec2(abs(position.x), position.z);
-  vN = normalize(vec3(-sin(open) * sign(position.x) * c, cos(open), sin(open) * sign(position.x) * s));
-  vKind = aOwn.x; vAt = home + p;
-  gl_Position = up <= 0.0 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(vAt, 1.0);
-}`,
-    fragmentShader: /* glsl */ `#define IN_VERTEX
-varying vec2 vWing; varying vec3 vAt, vN; varying float vKind;
-${LIGHT_GLSL}
-void main() {
-  // A big wing in front and a round one behind it.
-  vec2 q = vWing;
-  float front = length((q - vec2(0.50, -0.17)) * mat2(0.86, 0.5, -0.5, 0.86) / vec2(0.54, 0.29)) - 1.0;
-  float rear = length((q - vec2(0.33, 0.25)) / vec2(0.35, 0.26)) - 1.0;
-  float off = min(front, rear);
-  if (off > 0.0) discard;
-  int kind = int(vKind + 0.5);
-  vec3 base = kind == 0 ? vec3(0.10, 0.36, 1.0) : kind == 1 ? vec3(1.0, 0.80, 0.08) : kind == 2 ? vec3(0.98, 0.98, 0.95) : vec3(0.96, 0.24, 0.56);
-  vec3 c = mix(base, base * base * 0.5, smoothstep(0.1, 0.9, q.x));
-  c = mix(c, vec3(0.02, 0.02, 0.04), smoothstep(-0.26, -0.1, off));
-  c = mix(c, vec3(1.0), smoothstep(0.045, 0.02, length(vec2(q.x - 0.82, q.y + 0.35))));
-  c = mix(c, vec3(0.03), smoothstep(0.075, 0.04, q.x) * step(abs(q.y), 0.3));
-  vec3 n = normalize(vN), dir = normalize(vAt - cameraPosition);
-  vec3 lit = c * lightOn(n.y < 0.0 ? -n : n, 1.0) + c * sunColor * (0.25 + throughLeaf(dir) * 0.6);
-  gl_FragColor = vec4(throughAir(lit, vAt), 1.0);
-}`,
-  });
-}
 
 /** Pollen, brightest between the eye and the sun. The same few hold for wherever they stand. */
 function buildMotes(uniforms: Uniforms) {
@@ -395,16 +233,16 @@ export async function buildAlive(light: Uniforms, field: Field) {
   const lake = buildLake(uniforms);
   const folk = await buildFolk(uniforms);
   await breathe();
-  const living: THREE.Object3D[] = [buildFlowers(uniforms), buildButterflies(uniforms), buildMotes(uniforms)];
+  const motes = buildMotes(uniforms);
   const wall = buildWall(uniforms);
-  group.add(lake, folk, wall, ...living);
+  group.add(lake, folk, wall, motes);
   return {
     group,
     /** `from` is where the wall set out, `level` the least finished the country is anywhere. */
     show(time: number, level: number, from: THREE.Vector4, ground: number) {
       beat.value = (time - LAST) / (DOUBLINGS[7] - DOUBLINGS[6]) / 0.25;
       const age = time - LAST;
-      for (const item of living) item.visible = level >= 7;
+      motes.visible = level >= 7;
       folk.visible = level >= 2;
       lake.visible = level >= 1;
       const reach = spread(age);
