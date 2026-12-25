@@ -188,9 +188,10 @@ export const windows: MakeAct = async (kit) => {
       out.set(foot.x, foot.y + up + lerp(-5.5, 7, far), foot.z - lerp(12, LAST.away, far));
       // One green thing on all that ground, for as long as there is only one.
       if (landed(owner)) out.lerp(bladeAt(owner, tip).setY(foot.y + 0.5), ramp(time, BLADE.at - 0.1, BLADE.at + 0.1) * (1 - ramp(time, T.grass + 0.2, T.grass + 0.6)));
-      const bar = ramp(time, T.last - 0.4, T.last) * (1 - ramp(time, SHUT, SHUT + 0.4));
-      out.y += 9 * bar;
-      return out.lerp(spot.set(bed.at.x, hill.heightAt(bed.at.x, bed.at.z) + 9.5, bed.at.z), ramp(time, SHUT, SHUT + 0.4));
+      out.y += (4 * ramp(time, MOUNTS - 0.05, HOPS[0] - 0.1) + 6 * ramp(time, HOPS[2] - 0.1, HOPS[2] + 0.25)) * (1 - ramp(time, SHUT, SHUT + 0.4));
+      // At his feet they would see nothing but sky over him.
+      const high = clamp(0.6 * Math.hypot(bed.at.x - owner.at.x, bed.at.z - owner.at.z), 5, 9.5);
+      return out.lerp(spot.set(bed.at.x, hill.heightAt(bed.at.x, bed.at.z) + high, bed.at.z), ramp(time, SHUT, SHUT + 0.4));
     },
     wide: ({ time }) => (time < B(5) ? 0 : time < BLADE.at || time > T.grass + 0.4 ? 26 : 1.6),
     squad({ time }, owner) {
@@ -294,6 +295,14 @@ export const windows: MakeAct = async (kit) => {
           body.shake(hard);
           host.sound('thud', Math.min(1, 0.5 + hard * 0.4));
         }
+      const land = deeds.last('land');
+      // It was noted after the last frame's turn here.
+      if (land && land.strength > 7 && land.time > DOWN && time > land.time && time - land.time < dt * 1.01) {
+        const hard = Math.min(1, land.strength / 14);
+        body.shake(hard);
+        host.sound('thud', hard);
+        host.sound('rustle', 0.8 * hard);
+      }
       if (now(SHUT) && !soft) {
         // All the air that was in there comes out over the grass.
         const force = 9 * clamp(1.4 - (at.z - last.z) / 60, 0, 1);
@@ -510,7 +519,7 @@ export const windows: MakeAct = async (kit) => {
             .all('land')
             .filter(({ time: when }) => when > T.grass)
             .slice(-3)
-            .map(({ at, time: when, strength }) => ({ at, radius: 0.5, age: time - when, bright: Math.min(1.6, 0.5 + 0.08 * strength) })),
+            .map(({ at, time: when, strength }) => ({ at, radius: 0.5 + 0.06 * strength, age: time - when, bright: Math.min(1.6, 0.5 + 0.08 * strength) })),
         ];
         hill.update(cue, {
           hour: 1,
