@@ -160,8 +160,7 @@ export const yellowstone: MakeAct = async ({ host, performer, soft }) => {
   function reachIn(time: number, owner: Owner) {
     if (!meets(owner, SPRING.z, slack(time, owner), spot)) spot.set(owner.eye.x + 0.1, 0.95, SPRING.z);
     owner.deeds.note('reach', time, spot);
-    host.sound('splash', 0.35);
-    host.sound('chime', 0.4);
+    host.sound('touched', 1);
   }
   function takeOut(time: number, owner: Owner) {
     owner.deeds.note('back', time, glove(time, owner, spot));

@@ -92,7 +92,7 @@ export const logon: MakeAct = async (kit) => {
       if (!deeds.last('lift')) {
         if (cue.time < LIFT.up + 0.1) deeds.note('lift', cue.time, owner.at, owner.ahead);
         else deeds.note('lift', cue.time, PUT.at, land.set(-Math.sin(PUT.yaw), 0, -Math.cos(PUT.yaw)));
-        host.sound('whoosh', 1);
+        host.sound('lifted', 1);
       }
       body.hold(carried(taken(owner), cue.time, land));
     },

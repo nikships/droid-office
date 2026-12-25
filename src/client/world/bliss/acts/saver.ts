@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { leadOf } from '../../../sound/concert/kinds';
 import type { Sound, Spot } from '../../concert/act';
 import { footprint, type Owner } from '../../concert/owner';
 import type { Arrival } from '../../concert/seam';
@@ -50,7 +51,6 @@ const POINTS: readonly (readonly [beat: number, side: number])[] = [
 const HEARD: Partial<Record<string, readonly [Sound, number]>> = {
   out: ['whoosh', 1],
   caught: ['whoosh', 0.7],
-  tight: ['chime', 1],
 };
 
 export const saver: MakeAct = async (kit) => {
@@ -188,8 +188,10 @@ export const saver: MakeAct = async (kit) => {
       if (heard) host.sound(...heard);
       if (told === 'tight') owner.body.shake(0.5);
       if (beat >= TURNS.tight && !owner.deeds.last('knot')) owner.deeds.note('knot', cue.time, way.at(TURNS.through, near).add(shift));
-      if (beat >= 0 && beat - dt / BEAT < 0) {
-        host.sound('thud', 1);
+      const passed = (when: number) => beat >= when && beat - dt / BEAT < when;
+      if (passed(TURNS.tight - leadOf('bow') / BEAT)) host.sound('bow', 1);
+      if (passed(0)) {
+        host.sound('pipe', 1);
         owner.body.shake(0.6);
       }
       for (const sweet of flume.sweets) {

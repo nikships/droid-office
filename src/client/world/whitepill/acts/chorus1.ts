@@ -529,6 +529,7 @@ export const chorus1: MakeAct = async (kit) => {
         const heard = (on: number) => timeOfBeat(on) <= cue.time && timeOfBeat(on) > cue.time - dt;
         if (heard(beat + 1)) host.sound('spark', 1);
       }
+      if ([T.most, T.likely, T.outcome, T.red, T.blue].some((word) => word <= cue.time && word > cue.time - dt)) host.sound('answered', 1);
       if (soft) return;
       const { heights } = heaved(cue, owner).blocks;
       const hop = body.cues.some(({ kind }) => kind === 'jump');

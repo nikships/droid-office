@@ -566,13 +566,12 @@ export const wake: MakeAct = async (kit) => {
         deeds.note('slam', time, to, undefined, 9);
         if (body.grounded) body.launch(0, 1.9, 0);
         body.shake(0.7);
-        host.sound('thud', 0.9);
-        host.sound('rustle', 0.8);
+        host.sound('dropped', 1);
       }
       if (time >= T.free && !deeds.last('free')) {
         deeds.note('free', time, at);
         if (body.grounded) body.launch(0, 2.6, 0);
-        host.sound('whoosh', 0.8);
+        host.sound('opened', 1);
       }
     },
     press(cue, owner) {

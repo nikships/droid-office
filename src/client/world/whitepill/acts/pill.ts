@@ -126,6 +126,7 @@ export const pill: MakeAct = async (kit) => {
       // Everything here falls very slowly towards the middle, until the pill there breathes out and lets them see who is behind it.
       const out = ramp(cue.time, T.glass, T.clear + 0.3);
       nearest = mix(NEAREST, soft ? 6 : 12, out);
+      venue.muffled = 0.6 * (1 - out);
       drift
         .copy(owner.at)
         .negate()
@@ -142,11 +143,11 @@ export const pill: MakeAct = async (kit) => {
       if (wet) {
         spot.copy(velocity).addScaledVector(owner.ahead, 0.6).normalize();
         deeds.note('drop', cue.time, wet.at, spot, wet.which);
-        host.sound('splash', Math.min(0.5, 0.12 + wet.radius));
+        host.sound('drip', Math.min(1, 0.3 + 1.5 * wet.radius));
       }
       if (cue.time >= T.glass && !deeds.last('glass')) {
         deeds.note('glass', cue.time, at, owner.ahead);
-        host.sound('chime', 0.35);
+        host.sound('cleared', 1);
       }
       if (!deeds.last('met') && eye.distanceTo(ASLEEP) < 6.5) {
         deeds.note('met', cue.time, at);

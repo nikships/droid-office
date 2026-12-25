@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Look as Avatar } from '../../../shared/avatar';
+import type { Sound } from '../../sound/concert/kinds';
 import type { Collider } from '../office';
 import type { Remaster } from '../remaster';
 import type { Sky } from '../sky';
@@ -8,8 +9,8 @@ import type { Cue } from './score';
 import type { Arrival, Gate, Spot as Doorstep } from './seam';
 import type { Venue } from './venue';
 
-/** Things the owner's own body and hands can be heard doing over the song. Quiet, dry and short: the song is the music. */
-export type Sound = 'step' | 'jump' | 'land' | 'bounce' | 'launch' | 'bump' | 'click' | 'press' | 'pop' | 'shatter' | 'chime' | 'whoosh' | 'splash' | 'rustle' | 'thud' | 'coin' | 'spark' | 'squeak';
+/** What can be heard over the song: the owner's own body and hands, and the big moments of each place. */
+export type { Sound };
 /** What the owner's hands are doing. 'free' is walking about, as in the office. */
 export type Grip = 'free' | 'fly' | 'fall' | 'hang' | 'hold' | 'steer' | 'push';
 /** Something real for the hands to be on. They stay on it wherever the owner looks, and let go when it is out of reach. */
@@ -78,7 +79,7 @@ export type Host = {
   /** Their skin and hair, for a place where somebody sees them from outside. */
   avatar?: Avatar;
   /** Plays a sound for something the owner just did. Call it from `play` and `press` only: `update` also runs in rehearsal. */
-  sound(kind: Sound, strength?: number): void;
+  sound(kind: Sound, strength?: number, at?: THREE.Vector3): void;
   /** Set while the show is rehearsed and a draw may leave things out. A picture painted once and kept has to be painted again after it. */
   readonly rehearsing?: boolean;
   /**

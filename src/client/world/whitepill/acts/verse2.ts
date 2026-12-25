@@ -164,12 +164,12 @@ export const verse2: MakeAct = async (kit) => {
       if (inside(time)) {
         for (const beat of ON.courses)
           if (now(beat)) {
-            host.sound('thud', 0.8);
+            host.sound('course', 0.9);
             body.shake(0.25);
           }
         const near = (one: { x: number; z: number }) => clamp01(9 / (6 + Math.hypot(one.x - at.x, one.z - at.z)));
-        for (const tower of built(owner, time).towers) if (now(tower.since + ROOF.lands)) host.sound('thud', 0.7 * near(tower));
-        for (const one of knocks(owner, time)) if (now(one.time + ROOF.off)) host.sound('thud', near(one));
+        for (const tower of built(owner, time).towers) if (now(tower.since + ROOF.lands)) host.sound('stone', 0.7 * near(tower));
+        for (const one of knocks(owner, time)) if (now(one.time + ROOF.off)) host.sound('stone', near(one));
         if (now(ON.crown)) host.sound('chime', 0.9);
         return;
       }
@@ -197,7 +197,7 @@ export const verse2: MakeAct = async (kit) => {
         body.hold(spot.copy(car.at).addScaledVector(car.right, side).addScaledVector(car.ahead, fore).addScaledVector(car.up, high));
         if (now(ON.lands)) {
           body.shake(0.8);
-          host.sound('thud', 1);
+          host.sound('suspension', 1);
         }
         return;
       }
@@ -271,7 +271,7 @@ export const verse2: MakeAct = async (kit) => {
           host.sound('chime', 0.7);
         }
         const { claps } = lampAt(owner, time);
-        if (claps !== null && (now(claps) || (claps === ON.cord && now(claps - BEAT / 2)))) host.sound('click', 1);
+        if (claps !== null && (now(claps) || (claps === ON.cord && now(claps - BEAT / 2)))) host.sound('cord', 1);
         return;
       }
       const landed = body.cues.find(({ kind }) => kind === 'land');

@@ -249,8 +249,7 @@ export const unfold: MakeAct = async (kit) => {
         // Everybody comes off the deck, and is back on it for the next one.
         if (body.grounded) body.launch(-1.2 * hard, HOPS[touch], 0);
         body.shake(0.9 * hard);
-        host.sound('splash', hard);
-        host.sound('thud', 0.8 * hard);
+        host.sound('skipped', hard);
       }
       // Within a hand's reach of the whale, it feels it.
       if (swims(time) && time - (deeds.last('whale')?.time ?? -9) > 1.1) {

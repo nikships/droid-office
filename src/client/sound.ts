@@ -1,5 +1,6 @@
 import { JUKEBOX } from '../shared/layout';
 import type { GongWhy } from '../shared/protocol';
+import type { ConcertId } from './ui/concert';
 import type { Sound } from './world/concert/act';
 import type { Footing } from './world/concert/venue';
 import type { GunCue } from './world/gun-motion';
@@ -236,6 +237,7 @@ export class OfficeSound {
   // Duck the shared player locally. Its clock, stream and playlist survive a show.
   setConcert(audio: HTMLAudioElement | null) {
     this.concert = audio;
+    if (!audio) this.onStage?.clear();
     this.applyMusicVolume();
   }
   private stage(): ConcertSounds | undefined {
@@ -243,9 +245,19 @@ export class OfficeSound {
     if (kit) this.onStage ??= concertSounds(kit);
     return this.onStage;
   }
+  /** Makes the sounds of a show while it is being built. */
+  async concertReady(show: ConcertId, signal: AbortSignal) {
+    await this.stage()?.ready(show, signal);
+  }
+  concertHush() {
+    this.onStage?.hush();
+  }
+  concertMuffle(much: number) {
+    this.onStage?.muffle(much);
+  }
   /** Something the owner just did inside a show. */
-  concertCue(kind: Sound, strength?: number, footing?: Footing) {
-    this.stage()?.play(kind, strength, footing);
+  concertCue(kind: Sound, strength?: number, footing?: Footing, from?: { pan: number; far: number }) {
+    this.stage()?.play(kind, strength, footing, from);
   }
   /** The air going past them, every frame of a show. */
   concertWind(rush: number, from: number) {

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { leadOf } from '../../../sound/concert/kinds';
 import { bearing, type Owner } from '../../concert/owner';
 import type { Spot } from '../../concert/act';
 import type { Venue } from '../../concert/venue';
@@ -91,8 +92,9 @@ export const timeline: MakeAct = async (kit) => {
       }
       // Whoever did not hop runs into the far end of the gap, and is thrown back up onto it.
       for (const gap of GAPS) if (metres(was, soft) < gap + GAP && s >= gap + GAP && (!last || time - last.time > CLOSE)) land(1);
+      const comes = T.light - leadOf('lightspeed');
+      if (was < comes && time >= comes) host.sound('lightspeed', 1);
       if (was < T.light && time >= T.light) {
-        host.sound('whoosh', 1);
         host.sound('spark', 1);
         body.shake(0.8);
         deeds.note('burst', time, f.at, f.ahead);

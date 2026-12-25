@@ -423,7 +423,7 @@ export function touch(owner: Owner, street: Street, time: number, sound: Host['s
       deeds.note('blast', time, at, out);
       body.launch(out.x * 14, 11, out.z * 14);
       body.shake(1);
-      sound('launch', 1);
+      sound('agreed', 1);
     }
   }
 }
@@ -436,14 +436,13 @@ export function nearest(street: Street, at: THREE.Vector3, reach: number): numbe
   return TALLY.findIndex(({ x, z, height }) => abs(spot.x - x) < height * 0.25 + reach && abs(spot.z - z) < height * 0.07 + reach);
 }
 
-export function boot(owner: Owner, street: Street, time: number, sound: (kind: 'thud' | 'whoosh', strength?: number) => void) {
+export function boot(owner: Owner, street: Street, time: number, sound: (kind: 'kicked', strength?: number) => void) {
   const { cup } = street;
   if (!cup) return;
   const way = new THREE.Vector3(cup.x - owner.at.x, 0, cup.z - owner.at.z).normalize().multiplyScalar(4).add(owner.velocity);
   owner.deeds.note('kick', time, new THREE.Vector3(cup.x, fallsIn(time), cup.z), flat(way), 1);
   owner.body.shake(0.4);
-  sound('thud', 1);
-  sound('whoosh', 1);
+  sound('kicked', 1);
 }
 
 /** Up on the string, over the festival and down. The owner steers across it. */
