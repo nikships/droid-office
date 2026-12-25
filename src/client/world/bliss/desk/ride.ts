@@ -44,7 +44,8 @@ export function headFor(owner: Owner) {
 }
 /** Where it comes down on the monitor. Nothing holds it there: it skids over the crown, down the back and off the desk, and is not seen again. */
 const PARKED = { at: v(ROOF.x + 4.2, lidAt(ROOF.x + 4.2, ROOF.z + 0.5), ROOF.z + 0.5), yaw: -Math.PI / 2 } as const;
-const SKID = { lasts: 0.85, over: ROOF.z - 4.6 } as const;
+/** `over` is just short of where the lid ends for something that far to the side. */
+const SKID = { lasts: 0.73, over: ROOF.z - 3.28 } as const;
 /** When it has gone. */
 export const GONE = T.roof + SKID.lasts + 0.75;
 const SPRING = 0.42;
