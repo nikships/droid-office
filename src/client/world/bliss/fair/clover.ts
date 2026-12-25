@@ -46,6 +46,7 @@ function leaf(): THREE.BufferGeometry {
 
 /** A clover as big as a room. Each leaf throws whoever stands on it somewhere else on the next kick. */
 export function buildClover(rise: Rise, to: readonly { to: (cue: Cue) => THREE.Vector3; high: number }[]) {
+  let up = 0;
   const group = new THREE.Group();
   const y = land(CLOVER.x, CLOVER.z);
   const shape = leaf();
@@ -94,14 +95,17 @@ export function buildClover(rise: Rise, to: readonly { to: (cue: Cue) => THREE.V
       const a = Math.atan2(dx, dz) - turn;
       most = Math.max(most, swell(Math.hypot(dx, dz) / edge(Math.atan2(Math.sin(a), Math.cos(a)))));
     }
-    return most;
+    return most * up;
   };
   return {
     group,
     /** Where its middle is. */
     at: new THREE.Vector3(CLOVER.x, y, CLOVER.z),
     thick,
+    /** Call before anything stands on it. */
+    set: ({ time }: Cue) => void (up = rise.up(CLOVER.x, CLOVER.z, time)),
     play(cue: Cue, owner: Owner, host: Host) {
+      if (up < 0.9) return;
       for (const { spring, aim } of leaves) {
         spring.to.copy(aim(cue));
         spring.at.y = land(spring.at.x, spring.at.z) + TOP + rise.at(spring.at.x, spring.at.z);

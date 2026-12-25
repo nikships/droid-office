@@ -38,7 +38,7 @@ export type Fallen = Awaited<ReturnType<typeof buildFallen>>;
 
 const { clamp, lerp } = THREE.MathUtils;
 
-function scatter(foot: THREE.Vector3, heightAt: (x: number, z: number) => number, clear: { x: number; z: number; radius: number }): Slab[] {
+function scatter(foot: THREE.Vector3, heightAt: (x: number, z: number) => number): Slab[] {
   const random = seeded(31);
   const front = foot.z - LAST.away;
   const slabs: Slab[] = [];
@@ -51,7 +51,6 @@ function scatter(foot: THREE.Vector3, heightAt: (x: number, z: number) => number
     const width = 4.4 + away * 0.14 + 4 * random();
     // The way to the last window stays open, and so does everything in front of it.
     if (foot.z + dz < front + 7 || (dz < 0 && Math.abs(dx) < 15 + 0.9 * Math.abs(dz))) continue;
-    if (Math.hypot(dx - clear.x, dz - clear.z) < clear.radius + width / 2) continue;
     const [x, z] = [foot.x + dx, foot.z + dz];
     if (slabs.some((other) => Math.hypot(other.x - x, other.z - z) < (other.width + width) * 0.4)) continue;
     slabs.push({
@@ -78,9 +77,8 @@ function scatter(foot: THREE.Vector3, heightAt: (x: number, z: number) => number
   return slabs;
 }
 
-/** `clear` is ground that something else is about to need. */
-export async function buildFallen(foot: THREE.Vector3, heightAt: (x: number, z: number) => number, light: PaneLight, clear: { x: number; z: number; radius: number }, soft: boolean) {
-  const slabs = scatter(foot, heightAt, clear);
+export async function buildFallen(foot: THREE.Vector3, heightAt: (x: number, z: number) => number, light: PaneLight, soft: boolean) {
+  const slabs = scatter(foot, heightAt);
   const spec = ({ width, height, room, way }: Slab, i: number): PaneSpec => ({ width, height, room, way, glow: 1.2, seed: (i * 0.618034) % 1 });
   const [near, far] = await Promise.all([buildPanes(slabs.slice(0, NEAR).map(spec), 'hero'), buildPanes(slabs.slice(NEAR).map(spec), 'mid')]);
   const group = new THREE.Group();

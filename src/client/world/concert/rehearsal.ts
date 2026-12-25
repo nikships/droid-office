@@ -180,15 +180,17 @@ export function rehearsal(renderer: THREE.WebGLRenderer, around?: THREE.Scene, s
       for (const each of [shade, next]) if (!shades.has(each.key)) shades.set(each.key, each);
       counts[nest.length] = lights;
       before.set(scene, counts);
+      // A mirror hides itself before drawing this same scene into its own texture. The outer pass already laid it out.
+      const expose = bared && !nest.some((pass) => pass.scene === scene);
       nest.push({ scene, mix, shade });
-      const hidden = bared ? waiting(scene, mix.key) : [];
-      const back = bared && lay(scene, spared, hidden.length > 0);
+      const hidden = expose ? waiting(scene, mix.key) : [];
+      const back = expose && lay(scene, spared, hidden.length > 0);
       try {
         render.call(renderer, scene, camera);
         for (const item of hidden) bared!.set(item, (bared!.get(item) ?? new Set()).add(mix.key));
       } finally {
         nest.pop();
-        back?.();
+        if (back) back();
       }
     };
     renderer.renderBufferDirect = (camera, scene, geometry, material, object, group) => {
