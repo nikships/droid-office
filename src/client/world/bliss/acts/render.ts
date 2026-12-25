@@ -261,11 +261,13 @@ export const render: MakeAct = async ({ host, performer, crowd, hill }) => {
       const step = detail.since > 0 ? Math.exp(-detail.since * 6) : 0;
       const away = live.time < FOLD.close ? 0 : awayAt(live.time, owner);
       const left = lightLeft(live.time, away);
-      grade.exposure = 1 + 0.12 * step;
       grade.bloom = 0.35 + 0.25 * lit;
       grade.vignette = 0.2 * lit * left;
       grade.grain = 0.03 * lit * left;
-      grade.saturation = 1.1;
+      // What the show's film does to a colour is undone for as long as there is only one, so it is the very one the desk's picture ended on.
+      const graded = ramp(live.time, DOUBLINGS[0], DOUBLINGS[0] + 0.5);
+      grade.saturation = 1 + 0.1 * graded;
+      grade.exposure = 1.103 - 0.103 * graded + 0.12 * step;
       grade.split = 3 * step;
       // Out there the windows are the only lamp. Whoever is left in the dark can still just make out their own hands.
       grade.hands.setRGB(0.1 + 0.9 * left, 0.13 + 0.87 * left, 0.22 + 0.78 * left);
