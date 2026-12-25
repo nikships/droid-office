@@ -107,7 +107,7 @@ export class Hands {
   private gun: { mount: THREE.Group; pivot: THREE.Group; prop: THREE.Group; muzzle: Muzzle; pose: Readonly<GunPose>; onFinger: number } | null = null;
   private wand: { mount: THREE.Group; twirl: THREE.Group; item: Wand; pose: Readonly<WandPose> } | null = null;
   private readonly life = new HandLife();
-  private readonly grips = new HandGrips();
+  private grips = new HandGrips();
   private readonly held = { right: newShape(), left: newShape() };
   private lumosOn = false;
   private lumosK = 0;
@@ -155,6 +155,15 @@ export class Hands {
     if (Math.abs(k - this.lightLevel) < 0.01) return;
     this.lightLevel = k;
     for (const [l, full] of this.lights) l.intensity = full * k;
+  }
+  /** On a cut back to the office there is no time to ease out of a grip or finish a throw. */
+  dropConcert() {
+    this.setTint(null);
+    this.sun.position.copy(SUN);
+    this.grips = new HandGrips();
+    this.reachT = -1;
+    this.last = null;
+    this.air = this.walk = 0;
   }
   /** Colours the light, for a room that is not lit like an office, and draws them in another material if there is one. Null puts the office's own back. */
   setTint(tint: THREE.Color | null, of: THREE.Material | null = null) {

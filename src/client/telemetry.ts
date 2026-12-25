@@ -175,17 +175,18 @@ export function startTelemetry(sources: TelemetrySources, credential: string, se
     record('ui.key', { combo, el: id(el), view });
   }
   window.addEventListener('keydown', key, capture);
-  function error(value: unknown, fallback: string) {
+  function error(value: unknown, fallback: string, concert?: { show: string; place: string; time: number }) {
     const e = value as Partial<Error> | null;
     const name = typeof e?.name === 'string' ? e.name : 'Error';
     const message = typeof e?.message === 'string' ? e.message : typeof value === 'string' ? value : fallback;
     const stack = typeof e?.stack === 'string' ? e.stack : '';
-    record('ui.error', { name: scrub(name, credential), message: scrub(message, credential), stack: scrub(stack, credential), view });
+    record('ui.error', { name: scrub(name, credential), message: scrub(message, credential), stack: scrub(stack, credential), view, ...concert });
   }
   window.addEventListener('error', (e) => error(e.error, e.message), { signal });
   window.addEventListener('unhandledrejection', (e) => error(e.reason, 'Unhandled rejection'), { signal });
   sampleFrames(sources.pacing, (sample) => record('perf.sample', pacingSample(sample)), signal);
   return {
+    error,
     key,
     updateView,
     beforeSend() {

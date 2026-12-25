@@ -18,6 +18,7 @@ import { pictureTime } from './concert-clock';
 import { frontOfHouse, type FrontHost } from './concert-front';
 import { answers, Hints, Prompts, READ } from './concert-hints';
 import { memories, Tally } from './concert-tally';
+import type { FrameLoopHost } from './frame-loop';
 
 export type ConcertHost = FrontHost & {
   /** What the show is built with. Read when the doors open, so it has whoever works here now. */
@@ -45,6 +46,10 @@ export type ConcertHost = FrontHost & {
   renderWake(): void;
   /** A show started or stopped. */
   changed(id: ConcertId | null, ended?: boolean): void;
+  /** Capture the office's graphics once per ticket, not once per frame. */
+  saveGraphics(): (entered: boolean) => void;
+  stopDoors(): void;
+  report(error: unknown, where: { show: ConcertId; place: string; time: number }): void;
   /** Questions and unread finishes, longest waiting first. */
   waiting(): readonly { id: string; name: string; status: 'needs_input' | 'done'; waitingSince?: number }[];
   /** Opens the terminal of a worker. The show holds still behind it. */
@@ -68,7 +73,7 @@ const HANDED = 1100;
 const KNOWN = 'droid-office.concert-hints';
 
 /** A show on its way. `waiting` once it is ready and the owner is not. `beat` is one of its own, in seconds. */
-type Opening = { programme: Programme; controller: AbortController; waiting: boolean; ticket: ReturnType<typeof doors>; beat: number };
+type Opening = { programme: Programme; controller: AbortController; waiting: boolean; ticket: ReturnType<typeof doors>; beat: number; restore(entered: boolean): void; place: string; time: number };
 type Live = {
   programme: Programme;
   show: Show;
@@ -77,6 +82,9 @@ type Live = {
   setList: readonly { id: string; title: string; at: number }[];
   clock: { currentTime: number };
   checked: Checked;
+  pitch: number;
+  ticket: Opening['ticket'];
+  restore: Opening['restore'];
   walked: boolean;
   menu: { close(): void } | null;
   locked: boolean;
@@ -120,7 +128,15 @@ export function createConcert(host: ConcertHost) {
       const { body } = live.show;
       host.sound(kind, strength, body.footing, at && whence(body, at));
     };
-    const show = await prepareShow({ ...host.stage(), sound }, clock, { soft, signal, onProgress });
+    const show = await prepareShow({ ...host.stage(), sound }, clock, {
+      soft,
+      signal,
+      onProgress,
+      onFailure(place, time) {
+        mine.place = place;
+        mine.time = time;
+      },
+    });
     return { show, setList: RUNNING_ORDER.filter(({ title }) => title).map(({ id, title, from }) => ({ id, title, at: Math.max(0, timeOfBar(from)) })) };
   }
 
@@ -141,7 +157,6 @@ export function createConcert(host: ConcertHost) {
   }
 
   async function sell(programme: Programme, soft: boolean, before: Promise<void>) {
-    const { title } = programme;
     const controller = new AbortController();
     const { signal } = controller;
     const friends = host.stage().workers.slice(0, PARTY);
@@ -150,22 +165,22 @@ export function createConcert(host: ConcertHost) {
       friends.map(({ name }) => name),
       () => callOff(),
     );
-    const mine: Opening = { programme, controller, waiting: false, ticket, beat: 0.46 };
+    const mine: Opening = { programme, controller, waiting: false, ticket, beat: 0.46, restore: host.saveGraphics(), place: 'building', time: 0 };
     opening = mine;
-    front.feed(performance.now());
     const audio = new Audio();
     audio.preload = 'auto';
     let url = '';
     let show: Show | undefined;
     let building: ReturnType<typeof build> | undefined;
     const release = () => {
-      show?.dispose();
       audio.pause();
       audio.removeAttribute('src');
       audio.load();
       URL.revokeObjectURL(url);
+      show?.dispose();
     };
     try {
+      front.feed(performance.now());
       await before;
       signal.throwIfAborted();
       const clock = { currentTime: 0 };
@@ -200,40 +215,26 @@ export function createConcert(host: ConcertHost) {
       front.open();
       begin(mine, show!, audio, stageHud(programme, captions), setList, clock, release);
     } catch (error) {
-      controller.abort();
-      ticket.remove();
-      if (opening === mine) {
-        opening = null;
-        front.shut();
-      }
-      if (!signal.aborted || (error as Error).name !== 'AbortError') {
-        console.warn('concert: could not start', error);
-        toast(`Couldn’t play ${title}. Try again from the jukebox.`, 'warn');
-      }
+      const entered = live?.audio === audio;
+      if (opening === mine) fail(error);
+      if (entered) return;
       // The build only stops at its next breath. Until then whoever is next in line has to wait.
       await building?.catch(() => undefined);
       release();
       return;
     }
-    ticket.remove();
     opening = null;
   }
 
-  function begin({ programme, ticket }: Opening, show: Show, audio: HTMLAudioElement, hud: StageHud, setList: Live['setList'], clock: Live['clock'], release: () => void) {
+  function begin({ programme, ticket, restore }: Opening, show: Show, audio: HTMLAudioElement, hud: StageHud, setList: Live['setList'], clock: Live['clock'], release: () => void) {
     const eyes = camera.position.clone();
+    const { onClick, onPress, rig, lookPitch: pitch } = player;
     const checked = host.checkIn();
-    const { onClick, onPress } = player;
-    player.rig = PARKED;
-    player.onPress = null;
-    player.onClick = () => void presses++;
-    presses = 0;
-    steering = null;
-    known.clear();
-    for (const { id, status, waitingSince } of host.waiting()) known.set(id, { status, waitingSince });
-    clock.currentTime = show.opens;
-    show.enter(checked, eyes);
     live = {
       programme,
+      restore,
+      ticket,
+      pitch,
       show,
       audio,
       hud,
@@ -250,24 +251,67 @@ export function createConcert(host: ConcertHost) {
       hints: new Hints(new Set(readStorage<HintId[]>(KNOWN, [])), (known) => writeStorage(KNOWN, known)),
       prompts: new Prompts(),
       release() {
-        player.rig = null;
+        document.removeEventListener('visibilitychange', hidden);
+        window.removeEventListener('blur', pause);
+        player.rig = rig;
         player.onPress = onPress;
         player.onClick = onClick;
         hud.remove();
         release();
       },
     };
-    audio.addEventListener('ended', () => leave(true));
+    player.rig = PARKED;
+    player.onPress = null;
+    player.onClick = () => void presses++;
+    presses = 0;
+    steering = null;
+    known.clear();
+    for (const { id, status, waitingSince } of host.waiting()) known.set(id, { status, waitingSince });
+    clock.currentTime = show.opens;
+    show.enter(checked, eyes);
+    audio.addEventListener('ended', () => live?.audio === audio && leave(true));
     audio.addEventListener('error', () => {
-      if (!live || live.leaving) return;
-      leave(false);
-      toast(`Couldn’t play ${programme.title}. Try again from the jukebox.`, 'warn');
+      if (live?.audio === audio && !live.leaving) fail(audio.error);
     });
     document.addEventListener('visibilitychange', hidden);
     window.addEventListener('blur', pause);
     host.setAudio(audio);
     host.changed(programme.id);
     host.renderWake();
+  }
+
+  /** A partial step cannot be replayed safely. Never ask the broken place to carry the owner home. */
+  function fail(error: unknown) {
+    const on = live;
+    const current = on ?? opening;
+    if (!current) return;
+    const { programme, restore, ticket } = current;
+    const where = { show: programme.id, place: 'show' in current ? current.show.here.slot.id : current.place, time: 'clock' in current ? current.clock.currentTime : current.time };
+    live = null;
+    opening?.controller.abort();
+    opening = null;
+    console.error('concert', where, error);
+    ticket.remove();
+    front.shut();
+    host.stopDoors();
+    restore(!!on);
+    if (on) {
+      landing.left = 0;
+      waved = false;
+      on.menu?.close();
+      player.clearKeys();
+      on.checked.back(on.checked.at, on.checked.yaw, on.pitch);
+      camera.fov = OFFICE_FOV;
+      camera.updateProjectionMatrix();
+      player.updateCamera();
+      host.hush();
+      host.setAudio(null);
+      host.changed(null);
+      on.release();
+    }
+    host.renderWake();
+    toast(`${programme.title} ${on ? 'stopped' : 'couldn’t start'}, but you can try again at the jukebox.`, 'warn');
+    host.report(error, where);
   }
 
   /** Back to the day job. The office opens up around them where they were, or where they stand if they are in it. */
@@ -299,11 +343,9 @@ export function createConcert(host: ConcertHost) {
     const { show, programme, checked, release, tally, number, leaving } = live;
     const { body } = show;
     const friends = show.friends.flatMap(({ name }) => name ?? []);
-    live = null;
-    document.removeEventListener('visibilitychange', hidden);
-    window.removeEventListener('blur', pause);
-    checked.back(body.pos, body.yaw, body.pitch);
     show.see(camera);
+    live = null;
+    checked.back(body.pos, body.yaw, body.pitch);
     landing.from.copy(camera.position);
     landing.fov = camera.fov - OFFICE_FOV;
     landing.left = LANDS;
@@ -505,6 +547,20 @@ export function createConcert(host: ConcertHost) {
   const input: Input = { ahead: 0, right: 0, run: false, jump: false, down: false, yaw: 0, pitch: 0 };
   return {
     open,
+    contextLost() {
+      if (live || opening) fail(new Error('WebGL context lost'));
+    },
+    /** The GPU query also covers the hands and the final composite, outside show.draw. */
+    frame(draw: FrameLoopHost['drawFrame']): FrameLoopHost['drawFrame'] {
+      return (dt, t, frame) => {
+        try {
+          draw(dt, t, frame);
+        } catch (error) {
+          if (!live && !opening) throw error;
+          fail(error);
+        }
+      };
+    },
     get live() {
       return !!live;
     },
