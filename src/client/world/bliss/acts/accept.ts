@@ -7,6 +7,7 @@ import { look, release, type MakeAct } from '../act';
 import type { Performance } from '../performer';
 import { library, STAMPED, TOPS } from '../pinball/library';
 import { BALL, DRAIN, FLIP, FORK, HITS, JACKPOT, LAUNCH, PLAYER, rolled } from '../pinball/path';
+import { LANDS, piles } from '../pinball/piles';
 import { flipped, PACK, packed, ride, STEP_IN } from '../pinball/ride';
 import { stamps } from '../pinball/stamps';
 import { table } from '../pinball/table';
@@ -44,6 +45,8 @@ const WATCHING = [
   [-4.6, -1.2],
   [4.6, -1.2],
 ] as const;
+/** How near somebody has to come to a friend with their hands full for them to put it down: nobody is seen through who holds something. */
+const NEAR = 3.4;
 /** The drain: a slot in the way of the fall, as wide as the flippers are apart, that bursts open as they shut and closes over whoever is through. */
 const SLOT = { half: [17, 14], opens: [FLIP - 0.2, DRAIN - 0.3], shuts: [DRAIN + 0.3, DRAIN + 0.75], faces: new THREE.Vector3(0, 0.72, -0.69).normalize() } as const;
 /** Seconds the table goes on swaying after somebody has jumped on it. */
@@ -67,6 +70,7 @@ export const accept: MakeAct = async (kit) => {
   const room = await library(indoors);
   await breathe();
   const desk = stamps(still);
+  const fed = piles(still);
   const park = await table(air);
   await breathe();
   const way = ride(startOf);
@@ -77,7 +81,7 @@ export const accept: MakeAct = async (kit) => {
     'varying vec3 vN, vP; void main() { vec3 v = normalize(cameraPosition - vP), n = normalize(vN); vec3 r = reflect(-v, n); gl_FragColor = vec4(mix(studio(r), vec3(0.1, 0.24, 0.5), smoothstep(0.05, -0.35, r.y) * 0.7), 1.0); }',
   );
   const pack = PACK.map(() => solid(new THREE.SphereGeometry(BALL, 32, 24), chrome));
-  scene.add(room.group, desk.group, park.group, park.ball, sky.mesh, ...pack);
+  scene.add(room.group, desk.group, fed.group, park.group, park.ball, sky.mesh, ...pack);
   const env = reflections(host.renderer, { sky: '#4f86dc', horizon: '#dcebff', ground: '#6f8fc0', key: '#ffffff' });
   scene.environment = env.texture;
   const key = new THREE.DirectionalLight('#fff1d6', 2.4);
@@ -133,6 +137,7 @@ export const accept: MakeAct = async (kit) => {
         owner.body.shove(0, STEP_IN.slide);
         host.sound('squeak', 0.5);
       }
+      for (const lands of LANDS) for (const [i, land] of lands.entries()) if (passed(land)) host.sound('rustle', 0.35 + 0.04 * i);
       if (passed(STAMPED.page)) host.sound('stamp', 1);
       if (passed(LAUNCH)) {
         host.sound('blastoff', 1);
@@ -172,11 +177,13 @@ export const accept: MakeAct = async (kit) => {
     squad(cue, owner) {
       const beat = beatOf(cue.time);
       if (beat < LAUNCH - 0.4) {
-        const settled = ramp(beat, 0.5, 2.2);
+        const settled = ramp(beat, 0.3, 1.5);
+        // The first two feed the reader, faster and faster.
+        const feeds = beat > 1 && beat < STAMPED.all;
         return owner.friends.map((_, i): Spot => {
           const [x, z] = WATCHING[i % WATCHING.length];
           const at = new THREE.Vector3(x, 0, z);
-          return { at, yaw: bearing(at, to.set(0, 0, beat < STAMPED.all ? -1.4 : -6)), settled };
+          return { at, yaw: bearing(at, to.set(0, 0, beat < STAMPED.all ? -1.4 : -6)), settled, pose: feeds && i < LANDS.length && at.distanceTo(owner.at) > NEAR ? 'hold' : 'stand' };
         });
       }
       if (!packed(beat)) return 'away';
@@ -200,6 +207,7 @@ export const accept: MakeAct = async (kit) => {
       under.copy(aimed ? aimed.at : owner.at);
       if (under.length() > 9) under.set(0, 0, -4.5);
       desk.update(beat, cue.time, owner, presses, under);
+      fed.update(beat);
 
       const outside = beat > 7;
       park.group.visible = outside;
