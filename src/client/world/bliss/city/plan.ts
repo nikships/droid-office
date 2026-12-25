@@ -4,6 +4,8 @@ import { seeded } from '../../concert/crowd/seating';
 export const KERB = 82;
 export const BAY = 3.4;
 export const STOREY = 3.6;
+/** Two pairs of doors on every face along the avenue, this far to either side of its middle. */
+export const DOORS = 4.2;
 const BLOCK = 40;
 const REACH = 560;
 
@@ -25,17 +27,11 @@ export type Tower = {
   /** 0 stone piers, 1 long slabs, 2 glass. */
   style: 0 | 1 | 2;
   storeys: number;
-  /** Beats into the act at which its first and last storeys go dark. */
-  from: number;
-  to: number;
+  /** From 0 to 1: how far behind its neighbours it goes dark. */
+  late: number;
   /** Near enough to the park to be modelled in relief. */
   near: boolean;
-  hero: boolean;
 };
-
-/** Beats into the act. The first window goes on "windows". */
-export const FIRST_OUT = 3;
-const LAST_OUT = 8;
 
 export function towers(): Tower[] {
   const random = seeded(2001);
@@ -44,6 +40,7 @@ export function towers(): Tower[] {
   for (let j = -cells; j <= cells; j++)
     for (let i = -cells; i <= cells; i++) {
       const dice = Array.from({ length: 9 }, random);
+      // The tallest stands at the head of the avenue, square to it.
       const hero = i === -1 && j === -4;
       const x = i * BLOCK + (hero ? 0 : (dice[0] - 0.5) * 5);
       const z = j * BLOCK + (hero ? 0 : (dice[1] - 0.5) * 5);
@@ -66,12 +63,7 @@ export function towers(): Tower[] {
         tiers.push({ x, z, w: Math.max(BAY * 3, w - s * 2 * BAY), d: Math.max(BAY * 3, d - s * 2 * BAY), from: from * STOREY, to: to * STOREY });
         from = to;
       }
-      // Dark spreads outward from the hero, a tower at a time, always starting on a beat.
-      const apart = Math.hypot(x + BLOCK, z + 4 * BLOCK);
-      const start = hero ? FIRST_OUT + 0.5 : Math.min(LAST_OUT - 1.5, FIRST_OUT + 1 + Math.floor((apart / 330) * 2.6 + dice[8] * 1.7));
-      out.push({ id: out.length, tiers, style, storeys: tall, from: start, to: hero ? 6.5 : Math.min(LAST_OUT, start + 1 + Math.floor(dice[5] * 2)), near: away < 235, hero });
+      out.push({ id: out.length, tiers, style, storeys: tall, late: dice[8], near: away < 235 });
     }
   return out;
 }
-/** The window it all starts from: on the hero's face towards the park. */
-export const HERO = { bay: 4, storey: 20 };

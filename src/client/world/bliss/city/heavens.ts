@@ -141,6 +141,7 @@ ${NOISE}
 ${evening ? DUSK_GLSL : ''}
 void main() {
   vec3 d = normalize(vDir);
+  ${evening ? 'if (uDusk >= 1.0) { gl_FragColor = vec4(duskAt(d), 1.0); return; }' : ''}
   float up = max(d.y, 0.0);
   float low = exp(-up * 3.2);
   vec3 c = mix(uHigh, uAir, low);
@@ -152,11 +153,11 @@ void main() {
   float clear1 = uStars * smoothstep(-0.02, 0.3 + 0.5 * uTown, up + 0.18 * uStars);
   if (uStars > 0.0) {
     vec3 way = galaxyAt(d);
-    if (clear1 > 0.002) c += (way * 0.95 + (crowded(d, way, 430.0) + 0.6 * crowded(d.yzx, way, 260.0)) * 0.9) * clear1 * 1.15;
+    if (clear1 > 0.002) c += (way * 0.95 + crowded(d, way, 430.0) * 1.1) * clear1 * 1.15;
   }
   // Airglow.
   float glow = uStars * exp(-pow((up - 0.13) / 0.1, 2.0)) * 0.5;
-  if (glow > 0.002) c += vec3(0.05, 0.16, 0.13) * glow * (0.7 + 0.6 * noise3(vec3(d.xz * 5.0, uTime * 0.05)));
+  if (glow > 0.002) c += vec3(0.05, 0.16, 0.13) * glow * (1.0 + 0.3 * sin(d.x * 9.0 + uTime * 0.21) * sin(d.z * 7.0 - uTime * 0.16));
   ${evening ? 'if (uDusk > 0.0) c = mix(c, duskAt(d), uDusk);' : ''}
   gl_FragColor = vec4(c, 1.0);
 }`,
