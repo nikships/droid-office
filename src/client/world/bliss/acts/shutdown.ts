@@ -182,6 +182,8 @@ export const shutdown: MakeAct = async (kit) => {
     dome.sunAt.value.copy(sunrise.toward);
     dome.hole.value = own;
     outside.visible = own < 1;
+    // The door stands on the hill until they are in, and nothing on the balcony comes between them and the office.
+    if (t < T.home) for (const part of set.balcony) set.lease.set(part, 'visible', false);
     if (own === 0) for (const part of set.street) set.lease.set(part, 'visible', false);
     sunColor.setRGB(1, mix(0.42, 0.74, up), mix(0.16, 0.46, up));
     set.lease.copy(sun.position, sunFrom.copy(sunrise.toward).multiplyScalar(30).lerp(sun.position, own));

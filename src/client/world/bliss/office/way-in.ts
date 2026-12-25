@@ -199,7 +199,9 @@ export function openBalcony(panes: THREE.Group) {
   const round = new THREE.SphereGeometry(1, 64, 40).scale(32, 16, 17);
   const { position } = round.attributes;
   for (let i = 0; i < position.count; i++) position.setY(i, Math.max(-UNDER, position.getY(i)));
-  const country = new THREE.Mesh(round, pane.material);
+  // Whoever comes up to it from outside looks through the near side of it, or they would see sky in the door instead of the office.
+  const { uniforms, vertexShader, fragmentShader } = pane.material as THREE.ShaderMaterial;
+  const country = new THREE.Mesh(round, new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader, side: THREE.BackSide }));
   country.position.set(0, 0, 2);
   country.renderOrder = -10;
   pane.removeFromParent();
