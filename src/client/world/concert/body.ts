@@ -468,7 +468,9 @@ export class Body {
     const vz = this.legs.z + this.push.z + this.floor.z + (venue.drift?.z ?? 0);
     const steps = Math.min(8, Math.max(1, Math.ceil((Math.hypot(vx, vz) * dt) / (0.22 * size))));
     this.touched = null;
-    for (let i = 0; i < steps; i++) this.advance((vx * dt) / steps, (vz * dt) / steps, venue);
+    // On the way up they are over a slope by the end of a frame that they would run into at the start of it.
+    const rising = this.grounded ? 0 : Math.max(0, this.rise * dt);
+    for (let i = 0; i < steps; i++) this.advance((vx * dt) / steps, (vz * dt) / steps, venue, rising);
     this.meet(vx - (this.pos.x - x) / dt, vz - (this.pos.z - z) / dt, this.touched);
 
     under(venue, this.pos.x, this.pos.z, this.pos.y, size, this.foot);
@@ -645,12 +647,12 @@ export class Body {
   }
 
   /** One short step across the ground: up a stair, round a post, never up a wall or off the edge of the world. */
-  private advance(dx: number, dz: number, venue: Venue) {
+  private advance(dx: number, dz: number, venue: Venue, rising: number) {
     const { size } = this;
     const free = (x: number, z: number) => {
       under(venue, x, z, this.pos.y, size, this.foot);
       if (this.foot.y === -Infinity) return venue.edge === 'fall';
-      return this.foot.y - this.pos.y <= (STEP + 1e-3) * size;
+      return this.foot.y - this.pos.y - rising <= (STEP + 1e-3) * size;
     };
     const { x, z } = this.pos;
     let [nx, nz] = [x + dx, z + dz];
@@ -769,12 +771,12 @@ export class Body {
     const z = bounds.z + (dz / away) * to;
     // Never up against a wall and into it: there they simply stop.
     under(venue, x, z, this.pos.y, this.size, this.foot, Infinity);
-    const up = this.grounded ? this.foot.y - this.pos.y : 0;
+    const up = (this.grounded ? this.foot.y : venue.ground(x, z, this.pos.y)) - this.pos.y;
     const stopped = up > STEP * this.size;
     this.pos.x = stopped ? this.before.x : x;
     this.pos.z = stopped ? this.before.z : z;
     // A stair they are led up or down is a stair, not ground that moved under them.
-    if (stopped || Math.abs(up) <= 0.06 * this.size || up < -STEP * this.size) return;
+    if (stopped || !this.grounded || Math.abs(up) <= 0.06 * this.size || up < -STEP * this.size) return;
     this.smooth -= up;
     this.pos.y = this.foot.y;
   }
