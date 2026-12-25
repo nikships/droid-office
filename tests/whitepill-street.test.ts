@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import * as THREE from 'three';
-import { Body } from '../src/client/world/concert/body';
+import { Body, STILL } from '../src/client/world/concert/body';
 import { newOwner, type Owner } from '../src/client/world/concert/owner';
 import { AT } from '../src/client/world/whitepill/clockout/times';
 import { FENCE, furnish, goalFor, LEVEL, Rubble, sites, STOPS, survey } from '../src/client/world/whitepill/street/plan';
-import { read, rubble, sideline, TIERS } from '../src/client/world/whitepill/street/shape';
+import { DIGIT, read, rubble, sideline, TIERS } from '../src/client/world/whitepill/street/shape';
 import { ON } from '../src/client/world/whitepill/street/times';
 
 const END = STOPS.at(-1)!.word;
@@ -126,5 +127,40 @@ test('the 0 that has crept up on somebody is out of their way before the balloon
     owner.deeds.note('hop', AT.office - 0.5, new THREE.Vector3(owner.at.x + from[0], 0, owner.at.z + from[1]), owner.ahead);
     assert.equal(read(owner, AT.tonight - 0.5).sunk, 0);
     assert.equal(read(owner, AT.tonight).sunk > 0.45, sinks, `${from}`);
+  }
+});
+
+/** Corners of one part of a model, in the model's own metres. */
+function extent(file: string, part: string) {
+  const glb = readFileSync(new URL(`../src/client/public/whitepill/${file}.glb`, import.meta.url));
+  const { nodes, meshes, accessors } = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)).toString());
+  const { mesh, translation = [0, 0, 0] } = nodes.find((node: { name: string }) => node.name === part);
+  const box = new THREE.Box3();
+  for (const { attributes } of meshes[mesh].primitives) for (const corner of ['min', 'max']) box.expandByPoint(new THREE.Vector3(...accessors[attributes.POSITION][corner]));
+  return box.translate(new THREE.Vector3(...translation));
+}
+
+test('nobody who runs into the 0 ends up inside its jacket', () => {
+  const jacket = extent('monuments-zero', 'Jacket');
+  for (const part of [jacket.min, jacket.max]) part.multiplyScalar(DIGIT.scale);
+  const owner = walk({ x: 0, z: 0, yaw: 0 }, 0, 0, () => {});
+  const at = new THREE.Vector3(3, 0, 14);
+  owner.deeds.note('hop', ON.face + 1, at, new THREE.Vector3(-0.6, 0, 0.8));
+  const time = ON.face + 2;
+  const street = read(owner, time);
+  const solids = rubble(street, time, new Rubble()).solids.filter((solid) => hypot(solid.x - at.x, solid.z - at.z) < 1);
+  for (let n = 0; n < 32; n++) {
+    const yaw = (n * Math.PI) / 16;
+    for (const aside of [-3, 0, 3]) {
+      const body = new Body(false);
+      body.place(new THREE.Vector3(at.x + sin(yaw) * 12 + cos(yaw) * aside, 0, at.z + cos(yaw) * 12 - sin(yaw) * aside), yaw);
+      for (let i = 0; i < 180; i++) {
+        body.step(1 / 60, { ...STILL, ahead: 1, run: true, yaw }, { ground: () => 0, solids });
+        const [dx, dz] = [body.pos.x - at.x, body.pos.z - at.z];
+        const turn = street.zero!.yaw;
+        const [x, z] = [dx * cos(turn) - dz * sin(turn), dx * sin(turn) + dz * cos(turn)];
+        assert.ok(x < jacket.min.x || x > jacket.max.x || z < jacket.min.z || z > jacket.max.z, `inside it at ${x.toFixed(1)}, ${z.toFixed(1)}, having run from ${n}/32 of the way round`);
+      }
+    }
   }
 });

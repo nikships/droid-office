@@ -487,6 +487,8 @@ export const wake: MakeAct = async (kit) => {
 
   return {
     id: 'wake',
+    // Face into the room to warm both the card and the sky through the torn roof.
+    preview: { time: T.dropped, yaw: Math.PI / 2 },
     scene,
     look: grade,
     // Up against the jukebox and facing it, as somebody who has just put the record on is. The curve rises under them, so somebody who skips to the middle of it starts at the top.
@@ -554,7 +556,7 @@ export const wake: MakeAct = async (kit) => {
         const [ox, oz] = away > 1.5 ? [(at.x - spot.x) / away, (at.z - spot.z) / away] : [Math.sin(spot.yaw), Math.cos(spot.yaw)];
         if (body.grounded) body.launch(ox * throws, 3.4, oz * throws);
         body.shake(1);
-        host.sound('thud', 1);
+        host.sound('dropped', 1);
       }
       const tip = tipFor(owner);
       if (!tip && time > T.dropped + 0.55 && time < T.drops - 0.2) {
@@ -568,7 +570,7 @@ export const wake: MakeAct = async (kit) => {
         deeds.note('slam', time, to, undefined, 9);
         if (body.grounded) body.launch(0, 1.9, 0);
         body.shake(0.7);
-        host.sound('dropped', 1);
+        host.sound('dropped', 0.7);
       }
       if (time >= T.free && !deeds.last('free')) {
         deeds.note('free', time, at);

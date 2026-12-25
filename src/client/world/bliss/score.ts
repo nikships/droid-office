@@ -5,7 +5,6 @@ import { LYRICS } from './lyrics';
 export { envelope, ramp, type Cue } from '../concert/score';
 
 export const DURATION = 181.28;
-export const TITLE = 'BLISS (WINDOWS XP)';
 
 // A fixed 130 BPM. The first downbeat is a kick measured in the file.
 const BEAT = 60 / 130;

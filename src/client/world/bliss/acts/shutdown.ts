@@ -123,6 +123,10 @@ export const shutdown: MakeAct = async (kit) => {
   ];
   const DOORWAY = new THREE.Vector3(-4, 1.8, 12.3);
   const WINDOW = new THREE.Vector3(11, 4.8, 12.4);
+  const view = new THREE.Frustum();
+  const projection = new THREE.Matrix4();
+  const sphere = new THREE.Sphere();
+  const reaches = ({ at, power, reach }: Lamp) => power !== 0 && view.intersectsSphere(sphere.set(at, reach + 0.01));
   const grade = look({ film: 0 });
   const venue: Venue = { ...set.venue, keep: indoors };
 
@@ -182,6 +186,9 @@ export const shutdown: MakeAct = async (kit) => {
     dome.sunAt.value.copy(sunrise.toward);
     dome.hole.value = own;
     outside.visible = own < 1;
+    // The door stands on the hill until they are in, and nothing on the balcony comes between them and the office.
+    if (t < T.home) for (const part of set.balcony) set.lease.set(part, 'visible', false);
+    if (own === 0) for (const part of set.street) set.lease.set(part, 'visible', false);
     sunColor.setRGB(1, mix(0.42, 0.74, up), mix(0.16, 0.46, up));
     set.lease.copy(sun.position, sunFrom.copy(sunrise.toward).multiplyScalar(30).lerp(sun.position, own));
     set.lease.copy(sun.color, tint.copy(sunColor).lerp(sun.color, own));
@@ -235,8 +242,15 @@ export const shutdown: MakeAct = async (kit) => {
         by.color.copy(outdoors);
         by.power = 10 * ramp(t, T.home - 1.6, T.home - 0.9) * (1 - ramp(t, T.home + 0.7, T.computer - 0.4));
       }
-      set.light(spots, lamps);
-      set.lease.set(rmFill, 'value', mix(native.fill, 1, setting));
+      // Each light runs on every surface. The actual lens, including the crop at the door, is known only at draw time.
+      const before = scene.onBeforeRender;
+      set.lease.set(scene, 'onBeforeRender', (...args) => {
+        before.apply(scene, args);
+        const camera = args[2];
+        view.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+        set.light(spots.filter(reaches), lamps.filter(reaches));
+        set.lease.set(rmFill, 'value', mix(native.fill, 1, setting));
+      });
     }
 
     const { DroidEye } = getWorkerMats();

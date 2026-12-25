@@ -1,4 +1,4 @@
-import type { Recipe } from './everyday';
+import { type Recipe, slab } from './everyday';
 import type { WHITEPILL } from './kinds';
 import { BODIES } from './take';
 
@@ -43,7 +43,7 @@ export const whitepill: Record<keyof typeof WHITEPILL, Recipe> = {
   agreed({ take, note }) {
     const t = take(2.8);
     t.tone({ f: 200, to: 32, len: 1.3, over: 0.26, gain: 1.7 });
-    t.hiss({ len: 2.2, band: [60, 3000], to: [50, 260], bend: 0.6, env: [0, 0, 0.006, 1, 0.3, 0.5, 2.2, 0], gain: 1, wide: 1 });
+    t.hiss({ len: 2.2, band: [60, 1200], to: [50, 260], bend: 0.6, env: [0, 0, 0.006, 1, 0.3, 0.5, 2.2, 0], gain: 1, wide: 1 });
     for (const step of [-5, 0, 3, 5]) t.strike({ f: note(step), body: BODIES.bell, ring: 1.3, hard: 0.4, loose: 0, gain: 0.18 });
     return t.push(1.6).room({ seconds: 1.4, wet: 0.1, dull: 0.6 });
   },
@@ -73,10 +73,23 @@ export const whitepill: Record<keyof typeof WHITEPILL, Recipe> = {
   /** Two tonnes of car, off a roof, on all four wheels. */
   suspension({ take }) {
     const t = take(1.8);
-    t.tone({ f: 160, to: 40, len: 0.6, over: 0.12, gain: 1.5 });
-    for (const at of [0, 0.045]) t.hiss({ at, len: 0.12, band: [140, 1400], env: [0, 0, 0.003, 1, 0.11, 0], gain: 0.8 });
-    t.tone({ at: 0.1, f: 62, len: 0.9, env: [0, 0, 0.05, 0.8, 0.9, 0], vibrato: [6, 0.18], gain: 0.7 });
-    t.strike({ at: 0.05, f: 330, body: BODIES.steel, ring: 0.3, gain: 0.25, hard: 0.5, loose: 0.03 });
+    // The front wheels, the back ones, and everything loose in it.
+    slab(t, { f: 54, gain: 1.2 });
+    slab(t, { at: 0.055, f: 48, gain: 1.1 });
+    for (const [f, pan] of [
+      [138, -0.4],
+      [214, 0.4],
+      [331, 0.1],
+    ] as const)
+      t.strike({ at: 0.02, f, body: BODIES.steel, ring: 0.45, gain: 0.32, hard: 0.6, loose: 0.05, pan });
+    t.scatter(16, { at: 0.06, over: 0.5, early: 1.5 }, (at, k) => t.strike({ at, f: t.between(420, 1100), body: BODIES.steel, ring: 0.1, gain: 0.16 * (1 - k), hard: 0.8, loose: 0.08, pan: t.between(-0.7, 0.7) }));
+    // It sinks on its springs, comes up, and sinks again.
+    for (const [at, gain] of [
+      [0.16, 0.5],
+      [0.46, 0.3],
+      [0.78, 0.16],
+    ] as const)
+      t.hiss({ at, len: 0.26, band: [130, 520], env: [0, 0, 0.12, 1, 0.25, 0], gain, wide: 0.5 }).strike({ at: at + 0.06, f: 520, body: BODIES.wood, ring: 0.8, gain: 0.5 * gain, hard: 0.6 });
     return t.push(1.5);
   },
   /** The cord of a lamp as tall as a tower: pulled, caught, and the light is out. */
@@ -107,8 +120,9 @@ export const whitepill: Record<keyof typeof WHITEPILL, Recipe> = {
   /** One more letter cut into the field. */
   mown({ take }) {
     const t = take(0.8);
-    t.hiss({ len: 0.6, band: [700, 2600], to: [1200, 5200], env: [0, 0, 0.08, 1, 0.3, 0.6, 0.6, 0], gain: 0.5, wide: 0.9, pan: [-0.5, 0.5] });
-    return t.tone({ f: 92, len: 0.55, wave: 'saw', env: [0, 0, 0.06, 0.5, 0.55, 0], vibrato: [28, 0.05], gain: 0.4 });
+    t.hiss({ len: 0.6, band: [500, 1700], to: [900, 3000], env: [0, 0, 0.08, 1, 0.3, 0.6, 0.6, 0], gain: 0.4, wide: 0.9, pan: [-0.5, 0.5] });
+    t.scatter(44, { at: 0.03, over: 0.5 }, (at, k) => t.hiss({ at, len: 0.02, band: [700, 5200], env: [0, 0, 0.003, 1, 0.018, 0], gain: t.between(0.2, 0.7) * (1 - 0.5 * k), pan: -0.5 + k, wide: 0.4 }));
+    return t.tone({ f: 82, len: 0.55, wave: 'triangle', env: [0, 0, 0.06, 0.5, 0.55, 0], vibrato: [28, 0.05], gain: 0.5 });
   },
   /** The number they waited seven and a half million years for lands on the table. */
   fortytwo({ take, note }) {
@@ -122,9 +136,13 @@ export const whitepill: Record<keyof typeof WHITEPILL, Recipe> = {
   /** Work is over: everything that hummed all day stops. */
   clockedoff({ take, note }) {
     const t = take(3);
-    t.tone({ f: note(-5), to: note(-10), len: 1.6, over: 1.4, wave: 'triangle', env: [0, 0, 0.02, 0.6, 1.6, 0], gain: 0.6 });
-    for (const [k, step] of [0, 3, 5, 8].entries()) t.strike({ at: 0.1 * k, f: note(step), body: BODIES.bar, ring: 1.8, hard: 0.3, loose: 0, gain: 0.4, pan: 0.3 * (k % 2 ? 1 : -1) });
-    return t.room({ seconds: 1.8, wet: 0.16 });
+    slab(t, { f: 60, gain: 0.7 });
+    t.strike({ f: 190, body: BODIES.steel, ring: 0.5, gain: 0.3, hard: 0.6, loose: 0.03 });
+    // Lights, fans, copiers.
+    t.hiss({ len: 1.9, band: [160, 1100], to: [60, 200], env: [0, 0, 0.02, 1, 1.9, 0], gain: 0.6, wide: 0.9 });
+    for (let at = 0.03; at < 1.7; at += 0.02 + 0.06 * at ** 1.7) t.hiss({ at, len: 0.03, band: [150, 900 - 300 * at], env: [0, 0, 0.004, 1, 0.028, 0], gain: 0.55 * (1 - at / 1.8), pan: -0.3 });
+    for (const [k, step] of [0, 3, 5, 8].entries()) t.strike({ at: 0.1 * k, f: note(step), body: BODIES.bar, ring: 1.8, hard: 0.3, loose: 0, gain: 0.36, pan: 0.3 * (k % 2 ? 1 : -1) });
+    return t.room({ seconds: 1.8, wet: 0.12 });
   },
   /** Seventy metres of booster stands on its own legs again. */
   touchdown({ take }) {
@@ -155,6 +173,16 @@ export const whitepill: Record<keyof typeof WHITEPILL, Recipe> = {
     ] as const)
       t.strike({ at, f: t.between(330, 390), body: BODIES.plastic, ring: 1.2, gain, hard: 0.6 });
     return t.hiss({ len: 0.09, band: [500, 2400], env: [0, 0, 0.02, 1, 0.085, 0], gain: 0.2 }).room({ seconds: 1.4, wet: 0.2, dull: 0.5 });
+  },
+  /** What twenty thousand voices leave in the ears of somebody who is suddenly alone in a room. High above the words. */
+  ringing({ take, note }) {
+    const t = take(5);
+    for (const [side, off] of [
+      [-1, 1],
+      [1, 1.0016],
+    ] as const)
+      t.tone({ f: note(20) * off, len: 4.8, env: [0, 0, 0.25, 1, 1.2, 0.7, 4.8, 0], pan: 0.7 * side });
+    return t.hiss({ len: 4, band: [60, 260], env: [0, 0, 0.2, 1, 4, 0], gain: 0.5, dark: true, wide: 1 });
   },
   /** One screen says hello. */
   greeted({ take, note }) {

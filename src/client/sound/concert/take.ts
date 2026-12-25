@@ -51,6 +51,12 @@ export const BODIES = {
     [2.9, 0.5, 0.06],
     [4.4, 0.3, 0.035],
   ],
+  coin: [
+    [1, 1, 1],
+    [1.47, 0.8, 0.8],
+    [2.09, 0.6, 0.6],
+    [2.56, 0.45, 0.45],
+  ],
   skin: [
     [1, 1, 0.45],
     [1.59, 0.5, 0.26],
@@ -465,4 +471,3 @@ export function level(take: Take, to: number): Take {
   return take;
 }
 export const decibels = (x: number) => 20 * Math.log10(max(1e-9, x));
-export const gainOf = (db: number) => 10 ** (db / 20);

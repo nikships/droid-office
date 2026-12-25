@@ -66,9 +66,10 @@ export function frontOfHouse(host: FrontHost) {
       const pulse = Math.exp(-4.5 * (beat - Math.floor(beat)));
       const left = -Math.floor(beat);
       const near = Math.max(0, 1 + beat / LAST);
-      if (left > COUNTED) return put('NOW PLAYING', title, 1.2 + 2 * near + 1.4 * pulse);
-      if (left !== counted) host.doorCue('count');
+      // The first beat is the big switch itself.
+      if (left !== counted && left < LAST) host.doorCue(left > COUNTED ? 'bank' : 'count');
       counted = left;
+      if (left > COUNTED) return put('NOW PLAYING', title, 1.2 + 2 * near + 1.4 * pulse);
       put('', String(left), 2.4 + 2.4 * near + 3.4 * pulse, { big: true });
     },
     /** `ring` when what they leave closes up round them. */

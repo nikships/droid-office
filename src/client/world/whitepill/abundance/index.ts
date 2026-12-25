@@ -31,9 +31,9 @@ function keep<T extends Record<string, SetPiece>>(pieces: T, box: PaintBox) {
   };
 }
 
-/** `lite` builds the same pieces at about a third of the detail, for scenes that float them all together. */
-export async function buildAbundance(renderer: THREE.WebGLRenderer, workers: readonly { color: string }[] = [], lite = false) {
-  const box = new PaintBox(renderer, lite);
+/** The flight floats all the pieces together, at about a third of their detail. */
+export async function buildAbundance(renderer: THREE.WebGLRenderer, workers: readonly { color: string }[]) {
+  const box = new PaintBox(renderer, true);
   const colors = workers.length ? [...workers.map((w) => w.color), ...CREW] : CREW;
   const [castle, car, schoolhouse, bed, nineToFive] = await Promise.all([buildCastle(box, colors), buildCar(box, colors[0]), buildSchool(box, [colors[1], colors[5]]), buildBed(box, colors[4], colors[3]), buildRack(box)]);
   return keep({ castle, car, schoolhouse, bed, nineToFive }, box);
