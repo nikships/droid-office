@@ -98,6 +98,8 @@ export const finale: MakeAct = async (kit) => {
         .copy(owner.trail.seen(when - 0.25, print)?.at ?? owner.at)
         .sub(off)
         .multiplyScalar(-4);
+      // Out of the way of where they will be by then.
+      off.addScaledVector(moment.going, Math.min(EARLY, 45 / Math.max(1, moment.going.length())));
       leadAt(Math.min(when + EARLY, HELD), palms, off, under, yaw, passing);
       sightOf(off, passing.at, passing.head, moment.sight);
       moment.time = when;
@@ -237,6 +239,7 @@ export const finale: MakeAct = async (kit) => {
   }
   const venue: Venue = { ground: NOWHERE, lens: LENS, far: 4200, footing: 'floor' };
   const drift = new THREE.Vector3();
+  const stays = new THREE.Vector3();
   /** How fast whatever each of them stood on last was going. */
   const rode = new WeakMap<Owner, THREE.Vector3>();
   /** How far boots have taken on the way of what they are on. Whoever only brushes past something isn't snatched along by it. */
@@ -251,11 +254,14 @@ export const finale: MakeAct = async (kit) => {
     return perch && (last === perch || time - perch.time < 1.3) ? perch : null;
   }
   const carries = (owner: Owner) => rode.get(owner) ?? rode.set(owner, new THREE.Vector3()).get(owner)!;
+  /** A kick has to get them clear of a roof that goes up in front of them. */
+  function clears(time: number, { deeds }: Owner) {
+    const kicked = deeds.last('kick');
+    return !!kicked && time > kicked.time && time - kicked.time < 0.4;
+  }
   /** What is right under their boots, or will be in a moment: something loose, or a bar of the chart. */
   function footholdOf(time: number, owner: Owner) {
-    // A kick has to get them clear of a roof that goes up in front of them.
-    const kicked = owner.deeds.last('kick');
-    if (kicked && time > kicked.time && time - kicked.time < 0.4) return null;
+    if (clears(time, owner)) return null;
     const { x, y, z } = owner.at;
     const bar = chartTop(time, x, z);
     fly(time, owner);
@@ -264,6 +270,23 @@ export const finale: MakeAct = async (kit) => {
     if (bar === -Infinity || bar >= y + 0.5) return null;
     onBar.moves.y = chartRises(time, x, z, bar);
     return Object.assign(onBar, { top: bar });
+  }
+  /** How fast the curve takes whoever it comes up through along with it, to stand on it in the end. */
+  function sweeps(time: number, owner: Owner) {
+    const { x, y, z } = owner.at;
+    const top = chartTop(time, x, z);
+    const deep = top - y;
+    // It is a foothold up to there, but not for whoever has just kicked off. They are caught up with little by little.
+    const free = clears(time, owner);
+    if (deep <= (free ? -0.5 : 0.5)) return 0;
+    const rises = chartRises(time, x, z, top);
+    return Math.max(rises, Math.min(60, rises + 9 * deep)) * (free ? ramp(deep, -0.5, 1.5) : 1);
+  }
+  /** How fast the air has to bear somebody up to be clear of the land in time, when everybody dives at it. */
+  function bears(time: number, { x, y, z }: THREE.Vector3) {
+    let most = 0;
+    for (const soon of [0.2, 0.4, 0.6, 0.8, 1]) most = Math.max(most, (landAt(time + soon, x, z) + LOWEST - y) / soon);
+    return Math.min(60, most);
   }
   const onBar: Perch = { name: 'chart', springs: 0, footing: 'floor', moves: new THREE.Vector3(), top: 0 };
   return {
@@ -334,8 +357,11 @@ export const finale: MakeAct = async (kit) => {
         off.y = Math.max(off.y, -0.1) + 0.55;
         off.normalize();
         deeds.note('kick', time, pos, off, 17, from?.what ?? hold?.name);
-        const { x, y, z } = carries(owner);
-        body.launch(off.x * 32 + x, off.y * 32 + y, off.z * 32 + z);
+        off.multiplyScalar(32);
+        // Once they have slipped off it, the air already takes them along the way it went. So does the curve under them.
+        if (on) off.add(at.copy(carries(owner)).clampLength(0, 55));
+        off.y -= Math.min(off.y, sweeps(time, owner));
+        body.launch(off.x, off.y, off.z);
         host.sound('launch', 0.9);
       } else if (!near) {
         if (on) deeds.note('off', time, pos, off.copy(carries(owner)).normalize(), carries(owner).length());
@@ -384,34 +410,32 @@ export const finale: MakeAct = async (kit) => {
       venue.pace = 1.7;
       venue.bounds = undefined;
       const land = landAt(time, pos.x, pos.z);
-      venue.between = [Math.max(-150, land + 1.6), 150];
+      venue.between = [Math.max(-150, land + LOWEST), 150];
       // The further out they get, the harder it draws them back, and whoever is low over the land is borne up by the air in front of it.
       const away = pos.length();
       drift.set(0, 0, 0);
       const hold = footholdOf(time, owner);
       const gap = hold ? pos.y - hold.top : Infinity;
-      if (hold && gap < 1.3) {
-        // Boots stay on what they are on, wherever it goes.
+      // Whoever slips off something keeps the way it had for a while.
+      const { deeds } = owner;
+      const left = deeds.last('off');
+      const slips = deeds.log.findLast(({ kind }) => kind === 'perch' || kind === 'kick' || kind === 'off')?.kind === 'perch';
+      const keeps = slips ? 1 : left ? Math.exp(-2.5 * (time - left.time)) : 0;
+      if (slips) drift.copy(carries(owner));
+      else if (left) drift.addScaledVector(left.toward, left.strength * keeps);
+      if (away > EASY) drift.addScaledVector(pos, (-DRAWS * (away - EASY) * (1 - keeps)) / away);
+      air.lift(time, pos, drift);
+      if (hold) {
+        // Boots stay on what they are on, wherever it goes. It takes them up little by little, or a roof on its way up shakes them on and off it.
         const held = holds(owner, time);
-        drift.set(hold.moves.x * held, hold.moves.y, hold.moves.z * held);
-        drift.y -= owner.velocity.y - hold.moves.y < 4 ? 2 + 3 * gap : 0;
-      } else {
-        // Whoever slips off something keeps the way it had for a while.
-        const { deeds } = owner;
-        const left = deeds.last('off');
-        const slips = deeds.log.findLast(({ kind }) => kind === 'perch' || kind === 'kick' || kind === 'off')?.kind === 'perch';
-        const keeps = slips ? 1 : left ? Math.exp(-2.5 * (time - left.time)) : 0;
-        if (slips) drift.copy(carries(owner));
-        else if (left) drift.addScaledVector(left.toward, left.strength * keeps);
-        if (away > EASY) drift.addScaledVector(pos, (-DRAWS * (away - EASY) * (1 - keeps)) / away);
+        stays.set(hold.moves.x * held, hold.moves.y, hold.moves.z * held);
+        stays.y -= owner.velocity.y - hold.moves.y < 4 ? 2 + 3 * gap : 0;
+        drift.lerp(stays, 1 - ramp(gap, 0.7, 1.9));
       }
-      if (!hold || gap > 1.3) air.lift(time, pos, drift);
       venue.bounce = hold?.springs;
       venue.footing = hold?.footing;
       drift.y += 14 * clamp01(1 - (pos.y - land) / 4.5);
-      // Whoever the curve comes up through goes up with it, and stands on it in the end.
-      const top = chartTop(time, pos.x, pos.z);
-      if (top > pos.y + 0.5) drift.y += chartRises(time, pos.x, pos.z, top) + Math.min(48, 9 * (top - pos.y));
+      drift.y = Math.max(drift.y, bears(time, pos)) + sweeps(time, owner);
       venue.ground = time > HELD - 0.8 ? handsAt : floor(hold?.top ?? -Infinity);
       venue.drift = drift;
       return venue;
@@ -428,6 +452,8 @@ export const finale: MakeAct = async (kit) => {
   };
 };
 const LENS = 68;
+/** Metres over the land that nobody gets below. */
+const LOWEST = 1.6;
 /** Income leaves the wheat, and keeps going up. */
 const PAID = F.income - 0.15;
 const NOWHERE = () => -Infinity;
