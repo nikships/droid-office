@@ -71,11 +71,14 @@ export const bliss: MakeAct = async ({ host, hill, performer, crowd, ex }) => {
   const steps = buildFlowers(40, 7, land);
   const perch = new THREE.Vector3(PERCH.x + 0.3, PERCH.y, PERCH.z);
   const water = on(15, 52);
+  const aimed = new THREE.Vector3();
+  /** Where something that stands on the grass is by now. */
+  const raised = (at: THREE.Vector3) => aimed.copy(at).setY(at.y + rise.at(at.x, at.z));
   const clover = buildClover(rise, [
-    { to: (cue) => flight.hands(1, cue) ?? water, high: 1.2 },
-    { to: () => water, high: 8 },
-    { to: () => perch, high: 5 },
-    { to: () => wire.net, high: 6 },
+    { to: (cue) => flight.hands(1, cue) ?? raised(water), high: 1.2 },
+    { to: () => raised(water), high: 8 },
+    { to: () => raised(perch), high: 5 },
+    { to: () => raised(wire.net), high: 6 },
   ]);
   const larks = buildLarks();
   const home = buildHome(ground);
