@@ -128,7 +128,8 @@ export const windows: MakeAct = async (kit) => {
   /** The headliner on his front, and then on his feet. */
   const prone: Solid = { x: foot.x + LYING.x, z: foot.z + LYING.z, half: [3, 9], top: foot.y + 3.4 };
   const doorman: Solid = { x: foot.x + DOORWAY.x, z: last.z + DOORWAY.z, radius: 3, top: foot.y + 17 };
-  const giant: Solid[] = [{ x: conductor.rest.x, z: conductor.rest.z, radius: 4.2, top: conductor.rest.y + 17 }];
+  const feetOf: Solid = { x: 0, z: 0, radius: 0, top: 0 };
+  const giant = [feetOf];
   const tightness = (time: number) => ramp(time, B(2) + 0.25, B(4) - 0.12) * (1 - ramp(time, B(5), B(5) + 0.3));
   const keep = (at: THREE.Vector3, k: number) => {
     const x = lerp(ROOM + 1, HALL_ROOM.x, k);
@@ -189,7 +190,7 @@ export const windows: MakeAct = async (kit) => {
       if (landed(owner)) out.lerp(bladeAt(owner, tip).setY(foot.y + 0.5), ramp(time, BLADE.at - 0.1, BLADE.at + 0.1) * (1 - ramp(time, T.grass + 0.2, T.grass + 0.6)));
       const bar = ramp(time, T.last - 0.4, T.last) * (1 - ramp(time, SHUT, SHUT + 0.4));
       out.y += 9 * bar;
-      return out.lerp(spot.set(foot.x + 0.6, foot.y + 13, foot.z - LAST.away - 3), ramp(time, SHUT, SHUT + 0.4));
+      return out.lerp(spot.set(bed.at.x, hill.heightAt(bed.at.x, bed.at.z) + 9.5, bed.at.z), ramp(time, SHUT, SHUT + 0.4));
     },
     wide: ({ time }) => (time < B(5) ? 0 : time < BLADE.at || time > T.grass + 0.4 ? 26 : 1.6),
     squad({ time }, owner) {
@@ -211,8 +212,11 @@ export const windows: MakeAct = async (kit) => {
         const k = tightness(time);
         return Object.assign(venue, flying, { solids: undefined, keep: (at: THREE.Vector3) => keep(at, k) });
       }
-      bed.set(time);
+      bed.set(time, owner);
       const solids = time < SHUT + 0.3 ? [wall, ...(time < RISES ? [prone] : time < MOUNTS ? [doorman] : []), ...fallen.solids(time, emptied(owner), owner.at)] : time < DOWN ? field : time < meadow.flips ? [...field, ...giant] : giant;
+      // Nothing stops them under him while he is up there.
+      const { high } = bed.flight(time);
+      Object.assign(feetOf, { x: bed.at.x, z: bed.at.z, radius: 4 * Math.max(0.01, 1 - high / 3), top: hill.heightAt(bed.at.x, bed.at.z) + 16 });
       const near = 1 - ramp(owner.at.z - last.z, DRAUGHT.to, DRAUGHT.from);
       drift.set(0, 0, DRAUGHT.speed * near * ramp(time, LAND, LAND + 0.6) * (1 - ramp(time, SHUT - 0.1, SHUT)));
       return Object.assign(venue, {
@@ -295,7 +299,11 @@ export const windows: MakeAct = async (kit) => {
         const force = 9 * clamp(1.4 - (at.z - last.z) / 60, 0, 1);
         body.shove(0, force);
       }
-      STOMPS.forEach((_, i) => {
+      STOMPS.forEach((when, i) => {
+        // Whoever has run in under him is blown out of the way before he is down.
+        const { x, z } = bed.spots[i];
+        const gap = Math.hypot(at.x - x, at.z - z);
+        if (now(when - 0.24) && gap < 7) body.shove(((at.x - x) / (gap || 1)) * 16, ((at.z - z) / (gap || 1) || 1) * 16);
         // It rolls through under them and throws them, and whoever jumps with it goes highest.
         const since = time - bed.reaches(i, at.x, at.z);
         const low = at.y - hill.heightAt(at.x, at.z) < 1.5;
@@ -381,7 +389,7 @@ export const windows: MakeAct = async (kit) => {
     update(cue: Cue, owner: Owner) {
       const { time } = cue;
       const { deeds, eye } = owner;
-      bed.set(time);
+      bed.set(time, owner);
       const up = height(time, soft);
       const pulls = pulled(owner);
       const top = (when: number) => last.top(when, pulls);
@@ -497,7 +505,7 @@ export const windows: MakeAct = async (kit) => {
         const touches: Touch[] = [
           { at: tip.clone(), radius: 0.3, age: time - T.grass, bright: 1.4 },
           { at: new THREE.Vector3(foot.x, 0, last.z), radius: 1, age: (time - SHUT) * 1.5, bright: 1.6 },
-          ...STOMPS.filter((when) => time >= when && time < when + 2 * EVERY).map((when) => ({ at: conductor.rest, radius: 3, age: (time - when) * 2.6, bright: 1.5 })),
+          ...STOMPS.flatMap((when, i) => (time < when || time > when + 2 * EVERY ? [] : [{ at: spot.set(bed.spots[i].x, 0, bed.spots[i].z).clone(), radius: 3, age: (time - when) * 2.6, bright: 1.5 }])),
           ...deeds
             .all('land')
             .filter(({ time: when }) => when > T.grass)

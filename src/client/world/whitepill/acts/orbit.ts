@@ -5,6 +5,7 @@ import { breathe } from '../../concert/turns';
 import type { Venue } from '../../concert/venue';
 import { look, type MakeAct, release } from '../act';
 import { borrowPanorama } from '../pill/glass';
+import { LEADS } from '../pill/growing';
 import { openHome } from '../pill/home';
 import { EARTH, ENDS, EYES, feetAt, GROWN, Orbit, sunBehind } from '../pill/orbit';
 import { Porcelain, spun } from '../pill/stand';
@@ -48,7 +49,10 @@ export const orbit: MakeAct = async (kit) => {
   const pill = new Porcelain();
   pill.mesh.position.copy(SPACE.stand.pill);
   const shine = flare('#fff3dc');
-  scene.add(orbit.group, pill.mesh, last, shine.mesh);
+  const burst = flare('#ffd9a0');
+  // It would be cut off along the Earth.
+  burst.mesh.material.depthTest = false;
+  scene.add(orbit.group, pill.mesh, last, shine.mesh, burst.mesh);
 
   const hangs = ways.hung(N);
   last.rotation.set(0, 0, Math.PI / 2);
@@ -67,6 +71,7 @@ export const orbit: MakeAct = async (kit) => {
   const sun = new THREE.Vector3();
   const gaze = new THREE.Vector3();
   const to = new THREE.Vector3();
+  const blow = new THREE.Vector3();
   const spots = ROUND.map((): Spot => ({ at: new THREE.Vector3(), yaw: 0, settled: 0, pose: 'fly' }));
   let held = -Infinity;
 
@@ -75,6 +80,8 @@ export const orbit: MakeAct = async (kit) => {
     return to.dot(ahead) > Math.cos(Math.min(1.3, Math.atan(wide / away) + 0.12)) * away;
   };
   const near = ({ bar }: Cue) => sizeAt(bar) < 1.6;
+  /** While the offices round them are still of a size to be hit. */
+  const inTheRing = ({ bar }: Cue) => ways.rests(N, bar) && sizeAt(bar) < 9;
   const reachable = ({ bar }: Cue) => bar > B.hangs - 0.3 && bar < WALLS[N];
   const facing = Math.atan2(-BESIDE.at.x, -BESIDE.at.z);
 
@@ -102,7 +109,8 @@ export const orbit: MakeAct = async (kit) => {
       off.z += (clamp(off.z, DRIFT.near, DRIFT.far) - off.z) * back;
       // They have to be level again when the office takes them, or they would come to rest above its floor.
       const free = 1 - ramp(cue.bar, 120.9, 121.4);
-      off.y = clamp(off.y + (clamp(off.y, DRIFT.down, DRIFT.up) - off.y) * back, DRIFT.down * 2 * free, DRIFT.up * 2 * free);
+      off.y += (clamp(off.y, DRIFT.down, DRIFT.up) - off.y) * back;
+      if (free < 1) off.y = clamp(off.y, DRIFT.down * 2 * free, DRIFT.up * 2 * free);
       body.hold(feet.addScaledVector(off, size));
     },
     press(cue, owner) {
@@ -112,15 +120,30 @@ export const orbit: MakeAct = async (kit) => {
         host.sound('chime', 0.8);
         return true;
       }
+      const office = inTheRing(cue) ? orbit.aimed(owner) : -1;
+      if (office >= 0) {
+        orbit.office(office, to);
+        owner.deeds.note('bat', cue.time, to, blow.subVectors(to, owner.eye).normalize(), owner.size, String(office));
+        host.sound('bump', 0.8);
+        host.sound('chime', 0.4);
+        return true;
+      }
       if (near(cue) || !aims(EARTH.at, EARTH.radius, owner)) return false;
       const side = to.subVectors(EARTH.at, owner.eye).x * Math.cos(owner.yaw) - to.z * Math.sin(owner.yaw);
-      owner.deeds.note('world', cue.time, EARTH.at, undefined, side > 0 ? -1 : 1);
+      // Where they look at it, or the nearest of it to that.
+      const across = to.dot(owner.ahead);
+      const deep = Math.sqrt(Math.max(0, EARTH.radius ** 2 - (to.lengthSq() - across ** 2)));
+      to.copy(owner.eye).addScaledVector(owner.ahead, across - deep);
+      owner.deeds.note('world', cue.time, to, undefined, side > 0 ? -1 : 1);
       host.sound('whoosh', 0.7);
       host.sound('rustle', 0.4);
       return true;
     },
     prompt(cue, owner) {
-      if (near(cue)) return parts.prompt(cue, owner);
+      const spins = near(cue) && parts.prompt(cue, owner);
+      if (spins) return spins;
+      if (inTheRing(cue) && !owner.deeds.last('bat') && orbit.aimed(owner) >= 0) return 'Click to bat it away';
+      if (near(cue)) return null;
       if (reachable(cue)) return !owner.deeds.last('reach') && aims(last.position, 0.12 * GROWN, owner) ? 'Click to reach for it' : null;
       return cue.bar < B.light && !owner.deeds.last('world') && aims(EARTH.at, EARTH.radius, owner) ? 'Click to spin the Earth' : null;
     },
@@ -148,7 +171,21 @@ export const orbit: MakeAct = async (kit) => {
       const turned = time * 0.045 + 0.4 * spun(deeds.all('world'), time);
       // It is up over the edge as they come out, and goes down behind the ball as the song stops.
       sunBehind(mix(2.5, 0.88, smooth(clamp((bar - 120.15) / 0.8, 0, 1))), sun);
-      orbit.show(time, turned, sun, 1, host.plateHeight);
+      const reached = deeds.last('reach');
+      const since = reached ? time - reached.time : Infinity;
+      const rings = Math.exp(-2.6 * since) * ramp(since, 0, 0.08);
+      const world = deeds.last('world');
+      orbit.show(time, { turned, sun, touched: world ? { at: world.at, ago: time - world.time } : null, flash: rings, batted: deeds.all('bat'), height: host.plateHeight });
+
+      const blow = deeds.last('bat');
+      const struck = blow ? time - blow.time : Infinity;
+      burst.mesh.visible = struck < 0.6;
+      if (blow && burst.mesh.visible) {
+        burst.mesh.position.copy(blow.at);
+        burst.uniforms.power.value = 5 * Math.exp(-8 * struck);
+        burst.uniforms.size.value.setScalar(blow.strength * mix(0.9, 2.6, 1 - Math.exp(-9 * struck)));
+        burst.uniforms.streak.value = 0.6;
+      }
 
       const { group } = performer;
       group.scale.setScalar(BESIDE.size * GROWN);
@@ -164,12 +201,12 @@ export const orbit: MakeAct = async (kit) => {
       const up = ramp(bar, B.light, B.hangs);
       last.visible = shine.mesh.visible = bar > B.light;
       last.position.lerpVectors(behind, hangs, 1 - (1 - up) ** 2.4);
-      const reached = deeds.last('reach');
-      const rings = reached ? Math.exp(-3.5 * (time - reached.time)) : 0;
+      // Once round, end over end, and it lies as it did.
+      last.rotation.y = reached ? Math.PI * 2 * (1 - Math.exp(-3.4 * since)) : 0;
       shine.mesh.position.copy(last.position);
-      shine.uniforms.power.value = (mix(3.2, 0.5, up) + 1.6 * rings) * ramp(bar, B.light, B.light + 0.06) * (1 - ramp(bar, WALLS[N] - 0.15, WALLS[N] + 0.2));
-      shine.uniforms.size.value.setScalar(mix(1.5, 0.55, up) * GROWN);
-      shine.uniforms.streak.value = mix(1.4, 0.15, up);
+      shine.uniforms.power.value = (mix(3.2, 0.5, up) + 4 * rings) * ramp(bar, B.light, B.light + 0.06) * (1 - ramp(bar, WALLS[N] - LEADS[N] / 4 - 0.06, WALLS[N] - LEADS[N] / 4 + 0.02));
+      shine.uniforms.size.value.setScalar((mix(1.5, 0.55, up) + 0.9 * rings) * GROWN);
+      shine.uniforms.streak.value = mix(1.4, 0.15, up) + rings;
     },
     dispose() {
       scene.remove(performer.group);

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { EmoteId } from '../../shared/emotes';
 import { JUKEBOX } from '../../shared/layout';
 import type { ConcertDriver, ConcertPhase, Steering } from '../concert-automation';
-import type { PlayerController } from '../player';
+import { STEP, type PlayerController } from '../player';
 import { modalOpen, toast } from '../ui/dom';
 import { download, type HintId, pauseMenu, stageHud, type ConcertId, type Programme, type StageHud } from '../ui/concert';
 import { doors, handBack } from '../ui/concert-ticket';
@@ -252,7 +252,9 @@ export function createConcert(host: ConcertHost) {
     if (!live || live.leaving) return;
     const { show, checked, audio, hud } = live;
     const { body } = show;
-    const walked = inOffice(show) && body.grounded && canStand(player, body.pos);
+    const stood = body.pos.clone();
+    if (!body.grounded) stood.y = player.groundBelow(stood.x, stood.z, stood.y + STEP);
+    const walked = inOffice(show) && Math.abs(body.size - 1) < 0.1 && canStand(player, stood);
     live.leaving = { ended, volume: audio.volume };
     // It is part of the office the show opens on to.
     if (ended) host.keepsake(live.programme.id);

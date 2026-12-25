@@ -7,11 +7,14 @@ import { AT, drift } from '../clockout/times';
 import { ease } from '../monuments/motion';
 import { timeOfBar } from '../score';
 import { clamp01, mix } from '../stage/kit';
-import { FINAL_WHISTLE, furnish, GOAL_AWAY, goalFor, local, type Rubble, sites, turned, world, type Frame, type Site, type StopName } from './plan';
+import { FENCE, FINAL_WHISTLE, furnish, GOAL_AWAY, goalFor, local, type Rubble, sites, turned, world, type Frame, type Site, type StopName } from './plan';
 import { ON } from './times';
 
 const { sin, cos, abs, min, max, hypot, exp } = Math;
 export const BEAT = timeOfBar(20.25) - timeOfBar(20);
+
+/** Leave room to roll with a falling number instead of pinning the owner against the fence. */
+export const sideline = (time: number) => FENCE.x + 4 * ease(time, AT.nine, 0.8);
 
 export const GATE = { half: 9.3, open: 3.9, tapeZ: 3.6 };
 export const DIGIT = { x: -4.5, radius: 2.2, hop: 14, scale: 0.42 };

@@ -8,7 +8,30 @@ import { KICKS, type Cue } from './score';
 
 export type Gathering = Pick<
   Assembly,
-  'present' | 'hype' | 'center' | 'clear' | 'lights' | 'lane' | 'wave' | 'crest' | 'glow' | 'glowColor' | 'daylight' | 'sea' | 'lie' | 'stroll' | 'run' | 'barefoot' | 'coarse' | 'front' | 'kerb' | 'detail' | 'owner'
+  | 'present'
+  | 'hype'
+  | 'center'
+  | 'clear'
+  | 'lights'
+  | 'lane'
+  | 'wave'
+  | 'crest'
+  | 'glow'
+  | 'glowColor'
+  | 'daylight'
+  | 'sea'
+  | 'lie'
+  | 'stroll'
+  | 'run'
+  | 'barefoot'
+  | 'coarse'
+  | 'front'
+  | 'kerb'
+  | 'detail'
+  | 'owner'
+  | 'bears'
+  | 'fives'
+  | 'room'
 > & {
   /** 'field' faces the stage from +z, 'ring' surrounds it, 'lawn' lies about on the grass looking up. */
   shape: 'field' | 'ring' | 'lawn';

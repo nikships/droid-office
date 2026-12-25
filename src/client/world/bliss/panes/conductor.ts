@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Performer, Touch } from '../performer';
 import { beatAt, type Cue, ramp, timeOfBar, timeOfBeat, sung } from '../score';
-import { type Bed, CROUCH, DOWN, jumping, STOMPS, TOSS } from './bed';
+import { type Bed, DOWN, jumping, STOMPS, TOSS } from './bed';
 import { B, height, LAND } from './fall';
 import { HOPS, LAST, SHUT } from './last';
 
@@ -15,8 +15,6 @@ const PERCH = -9;
 export const LYING = { x: 0.6, z: -27 } as const;
 export const DOORWAY = { x: -13, z: 3.2 } as const;
 export const MOUNTS = HOPS[0] - 0.72;
-/** How high he jumps on the hill. */
-const BOUNCE = 5.5;
 const COMES = B(0) + 0.35;
 const GOES = B(3) + 0.35;
 const RIDES = SHUT - 0.2;
@@ -46,8 +44,6 @@ export function buildConductor(performer: Performer, foot: THREE.Vector3, height
   };
 
   return {
-    /** Where the giant comes down, for whatever has to keep clear of it. */
-    rest,
     /** Where the pages leave his hands, as he comes up from each of the first two landings. */
     lets: [0, TOSS].map((i) => ({ at: rest.clone().add(new THREE.Vector3(0, 2.3 * GIANT, 2)), time: STOMPS[i] + 0.4 })),
     /** `next` is the window that goes on the coming beat, `top` the height of the last one's title bar, and `blade` the one that everybody is looking at. */
@@ -136,11 +132,12 @@ export function buildConductor(performer: Performer, foot: THREE.Vector3, height
         performer.update(cue, { move: 'jump', was: 'float', blend: ramp(k, 0.75, 1), energy: 1, sun: 1 });
         return;
       }
-      const { jump, k } = jumping(time);
-      const q = clamp((k - CROUCH) / (1 - CROUCH), 0, 1);
+      const { jump } = jumping(time);
+      const { q, high } = bed.flight(time);
+      const { x, z: there } = bed.at;
       const round = jump === TOSS && !soft ? Math.PI * 2 * smoothstep(q, 0.05, 0.95) : 0;
-      group.position.set(rest.x, rest.y + bed.sinks(rest.x, rest.z) + BOUNCE * (jump === TOSS ? 1.5 : 1) * (soft ? 0.5 : 1) * 4 * q * (1 - q), rest.z);
-      group.rotation.set(0, Math.atan2(eye.x - rest.x, eye.z - rest.z) * 0.8 + round, 0, 'YXZ');
+      group.position.set(x, heightAt(x, there) - 0.25 + bed.sinks(x, there) + high, there);
+      group.rotation.set(0, Math.atan2(eye.x - x, eye.z - there) + round, 0, 'YXZ');
       // His own jump takes a beat. At this size it takes two, so he is shown the song at half its speed.
       const slow = timeOfBeat(FIRST + (beatAt(time) - FIRST) / 2);
       performer.update({ ...cue, time: slow }, { move: 'jump', energy: 1, gaze: round > 0 && round < Math.PI * 2 ? undefined : eye, sun: 1, sing: true });

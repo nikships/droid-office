@@ -21,7 +21,7 @@ import { PAGE, pages, SAFE } from '../office/screens';
 import { Blade, RealBlade, SPROUT, TALL } from '../office/blade';
 import { Sunrise } from '../office/sunrise';
 import { collapse, Switches } from '../office/switches';
-import { openBalcony, wayIn } from '../office/way-in';
+import { indoors, openBalcony, wayIn } from '../office/way-in';
 import { type Cue, ramp, sung, timeOfBar } from '../score';
 
 const WORDS = "It's now safe";
@@ -43,6 +43,8 @@ const NOTES = [...Array.from({ length: 12 }, (_, n) => timeOfBar(93 + (n + 4) / 
 
 /** How near the grass has to be to touch it. */
 const REACH = 2.9;
+/** Metres a second beyond a run. */
+const FAST = 8;
 /** The middle of the hall, and the wall over everybody's desks that the words are on. */
 const DESKS = new THREE.Vector3(-4.5, 1.4, 1);
 const BOARD = new THREE.Vector3(BOARDS.pulls.x, BOARDS.pulls.y, BOARDS.pulls.z);
@@ -112,7 +114,7 @@ export const shutdown: MakeAct = async (kit) => {
   const DOORWAY = new THREE.Vector3(-4, 1.8, 12.3);
   const WINDOW = new THREE.Vector3(11, 4.8, 12.4);
   const grade = look({ film: 0 });
-  const venue: Venue = { ...set.venue };
+  const venue: Venue = { ...set.venue, keep: indoors };
 
   const grownAt = (time: number) => 0.28 * ramp(time, T.computer + 0.9, RUN[0]) + RUN.reduce((n, at) => n + ramp(time, at - 0.02, at + 0.13), 0) * (0.72 / RUN.length);
   const near = (at: THREE.Vector3, { eye, ahead }: Owner) => {
@@ -273,8 +275,15 @@ export const shutdown: MakeAct = async (kit) => {
       return venue;
     },
     play(cue, owner) {
-      const { wish } = owner.body;
-      if (!owner.deeds.last('walks') && (wish.hop || wish.way.lengthSq() > 0.01)) owner.deeds.note('walks', cue.time, owner.at);
+      const { body, deeds, velocity } = owner;
+      const { wish } = body;
+      if (!deeds.last('in')) {
+        deeds.note('in', cue.time, owner.at);
+        // Nobody goes through the office at the speed of whatever they were riding.
+        const fast = Math.hypot(velocity.x, velocity.z);
+        if (fast > FAST) body.launch((velocity.x / fast) * 4, 0, (velocity.z / fast) * 4);
+      }
+      if (!deeds.last('walks') && (wish.hop || wish.way.lengthSq() > 0.01)) deeds.note('walks', cue.time, owner.at);
       switches.play(cue, owner, host);
     },
     press(cue, owner) {

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BALCONY, BALCONY_DOOR } from '../../../../shared/layout';
+import { BALCONY, BALCONY_DOOR, FLOOR } from '../../../../shared/layout';
 import type { Venue } from '../../concert/venue';
 import { clamp01 } from '../../whitepill/stage/kit';
 import { timeOfBar } from '../score';
@@ -48,12 +48,28 @@ export const wayIn = {
       .divideScalar(0.02);
   },
 };
+/** Metres from the middle of somebody to whatever they lean against. */
+const ROOM = 0.35;
+/** The show ends in the office, so for as long as it lasts nobody gets over the railing of the balcony. */
+export function indoors(at: THREE.Vector3) {
+  const { minX, maxX } = at.z > FLOOR.maxZ ? BALCONY : FLOOR;
+  at.x = THREE.MathUtils.clamp(at.x, minX + ROOM, maxX - ROOM);
+  at.y = Math.max(0, at.y);
+  at.z = THREE.MathUtils.clamp(at.z, FLOOR.minZ + ROOM, BALCONY.maxZ - ROOM);
+}
 const ahead = new THREE.Vector3();
 const behind = new THREE.Vector3();
 
-/** What is painted outside the balcony door belongs beyond the balcony, or nobody could come in by it. */
-export function openBalcony(panes: THREE.Object3D) {
-  const pane = panes.children.find(({ position }) => position.x === BALCONY_DOOR.u && position.z > 0)!;
-  pane.position.set((BALCONY.minX + BALCONY.maxX) / 2, 3, BALCONY.maxZ + 0.3);
-  pane.scale.set(6, 4, 1);
+/**
+ * The balcony stands out in the open, so the country outside the windows goes all the way round it, and hides the
+ * street. The pane in its door goes, or nobody could come in by it.
+ */
+export function openBalcony(panes: THREE.Group) {
+  const pane = panes.children.find(({ position }) => position.x === BALCONY_DOOR.u && position.z > 0) as THREE.Mesh;
+  const country = new THREE.Mesh(new THREE.SphereGeometry(1, 64, 40), pane.material);
+  country.position.set(0, 0, 2);
+  country.scale.set(32, 16, 17);
+  country.renderOrder = -10;
+  pane.removeFromParent();
+  panes.add(country);
 }
