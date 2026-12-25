@@ -69,6 +69,23 @@ test('a script goes to a place by id, by title or by the second, and is told wha
   await assert.rejects(concert.goTo('kitchen'), /one of desk, windows, closing/);
 });
 
+test('invalid concert commands never reach the camera, clock or movement keys', async () => {
+  const { concert, now, held, sought } = theatre();
+  await concert.open('bliss');
+  await assert.rejects(concert.look(JSON.parse('{"yaw":"left"}')), /angle/);
+  await assert.rejects(concert.look({ pitch: NaN }), /angle/);
+  await assert.rejects(concert.walk(JSON.parse('{"right":"up"}')), /direction/);
+  await assert.rejects(concert.walk({ seconds: Infinity }), /seconds/);
+  await assert.rejects(concert.goTo('desk', { after: -12 }), /seconds/);
+  await assert.rejects(concert.goTo('desk', JSON.parse('{"after":"2"}')), /seconds/);
+  assert.equal(now.owner!.yaw, 0);
+  assert.equal(now.owner!.pitch, 0);
+  assert.deepEqual(held, []);
+  assert.deepEqual(sought, []);
+  await concert.goTo('windows', { after: -2 });
+  assert.deepEqual(sought, [38]);
+});
+
 test('a script walks for seconds of the song, and always lets go of the keys', async () => {
   const { concert, now, held } = theatre();
   await concert.open('bliss');

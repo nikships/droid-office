@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sharedAsset } from '../asset';
 import { breathe } from '../../concert/turns';
 
 const FAR = 1e20;
@@ -88,16 +89,12 @@ export async function distanceTexture(field: Float32Array, w: number, h: number,
   return texture;
 }
 
-let face: Promise<string> | null = null;
 /** The office's own typeface, which the preview stage has no stylesheet for. */
-export function typeface(): Promise<string> {
-  face ??= (async () => {
-    const loaded = await new FontFace('Whitepill Geist', "url('/fonts/Geist-Variable.woff2')", { weight: '100 900' }).load();
-    document.fonts.add(loaded);
-    return "'Whitepill Geist'";
-  })();
-  return face;
-}
+export const typeface = sharedAsset(async () => {
+  const loaded = await new FontFace('Whitepill Geist', "url('/fonts/Geist-Variable.woff2')", { weight: '100 900' }).load();
+  document.fonts.add(loaded);
+  return "'Whitepill Geist'";
+});
 
 /** Shapes to be cut out, each drawn in a square from 0 to 1. They have the places after the last digit. */
 const CUTOUTS: readonly string[] = [
