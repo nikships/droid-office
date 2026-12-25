@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { BOARDS } from '../../../../shared/layout';
 import { droidsReady } from '../../concert/office/droids';
-import { Screens } from '../../concert/office/screens';
+import { type Screen, Screens } from '../../concert/office/screens';
 import { borrowSet, type Lamp, type Spot } from '../../concert/office/set';
 import { Shift } from '../../concert/office/shift';
-import { type Owner, since } from '../../concert/owner';
+import { footprint, type Owner, since } from '../../concert/owner';
 import { paintInTurns } from '../../concert/paint';
 import { breathe } from '../../concert/turns';
 import type { Venue } from '../../concert/venue';
@@ -21,7 +21,7 @@ import { PAGE, pages, SAFE } from '../office/screens';
 import { Blade, RealBlade, SPROUT, TALL } from '../office/blade';
 import { Sunrise } from '../office/sunrise';
 import { collapse, Switches } from '../office/switches';
-import { indoors, openBalcony, wayIn } from '../office/way-in';
+import { indoors, openBalcony, wayFrom, wayIn } from '../office/way-in';
 import { type Cue, ramp, sung, timeOfBar } from '../score';
 
 const WORDS = "It's now safe";
@@ -40,6 +40,12 @@ const RUN = [7, 9, 10, 11, 12, 13, 14, 15].map((n) => timeOfBar(96 + n / 16));
 const LAST = RUN[RUN.length - 1];
 /** The empty bar before the voice, in sixteenths, and then every word that is sung. */
 const NOTES = [...Array.from({ length: 12 }, (_, n) => timeOfBar(93 + (n + 4) / 16)), ...SAFE.words.map(([, from]) => from)];
+
+/** The whole sentence is there, and how long it stays before anybody can switch it off. */
+const WHOLE = T.computer + 0.14;
+const READ = 2;
+/** Seconds their keys have to be left alone before the way in carries them on. */
+const RESTS = 0.45;
 
 /** How near the grass has to be to touch it. */
 const REACH = 2.9;
@@ -79,7 +85,7 @@ export const shutdown: MakeAct = async (kit) => {
   const boss = set.desks.length;
   const keys = new Keys(set.boss, screens.list[boss]);
   const hush = quiet(set);
-  const switches = new Switches(screens.list, boss, BOARD, NOTES, T.computer + 0.5, T.bar96);
+  const switches = new Switches(screens.list, boss, BOARD, NOTES, WHOLE + READ, LAST);
   const guests = new THREE.Group();
   guests.add(outside, sunrise.group, screens.group, keys.group, shift.droids.group, blade.group, others.group, real.group);
   const seen = unculled(host, guests);
@@ -117,6 +123,18 @@ export const shutdown: MakeAct = async (kit) => {
   const venue: Venue = { ...set.venue, keep: indoors };
 
   const grownAt = (time: number) => 0.28 * ramp(time, T.computer + 0.9, RUN[0]) + RUN.reduce((n, at) => n + ramp(time, at - 0.02, at + 0.13), 0) * (0.72 / RUN.length);
+  /** How plainly a screen that is off already shows them the sentence: whichever they are in front of, so that no desk can stand between them and it. */
+  const tells = ({ at, facing, width }: Screen, { eye }: Owner) => {
+    const away = to.subVectors(eye, at).length();
+    return (1 - ramp(away / Math.max(1, width / 2.5), 4.5, 7.5)) * ramp(to.dot(facing) / away, 0.15, 0.4);
+  };
+  const step = footprint();
+  /** They have not taken a step by themselves for a moment. */
+  const rested = ({ trail, deeds }: Owner, time: number) => {
+    if (deeds.last('walks')!.time > time - RESTS) return false;
+    const now = trail.seen(time, step)?.path ?? 0;
+    return now - (trail.seen(time - RESTS, step)?.path ?? 0) < 0.03;
+  };
   const near = (at: THREE.Vector3, { eye, ahead }: Owner) => {
     to.subVectors(at, eye);
     to.y += 0.12;
@@ -176,26 +194,29 @@ export const shutdown: MakeAct = async (kit) => {
       const words = switches.words.has(i);
       const before = t - T.its + 0.62;
       const off = collapse(words && before < 0.5 ? before : after);
+      const told = !words && off >= 3 && before >= 0.5 ? tells(screen, owner) : 0;
       if (words || (screen.desk >= 0 && lit < 14)) {
         const spot = spots[words ? said++ : lit++];
         const shows = 1 - ramp(after, 0, 0.3);
         spot.at.copy(screen.at);
         spot.toward.copy(screen.facing);
         spot.reach = screen.desk < 0 ? 9 : words ? 3 : 3.8;
-        spot.color = words && before > 0.27 ? orange : blue;
+        spot.color = told > 0 || (words && before > 0.27) ? orange : blue;
         if (words) spot.power = before > 0.27 ? (0.35 + 0.9 * (typed / SAFE.words.length)) * shows * (screen.desk < 0 ? 2.4 : 1) : 2.4 * (1 - off / 3);
-        else spot.power = 3 * Math.max(0, 1 - off / 1.5) + (after > 0 ? 3 * Math.exp(-after * 14) : 0);
+        else spot.power = told > 0 ? 1.1 * told * (typed / SAFE.words.length) * (1 - ramp(t, LAST, LAST + 0.3)) : 3 * Math.max(0, 1 - off / 1.5) + (after > 0 ? 3 * Math.exp(-after * 14) : 0);
       }
       if (words && before >= 0.5) {
         if (after < 0.5) return { page: PAGE.safe, age: 9, typed: after > 0 ? -off : typed, gain: 1 };
       } else if (off < 3) return { page: PAGE.hill, age: 9, typed: off, gain: words ? 0.95 : 0.8 };
+      else if (told > 0 && t < LAST + 0.5) return { page: PAGE.safe, age: 9, typed: t > LAST ? -collapse(t - LAST) : typed, gain: told };
       return { page: PAGE.hill, age: 9, typed: 3, gain: left };
     });
     if (t < T.settle) {
       const setting = 1 - ramp(t, T.settle - 1, T.settle);
       for (const [i, lamp] of lamps.entries()) {
         lamp.color.setRGB(1, mix(0.45, 0.72, up), mix(0.18, 0.42, up));
-        lamp.power = morning * [4.5, 2.6, 2.4, 2.4][i] * setting;
+        // The two over the hall are a little ahead of the sun, so that nobody down there is left in the dark with the words.
+        lamp.power = Math.max(morning, i > 1 ? 0.22 * ramp(t, T.its + 0.4, T.computer) : 0) * [4.5, 2.6, 2.4, 2.4][i] * setting;
       }
       // Until the sun is up, one of them is the day they have just come in out of, shining past them through the door.
       const [, by] = lamps;
@@ -270,8 +291,8 @@ export const shutdown: MakeAct = async (kit) => {
       if (time < T.bar96) return out.copy(upstairs ? screens.list[boss].at : time < T.its ? DESKS : BOARD);
       return out.copy(upstairs ? SPROUT : lawn.reduce((best, blade) => (blade.at.distanceTo(at) < best.at.distanceTo(at) ? blade : best)).at);
     },
-    venue({ time }, { deeds }) {
-      venue.drift = wayIn.drift(time, !!deeds.last('walks'));
+    venue({ time }, owner) {
+      venue.drift = wayIn.drift(time, owner);
       return venue;
     },
     play(cue, owner) {
@@ -283,7 +304,10 @@ export const shutdown: MakeAct = async (kit) => {
         const fast = Math.hypot(velocity.x, velocity.z);
         if (fast > FAST) body.launch((velocity.x / fast) * 4, 0, (velocity.z / fast) * 4);
       }
-      if (!deeds.last('walks') && (wish.hop || wish.way.lengthSq() > 0.01)) deeds.note('walks', cue.time, owner.at);
+      const alone = (deeds.last('walks')?.time ?? -Infinity) > (deeds.last('rests')?.time ?? -Infinity);
+      if (wish.hop || wish.way.lengthSq() > 0.01) {
+        if (!alone) deeds.note('walks', cue.time, owner.at);
+      } else if (alone && cue.time < T.computer && owner.grounded && rested(owner, cue.time) && wayFrom(owner.at, cue.time)) deeds.note('rests', cue.time, owner.at);
       switches.play(cue, owner, host);
     },
     press(cue, owner) {
