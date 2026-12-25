@@ -124,7 +124,7 @@ export function furniture({ at, yaw }: Desk): Solid[] {
 }
 
 /** How far over the place given for them somebody who sits has their hips. */
-const HIPS = 0.5;
+export const HIPS = 0.5;
 /** Where each of their friends sits: two on the pill, one on the book, one by the glass. */
 export const PERCHES = [
   { x: PILL.x - 0.75, y: 2 * PILL.round, z: PILL.z - 0.92, sits: true },

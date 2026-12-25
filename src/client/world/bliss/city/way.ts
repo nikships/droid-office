@@ -72,6 +72,16 @@ export type Awning = { x: number; z: number };
  * Stalls five abreast, so close that nobody coming down slips between two of them, with alleys to run through. One row is under where the swing
  * lets go, and one under where it does for anybody who asked for less motion. */
 export const STALLS: readonly Awning[] = Array.from({ length: 9 }, (_, row) => MARKET.from - 5.5 - row * 9.5).flatMap((z) => [-12, -6, 0, 6, 12].map((x) => ({ x, z })));
+const ROWS = [...new Set(STALLS.map(({ z }) => z))];
+/** Over the last of the fall the air carries them in over a stall, a little every frame, wherever they were steering for. */
+export function carried(at: THREE.Vector3) {
+  const near = Math.min(1, Math.max(0, (46 - at.y) / 30));
+  if (near <= 0 || at.y < AWNING.top) return;
+  const [wide, deep] = [14, AWNING.half[1] - 0.6];
+  const row = ROWS.reduce((best, z) => (Math.abs(z - at.z) < Math.abs(best - at.z) ? z : best));
+  at.x += (Math.max(-wide, Math.min(wide, at.x)) - at.x) * 0.09 * near;
+  at.z += (Math.max(row - deep, Math.min(row + deep, at.z)) - at.z) * 0.09 * near;
+}
 export type Car = { x: number; z: number; yaw: number };
 /** Parked along both quays, clear of the lamps. */
 export const CARS: readonly Car[] = Array.from({ length: 12 }, (_, i) => ({ x: (i % 2 ? 1 : -1) * 21.4, z: -112 - Math.floor(i / 2) * 26 - (i % 2) * 9, yaw: 0 }));
@@ -184,5 +194,5 @@ export function aboard(was: THREE.Vector3, now: THREE.Vector3, at: THREE.Vector3
 }
 /** Nobody leaves the avenue by a side street: that is where everybody else is coming from. */
 export const AVENUE = 24.5;
-/** And nobody runs off the north end of the market, where the headliner kneels in the canal. */
-export const KNEES = MARKET.to + 2.5;
+/** And nobody gets past the last awning on the north end of the market, on the way down or after. */
+export const KNEES = MARKET.to + 4.6;

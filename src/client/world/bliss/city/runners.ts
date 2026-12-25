@@ -12,8 +12,10 @@ type Point = readonly [x: number, z: number];
 export type Runner = {
   /** Where they were, the corners they turn on the way, and the grass they sit down in. */
   way: readonly Point[];
-  /** Metres to each corner, and all of it. */
+  /** Metres to each corner. */
   far: readonly number[];
+  /** How many of those they manage before the stars come out. Then they sit down wherever they are. */
+  stops: number;
   indoors: boolean;
   /** Beats after the last landing awning gave that they hear about it, and metres a second. */
   late: number;
@@ -32,18 +34,34 @@ const PLANKS = [1.4, 2.7, 4.2, 5.8, 7.4, 9.3, 11, 12.6] as const;
 /** When the doors open, and when the ones in the street set off. */
 const OPEN = 4.2;
 const OFF = 4;
+/** On deck, the furthest from the owner hear it this many beats after the nearest. */
+const HEARS = 3;
+/** When whoever is still running gives up and looks at the sky, in beats. */
+const ENOUGH = 24.6;
+/** Their own grass, just inside the railing: metres from the middle of the park, and between one and the next. */
+const FRONT = { from: 66, to: 79, apart: 1.1 } as const;
+/** Whether the strip of grass at the gate is theirs here. The rest of the town lies down everywhere else. */
+export const theirs = (x: number, z: number) => z < 0 && Math.abs(Math.atan2(x, -z)) < 0.62 && Math.hypot(x, z) > FRONT.from - 1.2;
 
 const between = (a: Point, b: Point) => Math.hypot(b[0] - a[0], b[1] - a[1]);
 /** Everybody who runs: the ones in the market when the owner comes down, and one after another out of every door on the avenue. */
 export function runners(): Runner[] {
   const random = seeded(61);
   const out: Runner[] = [];
+  const seats: Point[] = [];
+  /** A free place on their own side, so that nobody crosses in front of the owner. */
+  const seatOn = (side: number): Point => {
+    for (;;) {
+      const [turn, away] = [side * (0.03 + 0.55 * random()), FRONT.from + (FRONT.to - FRONT.from) * random()];
+      const seat: Point = [Math.sin(turn) * away, -Math.cos(turn) * away];
+      if (seats.some((other) => between(other, seat) < FRONT.apart)) continue;
+      seats.push(seat);
+      return seat;
+    }
+  };
   const add = (start: Point, side: number, indoors: boolean, late: number) => {
     const pick = (lanes: readonly number[]) => side * lanes[Math.floor(random() * lanes.length)];
     const lane = pick(LANES);
-    const turn = Math.max(-0.8, Math.min(0.8, (lane / 24) * 0.34 + (random() - 0.5) * 0.9));
-    const deep = 16 + random() * 44;
-    const seat: Point = [Math.sin(turn) * (KERB - deep), -Math.cos(turn) * (KERB - deep)];
     // The railing round the park has only the one gate.
     const gate: Point = [Math.sign(lane) * (15.8 + random() * 2.2), -KERB - 15];
     const way: Point[] = [start];
@@ -55,9 +73,11 @@ export function runners(): Runner[] {
       way.push([plank, onto + (indoors ? 16 : 3)], [plank, Math.max(onto + (indoors ? 17 : 4), MARKET.from - 20 + Math.abs(plank))]);
       way.push([Math.sign(lane) * (16 + random()), MARKET.from + 1]);
     } else way.push([lane, Math.min(-KERB - 20, start[1] + 1.5 + Math.abs(lane - start[0]) * (indoors ? 0.35 : 0.8))], [lane, -KERB - 22]);
-    way.push(gate, seat);
+    way.push(gate, seatOn(Math.sign(lane)));
     const far = way.map((_, i) => way.slice(1, i + 1).reduce((sum, point, k) => sum + between(way[k], point), 0));
-    out.push({ way, far, indoors, late, pace: 8.2 + random() * 3.2, dice: random(), size: 1.02 + random() * 0.2 });
+    const pace = 9.4 + random() * 3.6;
+    const seconds = beatOf(ENOUGH) - beatOf(indoors ? OPEN + late : OFF + late + HEARS);
+    out.push({ way, far, stops: Math.min(far[far.length - 1], pace * (seconds - 0.25)), indoors, late, pace, dice: random(), size: 1.02 + random() * 0.2 });
   };
   for (let i = 0; i < ON_DECK; i++) {
     // In the alleys between the stalls, and along the quays.
@@ -79,8 +99,8 @@ export function runners(): Runner[] {
 
 const spot = { x: 0, z: 0 };
 /** Where somebody is so many metres along, with the corners taken off. */
-function along({ way, far }: Runner, metres: number): { x: number; z: number } {
-  const s = Math.max(0, Math.min(far[far.length - 1], metres));
+function along({ way, far, stops }: Runner, metres: number): { x: number; z: number } {
+  const s = Math.max(0, Math.min(stops, metres));
   let i = 1;
   while (i < far.length - 1 && s > far[i]) i++;
   const k = (s - far[i - 1]) / Math.max(0.01, far[i] - far[i - 1]);
@@ -104,14 +124,13 @@ const ROUND = 1.7;
 const ARM = 8;
 /** Where one of them is at a moment, stepping round whoever is at `me`. Nothing here depends on the moment before. */
 export function runningAt(runner: Runner, time: number, me: { x: number; y: number; z: number }, hand: { x: number; z: number } | null, out: Running): Running {
-  const { way, far, indoors, late, pace, dice } = runner;
-  const total = far[far.length - 1];
+  const { way, stops, indoors, late, pace, dice } = runner;
   const [startX, startZ] = way[0];
   // The nearest to the owner hear it first.
-  const leaves = indoors ? OPEN + late : OFF + late + Math.min(3, Math.hypot(startX - me.x, startZ - me.z) * 0.02);
+  const leaves = indoors ? OPEN + late : OFF + late + Math.min(HEARS, Math.hypot(startX - me.x, startZ - me.z) * 0.02);
   const since = Math.max(0, time - beatOf(leaves));
   const gone = pace * (since < 0.5 ? since * since : since - 0.25);
-  const left = total - gone;
+  const left = stops - gone;
   const ahead = along(runner, gone + 1.4);
   const [ax, az] = [ahead.x, ahead.z];
   const behind = along(runner, gone - 1.4);

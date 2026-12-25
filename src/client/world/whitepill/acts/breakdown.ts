@@ -335,14 +335,11 @@ export const breakdown: MakeAct = async (kit) => {
   /** Whoever jumps in front of the answer or throws something at it sets it off: when, and where on it from the middle of its foot. */
   function answered(time: number, owner: Owner) {
     const anchor = from('bits', owner);
-    const hits: { time: number; u: number; y: number; short: number }[] = owner.deeds
-      .all('jump')
-      .filter((deed) => deed.time > W.number && deed.time < W.week)
-      .map((deed) => ({ time: deed.time, u: 0, y: 0, short: 0 }));
+    const hits = owner.deeds.all('answer').map((deed) => ({ time: deed.time, u: 0, y: 0, short: 0 }));
     for (const { at: ink, since } of inks) {
       if (time - since < W.number + 0.15 || since > 5) continue;
       const { u, v } = toLocal(anchor, ink.x, ink.z, { u: 0, v: 0 });
-      if (v > 4 && v < SCREEN.away + 9 && Math.abs(u) < 18) hits.push({ time: time - since, u, y: ink.y, short: Math.max(0, SCREEN.away - v) });
+      if (v > 0 && v < SCREEN.away + 9 && Math.abs(u) < 18) hits.push({ time: time - since, u, y: ink.y, short: Math.max(0, SCREEN.away - v) });
     }
     return hits;
   }
@@ -635,6 +632,8 @@ export const breakdown: MakeAct = async (kit) => {
         body.hold(to.set(x, floorAt(time, []), z).lerp(caught.at, left).addScaledVector(caught.toward, speed));
       }
       if (inFlight(owner.deeds, cue).some(({ burst }) => now(burst))) host.sound('splash', 0.4);
+      // The keys have mostly thrown them into the air by themselves, so it is the asking that counts.
+      if (body.wish.hop && time > W.number + 0.15 && time < W.week) owner.deeds.note('answer', time, owner.at);
       if (answered(time, owner).some((hit) => now(hit.time))) host.sound('chime', 1);
       if (now(W.slam + 0.12)) host.sound('pop', 0.8);
       if (now(W.number + 0.1)) host.sound('press', 0.8);

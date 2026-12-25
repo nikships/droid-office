@@ -28,7 +28,7 @@ float skyLevel(vec3 dir) {
 }`;
 
 /** One pixel of blue, as the desk's own picture ends on. */
-const ONE = '#2b6ae0';
+export const ONE = '#2b6ae0';
 const FOUR = ['#2b6ae0', '#46a526', '#f6f9ff', '#ff6a10'];
 const SIXTEEN = ['#0b2f94', '#2b6ae0', '#6aa7f5', '#b9dcff', '#0f3d12', '#25751c', '#46a526', '#86cf3c', '#f6f9ff', '#a9b4c6', '#4d5870', '#3a2413', '#ff6a10', '#ffd23e', '#7a4a24', '#d8456b'];
 const list = (name: string, colors: readonly string[]) => {
