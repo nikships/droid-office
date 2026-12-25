@@ -14,17 +14,19 @@ const paint = (geometry: THREE.BufferGeometry, tint: (x: number, y: number, z: n
   return flat;
 };
 
+/** How far back the seam between the halves of the glass leans, in radians. */
+const SEAM = 0.95;
 /** Blades on the little hill. It is looked at from a few metres off. */
 const BLADES = 24000;
 
 export type Seedling = {
   /** The hill out of the headliner's head: one unit across its middle, its lawn at y = 0, facing +y. */
   hill: THREE.Group;
-  /** The glass of the globe in two halves, one unit in radius. */
+  /** The glass of the globe, one unit in radius, looking along +z. */
   glass: THREE.Group;
   /** The weather that lived in there, let out. Place it where the glass is. */
   clouds: THREE.Group;
-  /** 0 shut, 1 both halves swung wide. */
+  /** 0 shut, 1 with its visor all the way up. */
   open(amount: number): void;
   /** Seconds since the globe opened. */
   free(age: number): void;
@@ -121,25 +123,17 @@ export function buildSeedling(): Seedling {
   body.castShadow = true;
   hill.add(body);
 
+  // Like an astronaut's: the front half slides up over the back one, and leaves room for two hands.
   const glass = new THREE.Group();
-  const pane = new THREE.MeshPhysicalMaterial({ color: '#dff2ff', roughness: 0.02, clearcoat: 1, transparent: true, opacity: 0.4, side: THREE.DoubleSide, depthWrite: false });
+  const pane = new THREE.MeshPhysicalMaterial({ color: '#dff2ff', roughness: 0.02, clearcoat: 1, transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false });
   const metal = new THREE.MeshStandardMaterial({ color: PALETTE.silver, metalness: 0.9, roughness: 0.2 });
-  const halves = [-1, 1].map((side) => {
-    const hinge = new THREE.Group();
-    hinge.position.y = -0.82;
-    const shell = new THREE.Mesh(new THREE.SphereGeometry(1.02, 40, 40, side > 0 ? -Math.PI / 2 : Math.PI / 2, Math.PI).translate(0, 0.82, 0), pane);
-    const rim = new THREE.Mesh(
-      new THREE.TorusGeometry(1.02, 0.03, 12, 96)
-        .rotateY(Math.PI / 2)
-        .rotateY(Math.PI / 2)
-        .translate(0, 0.82, 0),
-      metal,
-    );
-    rim.rotation.y = Math.PI / 2;
-    hinge.add(shell, rim);
-    glass.add(hinge);
-    return { hinge, side };
+  const [back, visor] = [1.01, 1.05].map((radius) => {
+    const half = new THREE.Group();
+    half.add(new THREE.Mesh(new THREE.SphereGeometry(radius, 56, 28, 0, Math.PI * 2, 0, Math.PI / 2), pane), new THREE.Mesh(new THREE.TorusGeometry(radius, 0.022, 12, 112).rotateX(Math.PI / 2), metal));
+    glass.add(half);
+    return half;
   });
+  back.rotation.x = -SEAM;
   const clouds = new THREE.Group();
   const wool = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1, emissive: '#dcecff', emissiveIntensity: 0.35 });
   const puffy = mergeGeometries(
@@ -168,7 +162,7 @@ export function buildSeedling(): Seedling {
       });
     },
     open(amount) {
-      for (const { hinge, side } of halves) hinge.rotation.z = -side * amount * 1.25;
+      visor.rotation.x = Math.PI - SEAM - amount * (Math.PI - 0.12);
     },
     dispose() {
       body.geometry.dispose();

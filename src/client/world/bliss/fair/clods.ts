@@ -53,7 +53,8 @@ export function buildClods(blows: readonly number[]) {
   const [matrix, turn, at, size] = [new THREE.Matrix4(), new THREE.Quaternion(), new THREE.Vector3(), new THREE.Vector3()];
   return {
     group,
-    update(time: number, from: THREE.Vector3) {
+    /** `from` is where each of the blows landed. */
+    update(time: number, from: readonly THREE.Vector3[]) {
       group.visible = time >= blows[0] && time < blows.at(-1)! + LASTS;
       if (!group.visible) return;
       for (const { bits, mesh, drag } of lots) {
@@ -64,7 +65,7 @@ export function buildClods(blows: readonly number[]) {
             const t = drag ? (1 - Math.exp(-drag * Math.max(0, age))) / drag : age;
             const side = bit.side + n * 2.1;
             const far = bit.out + bit.away * t;
-            at.set(from.x + Math.cos(side) * far, 0, from.z + Math.sin(side) * far);
+            at.set(from[n].x + Math.cos(side) * far, 0, from[n].z + Math.sin(side) * far);
             at.y = land(at.x, at.z) - bit.size + bit.up * t - (drag ? 5 * Math.max(0, age - t) : 0.5 * PULL * t * t);
             const shown = age > 0 && at.y > land(at.x, at.z) - 1.2 * bit.size;
             turn.setFromAxisAngle(bit.spin, bit.turns * age);

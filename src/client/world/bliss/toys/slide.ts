@@ -7,6 +7,8 @@ import { PALETTE } from '../act';
 /** The screen saver's pipes, sawn open along the top: half pipes of clear candy with collars at every bend, on legs, running down a hill. */
 export type Slide = {
   group: THREE.Group;
+  /** 0 is candy, 1 is glass so clear that only its lips and collars are left, for when there is something behind it to see. */
+  clear(amount: number): void;
   dispose(): void;
 };
 const WALL = 0.05;
@@ -73,20 +75,22 @@ export function buildSlide(line: Line, heightAt: (x: number, z: number) => numbe
   const group = new THREE.Group();
   const { length } = line;
   const joints = Math.max(2, Math.round(length / 7));
+  const cleared = { value: 0 };
   const shell = new THREE.Mesh(
     trough(line, radius, Math.ceil(length * 3), joints),
     // Clear candy: it crosses the way up the hill, and whoever stops in front of it has to see the show through it. So does whoever rides in it.
     patch(
       new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.28, clearcoat: 0.5, clearcoatRoughness: 0.08, envMapIntensity: 0.45, side: THREE.DoubleSide, transparent: true, depthWrite: false, forceSinglePass: true }),
       'bliss-slide',
-      {},
+      { cleared },
       {
+        fragmentHead: 'uniform float cleared;',
         fragment: {
-          emissivemap_fragment: `totalEmissiveRadiance += diffuseColor.rgb * 0.34;
+          emissivemap_fragment: `totalEmissiveRadiance += diffuseColor.rgb * 0.34 * (1.0 - 0.7 * cleared);
   {
     float far = length(vViewPosition);
     float edge = 1.0 - abs(dot(normal, vViewPosition / far));
-    diffuseColor.a = mix(0.2, 0.95, pow(edge, 2.2)) * mix(0.55, 1.0, smoothstep(2.0, 14.0, far));
+    diffuseColor.a = mix(0.2, 0.95, pow(edge, 2.2)) * mix(0.55, 1.0, smoothstep(2.0, 14.0, far)) * mix(1.0, 0.14 + 0.45 * pow(edge, 4.0), cleared);
   }`,
         },
       },
@@ -111,6 +115,9 @@ export function buildSlide(line: Line, heightAt: (x: number, z: number) => numbe
   group.add(shell, metal);
   return {
     group,
+    clear(amount) {
+      cleared.value = amount;
+    },
     dispose() {
       for (const mesh of [shell, metal]) {
         mesh.geometry.dispose();
