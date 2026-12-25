@@ -14,6 +14,8 @@ const WAITS = 2.3;
 /** Seconds after a kite is let go until it is back. */
 const BACK = 4.5;
 const BOB = 0.05;
+/** From the feet to the hands of a friend who hangs from something. */
+const HANDS = 1.72;
 
 type Turn = readonly [x: number, y: number, z: number];
 /** From where a bar waits, up over everything, to somewhere worth letting go. */
@@ -132,6 +134,8 @@ export function buildFlight(rise: Rise) {
     return out;
   };
   const spots: (Spot | null)[] = [];
+  /** Where the first of the small ones is tied down. */
+  const own = flock[rails.length].hand.clone();
   const matrix = new THREE.Matrix4();
   const turn = new THREE.Quaternion();
   const size = new THREE.Vector3(1, 1, 1);
@@ -195,7 +199,11 @@ export function buildFlight(rise: Rise) {
       });
       return spots;
     },
-    update(cue: Cue, owner: Owner) {
+    /** `flier` is a friend with a small kite of their own. */
+    update(cue: Cue, owner: Owner, flier: Spot | null) {
+      const lent = flock[rails.length];
+      lent.hand.copy(own);
+      if (flier) lent.hand.lerp(tip.copy(flier.at).setY(flier.at.y + HANDS - rise.at(flier.at.x, flier.at.z)), flier.settled ?? 1);
       rails.forEach((_, i) => {
         handAt(i, cue, owner, bar);
         course(i);

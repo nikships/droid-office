@@ -10,6 +10,7 @@ import { buildFlight } from '../fair/flight';
 import { buildFlume } from '../fair/flume';
 import { buildHome } from '../fair/home';
 import { buildHops } from '../fair/hops';
+import { buildLarks } from '../fair/larks';
 import { buildPlanting } from '../fair/planting';
 import { buildPond, overWater } from '../fair/pond';
 import { buildRise } from '../fair/rise';
@@ -75,6 +76,7 @@ export const bliss: MakeAct = async ({ host, hill, performer, crowd, ex }) => {
     { to: () => perch, high: 5 },
     { to: () => wire.net, high: 6 },
   ]);
+  const larks = buildLarks();
   const planting = buildPlanting(scene, performer, ex);
   await breathe();
   const home = buildHome(ground);
@@ -166,7 +168,7 @@ export const bliss: MakeAct = async ({ host, hill, performer, crowd, ex }) => {
       if (flume.riding(owner, cue.time) || wire.riding(owner, cue.time) || surf.riding(owner, cue.time)) return { pose: 'sit' };
       return flight.riding(owner, cue.time) >= 0 ? { pose: 'hang' } : null;
     },
-    squad: (cue, owner) => flight.squad(cue, owner) ?? flume.squad(cue, owner),
+    squad: (cue, owner) => larks.squad(cue, owner, flight.squad(cue, owner) ?? flume.squad(cue, owner)),
     doorstep(cue, owner) {
       lift(cue, owner);
       return home.step(cue, owner);
@@ -216,7 +218,7 @@ export const bliss: MakeAct = async ({ host, hill, performer, crowd, ex }) => {
       clover.update(cue, owner);
       pond.update(cue, owner);
       wire.update(cue, owner);
-      flight.update(cue, owner);
+      flight.update(cue, owner, larks.flier(cue, owner));
       hops.update(cue, owner);
       volley.update(cue, owner);
       const [big, small] = blooms(owner, cue.time);

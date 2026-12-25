@@ -1,14 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type * as THREE from 'three';
-import { STILL, type Input } from '../src/client/world/concert/body.js';
-import type { Owner } from '../src/client/world/concert/owner.js';
+import { Vector3 } from 'three';
+import { Body, STILL, type Input } from '../src/client/world/concert/body.js';
+import { newOwner, type Owner } from '../src/client/world/concert/owner.js';
+import { company } from '../src/client/world/concert/squad.js';
 import { host, visit, workers } from './helpers/concert.js';
 import { loadModelsFromDisk } from './helpers/models.js';
 
 loadModelsFromDisk();
 const { bliss } = await import('../src/client/world/bliss/acts/bliss.js');
-const { CLOVER, PERCH, T } = await import('../src/client/world/bliss/fair/way.js');
+const { buildLarks } = await import('../src/client/world/bliss/fair/larks.js');
+const { CLOVER, land, PERCH, T } = await import('../src/client/world/bliss/fair/way.js');
 const { cueAt } = await import('../src/client/world/bliss/score.js');
 const { buildCrowd } = await import('../src/client/world/bliss/crowd.js');
 const { buildEx } = await import('../src/client/world/bliss/ex.js');
@@ -177,4 +180,28 @@ test('the BLISS clouds take people from the grass to the duck and on to the slid
     assert.equal(did('flume').length, 1, ahead ? 'running' : 'looking');
     assert.ok(did('flume')[0] < T.touch2, 'in time to be back for the planting');
   }
+});
+
+test('the BLISS friends each have their own fun close to the owner, move there without a jump, and are back for the planting', async () => {
+  const owner = newOwner(new Body(false));
+  owner.friends = company(workers);
+  const larks = buildLarks();
+  const nobody = owner.friends.map(() => null);
+  const before: (THREE.Vector3 | null)[] = owner.friends.map(() => null);
+  const seen = new Set<string>();
+  for (let time = T.stomps[0] - 2; time < T.plant; time += 1 / RATE) {
+    // Up the hill at a run, as whoever goes to see the headliner does.
+    const z = 60 - 5 * (time - T.stomps[0] + 2);
+    owner.at.set(0, land(0, z), z);
+    owner.trail.note({ time, at: owner.at, yaw: 0, pitch: 0, size: 1, grounded: true, flying: false, stride: 0, carried: new Vector3() });
+    larks.squad(cueAt(time), owner, nobody).forEach((spot, i) => {
+      const at = spot && spot.settled! > 0.98 ? spot.at.clone() : null;
+      if (at && before[i]) assert.ok(at.distanceTo(before[i]) < 0.9, `friend ${i} jumps ${at.distanceTo(before[i]).toFixed(2)} m at ${time.toFixed(2)}`);
+      if (at) assert.ok(at.distanceTo(owner.at) < 20, `friend ${i} is ${at.distanceTo(owner.at).toFixed(1)} m away at ${time.toFixed(2)}`);
+      if (at) seen.add(`${i}`);
+      before[i] = at;
+      if (time > T.touch2) assert.equal(spot, null, `friend ${i} is still away at ${time.toFixed(2)}`);
+    });
+  }
+  assert.equal(seen.size, owner.friends.length);
 });
