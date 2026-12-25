@@ -108,7 +108,7 @@ test('the show closes in round the owner, crosses them as a ball, and ends in th
   body.place(at, 0, 1);
   const owner = newOwner(body);
   watch(owner, body);
-  place.close(at, 0, false);
+  place.close(at, 0, 'away');
   const gate = newGate();
   const jukebox = new THREE.Vector3(JUKEBOX.x, 1.25, JUKEBOX.z);
   let last = Infinity;
@@ -120,4 +120,24 @@ test('the show closes in round the owner, crosses them as a ball, and ends in th
   }
   assert.ok(last < 1e-3);
   assert.ok(gate.at.distanceTo(jukebox) < JUKEBOX.depth);
+});
+
+test('a show that ends in the owner’s own room leaves its lights alone, and the friends duck out instead of vanishing', () => {
+  const place = lobby({ scene: new THREE.Scene(), colliders: [], sky: { lightAt: () => 1 } } as never, -4);
+  const body = new Body(false);
+  const at = new THREE.Vector3(JUKEBOX.x - 2, 0, JUKEBOX.z);
+  body.place(at, 0, 1);
+  const owner = newOwner(body);
+  watch(owner, body);
+  place.close(at, 0, 'room');
+  const here: number[] = [];
+  for (let gone = 0; gone <= 1.0001; gone += 0.05) {
+    place.lights(gone);
+    place.act.update({ time: 200, phase: 0 } as Cue, owner);
+    assert.equal(place.act.look.exposure, 1);
+    assert.equal(place.act.squad!({} as Cue, owner), null);
+    here.push([0, 1, 2, 3].reduce((sum, i) => sum + place.act.joins!({} as Cue, i), 0));
+  }
+  assert.deepEqual([here[0], here.at(-1)], [4, 0]);
+  for (let i = 1; i < here.length; i++) assert.ok(here[i] <= here[i - 1]);
 });
