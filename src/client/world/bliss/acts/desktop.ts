@@ -54,9 +54,11 @@ export const desktop: MakeAct = async (kit) => {
   const { host, performer, ex } = kit;
   const stage = await openStage(kit);
   const room = await openRoom(kit);
+  await breathe();
   const hung = await buildHung();
   await breathe();
   const night = buildNight();
+  await breathe();
   const roof = await buildRoof(night);
   await breathe();
   const rocket = buildRocket();

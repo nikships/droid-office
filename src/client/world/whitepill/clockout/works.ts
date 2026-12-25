@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { breathe } from '../../concert/turns';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Quarry } from '../monuments/materials';
@@ -42,11 +43,13 @@ function plate(lines: readonly string[]) {
 }
 
 /** The back, sides and underside of the punch clock: a door, its works behind glass, pipes, a ladder and vents. */
-export function buildWorks(quarry: Quarry, body: THREE.Mesh) {
+export async function buildWorks(quarry: Quarry, body: THREE.Mesh) {
   const group = new THREE.Group();
   /** Where the case is, straight in from behind and from the side. */
   const behind = probe(body.geometry, 'z', -1);
+  await breathe();
   const beside = probe(body.geometry, 'x', 1);
+  await breathe();
   const back = (x: number, y: number) => behind(x, y) ?? -6.9;
   const flank = (y: number, z: number) => beside(z, y);
 
@@ -97,6 +100,7 @@ export function buildWorks(quarry: Quarry, body: THREE.Mesh) {
 
   // Pipes up one side, a ladder up the other.
   for (const [i, x] of [6.2, 7.3].entries()) {
+    await breathe();
     const z = Math.min(back(x, 2), back(x, 22)) - 0.55;
     const high = 21 - i * 5;
     add(copper, rod(0.34, high), x, 1 + high / 2, z);
@@ -107,10 +111,14 @@ export function buildWorks(quarry: Quarry, body: THREE.Mesh) {
   }
   for (const y of [11, 13.6, 16.2, 18.8, 21.4]) add(iron, box(1.5, 0.14, 0.14), -7.1, y, back(-7.1, y) - 0.6);
   for (let y = 1.2; y < 24; y += 0.8) add(iron, rod(0.06, 1.3), -7.1, y, back(-7.1, y) - 0.62, [0, 0, PI / 2]);
-  for (const x of [-7.75, -6.45]) for (let y = 1; y < 24; y += 1) add(iron, box(0.13, 1.06, 0.13), x, y + 0.5, back(x, y + 0.5) - 0.62);
+  for (const x of [-7.75, -6.45]) {
+    await breathe();
+    for (let y = 1; y < 24; y += 1) add(iron, box(0.13, 1.06, 0.13), x, y + 0.5, back(x, y + 0.5) - 0.62);
+  }
 
   // Vents and rivets down both sides.
   for (const side of [-1, 1]) {
+    await breathe();
     for (let i = 0; i < 9; i++) {
       const y = 9 + i * 0.95;
       add(iron, box(0.4, 0.5, 6.4), side * ((flank(y, 0) ?? 9) + 0.06), y, 0, [0, 0, side * 0.5]);
@@ -130,6 +138,7 @@ export function buildWorks(quarry: Quarry, body: THREE.Mesh) {
   for (let i = 0; i < 12; i++) add(iron, new THREE.SphereGeometry(0.2, 10, 8), Math.cos((i / 12) * PI * 2) * 3.1, -0.52, Math.sin((i / 12) * PI * 2) * 3.1);
 
   for (const [material, parts] of kinds) {
+    await breathe();
     const mesh = new THREE.Mesh(mergeGeometries(parts), material);
     mesh.castShadow = mesh.receiveShadow = material !== lit;
     group.add(mesh);

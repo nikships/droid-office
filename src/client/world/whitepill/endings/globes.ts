@@ -9,7 +9,9 @@ import { MOVES, worldGeometry, WORLDS } from './worlds';
 /** Balls of glass at once, and how many of them can hold the same ending. */
 const MOST = 128;
 const ALIKE = 16;
-const FLAKES = 26;
+/** The first of them are always about, and the rest only come up when it is shaken. */
+const FLAKES = 110;
+const FALLING = 26;
 const PLATE = { wide: 1024, tall: 128 } as const;
 
 /** One ending: a light until it is `open`, and then a ball of glass with a world in it, stood on brass. */
@@ -24,6 +26,8 @@ export type Globe = {
   /** How bright it is. */
   lit: number;
   kind: number;
+  /** 1 when it has just been shaken, down to 0 as it settles. */
+  stir?: number;
 };
 
 /** Names of the worlds, one under the other, with the number each of them has among all the rest. */
@@ -108,7 +112,7 @@ vec2 round2(vec2 v, float a) { float c = cos(a), s = sin(a); return vec2(v.x * c
 void main() {
   vec3 p = position, n = normal, d = position - pivot.xyz;
   int how = int(pivot.w + 0.001);
-  float late = fract(pivot.w + 0.001) * 6.2831853, own = aOrb.x + aState.w * 1.7;
+  float late = fract(pivot.w + 0.001) * 6.2831853, own = aOrb.x + floor(aState.w) * 1.7, stir = fract(aState.w);
   if (how == ${MOVES.wave}) {
     float a = 0.34 * sin(uTime * 6.5 + late + own);
     p.xy = pivot.xy + round2(d.xy, a); n.xy = round2(n.xy, a);
@@ -129,6 +133,8 @@ void main() {
     float a = 0.055 * sin(uTime * 1.4 + late + own);
     p.xy = pivot.xy + round2(d.xy, a); n.xy = round2(n.xy, a);
   }
+  // Nobody in there was ready for that.
+  if (how != 0) p += vec3(0.05 * sin(uTime * 17.0 + late), 0.16 * abs(sin(uTime * 11.0 + late * 2.0)), 0.0) * stir;
   vTone = tone; vFlat = turned(n); vAt = p; vLit = aState.z;
   gl_Position = projectionMatrix * viewMatrix * vec4(stood(p), 1.0);
 }`,
@@ -164,7 +170,7 @@ varying vec3 vAt, vFlat, vView; varying vec2 vUv2; varying float vPlate, vLit, v
 ${placed}
 void main() {
   vec3 world = stood(position);
-  vAt = position; vFlat = turned(normal); vView = cameraPosition - world; vUv2 = uv; vPlate = plate; vLit = aState.z; vKind = aState.w;
+  vAt = position; vFlat = turned(normal); vView = cameraPosition - world; vUv2 = uv; vPlate = plate; vLit = aState.z; vKind = floor(aState.w);
   gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
 }`,
       fragmentShader: /* glsl */ `
@@ -249,15 +255,18 @@ attribute float seed;
 uniform float uTime;
 varying vec2 vAt; varying float vLit;
 ${placed}
-float hash(float n) { return fract(sin(n * 91.3458 + aState.w * 3.1) * 47453.5453); }
+float hash(float n) { return fract(sin(n * 91.3458 + floor(aState.w) * 3.1) * 47453.5453); }
 void main() {
   // Shaken up as it opens, and then it settles.
   float fall = fract(hash(seed) - uTime * (0.07 + 0.08 * hash(seed + 20.0)));
   float a = hash(seed + 40.0) * 6.2831853 + uTime * (0.35 + 0.5 * hash(seed + 60.0)) + fall * 3.0;
   float y = mix(-0.4, 0.86, fall), r = sqrt(max(0.0, 0.88 - y * y)) * sqrt(hash(seed + 80.0));
-  vec4 view = viewMatrix * vec4(stood(vec3(sin(a) * r, y, cos(a) * r)), 1.0);
-  view.xy += position.xy * aOrb.w * aState.y * (0.008 + 0.011 * hash(seed + 100.0));
-  vAt = position.xy; vLit = aState.z * smoothstep(0.0, 0.1, fall) * smoothstep(0.5, 1.0, aState.y);
+  float stir = fract(aState.w), whirl = hash(seed + 140.0) * 6.2831853 + uTime * (5.0 + 4.0 * hash(seed + 120.0));
+  float high = 0.75 * sin(whirl * 0.37 + seed), wide = sqrt(max(0.0, 0.8 - high * high)) * (0.35 + 0.65 * hash(seed + 160.0));
+  vec3 p = mix(vec3(sin(a) * r, y, cos(a) * r), vec3(sin(whirl) * wide, high, cos(whirl) * wide), smoothstep(0.0, 0.8, stir));
+  vec4 view = viewMatrix * vec4(stood(p), 1.0);
+  view.xy += position.xy * aOrb.w * aState.y * (0.008 + 0.011 * hash(seed + 100.0)) * (1.0 + 2.4 * smoothstep(0.0, 0.3, stir));
+  vAt = position.xy; vLit = aState.z * smoothstep(0.0, 0.1, fall) * smoothstep(0.5, 1.0, aState.y) * (seed < ${FALLING}.0 ? 1.0 : 2.2 * smoothstep(0.02, 0.3, stir));
   gl_Position = projectionMatrix * view;
 }`,
       fragmentShader: `varying vec2 vAt; varying float vLit; void main() { float a = exp(-dot(vAt, vAt) * 3.0) - 0.05; if (a <= 0.0) discard; gl_FragColor = vec4(vec3(1.0, 0.9, 0.72) * a * vLit * 1.1, 1.0); }`,
@@ -281,7 +290,7 @@ void main() {
   // As a light it is never less than a few pixels. Open, it glows a little round the glass.
   float shut = max(aOrb.w * 0.9, 9.0 / metre), wide = mix(shut, aOrb.w * 2.1, aState.y);
   view.xy += position.xy * wide;
-  vAt = position.xy; vState = aState.yz; vHue = fract(aOrb.x * 7.3 + aState.w * 0.37);
+  vAt = position.xy; vState = aState.yz; vHue = fract(aOrb.x * 7.3 + floor(aState.w) * 0.37);
   gl_Position = aState.z <= 0.002 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * view;
 }`,
       fragmentShader: /* glsl */ `
@@ -307,9 +316,9 @@ void main() {
     };
   }
   const pools = [all, shell, flurry, light];
-  const write = (one: Pool, i: number, { at, radius, yaw, lit, kind }: Globe, open: number) => {
+  const write = (one: Pool, i: number, { at, radius, yaw, lit, kind, stir = 0 }: Globe, open: number) => {
     one.orb.setXYZW(i, at.x, at.y, at.z, radius);
-    one.state.setXYZW(i, yaw, open, lit, kind);
+    one.state.setXYZW(i, yaw, open, lit, kind + 0.95 * stir);
   };
   return {
     group,
