@@ -123,6 +123,10 @@ export const shutdown: MakeAct = async (kit) => {
   ];
   const DOORWAY = new THREE.Vector3(-4, 1.8, 12.3);
   const WINDOW = new THREE.Vector3(11, 4.8, 12.4);
+  const view = new THREE.Frustum();
+  const projection = new THREE.Matrix4();
+  const sphere = new THREE.Sphere();
+  const reaches = ({ at, power, reach }: Lamp) => power !== 0 && view.intersectsSphere(sphere.set(at, reach + 0.01));
   const grade = look({ film: 0 });
   const venue: Venue = { ...set.venue, keep: indoors };
 
@@ -235,8 +239,15 @@ export const shutdown: MakeAct = async (kit) => {
         by.color.copy(outdoors);
         by.power = 10 * ramp(t, T.home - 1.6, T.home - 0.9) * (1 - ramp(t, T.home + 0.7, T.computer - 0.4));
       }
-      set.light(spots, lamps);
-      set.lease.set(rmFill, 'value', mix(native.fill, 1, setting));
+      // Each light runs on every surface. The actual lens, including the crop at the door, is known only at draw time.
+      const before = scene.onBeforeRender;
+      set.lease.set(scene, 'onBeforeRender', (...args) => {
+        before.apply(scene, args);
+        const camera = args[2];
+        view.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+        set.light(spots.filter(reaches), lamps.filter(reaches));
+        set.lease.set(rmFill, 'value', mix(native.fill, 1, setting));
+      });
     }
 
     const { DroidEye } = getWorkerMats();
