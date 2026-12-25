@@ -187,15 +187,20 @@ const ahead = new THREE.Vector3();
 const behind = new THREE.Vector3();
 const aside = new THREE.Vector3();
 
+/** Metres under the balcony's boards. */
+const UNDER = 0.6;
 /**
- * The balcony stands out in the open, so the country outside the windows goes all the way round it, and hides the
- * street. The pane in its door goes, or nobody could come in by it.
+ * The balcony stands out in the open, so the country outside the windows goes all the way round it, and right under it
+ * to hide the street. The pane in its door goes, or nobody could come in by it.
  */
 export function openBalcony(panes: THREE.Group) {
   const pane = panes.children.find(({ position }) => position.x === BALCONY_DOOR.u && position.z > 0) as THREE.Mesh;
-  const country = new THREE.Mesh(new THREE.SphereGeometry(1, 64, 40), pane.material);
+  // What is seen in it only depends on the way they look, so it can be any shape.
+  const round = new THREE.SphereGeometry(1, 64, 40).scale(32, 16, 17);
+  const { position } = round.attributes;
+  for (let i = 0; i < position.count; i++) position.setY(i, Math.max(-UNDER, position.getY(i)));
+  const country = new THREE.Mesh(round, pane.material);
   country.position.set(0, 0, 2);
-  country.scale.set(32, 16, 17);
   country.renderOrder = -10;
   pane.removeFromParent();
   panes.add(country);
