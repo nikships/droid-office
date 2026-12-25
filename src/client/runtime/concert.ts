@@ -33,7 +33,7 @@ export type ConcertHost = FrontHost & {
   sound(kind: Sound, strength?: number, footing?: Footing): void;
   /** The air going past them, 0 to 1, and which ear is into it. */
   wind(rush: number, from: number): void;
-  /** Leaves something of the show on the jukebox. */
+  /** Leaves something of the show in the office. */
   keepsake(id: ConcertId): void;
   renderWake(): void;
   /** A show started or stopped. */
@@ -256,6 +256,8 @@ export function createConcert(host: ConcertHost) {
     if (!body.grounded) stood.y = player.groundBelow(stood.x, stood.z, stood.y + STEP);
     const walked = inOffice(show) && Math.abs(body.size - 1) < 0.1 && canStand(player, stood);
     live.leaving = { ended, volume: audio.volume };
+    // It is part of the office the show opens on to.
+    if (ended) host.keepsake(live.programme.id);
     hud.leave();
     front.leave(!inOffice(show));
     show.exit(walked ? null : checked);
@@ -263,7 +265,7 @@ export function createConcert(host: ConcertHost) {
   }
   function arrived() {
     if (!live) return;
-    const { show, programme, checked, release, leaving, tally, number } = live;
+    const { show, programme, checked, release, tally, number } = live;
     const { body } = show;
     const friends = show.friends.flatMap(({ name }) => name ?? []);
     live = null;
@@ -278,7 +280,6 @@ export function createConcert(host: ConcertHost) {
     landing.from.sub(camera.position);
     host.setAudio(null);
     host.wind(0, 0);
-    if (leaving?.ended) host.keepsake(programme.id);
     if (tally.outing.time > STAYED)
       setTimeout(() => {
         handBack(programme, number, memories(tally.outing, friends, programme.threw));

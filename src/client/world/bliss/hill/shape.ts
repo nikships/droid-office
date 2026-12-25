@@ -46,6 +46,15 @@ export function liftAt(mound: Mound | undefined, x: number, z: number): number {
   return k > 0 ? mound.high * k ** 3 : 0;
 }
 
+/** A wave going out through the ground: how far its crest has got, how far from the crest to its foot, and how high it is now. */
+export type Ripple = { at: { x: number; z: number }; radius: number; wide: number; high: number };
+/** Metres it lifts the ground at x, z. */
+export function rippleAt(ripple: Ripple | undefined, x: number, z: number): number {
+  if (!ripple || ripple.high <= 0) return 0;
+  const k = 1 - ((Math.hypot(x - ripple.at.x, z - ripple.at.z) - ripple.radius) / ripple.wide) ** 2;
+  return k > 0 ? ripple.high * k ** 3 : 0;
+}
+
 /** Even steps near the origin, growing further out. */
 function steps(fine: number, reach: number, end: number, growth: number): number[] {
   const out = [0];

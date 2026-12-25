@@ -208,6 +208,7 @@ export async function buildTreasures({ renderer, workers }: Host) {
 
   return {
     group,
+    assets: monuments.assets,
     update(cue: Cue, low: number, owner: Owner) {
       for (const piece of pieces) {
         placed(piece, cue.time, low, owner, now);

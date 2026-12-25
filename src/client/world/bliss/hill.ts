@@ -6,7 +6,7 @@ import { buildGrass, thin, type Trodden } from './hill/grass';
 import { buildLand, readShadow } from './hill/land';
 import { buildMeadow } from './hill/meadow';
 import { type Indoors, lightUniforms, MAX_FEET, MAX_SPROUTS, MAX_TOUCHES, setHour, setIndoors } from './hill/light';
-import { heightAt, heightTexture, liftAt, noiseTexture, quickHeight, type Mound } from './hill/shape';
+import { heightAt, heightTexture, liftAt, noiseTexture, quickHeight, type Mound, type Ripple, rippleAt } from './hill/shape';
 import { buildSky } from './hill/sky';
 import type { Cue } from './score';
 
@@ -36,6 +36,8 @@ export type Weather = {
   mound?: Mound;
   /** A hollow of the same shape, `high` metres deep. `heightAt` leaves it out as well: take `liftAt` off. */
   basin?: Mound;
+  /** A wave going out through the ground. Left out of `heightAt` too: add `rippleAt`. */
+  ripple?: Ripple;
   /** How much of the hill has grown, 0 bare to 1 lush. */
   grown?: number;
   /** Clover, daisies, buttercups and seed heads between the blades: 1 is a meadow in June, and there are none unless given. */
@@ -94,7 +96,8 @@ export async function buildHill(soft: boolean): Promise<Hill> {
   const flat = quickHeight(height);
   let raised: Mound | undefined;
   let dug: Mound | undefined;
-  const lifted = (x: number, z: number) => flat(x, z) + liftAt(raised, x, z) - liftAt(dug, x, z);
+  let rolling: Ripple | undefined;
+  const lifted = (x: number, z: number) => flat(x, z) + liftAt(raised, x, z) - liftAt(dug, x, z) + rippleAt(rolling, x, z);
   const { group: grass, tread } = buildGrass(u, lifted);
   const meadow = await buildMeadow(u, lifted);
   // Whichever of these is drawn first finds the shadow map ready for the rest.
@@ -129,9 +132,12 @@ export async function buildHill(soft: boolean): Promise<Hill> {
       thin(grass, weather.lush ?? 1);
       tread(weather.trodden);
       meadow.sow(weather.meadow ?? 0);
-      const { mist, shadow, stood, feet = [], kick, mound, basin } = weather;
+      const { mist, shadow, stood, feet = [], kick, mound, basin, ripple } = weather;
       raised = mound;
       dug = basin;
+      rolling = ripple;
+      u.ripple.value.set(ripple?.at.x ?? 0, ripple?.at.z ?? 0, ripple?.radius ?? 0, ripple?.high ?? 0);
+      u.rippleWide.value = ripple?.wide ?? 1;
       u.basin.value.set(basin?.at.x ?? 0, basin?.at.z ?? 0, basin?.radius ?? 1, basin?.high ?? 0);
       u.mound.value.set(mound?.at.x ?? 0, mound?.at.z ?? 0, mound?.radius ?? 1, mound?.high ?? 0);
       u.kick.value.set(kick?.from.x ?? 0, kick?.from.z ?? 0, kick?.beats ?? 0, kick?.strength ?? 0);

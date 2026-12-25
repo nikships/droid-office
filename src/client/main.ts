@@ -415,7 +415,7 @@ const concert = createConcert({
   announce: (marquee) => office.jukebox.announce(marquee),
   doorCue: (cue) => sound.doorCue(cue),
   behindDoors: (ready, beat) => sound.behindDoors(ready, beat),
-  keepsake: (id) => (id === 'whitepill' ? leavePill : leaveGrass)(office.jukebox.group),
+  keepsake: (id) => (id === 'whitepill' ? leavePill(office.jukebox.group) : leaveGrass(office.bossLaptopAnchor)),
   renderWake,
   changed: syncJukebox,
   waiting: () => waitingInOrder(store.workers.values()).filter((w) => w.status === 'needs_input'),

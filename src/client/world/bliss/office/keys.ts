@@ -64,7 +64,11 @@ uniform vec4 guest;   // where the guest stands, and its scale. No scale, no gue
 uniform vec4 pane;    // the screen: its z, the bottom, the height, and the horizon of its picture
 uniform vec3 sky, land, backlight, sunColor, sunTo, air;
 uniform vec4 stalk;   // the foot of a blade of grass, and its height
+uniform float left;   // how much of them has not dissolved
 varying vec3 vWorld;
+void dissolve() {
+  if (fract(52.9829 * fract(dot(gl_FragCoord.xy, vec2(0.06711, 0.00584)))) >= left) discard;
+}
 float blade() {
   vec2 away = -normalize(sunTo.xz);
   vec2 d = vWorld.xz - stalk.xz;
@@ -112,6 +116,7 @@ export class Keys {
       sunTo: { value: new THREE.Vector3(0, 1, 0) },
       air: { value: new THREE.Color() },
       legends: { value: legends() },
+      left: { value: 1 },
     };
     const geometry = cap();
     this.state = new THREE.InstancedBufferAttribute(new Float32Array(KEYS.length * 3), 3).setUsage(THREE.DynamicDrawUsage);
@@ -148,6 +153,7 @@ export class Keys {
             return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0)) - r;
           }
           void main() {
+            dissolve();
             vec3 n = normalize(vNormalW), v = normalize(cameraPosition - vWorld);
             // A shallow dish, so that the light slides over every key a little differently.
             n = normalize(n + vec3(-vCap.x, 0.0, vCap.z * 0.6) * 3.2 * step(0.9, n.y));
@@ -210,15 +216,27 @@ export class Keys {
       new THREE.ShaderMaterial({
         uniforms: this.uniforms,
         vertexShader: 'varying vec3 vWorld; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vWorld = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-        fragmentShader: `${SHARED}\nvoid main() { gl_FragColor = vec4((vec3(0.01) * air + backlight * 0.42) * mix(1.0, contact(), 0.8), 1.0); }`,
+        fragmentShader: `${SHARED}\nvoid main() { dissolve(); gl_FragColor = vec4((vec3(0.01) * air + backlight * 0.42) * mix(1.0, contact(), 0.8), 1.0); }`,
       }),
     );
     this.group.add(plate, caps);
   }
 
-  /** Lights the keys. `guest` is set when the headliner is standing on them, after it has been posed. */
-  show(light: { sky: THREE.Color; land: THREE.Color; horizon: number; backlight: THREE.Color; air: THREE.Color; sun?: { color: THREE.Color; toward: THREE.Vector3 }; guest?: THREE.Object3D; stalk?: { at: THREE.Vector3; tall: number } }) {
+  /** Lights the keys. `guest` is set when the headliner is standing on them, after it has been posed, and `left` is how much of them there still is. */
+  show(light: {
+    left?: number;
+    sky: THREE.Color;
+    land: THREE.Color;
+    horizon: number;
+    backlight: THREE.Color;
+    air: THREE.Color;
+    sun?: { color: THREE.Color; toward: THREE.Vector3 };
+    guest?: THREE.Object3D;
+    stalk?: { at: THREE.Vector3; tall: number };
+  }) {
     const u = this.uniforms;
+    u.left.value = light.left ?? 1;
+    this.group.visible = u.left.value > 0;
     u.sky.value.copy(light.sky);
     u.land.value.copy(light.land);
     u.pane.value.w = light.horizon;

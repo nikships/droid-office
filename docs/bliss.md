@@ -87,7 +87,8 @@ Measured from the swing to the grass at 1728×1117 and twice the pixels, on a bu
 - **The hill is the real one.** `render/country.ts` draws the hill's own land, grass, sky and clouds with a few lines of their shaders changed. It throws while it is built if one of those lines is no longer there.
 - **Nothing is alive early.** Pickups and pushes finish the ground two steps ahead, but the last step belongs to the last ring (`render/alive.ts`).
 - **The windows are photographed on the word**, one a frame, from the owner's own eyes, whichever way they look (`render/fold.ts`).
-- **It ends in the air.** They hang about 5.6 m up from the last beat of bar 76 until `bliss`, in the black for the last half second and more.
+- **It ends in the air.** They hang about 5.6 m up from the last beat of bar 76 until `bliss`, in the black for the last half second and more. Their friends fly up either side of the headliner, which gets well out in front first, so nobody is in front of it in all those pictures.
+- **The blocks are drawn twice.** Their shader leaves pixels out, so the card would shade every block behind the nearest as well, which cost 30 ms a frame. A first pass that draws no colour finds the nearest, and the second shades only those. They are in patches, so the ones out of sight are skipped.
 
 ## Acts as they were filmed
 
@@ -115,7 +116,7 @@ Shared parts live beside the acts in `src/client/world/bliss/`: `performer.ts`, 
 - **Loading.** The same picture downloads the way pictures did in 2001, in ever finer passes from the top.
 - **Captions.** `ui/bliss-lyrics.ts`. The helper's lines are in a balloon. "Close" lines open like windows and shut to a line, "touch the grass" grows, "Bliss is a real place" drifts in and stays.
 - **A click** throws a window at whatever is in the middle of the view. It leaves copies of itself in the air, comes off walls and floors, and closes on a beat (`throw.ts`).
-- **Afterwards** a tuft of grass is growing on the jukebox (`keepsake.ts`).
+- **Afterwards** the blade of grass is still there, between the keys of the owner's laptop, for the rest of the session (`keepsake.ts`).
 
 ## Previewing
 

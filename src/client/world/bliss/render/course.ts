@@ -178,6 +178,8 @@ const PASSED = DOUBLINGS[4] - 0.3;
 const PASSES = DOUBLINGS[5] + 0.2;
 /** How much of the way back from its place in front of the owner to one behind them it has fallen. */
 export const beatenAt = (time: number) => ramp(time, PASSED, PASSED + 2) * (1 - ramp(time, PASSES, PASSES + 1.5));
+/** How much it is the thing to look at: not while it is behind them, nor before it is out past the owner's friends again. */
+export const leadingAt = (time: number) => (time < PASSES ? 1 - ramp(beatenAt(time), 0, 0.5) : ramp(time, PASSES + 1.4, PASSES + 2.1));
 /** It takes a run-up on the spot for the jump. */
 const runningAt = (time: number, speed: number) => Math.max(ramp(speed, 0.6, 3.4), ramp(time, LEAP - 0.35, LEAP));
 /** Beats into the dance's pair of jumps at which its arms and legs are furthest out. */
