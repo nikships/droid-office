@@ -157,6 +157,8 @@ export type Act = {
    * still runs along, or 'away' while nobody can come. Left out, they find their own way on the ground of `venue`.
    */
   squad?(cue: Cue, owner: Owner): readonly (Spot | null)[] | 'away' | null;
+  /** The instant they are at, for a place that stops the clock: they stop with it, in the middle of a step. Left out, now. */
+  instant?(cue: Cue): Cue;
   /**
    * Where a ride will have the soles of the owner's feet when their body crosses into the next place. Left out, they
    * are taken to go straight on at the speed they have.
