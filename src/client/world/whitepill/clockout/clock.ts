@@ -69,7 +69,7 @@ export function bowling(time: number, aim: Aim, found: (at: THREE.Vector3, name:
 }
 
 /** The doomsday clock, which is the office punch clock with the lights off. */
-export function buildClock({ quarry, model, prints }: Assets) {
+export async function buildClock({ quarry, model, prints }: Assets) {
   const group = new THREE.Group();
   const body = new THREE.Group();
   group.add(body);
@@ -95,7 +95,7 @@ export function buildClock({ quarry, model, prints }: Assets) {
   clock.traverse((node) => {
     if (node instanceof THREE.Mesh && node.material === skins.Case) shell = node;
   });
-  const works = buildWorks(quarry, shell!);
+  const works = await buildWorks(quarry, shell!);
   clock.add(works.group);
   const falling = FALLS.map((fall) => {
     const node = part(fall.name);
@@ -171,7 +171,7 @@ export function buildClock({ quarry, model, prints }: Assets) {
     },
   };
 }
-export type Clock = ReturnType<typeof buildClock>;
+export type Clock = Awaited<ReturnType<typeof buildClock>>;
 
 /** The reply. It lands on "absolutely" and steps aside once it has made its point. */
 export function buildReply({ quarry, model }: Assets) {
