@@ -199,6 +199,8 @@ No second of a show flashes a quarter of the picture more than three times.
 
 Outside a ring the near picture still gets light at every surface. The far picture and its depth are only needed on rays going towards the centre. Keep that entire half-space, not just the sphere: the luminous edge can still be hidden by something on the far side.
 
+An act can give `enclosure` while all six sides of a room write depth, even at windows and doors. Once the ring contains every corner and neither clip plane cuts the room open, every ray reaches a wall before it leaves the ring. Only names in view can still need the old place's depth.
+
 When a `level` turns like a page exactly about the eye, a ray can only see the page it points into. Draw only the visible part of each, with room for bloom. As with any opening, keep the owner's whole picture if a name over a friend is in view: it can need depth even beyond the fold.
 
 ### Time
