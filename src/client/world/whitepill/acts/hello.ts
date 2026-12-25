@@ -18,6 +18,7 @@ const ALL = SAID.world + 0.5;
 const WAVE = 0.05;
 /** Seconds after the clock has flipped until their ears are back. */
 const DEAF = 3;
+const WAKE = { text: 'Look at a screen to wake it', above: true };
 
 /** The office at 2:14. Every screen that wakes says hello to whoever is awake. */
 export const hello: MakeAct = async (kit) => {
@@ -96,7 +97,7 @@ export const hello: MakeAct = async (kit) => {
       wake(owner, cue.time, i, 1);
       return true;
     },
-    prompt: ({ time }, owner) => (time > SAID.awake - 0.4 && time < ALL && owner.deeds.all('woke').length < 6 ? 'Look at a screen to wake it' : null),
+    prompt: ({ time }, owner) => (time > SAID.awake - 0.4 && time < ALL && owner.deeds.all('woke').length < 6 ? WAKE : null),
     update(cue, owner) {
       set.begin();
       set.guard(() => rooms.show(0, cue, owner, ways.little(0, cue.bar), 0));

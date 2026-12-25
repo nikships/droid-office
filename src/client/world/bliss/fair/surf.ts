@@ -90,7 +90,7 @@ export function buildSurf(ground: (x: number, z: number) => number) {
     },
     prompt(cue: Cue, owner: Owner): string | null {
       if (riding(owner, cue.time)) return 'Space to fly up';
-      return owner.grounded && among(owner) ? 'Jump, they will catch you' : null;
+      return owner.grounded && among(owner) ? 'Space to surf the crowd' : null;
     },
   };
 }

@@ -19,6 +19,8 @@ import type { Move } from '../performer';
 import { envelope, ramp, type Cue } from '../score';
 import { clamp01, mix, reflected } from '../stage/kit';
 
+const REACH = { text: 'Click to reach for an ending', above: true };
+const SHAKE = { text: 'Click to shake it', above: true };
 /** Where the neighbours come down on the deck, from the middle of the owner's basket: right and ahead. */
 const LANDS = [
   { u: -7.4, v: 1.2 },
@@ -474,8 +476,8 @@ export const bridge: MakeAct = async (kit) => {
     },
     prompt({ time }, owner) {
       if (time < B.saw + 0.3 || time > B.out) return null;
-      if (!owner.deeds.last('reach')) return 'Click to reach for an ending';
-      return !owner.deeds.last('shake') && hanging.inHand(time, owner) >= 0 ? 'Click to shake it' : null;
+      if (!owner.deeds.last('reach')) return REACH;
+      return !owner.deeds.last('shake') && hanging.inHand(time, owner) >= 0 ? SHAKE : null;
     },
     grip({ time }, owner) {
       if (time > B.hand - 0.12) {

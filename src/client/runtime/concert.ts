@@ -12,6 +12,7 @@ import type { Input } from '../world/concert/body';
 import type { Show } from '../world/concert/director';
 import { air, heard, whence } from '../world/concert/heard';
 import { bearing, PARTY } from '../world/concert/owner';
+import { promptText, samePrompt } from '../world/concert/prompt';
 import type { Footing } from '../world/concert/venue';
 import { canStand, type Checked, SAME_SPOT } from './cloakroom';
 import { pictureTime } from './concert-clock';
@@ -486,7 +487,7 @@ export function createConcert(host: ConcertHost) {
         blocked: !!on?.blocked,
         time: on ? on.clock.currentTime : null,
         place: here ? { id: here.slot.id, title: here.slot.title } : null,
-        prompt: on?.prompts.showing ?? null,
+        prompt: promptText(on?.prompts.showing ?? null),
         owner: body ? { x: body.pos.x, y: body.pos.y, z: body.pos.z, yaw: body.yaw, pitch: body.pitch, size: body.size, speed: body.velocity.length(), mode: body.mode, grounded: body.grounded, riding: body.riding } : null,
         seam: ahead ?? null,
         gpuMs: on ? host.gpuMs() : null,
@@ -541,7 +542,8 @@ export function createConcert(host: ConcertHost) {
     if (show.doing.did?.kind === 'throw') did.push('throw');
     if (waved) did.push('emote');
     waved = false;
-    return hints.step({ afoot, moving: body.moving, flying, busy: !!leaving || !!prompts.showing || clock.currentTime < SETTLED, did }, dt);
+    const busy = !!leaving || !!prompts.showing || clock.currentTime < SETTLED || show.here.act.hints === false;
+    return hints.step({ afoot, moving: body.moving, flying, busy, did }, dt);
   }
 
   const input: Input = { ahead: 0, right: 0, run: false, jump: false, down: false, yaw: 0, pitch: 0 };
@@ -593,7 +595,7 @@ export function createConcert(host: ConcertHost) {
     /** Runs after the player took their input for the frame, and before anything reads the camera. */
     step(dt: number) {
       if (!live) return idle(dt);
-      const { show, clock, hud, programme, setList, tally, prompts } = live;
+      const { show, clock, audio, hud, programme, setList, tally, prompts } = live;
       // Esc gives the pointer back without the page hearing the key.
       if (live.locked && !player.locked) pause();
       live.locked = player.locked;
@@ -609,7 +611,6 @@ export function createConcert(host: ConcertHost) {
       const here = inOffice(show);
       if (!here) live.walked = false;
       else if (went && show.body.moving && !show.body.riding) live.walked = true;
-      const clicked = presses > 0;
       presses = 0;
       if (!went || live.leaving) host.wind(0, 0);
       else {
@@ -625,8 +626,8 @@ export function createConcert(host: ConcertHost) {
       else front.counting(programme.title, show.cue.beat);
       const prompt = prompts.step(
         show.prompt,
-        () => show.asksFor(READ),
-        (shown) => answers(shown, input, clicked),
+        () => clock.currentTime + READ <= audio.duration && show.asksFor(READ),
+        (shown) => answers(shown, input, samePrompt(shown, show.answered)),
         went,
       );
       hud.update(clock.currentTime, { title: show.here.slot.title, n: n + 1, of: setList.length }, prompt, learn(live, went));

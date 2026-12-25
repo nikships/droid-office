@@ -361,9 +361,10 @@ export const shutdown: MakeAct = async (kit) => {
       host.sound('chime', 0.35);
       return true;
     },
+    hints: false,
     prompt(cue, owner) {
-      if (inReach(owner, cue)) return 'Touch the grass';
-      return switches.aimed(cue, owner) >= 0 ? 'Switch it off' : null;
+      if (inReach(owner, cue)) return 'Click to touch the grass';
+      return switches.aimed(cue, owner) >= 0 ? 'Click to switch it off' : null;
     },
     // The ones who came along are sitting at their desks.
     squad: () => 'away',

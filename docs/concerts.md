@@ -237,8 +237,8 @@ If a build fails, a frame throws or the WebGL context is lost, the show stops at
 What is on the glass keeps out of the way of the show, and of each other:
 
 - **The name of a place** goes up in the top left corner for two bars as somebody comes into it, in the show's own hand (`card`). A place with an empty `title` keeps the last name and is not in the set list. Don't name a place after a line that something puts up in full as it begins, such as the balloon of BLISS's helper.
-- **A prompt** is the place's own. It sits below the middle of the view, over the words and between the hands, with its keys drawn as keys. It is up for at least 1.2 s (`READ`) unless they answer it, and **one that the place would take back sooner is never shown**. So open the window for it early enough, and take a click that comes before the thing is quite there.
-- **A hint** is about a control (move, jump, fly, throw, run, emotes). It is shown only when the owner could have done it for a while and hasn't, never while a prompt is up, and never again once they have done it.
+- **A prompt** is the place's own. It sits below the middle of the view, over the words and between the hands, with its keys drawn as keys. Return `{ text, above: true }` to leave the lower half clear. It is up for at least 1.2 s (`READ`) unless they answer it, and **one that the place would take back sooner is never shown**. `prompt` is asked about that later moment with the owner as they are now, so it must not change anything. Give different wordings of the same action the same `action` and the words follow their eyes immediately without starting the clock again. A click only answers the action the place took it for.
+- **A hint** is about a control (move, jump, fly, throw, run, emotes). It is shown only when the owner could have done it for a while and hasn't, never while a prompt is up, and never again once they have done it. `hints: false` keeps a place quiet without stopping the owner learning the controls.
 - **Words** are the show's captions. **L** hides them.
 
 ## Rules
