@@ -240,7 +240,7 @@ export const city: MakeAct = async ({ host, performer, crowd, soft }) => {
       }
       for (const foot of [6, 7, 8])
         if (b >= foot && was < foot) {
-          host.sound('thud', 0.8);
+          host.sound('stomp', 0.5);
           body.shake(0.3);
         }
       if (now(T.hand)) host.sound('whoosh', 0.8);
