@@ -72,7 +72,8 @@ export class Pose {
       aloft += (step.flying ? 1 : step.grounded ? 0 : ramp((step.at.y - step.floor) / step.size, 1.4, 3.2)) * weight;
     });
     const { stride } = trail.seen(cue.time, step)!;
-    this.yaw = owner.yaw + clamp(turned, -0.9, 0.9);
+    // Feet stay where they are planted while the owner looks round. In the air nothing holds them there.
+    this.yaw = owner.yaw + clamp(turned, -0.9, 0.9) * lerp(0.2, 1, ground);
     const [s, c] = [Math.sin(this.yaw), Math.cos(this.yaw)];
     const pace = Math.hypot(vx, vz);
     // Which way the ground goes by, in their own axes.
