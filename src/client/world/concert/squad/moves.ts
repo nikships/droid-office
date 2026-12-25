@@ -38,6 +38,8 @@ const JOINTS = {
   stretch: 23,
   /** Both legs laid down outwards about the line from hip to foot, and drawn in, until they are crossed. */
   fold: 24,
+  /** The whole droid turned about its own length, as a log rolls. */
+  turn: 25,
 } as const;
 type Joint = keyof typeof JOINTS;
 const COUNT = Object.keys(JOINTS).length;
@@ -103,9 +105,9 @@ export type Mood = {
   /** A landing they feel in their knees. */
   braced: number;
   emote: { what: string; amount: number; since: number } | null;
-  pose: 'stand' | 'sit' | 'floor' | 'hang' | 'hold' | 'cling' | 'fly';
+  pose: 'stand' | 'sit' | 'floor' | 'lie' | 'hang' | 'hold' | 'cling' | 'fly';
   posed: number;
-  /** Feet above hands, for somebody clinging. */
+  /** Feet above hands, for somebody clinging, or how far somebody lying down has rolled over. */
   tip?: number;
 };
 
@@ -307,6 +309,14 @@ const SEATS: Record<Exclude<Mood['pose'], 'stand' | 'fly'>, (s: Stance, m: Mood)
       headRoll: 0.04 * sway,
     });
   },
+  lie(s, m) {
+    const rolling = m.tip !== undefined;
+    // On their back with nowhere to be: arms and feet sweep the grass, as in snow.
+    const sweep = 0.5 - 0.5 * cos(PI * m.beat * 0.5);
+    const wide = rolling ? 0.08 : 0.35 + 1.25 * sweep;
+    s.set({ pitch: -PI / 2, turn: m.tip ?? 0, hop: -0.5, liftL: rolling ? -2.95 : -0.05, liftR: rolling ? -2.95 : -0.05, wideL: wide, wideR: wide, bendL: -0.05, bendR: -0.05 });
+    s.set({ footOnL: rolling ? 0 : 0.05 * sweep, footOnR: rolling ? 0 : 0.05 - 0.05 * sweep, toeL: 0.4, toeR: 0.4 });
+  },
   hang(s, m) {
     const swing = m.soft ? 0.05 : 0.16;
     const t = m.time * 2.3 + m.dice * 4;
@@ -358,7 +368,7 @@ export function hold(s: Stance, m: Mood) {
     s.blend(seat, m.posed);
   }
   // From here on, only what the arms and head are free to do.
-  const busy = m.pose === 'hang' || m.pose === 'hold' || m.pose === 'cling' ? m.posed : 0;
+  const busy = m.pose === 'hang' || m.pose === 'hold' || m.pose === 'cling' || m.pose === 'lie' ? m.posed : 0;
   const free = (1 - busy) * (1 - 0.5 * m.aloft);
   if (m.pointing > 0) aim(s, m.thereYaw, m.therePitch, m.thereYaw > 0, m.pointing * free * (1 - moving * 0.7));
   if (m.waving > 0) {
@@ -441,6 +451,7 @@ export function bones(s: Stance, at: THREE.Vector3, yaw: number, size: number, b
   root.makeRotationY(yaw + PI).scale(scale.setScalar(size));
   root.setPosition(at.x, at.y + s.get('hop') * size, at.z);
   about(root, root, MIDDLE, s.get('pitch'), 0, s.get('roll'));
+  if (s.get('turn')) about(root, root, MIDDLE, 0, s.get('turn'), 0);
   if (stretch !== 1) {
     const wide = 1 / Math.sqrt(stretch);
     root.scale(scale.set(wide, stretch, wide));

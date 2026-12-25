@@ -71,6 +71,9 @@
 /* The hook stands in the bottom corners, clear of the headliner and what hangs over her. */
 .wp-hook { inset-inline: 3vw; flex-direction: row; justify-content: space-between; align-items: flex-end; }
 .wp-half { width: 36vw; font-size: min(4.6vw, 9.2vh); font-weight: 700; line-height: .98; letter-spacing: -.01em; text-transform: uppercase; }
+.wp-half .wp-shade { text-shadow: none; }
+.wp-half .wp-shade span { position: relative; }
+.wp-half .wp-shade img { position: absolute; left: -3em; top: -3em; width: calc(100% + 6em); height: calc(100% + 6em); }
 .wp-half:first-child { text-align: left; }
 .wp-half:last-child { text-align: right; }
 .wp-hook.hushed .wp-half { font-size: min(3.4vw, 7vh); }

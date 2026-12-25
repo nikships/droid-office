@@ -32,10 +32,11 @@ export function buildFlume(rise: Rise) {
         [-2, 8.1, 24.5],
         [-9.5, 6.6, 28],
         [-12, 5.2, 34],
-        [-7, 3.8, 39],
-        [0, 2.4, 41],
-        [6, 1.75, 42.4],
-        [10.5, 2.35, 43.6],
+        // High enough to walk under: this is the way up from the grass.
+        [-7, 4.6, 39],
+        [0, 4.1, 41],
+        [6, 3.2, 42.4],
+        [10.5, 3.3, 43.6],
       ] as const
     ).map((at) => new THREE.Vector3(...at)),
   );
@@ -88,12 +89,13 @@ export function buildFlume(rise: Rise) {
     out.y += rise.at(out.x, out.z) - SOLES;
     return out;
   };
-  const from = (at: THREE.Vector3) => line.nearest(spot.copy(at).setY(at.y - rise.at(at.x, at.z)));
+  /** Somebody's place as it was before the ground came up, which is what the deed keeps: the hill can rise while they ride. */
+  const meadow = (at: THREE.Vector3) => spot.copy(at).setY(at.y - rise.at(at.x, at.z));
   const riding = (owner: Owner, time: number) => {
     const deed = aboard(owner, 'flume', time);
     if (!deed) return null;
     const age = time - deed.time;
-    return { deed, age, along: gone(age, from(deed.at), deed.strength), fast: speed(age, deed.strength) };
+    return { deed, age, along: gone(age, line.nearest(deed.at), deed.strength), fast: speed(age, deed.strength) };
   };
   const friends: (Spot | null)[] = [];
 
@@ -113,7 +115,7 @@ export function buildFlume(rise: Rise) {
       let now = riding(owner, cue.time);
       if (!now) {
         if (body.riding || rise.up(PERCH.x, PERCH.z, cue.time) < 0.9 || since(deeds.last('flume-off'), cue) < 0.8) return false;
-        const along = from(at);
+        const along = line.nearest(meadow(at));
         line.at(along, side);
         const near = spot
           .copy(at)
@@ -122,7 +124,7 @@ export function buildFlume(rise: Rise) {
         const walkedIn = owner.grounded && along < 2.2 && Math.abs(at.y - rise.at(at.x, at.z) - PERCH.y) < 0.8;
         if (near > RADIUS * 1.15 || (owner.grounded && !walkedIn) || along > line.length - 4) return false;
         const along0 = Math.max(PUSH, owner.velocity.dot(line.way(along, ahead)));
-        deeds.note('flume', cue.time, at, owner.ahead, Math.min(FASTEST, along0));
+        deeds.note('flume', cue.time, meadow(at), owner.ahead, Math.min(FASTEST, along0));
         host.sound('whoosh', 0.8);
         now = riding(owner, cue.time)!;
       }
@@ -143,7 +145,7 @@ export function buildFlume(rise: Rise) {
       const deed = owner.deeds.last('flume');
       for (let i = 0; i < owner.friends.length; i++) {
         const age = since(deed, cue) - 0.3 * (i + 1);
-        const along = deed ? gone(Math.max(0, age), from(deed.at), PUSH) : Infinity;
+        const along = deed ? gone(Math.max(0, age), line.nearest(deed.at), PUSH) : Infinity;
         if (!deed || along >= line.length) {
           friends.push(null);
           continue;
