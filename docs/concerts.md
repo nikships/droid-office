@@ -45,7 +45,7 @@ Polish means: contact shadows under everything that touches the ground, secondar
 - `press(cue, owner)`: a click. Return false and they throw something instead. `prompt(cue, owner)`: three to five words, only when it is true right now.
 - `grip(cue, owner)`: what their hands do, when it is not what the body says. See [Hands](#hands).
 - `self(cue, owner)`: what they see of themselves when they look down, when it is not what the body does. See [The owner's own body](#the-owners-own-body).
-- `squad(cue, owner)`: only when the owner's friends can't find their own way. See below.
+- `squad(cue, owner)`: only when the owner's friends can't find their own way. See below. `instant(cue)`, for a place that stops the clock, is the moment they are at, so that they stop in the middle of a step too.
 - `update(cue, owner)`: pose everything. **A pure function of the cue and the owner**: `cue.time`, `owner.at`, `owner.deeds`, `owner.trail`. No velocity kept between frames, no `Math.random()`, no `dt`. The owner can seek anywhere, two places are drawn at once in a seam, and rehearsal calls it before they ever arrive. Derive an effect from a deed and the clock: `since(deed, cue)`.
 - `gate(cue, owner, progress, gate)`: reshapes the seam out of this place.
 - `leaves(cue, owner)`: where a ride will have the owner's feet at the moment they cross into the next place. Needed only by a ride that does not go straight on to the end; without it the next place is laid out in the wrong spot and they cross with a jump.
@@ -118,7 +118,7 @@ Arms have elbows, and no pose covers more than about 12% of the picture, at 16:1
 
 Return the name alone and the hands go to a good place in front of the eyes, which is enough when the thing is out of sight. **When the thing can be seen, return a `Handle`**, `{ grip, at, yaw, apart, roll, upright, works, hand }`, and they are on it: `at` is midway between the hands (the hub of a wheel) in the place's own metres, `yaw` the way somebody faces who has hold of it, `apart` the gap between the hands in the owner's sizes, `roll` how far a wheel is turned, `upright` that there is a rope or a post for each hand instead of one rail (the way up it, as a vector, when it leans, and with `apart` 0 both hands are on the same one), `works` that a click moves the thing itself (a stamp, a lever), so the hands go down with it and do not reach out, and `hand` that only the `left` or the `right` one is on it, right at `at`. They stay there while the owner looks around, and let go past 0.7 of the owner's sizes from the eyes, so put the thing within reach: a bar 0.32 above the eyes and 0.56 ahead, where they can see their hands on it, a rail 0.35 below them and 0.45 ahead. Return null, or stop returning it, and they come away by themselves. Every change is blended.
 
-`look.hands` is the light on them, from the side of `focus`. Set it to what the place is lit with, or they look pasted on.
+`look.hands` is the light on them, from the side of `focus`. Set it to what the place is lit with, or they look pasted on. `look.handsOf` is a material to draw gloves and sleeves in instead of their own. Make it with the place, as a `RawShaderMaterial`, and hang something hidden in the scene with it: a raw one is the same program under any lights, so the rehearsal links it (`bliss/render/arms.ts`).
 
 ### The owner's own body
 

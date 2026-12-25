@@ -101,7 +101,10 @@ void main() {
 
 export type Field = {
   /** Shared by every material that reads the field. */
-  uniforms: Record<'fieldMap' | 'fieldLevel' | 'ringSince' | 'ringFrom', THREE.IUniform>;
+  uniforms: Record<'fieldMap' | 'fieldLevel' | 'ringSince' | 'ringFrom', THREE.IUniform> & {
+    /** The lit part of the sun's loading bar: from x to x, how far up the hill, and how bright. */
+    sunBar: { value: THREE.Vector4 };
+  };
   update(renderer: THREE.WebGLRenderer, detail: Detail): void;
   dispose(): void;
 };
@@ -123,7 +126,7 @@ export function buildField(): Field {
     fragmentShader: paint,
   });
   const quad = new FullScreenQuad(brush);
-  const uniforms = { fieldMap: { value: target.texture }, fieldLevel: { value: 0 }, ringSince: { value: 0 }, ringFrom: { value: new THREE.Vector4() } };
+  const uniforms = { fieldMap: { value: target.texture }, fieldLevel: { value: 0 }, ringSince: { value: 0 }, ringFrom: { value: new THREE.Vector4() }, sunBar: { value: new THREE.Vector4() } };
   return {
     uniforms,
     update(renderer, detail) {
