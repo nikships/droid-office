@@ -127,6 +127,50 @@ export function shape(seam: Seam, progress: number, owner: Owner, { began }: Lin
 const corner = new THREE.Vector3();
 const along = new THREE.Vector3();
 const side = new THREE.Vector3();
+
+/** The plate on the other side of a plane is only sampled through its opening. Returns that plate's index
+ * and writes the bounds in picture coordinates. Close to crossing, let the shader settle which side we're on. */
+export function opening(seam: Seam, gate: Gate, eyes: THREE.PerspectiveCamera, out: THREE.Vector4): 0 | 1 | null {
+  if (seam !== 'door' && seam !== 'level') return null;
+  const { at, normal, half } = gate;
+  const distance = side.setFromMatrixPosition(eyes.matrixWorld).sub(at).dot(normal);
+  if (Math.abs(distance) < 0.001) return null;
+  const other = distance > 0 ? 1 : 0;
+  let left = -1;
+  let right = 1;
+  let low = -1;
+  let high = 1;
+  if (seam === 'door') {
+    side.set(-normal.z, 0, normal.x).normalize();
+    left = low = Infinity;
+    right = high = -Infinity;
+    for (let i = 0; i < 4; i++) {
+      corner.copy(at).addScaledVector(side, i & 1 ? half.x : -half.x).y += i & 2 ? half.y : -half.y;
+      corner.applyMatrix4(eyes.matrixWorldInverse);
+      if (corner.z >= 0) return null;
+      corner.applyMatrix4(eyes.projectionMatrix);
+      left = Math.min(left, corner.x);
+      low = Math.min(low, corner.y);
+      right = Math.max(right, corner.x);
+      high = Math.max(high, corner.y);
+    }
+  } else {
+    // The plane's horizon: only rays with x*u + y*v >= z can reach its other side.
+    along.copy(normal).transformDirection(eyes.matrixWorldInverse);
+    if (other) along.negate();
+    const x = along.x / eyes.projectionMatrix.elements[0];
+    const y = along.y / eyes.projectionMatrix.elements[5];
+    const z = along.z - 0.00001;
+    if (x > 0) left = (z - Math.abs(y)) / x;
+    if (x < 0) right = (z - Math.abs(y)) / x;
+    if (y > 0) low = (z - Math.abs(x)) / y;
+    if (y < 0) high = (z - Math.abs(x)) / y;
+  }
+  const share = (v: number) => THREE.MathUtils.clamp(v * 0.5 + 0.5, 0, 1);
+  out.set(share(left), share(low), share(right), share(high));
+  return other;
+}
+
 /** Metres from a point to the skin of the hull, below 0 inside it. */
 export function outside({ at, normal, half, radius }: Pick<Gate, 'at' | 'normal' | 'half' | 'radius'>, point: THREE.Vector3): number {
   const reach = THREE.MathUtils.clamp(corner.subVectors(point, at).dot(normal), -half.x, half.x);

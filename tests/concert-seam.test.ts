@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import * as THREE from 'three';
+import { newGate, opening } from '../src/client/world/concert/seam.js';
+
+test('the door limits the view on the far side whichever way the owner goes through it', () => {
+  const eyes = new THREE.PerspectiveCamera(90, 2);
+  const gate = newGate();
+  gate.normal.set(0, 0, 1);
+  gate.half.set(2, 1);
+  const bounds = new THREE.Vector4();
+  for (const way of [1, -1]) {
+    eyes.position.z = way * 4;
+    eyes.lookAt(gate.at);
+    eyes.updateMatrixWorld();
+    assert.equal(opening('door', gate, eyes, bounds), way > 0 ? 1 : 0);
+    assert.ok(
+      bounds
+        .clone()
+        .sub(new THREE.Vector4(0.375, 0.375, 0.625, 0.625))
+        .length() < 1e-10,
+    );
+  }
+  eyes.position.setScalar(0);
+  eyes.updateMatrixWorld();
+  assert.equal(opening('door', gate, eyes, bounds), null);
+  assert.equal(opening('mix', gate, eyes, bounds), null);
+  eyes.position.z = 0.5;
+  eyes.rotation.set(0, Math.PI / 4, 0);
+  eyes.updateMatrixWorld();
+  assert.equal(opening('door', gate, eyes, bounds), null);
+});
+
+test('the horizon never cuts off a ray into the other place, even looking down a slope while banking', () => {
+  const eyes = new THREE.PerspectiveCamera(68, 1.6);
+  const bounds = new THREE.Vector4();
+  const gate = newGate();
+  gate.normal.set(0.04, 1, -0.02).normalize();
+  const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(gate.normal, gate.at);
+  const ray = new THREE.Raycaster();
+  for (const height of [-2, 2]) {
+    eyes.position.y = height;
+    for (const pitch of [-0.8, 0, 0.8]) {
+      eyes.rotation.set(pitch, 0.25, 0.18, 'YXZ');
+      eyes.updateMatrixWorld();
+      assert.equal(opening('level', gate, eyes, bounds), height > 0 ? 1 : 0);
+      if (pitch === 0) assert.ok(bounds.w - bounds.y < 0.8);
+      for (let u = 0; u <= 20; u++)
+        for (let v = 0; v <= 20; v++) {
+          ray.setFromCamera(new THREE.Vector2(u / 10 - 1, v / 10 - 1), eyes);
+          if (ray.ray.intersectsPlane(plane)) assert.ok(u / 20 >= bounds.x && v / 20 >= bounds.y && u / 20 <= bounds.z && v / 20 <= bounds.w);
+        }
+    }
+  }
+});
