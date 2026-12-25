@@ -70,7 +70,8 @@ test('every monument goes up on level ground, never on top of the owner, and in 
       const away = hypot(dx, dz);
       // The clock is chosen by where its owner stands, and is thirty-four metres off by itself.
       if (site.name === 'clock') return;
-      assert.ok(away > 2.5 && away < 60, `${where} is ${away.toFixed(1)} m away`);
+      // The first domino is put down for their hand.
+      assert.ok(away > (site.name === 'dominoes' ? 1 : 2.5) && away < 60, `${where} is ${away.toFixed(1)} m away`);
       const ahead = (dx * owner.ahead.x + dz * owner.ahead.z) / away > cos(Math.PI / 3);
       all++;
       if (ahead) seen++;

@@ -119,6 +119,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
   const body = new Body(soft);
   const camera = new THREE.PerspectiveCamera(60, 1, 0.05, 4000);
   const beyond = camera.clone();
+  const projection = new THREE.Matrix4();
   const gate = newGate();
   const hands = new THREE.Color();
   let handsOf: THREE.Material | null = null;
@@ -203,7 +204,24 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       // The office shades its walls with sky uniforms that every toon material shares.
       if (host.office && !live) host.office.sky.shading(false);
       // Even out of sight the act still sets the grade, the light on the hands and the names over friends.
-      if (through) remaster.renderInto(post.plates[plate].color, act.scene, through, live);
+      if (through) {
+        const target = post.plates[plate].color;
+        if (target.scissorTest && act.windowed) {
+          // Cull at the jambs as well as the edges of the screen. Keep the height for the office's point sizes.
+          const { x, z } = target.scissor;
+          const { z: width, w: height } = target.viewport;
+          projection.makeScale(width / z, 1, 1).setPosition((width - 2 * x - z) / z, 0, 0);
+          through.projectionMatrix.premultiply(projection);
+          through.projectionMatrixInverse.copy(through.projectionMatrix).invert();
+          target.viewport.set(x, 0, z, height);
+          try {
+            remaster.renderInto(target, act.scene, through, live);
+          } finally {
+            target.viewport.set(0, 0, width, height);
+            through.updateProjectionMatrix();
+          }
+        } else remaster.renderInto(target, act.scene, through, live);
+      }
     } finally {
       shadowMap.enabled = shadowed;
       remaster.gi.paused = paused;
@@ -692,7 +710,9 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       if (to) {
         // Inside the glass only the first room supplies depth. Leave both resolves on near the skin for shader precision.
         const inside = hull && outside(gate, eyes.position) < -0.001 * gate.radius;
-        shoot(to, now, 1, unseen === 1 ? null : ahead, deep && !inside, over(to));
+        // Before crossing a door, only a surface on this side can cover the opening or its edge.
+        const door = seam === 'door' && spot.subVectors(eyes.position, gate.at).dot(gate.normal) > 0.001;
+        shoot(to, now, 1, unseen === 1 ? null : ahead, deep && !inside && !door, over(to));
       }
       hands.copy(from.act.look.hands);
       if (to) hands.lerp(to.act.look.hands, progress);
