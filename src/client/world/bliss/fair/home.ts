@@ -20,6 +20,13 @@ const OPENS = timeOfBeat(beatAt(T.end) - LEAD);
 const CLOSES = timeOfBeat(beatAt(T.end) + TAIL);
 /** When it stops waiting for them and comes. */
 const COMES = OPENS + 0.45;
+/** Metres in front of them the door is at a moment after that: from right in front of them to right behind. */
+const before = (time: number) => {
+  const k = clamp01((time - OPENS) / (CLOSES - OPENS));
+  return THREE.MathUtils.lerp(7, -1.5, k * k * (3 - 2 * k));
+};
+/** As their body crosses into the next place. */
+const STEP = before(T.end);
 
 /** A small office on the hill, its door open and a light on. It waits, and then it goes to them. */
 export function buildHome(ground: (x: number, z: number) => number) {
@@ -29,6 +36,7 @@ export function buildHome(ground: (x: number, z: number) => number) {
   const door = new THREE.Vector3();
   const middle = new THREE.Vector3();
   const spot = new THREE.Vector3();
+  const step = { at: new THREE.Vector3(), yaw: 0 };
   let yaw = 0;
   const ahead = (from: THREE.Vector3, turn: number, away: number, out: THREE.Vector3) => out.set(from.x - Math.sin(turn) * away, 0, from.z - Math.cos(turn) * away);
   /** Puts `door` on the sill of it, `middle` under its roof, and `yaw` the way somebody faces who walks in. */
@@ -39,12 +47,12 @@ export function buildHome(ground: (x: number, z: number) => number) {
     const comes = ramp(cue.time, COMES, T.end);
     if (comes > 0) {
       const then = owner.trail.seen(OPENS, seen) ?? { yaw: owner.yaw };
-      const k = clamp01((cue.time - OPENS) / (CLOSES - OPENS));
-      // From right in front of them to right behind.
-      door.lerp(ahead(owner.at, then.yaw, THREE.MathUtils.lerp(7, -1.5, k * k * (3 - 2 * k)), spot), comes);
+      door.lerp(ahead(owner.at, then.yaw, before(cue.time), spot), comes);
       yaw += wrap(then.yaw - yaw) * comes;
     }
-    door.y = ground(door.x, door.z) + SILL;
+    // Whoever is up in the air has it come up to them, and nobody comes in through the floor or the roof.
+    const feet = cue.time < T.end ? owner.at.y : (owner.trail.seen(T.end, seen)?.at.y ?? owner.at.y);
+    door.y = THREE.MathUtils.lerp(ground(door.x, door.z) + SILL, feet, comes);
     middle.set(-DOOR.x, 0, -DOOR.z).multiplyScalar(SCALE).applyAxisAngle(UP, yaw).add(door);
   };
   const floor: Solid = { x: 0, z: 0, top: 0, half: FLOOR.map((v) => v * SCALE) as [number, number], footing: 'floor' };
@@ -69,6 +77,13 @@ export function buildHome(ground: (x: number, z: number) => number) {
       gate.at.copy(door).y += gate.half.y;
       gate.glow.set('#ffcf8a').multiplyScalar(1.1);
       gate.width = 0.05;
+    },
+    /** The spot in front of its door that the owner is on as they cross, wherever that is. */
+    step(cue: Cue, owner: Owner) {
+      place(cue, owner);
+      ahead(door, yaw, -STEP, step.at).setY(door.y);
+      step.yaw = yaw;
+      return step;
     },
     /** The ground it stands on, where no grass comes up through the boards. */
     plot(cue: Cue, owner: Owner) {

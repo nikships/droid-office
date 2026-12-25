@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { FLOOR } from '../../../../shared/layout';
+import { BREAK } from '../office/plan';
 import { ramp, timeOfBar } from '../score';
 import { AIR_GLSL, type AirUniforms } from './air';
 import { seeded } from './survey';
@@ -11,6 +12,8 @@ const CORNER = 3.2;
 const [CUTS, LEVEL] = [timeOfBar(15.42), timeOfBar(16.45)];
 /** How high the earth stands round the bow, from 0 to 1. */
 export const piled = (time: number) => ramp(time, CUTS, timeOfBar(15.8)) * (1 - ramp(time, STOPPED - 0.05, LEVEL));
+/** The bow is halfway into the soil when the pieces join. Ease in its push without delaying the visible crest. */
+export const pressure = (time: number) => piled(time) * ramp(time, BREAK.whole, BREAK.whole + 0.22);
 const CLODS = 420;
 
 /** Round the hull from the stern on one side, over the bow, to the stern on the other. Its bow is −z here. */

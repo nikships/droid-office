@@ -103,9 +103,8 @@ async function flatten(data: Uint8Array, room: number) {
 }
 
 async function load() {
-  const image = new Image();
-  image.src = atlasUrl;
-  await image.decode();
+  // Decoded on another thread. An image element is decoded a second time by the first read, which holds up a frame.
+  const image = await createImageBitmap(await (await fetch(atlasUrl)).blob());
   const canvas = document.createElement('canvas');
   canvas.width = TILE;
   canvas.height = TILE;
@@ -124,6 +123,7 @@ async function load() {
     await flatten(texels, room);
     await breathe();
   }
+  image.close();
   const rooms = new THREE.DataArrayTexture(texels, TILE, TILE, LAYERS * ROOMS.length);
   rooms.format = THREE.RGBAFormat;
   rooms.colorSpace = THREE.SRGBColorSpace;

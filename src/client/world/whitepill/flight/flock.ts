@@ -126,6 +126,8 @@ vec3 onPill(vec4 d, float radius, float straight, out vec3 out1) {
   out1 = vec3(round2(a) * sqrt(max(0.0, 1.0 - h * h)), h);
   return out1 * radius + vec3(0.0, 0.0, sign(h) * straight);
 }
+// 1 for whoever is on the far side of a whole pill, where the near side hides them.
+float unseen = 0.0;
 vec3 pills(vec4 d, out vec3 up, out vec3 front, out float arms, out float half1) {
   float side = d.w < 0.5 ? -1.0 : 1.0;
   vec3 n;
@@ -143,6 +145,7 @@ vec3 pills(vec4 d, out vec3 up, out vec3 front, out float arms, out float half1)
   vec3 at = stand * turn * p + uThem + vec3(side * ${PILLS.aside.toFixed(1)}, 4.0 + 3.0 * sin(uTime * 1.1 + side), uCome);
   // Broken, and everybody in it goes their own way from whoever did it.
   float broke = side < 0.0 ? uBroke.x : uBroke.y;
+  unseen = smoothstep(0.12, 0.32, dot(n, normalize(at - cameraPosition))) * (1.0 - smoothstep(0.0, 0.2, broke));
   if (broke > 0.0) {
     vec3 off = at - uOwner;
     vec3 fling = normalize(off + n * 9.0 + (d.xyz - 0.5) * 24.0);
@@ -164,9 +167,10 @@ vec3 shell(vec4 d, out vec3 up, out vec3 front, out float arms) {
   return p;
 }
 vec3 fly(int form, vec4 d, out vec3 up, out vec3 front, out float arms, out float half1) {
-  half1 = 0.0;
+  half1 = unseen = 0.0;
   if (form == 0) return ribbons(d, up, front, arms);
-  if (form == 1) return squadrons(d, up, front, arms);
+  // Some of them go round everybody the whole time, for whoever looks the other way.
+  if (form == 1 || (form < 4 && fract(d.x * 91.7) < 0.17)) return squadrons(d, up, front, arms);
   if (form == 2) return curve(d, up, front, arms);
   if (form == 3) return pills(d, up, front, arms, half1);
   return shell(d, up, front, arms);
@@ -190,11 +194,13 @@ void main() {
   float arms, arms1, half0, half1;
   vec3 at = fly(uTo, aDice, up, front, arms, half1);
   float k = 1.0;
+  float gone = unseen;
   float late = fract(aDice.x * 7.31 + aDice.w * 3.7);
   if (uSince < uTakes) {
     k = clamp((uSince - late * uTakes * 0.5) / (uTakes * 0.5), 0.0, 1.0);
     k = k * k * (3.0 - 2.0 * k);
     vec3 was = fly(uFrom, aDice, up1, front1, arms1, half0);
+    gone = mix(unseen, gone, k);
     // Nobody goes anywhere in a straight line.
     vec3 way = at - was;
     float bow = sin(k * 3.14159) * min(0.22, 14.0 / (length(way) + 1.0));
@@ -246,7 +252,7 @@ void main() {
   // Never so small that they flicker.
   float size = max(1.25 + 0.35 * aDice.w, away * 0.0035);
   if (uFrom + uTo < 2) size *= smoothstep(200.0, 150.0, at.z) * smoothstep(-440.0, -360.0, at.z);
-  size *= uHere * smoothstep(1.6, 3.2, away);
+  size *= uHere * smoothstep(1.6, 3.2, away) * (1.0 - gone);
   vAt = position.xy * vec2(0.78, 1.02);
   vPose = vec4(arms, dot(front, eye), hears, seen);
   bool red = aDice.w < 0.5;

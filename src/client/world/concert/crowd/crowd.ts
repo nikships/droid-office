@@ -58,6 +58,12 @@ export type Assembly = {
   kerb?: number;
   /** The owner, as this place sees them. The crowd leaves them room, turns to look, and answers what they do. */
   owner?: Owner;
+  /** 0 to 1 while they carry the owner on their hands: they close in underneath, arms up. 0 unless given. */
+  bears?: number;
+  /** 0 to 1: whoever the owner passes holds out a hand to slap. 0 unless given. */
+  fives?: number;
+  /** The room they leave the owner, against the usual. 1 unless given. */
+  room?: number;
   /** How far out each level of detail reaches, against its usual distance. Below 1 is cheaper. 1 unless given. */
   detail?: number;
 };
@@ -222,6 +228,7 @@ export function gather({ workers, strangers, glow, kicks, ground, lamp: held, bu
     uTime: { value: 0 },
     uGroove: { value: 0 },
     uHype: { value: 0 },
+    uFives: { value: 0 },
     uWave: { value: 0 },
     /** x and z of a wave's middle over the level floor, its radius, and how high they go. */
     uCrest: { value: new THREE.Vector4() },
@@ -648,6 +655,7 @@ void main() {
       uniforms.uSurge.value.set(gathering.surge?.delay ?? 0.007, gathering.surge?.lead ?? 0);
       uniforms.uSway.value = calm ? 0.5 : 1;
       uniforms.uLights.value = lights;
+      uniforms.uFives.value = gathering.fives ?? 0;
       uniforms.uPresent.value = present;
       uniforms.uFloat.value = shape === 'float' ? 1 : 0;
       uniforms.uLand.value = hilly ? 1 : 0;
@@ -662,7 +670,7 @@ void main() {
       uniforms.uFront.value.set(front?.radius ?? 1e4, front?.width ?? 1, front?.glow ?? 0);
       uniforms.uKerb.value = kerb;
       uniforms.uGlow.value.set(gathering.glowColor ?? glow).multiplyScalar((gathering.glow ?? hype * 0.42) * (0.45 + 0.8 * cue.kick + 0.25 * cue.mid));
-      regard(known, cue, gathering.owner, flat, calm);
+      regard(known, cue, gathering.owner, flat, calm, gathering);
       group.visible = present > 0;
       shadows.visible = shape !== 'float';
       lamps.visible = lights > 0.01;

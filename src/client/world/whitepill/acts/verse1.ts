@@ -18,7 +18,7 @@ import { buildFolk } from '../street/folk';
 import { lightAt } from '../street/light';
 import { buildParadise } from '../street/paradise';
 import { clearings, FENCE, FINAL_WHISTLE, goalFor, LEVEL, local, paved, ROAD, road, Rubble, stop as stopFor, STOPS, survey, turned, world, type Frame } from '../street/plan';
-import { BALL, boot, CLOCK_Z, DIGIT, flight, KEEP, LANDINGS, lift, nearest, read, ride, rubble, STAIR, touch, treads, wave, type Street } from '../street/shape';
+import { BALL, boot, CLOCK_Z, DIGIT, flight, KEEP, LANDINGS, lift, nearest, read, ride, rubble, sideline, STAIR, touch, treads, wave, type Street } from '../street/shape';
 import { buildStart } from '../street/race';
 import { buildStair } from '../street/stair';
 import { buildTallies } from '../street/tallies';
@@ -78,7 +78,7 @@ export const verse1: MakeAct = async (kit) => {
   const middle = new THREE.Vector3();
   const spot = new THREE.Vector3();
 
-  const land = { ground: null as null | ((x: number, z: number) => number), clock: null as Frame | null };
+  const land = { ground: null as null | ((x: number, z: number) => number), clock: null as Frame | null, side: FENCE.x };
   const crush = new THREE.Vector3();
   const bar: Handle = { grip: 'hang', at: new THREE.Vector3(), yaw: 0, apart: 0.58 };
   const spots: Spot[] = LANDINGS.map(() => ({ at: new THREE.Vector3(), yaw: 0 }));
@@ -94,7 +94,7 @@ export const verse1: MakeAct = async (kit) => {
     ground: (x, z) => land.ground!(x, z),
     solids: heap.solids,
     keep(at) {
-      at.x = THREE.MathUtils.clamp(at.x, -FENCE.x, FENCE.x);
+      at.x = THREE.MathUtils.clamp(at.x, -land.side, land.side);
       at.z = Math.min(at.z, FENCE.back);
       // Nobody stands where the answer is about to.
       if (!land.clock || local(land.clock, spot.copy(at)).z >= KEEP) return;
@@ -128,6 +128,7 @@ export const verse1: MakeAct = async (kit) => {
       rubble(street, cue.time, heap);
       const clock = street.find('clock');
       land.clock = clock && cue.time < AT.office ? clock : null;
+      land.side = sideline(cue.time);
       // Everybody running the other way takes the owner a little with them.
       const crowded = clock ? ease(cue.time, AT.world + 0.5, 0.5) * (1 - ease(cue.time, AT.absolutely - 0.3, 0.3)) : 0;
       // Whoever is still beside the raft is brought up from the water.
