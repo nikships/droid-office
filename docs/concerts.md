@@ -202,6 +202,12 @@ Places set in it go through `concert/office/`: `set.ts` borrows the room and its
 4. Words appear in the world only when they are an object there. Lyrics are the HUD's.
 5. Everything is original. No logos, products, artwork or real people.
 
+## Concert resolution
+
+`ConcertResolution` starts at the owner's ceiling. One GPU query measures the whole WebGL frame even with the overlay off. At 80% of the available frame time it cuts up to six percentage points, down to 60%. Below 62% it earns one point after 400 ms of room, then one every 100 ms. A late result from another size cannot cut again. The next two-place seam lowers the ceiling over its last 350 ms of approach, even without GPU timing. Pause holds the picture's scale. A seek, resize or change of pace detaches old measurements.
+
+Build the plates at the ceiling and change only their viewports. Use `host.plateHeight` for a projected size in `update`, or the target's `viewport.w` at draw time. Never resize a texture to follow it. On Mac the composite and grade shrink too; [the presenter](../src/desktop/presenter.md#render-scale) expands the scene before adding the foreground. In a browser the composite expands the plates with a local, edge-aware filter. Hands, squad names, lyrics and HUD stay at output size. The closing seam is still part of the show. Afterwards the office goes back to its own render scale.
+
 ## Building around a working office
 
 The owner goes on working while a show is built, so nothing may hold the page for longer than a frame.
@@ -218,7 +224,7 @@ The owner goes on working while a show is built, so nothing may hold the page fo
 - `sheet` to see a walk through the place, `round` to see every way the owner can look, `clip` for an MP4 with the song.
 - `check` sets thirteen kinds of owner loose, from one who stands still to six who run about at random (`--roamers 40` for more: run it on your own place alone, from the second it starts, or they all come in the same way), and fails when anyone falls out, is teleported, moves absurdly or makes the place throw an error. It checks the whole show by default. Use `--from` and `--to` to check just one place and the seams either side.
 - `links` draws every frame, then jumps to every place, and lists each shader that was only linked then. Each is a dropped frame.
-- `bench` for frame time, draw calls and triangles.
+- `bench` for frame time, draw calls and triangles. The stage defaults to native. Use `--scale 60` through `--scale 100` for matched stills or `--scale auto` for the controller at 120 FPS. With `--scale auto`, `bench` writes `scale.json` in the output directory (song seconds, frame ms including readback, percent, GPU ms). These are stage timings, not presented FPS.
 - `play` prints a URL to walk through it yourself.
 - `--show yard` is a place no show has: plain ground with one of everything the engine offers, to try it out and to copy from (`tools/concert/yard.ts`). Its acts are `yard`, `rides` (one of each, a bar apart), `tiny` and `giant` (the yard at 0.02 and 50 times the size) and `crush`, the middle of a crowd.
 - `--grip hang` puts the owner's hands in a grip in any place.
