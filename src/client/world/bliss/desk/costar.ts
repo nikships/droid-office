@@ -197,10 +197,15 @@ function played(cue: Cue, owner: Owner, tale: Tale, tail: { near: THREE.Vector3;
     const now = gait(t, cue.soft);
     onMouse(now, 0.1, 0.65, 0.02, at);
     turn.set(-(now.rear ?? 0) - 0.12, now.yaw, (now.roll ?? 0) * 1.3);
+    // The day goes out of the room, and stays in its head until it is up on the roof with somebody.
     Object.assign(act, {
       move: 'haul',
       energy: 1,
       gaze: undefined,
+      night: 0,
+      sun: 1,
+      room: lerp(0.85, 0.75, night),
+      glow: lerp(0.14, 0.24, night),
       touch: [
         { hand: 'left', at: tail.near, amount: 1, grip: 1 },
         { hand: 'right', at: tail.far, amount: 1, grip: 1 },
@@ -223,7 +228,7 @@ function played(cue: Cue, owner: Owner, tale: Tale, tail: { near: THREE.Vector3;
       energy: 0.6,
       storm: rain,
       rainbow: ramp(t, T.alright - 0.12, T.alright + 0.04),
-      night: 1 - 0.85 * ramp(t, T.alright, T.alright + 0.25),
+      night: ramp(t, T.roof + 0.1, T.roof + 0.6) * (1 - 0.85 * ramp(t, T.alright, T.alright + 0.25)),
       sun: ramp(t, T.alright, T.alright + 0.25),
       gaze: t < T.looks ? v(at.x + Math.sin(PERCH.yaw), at.y + 0.8, at.z + Math.cos(PERCH.yaw)) : t < T.alright ? v(at.x - 6, at.y + 5 + 12 * ramp(t, T.lifts, T.heart), at.z + 1) : owner.eye,
     });
