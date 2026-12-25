@@ -54,7 +54,11 @@ export function checkIn({ player, sidearm, world, me, stopWalking }: CloakroomHo
   };
 }
 
-/** Whether somebody could have walked to a spot in the office: solid ground under it, and room for them. */
+/** Whether somebody could have walked to a spot in the office: solid ground under it or stairs, and room for them. */
 export function canStand(player: Pick<PlayerController, 'groundBelow' | 'blockedAt'>, { x, y, z }: THREE.Vector3): boolean {
-  return Math.abs(player.groundBelow(x, z, y + STEP) - y) < 0.05 && !player.blockedAt(x, z, y);
+  let ground = player.groundBelow(x, z, y + STEP);
+  if (ground < y - 0.05) return false;
+  // On a flight of stairs the next one or two are against their shins, and no wall.
+  for (let next = ground; (next = player.groundBelow(x, z, ground + STEP)) > ground && next < y + 2 * STEP; ) ground = next;
+  return !player.blockedAt(x, z, ground);
 }

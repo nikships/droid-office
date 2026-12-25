@@ -91,7 +91,8 @@ export function buildLarks() {
         const spot = seats[i];
         face(owner.at);
         if (i === 0) {
-          over(beside(spot.at, owner.at, 6, 2.6), 1.7 + 0.35 * Math.sin(time * 2.1));
+          // Far enough out that the headliner's face, when it leans in, is not behind them.
+          over(beside(spot.at, owner.at, 6.4, 4.7), 1.7 + 0.35 * Math.sin(time * 2.1));
           spot.yaw = Math.atan2(-ahead.x, -ahead.z) + 0.5 * Math.sin(time * 1.3);
         } else if (i === 1) {
           const p = (((cue.beat / BOUNCE) % 1) + 1) % 1;
