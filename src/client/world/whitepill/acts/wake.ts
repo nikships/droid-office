@@ -487,6 +487,8 @@ export const wake: MakeAct = async (kit) => {
 
   return {
     id: 'wake',
+    // Face into the room to warm both the card and the sky through the torn roof.
+    preview: { time: T.dropped, yaw: Math.PI / 2 },
     scene,
     look: grade,
     // Up against the jukebox and facing it, as somebody who has just put the record on is. The curve rises under them, so somebody who skips to the middle of it starts at the top.
