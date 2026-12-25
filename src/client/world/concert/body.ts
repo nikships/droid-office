@@ -155,6 +155,8 @@ export class Body {
   private lift = 0;
   private bob = 0;
   private smooth = 0;
+  /** How far the eyes still are to the side of the feet. */
+  private readonly aside = new THREE.Vector3();
   /** Metres the ground under them has come up this frame, and as much of that as it did the frame before as well. */
   private rose = 0;
   private heaved = 0;
@@ -205,6 +207,7 @@ export class Body {
     this.glide.set(0, 0, 0);
     this.velocity.set(0, 0, 0);
     this.carried.set(0, 0, 0);
+    this.aside.set(0, 0, 0);
     this.dip.reset();
   }
 
@@ -219,7 +222,7 @@ export class Body {
     // The next place has its own ride, and they are never quite where it starts.
     this.caught = Infinity;
     this.fresh = true;
-    for (const speed of [this.legs, this.floor, this.left, this.push, this.glide, this.velocity, this.carried]) speed.applyAxisAngle(UP, turn).multiplyScalar(scale);
+    for (const speed of [this.legs, this.floor, this.left, this.push, this.glide, this.velocity, this.carried, this.aside]) speed.applyAxisAngle(UP, turn).multiplyScalar(scale);
     this.rise *= scale;
     this.climb *= scale;
     this.rose *= scale;
@@ -317,7 +320,8 @@ export class Body {
     this.wish.way.set(input.right * c - input.ahead * s, 0, -input.right * s - input.ahead * c).multiplyScalar(share);
     if (this.grip > 0) this.ride(dt);
     else {
-      if (this.held) {
+      const { held } = this;
+      if (held) {
         // Off the ride with whatever speed it had.
         this.held = false;
         this.leave();
@@ -328,6 +332,7 @@ export class Body {
       if (this.mode === 'fly') this.fly(dt, input, venue, wanted);
       else if (this.mode === 'fall') this.fall(dt, input, venue);
       else this.walk(dt, input, venue);
+      if (held) this.clamber(dt);
     }
     this.fence(dt, venue);
     if (venue.keep) {
@@ -399,6 +404,15 @@ export class Body {
     this.legs.set(0, 0, 0);
     this.rise = 0;
     this.under = Number.NaN;
+  }
+
+  /** A ride goes through things. Whoever lets go inside one is put out at its side at once, and the eyes glide there. */
+  private clamber(dt: number) {
+    aim.copy(this.pos).sub(this.before).addScaledVector(this.velocity, -dt).setY(0);
+    if (aim.length() < 0.3 * this.size) return;
+    this.aside.sub(aim);
+    // How far they are put out is not a speed.
+    this.before.add(aim);
   }
 
   /** Off the ground, with the speed of the legs and of whatever they stood on. */
@@ -811,6 +825,7 @@ export class Body {
     this.bob += ((walking ? calm * Math.abs(Math.sin(this.stride)) * 0.035 * Math.min(1, pace / WALK) : 0) - this.bob) * settle(dt, 18);
     const most = AFTER * this.size * dt;
     this.smooth -= clamp(this.smooth * settle(dt, 16), -most, most);
+    this.aside.multiplyScalar(1 - settle(dt, 9));
     this.dip.step(0, dt);
     this.knock *= Math.exp(-dt * 5);
     this.heavy *= Math.exp(-dt * 3.5);
@@ -850,7 +865,7 @@ export class Body {
   }
 
   eye(out: THREE.Vector3): THREE.Vector3 {
-    return out.set(this.pos.x, this.pos.y + (EYE_HEIGHT + this.bob + this.dip.value - 0.6 * this.curled - 0.45 * this.sliding * (1 - this.curled)) * this.size + this.smooth, this.pos.z);
+    return out.set(this.pos.x + this.aside.x, this.pos.y + (EYE_HEIGHT + this.bob + this.dip.value - 0.6 * this.curled - 0.45 * this.sliding * (1 - this.curled)) * this.size + this.smooth, this.pos.z + this.aside.z);
   }
 }
 const UP = new THREE.Vector3(0, 1, 0);

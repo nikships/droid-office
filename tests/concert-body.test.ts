@@ -736,6 +736,28 @@ test('ground that shoots up and stops, or slows down, takes the eyes along with 
     }
 });
 
+test('whoever lets go of a ride inside something solid is put out at its side, and the eyes glide there', () => {
+  for (const size of SIZES)
+    for (const mode of ['walk', 'fly', 'fall'] as const) {
+      const post: Venue = { ground: () => 0, size, mode, solids: [{ x: 0.4 * size, z: 0, half: [2 * size, 3 * size], top: 30 * size }] };
+      const body = new Body();
+      const eye = new THREE.Vector3();
+      const was = new THREE.Vector3();
+      body.place(new THREE.Vector3(0, 8 * size, 0), 0, size);
+      for (let i = 0; i < 90; i++) {
+        if (i < 30) body.hold(new THREE.Vector3(0, 8 * size, -0.01 * i * size));
+        body.step(DT, go(), post);
+        body.eye(eye);
+        const gone = Math.hypot(eye.x - was.x, eye.z - was.z) / size;
+        if (i > 20) assert.ok(gone < 0.36, `size ${size}, ${mode}: the eyes went ${gone.toFixed(2)} aside in a frame`);
+        assert.ok(Math.hypot(body.velocity.x, body.velocity.z) < 12 * size, `size ${size}, ${mode}: ${body.velocity.length() / size} sizes a second`);
+        was.copy(eye);
+      }
+      assert.ok(body.pos.x < -1.6 * size, `size ${size}, ${mode} is still in it at ${body.pos.x / size}`);
+      assert.ok(Math.hypot(eye.x - body.pos.x, eye.z - body.pos.z) < 0.02 * size, `size ${size}, ${mode}: the eyes never got there`);
+    }
+});
+
 test('the way they came can be walked back, also from the far side of a seam', () => {
   const trail = new Trail();
   for (let i = 0; i <= 120; i++) trail.note({ time: 10 + i / 60, at: new THREE.Vector3(i / 60, 0, 0), yaw: 0, size: 1, grounded: true });
