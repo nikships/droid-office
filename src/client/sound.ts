@@ -272,6 +272,10 @@ export class OfficeSound {
   doorCue(cue: DoorCue) {
     this.doors()?.play(cue);
   }
+  stopDoors() {
+    this.atDoors?.stop();
+    this.atDoors = undefined;
+  }
   /** The band as it is heard through the doors while a show is built, 0 to 1 of the way there. `beat` is one of theirs in seconds. */
   behindDoors(ready: number | null, beat: number) {
     this.doors()?.behind(ready, beat);

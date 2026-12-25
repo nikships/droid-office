@@ -558,9 +558,11 @@ export const chorus1: MakeAct = async (kit) => {
         body.launch((x - at.x) * reach, rise, (Math.max(BROW - 6, BROW - 0.8 * (at.z - BROW)) - at.z) * reach);
         return;
       }
-      // The face of the curve takes whoever touches it up to the top, over its lamps.
-      const face = at.z > BROW - 0.2 && at.z < BROW + 1.4 ? blocksAt(land, at.x, BROW) : 0;
-      if (face > 1.2 && at.y < face + 0.3 && cue.time < T.blue - 0.4) {
+      // The face of the curve takes whoever touches it up to the top, over its lamps. While it sinks, the crowd throws up whoever fell off it as well, or they would have nothing but a wall in front of them for the white pill.
+      const sinks = cue.time > T.blue - 0.4;
+      const tossed = sinks && at.y < HANDS + 1 && at.z < BROW + 7;
+      const face = at.z > BROW - 0.2 && (at.z < BROW + 1.4 || tossed) ? (blocksAt(land, at.x, BROW) * risen(cue.time + (sinks ? 0.45 : 0), soft)) / Math.max(0.01, up) : 0;
+      if (face > 1.2 && at.y < face + 0.3) {
         const lift = Math.min(19, Math.sqrt(2 * GRAVITY * (face + 2.2 - at.y)));
         if (velocity.y < lift - 3) {
           body.launch(velocity.x * 0.5, lift, face - at.y < 1.5 ? -6 : -2);
@@ -577,7 +579,9 @@ export const chorus1: MakeAct = async (kit) => {
         const inward = Math.sign((FIELD.count - 1) / 2 - block);
         const next = THREE.MathUtils.clamp(block + (Math.abs(ahead.x) > 0.35 ? Math.sign(ahead.x) : inward), 0, FIELD.count - 1);
         const to = (next - (FIELD.count - 1) / 2) * FIELD.width;
-        body.launch((to - at.x) / HOP, Math.max(8, (heights[next] - heights[block]) / HOP + (GRAVITY * HOP) / 2), velocity.z * 0.4);
+        // To where the top of it will be by then: it can come up faster than anybody jumps.
+        const top = (heights[next] * risen(cue.time + HOP, soft)) / up;
+        body.launch((to - at.x) / HOP, Math.max(8, (top - at.y) / HOP + (GRAVITY * HOP) / 2), velocity.z * 0.4);
         return;
       }
       // Jumping just as the kick arrives goes with it, far over everybody's heads.

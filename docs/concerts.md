@@ -215,6 +215,8 @@ Places set in it go through `concert/office/`: `set.ts` borrows the room and its
 
 A show starts at the jukebox and ends there. The way in and out belongs to the office, not to any place, and exists only in a real one: `stage.mjs` starts at the first note.
 
+If a build fails, a frame throws or the WebGL context is lost, the show stops at once and a short warning says it can be tried again at the jukebox. A half-finished step cannot safely be repeated, so the owner goes straight back to where they came in, without the ride home, and the console and [local telemetry](telemetry.md) record the error, show, place and song time.
+
 | Module | Role |
 | --- | --- |
 | `ui/concert-ticket.ts` | The paper ticket, the stub that comes back, and the stub tucked into the poster. |
