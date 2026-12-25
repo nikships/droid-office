@@ -37,6 +37,8 @@ export type ShowOptions = {
   soft: boolean;
   signal?: AbortSignal;
   onProgress?(done: number, of: number): void;
+  /** The place being built or rehearsed is not necessarily the one at the song clock. */
+  onFailure?(place: string, time: number): void;
   /** Only build these acts. The preview stage uses it to iterate quickly. */
   only?: readonly string[];
 };
@@ -193,22 +195,23 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     const paused = remaster.gi.paused;
     production.reset?.(kit);
     host.plateHeight = post.plates[plate].color.viewport.w;
-    act.update(cue, owner);
-    throwable.group.scale.setScalar(owner.size);
-    throwable.show(inFlight(owner.deeds, cue), cue.time);
-    act.scene.add(throwable.group);
-    enlist(place, cue, into);
-    // A name can need depth beyond the fold, but not if the renderer will cull it.
-    if (owner.here && bounds) {
-      view.setFromProjectionMatrix(projection.multiplyMatrices(through.projectionMatrix, through.matrixWorldInverse));
-      figures.names.updateMatrixWorld();
-    }
-    const names = owner.here && figures.names.children.some((tag) => tag.visible && (!bounds || !tag.frustumCulled || tag.intersectsFrustum(view)));
-    const draw = !bounds || names || (bounds.x < bounds.z && bounds.y < bounds.w);
-    post.plates[plate].deep(deep || names);
-    remaster.gi.paused = true;
-    shadowMap.enabled = production.shadows ?? shadowed;
+    let draw: boolean;
     try {
+      act.update(cue, owner);
+      throwable.group.scale.setScalar(owner.size);
+      throwable.show(inFlight(owner.deeds, cue), cue.time);
+      act.scene.add(throwable.group);
+      enlist(place, cue, into);
+      // A name can need depth beyond the fold, but not if the renderer will cull it.
+      if (owner.here && bounds) {
+        view.setFromProjectionMatrix(projection.multiplyMatrices(through.projectionMatrix, through.matrixWorldInverse));
+        figures.names.updateMatrixWorld();
+      }
+      const names = owner.here && figures.names.children.some((tag) => tag.visible && (!bounds || !tag.frustumCulled || tag.intersectsFrustum(view)));
+      draw = !bounds || names || (bounds.x < bounds.z && bounds.y < bounds.w);
+      post.plates[plate].deep(deep || names);
+      remaster.gi.paused = true;
+      shadowMap.enabled = production.shadows ?? shadowed;
       // The office shades its walls with sky uniforms that every toon material shares.
       if (host.office && !live) host.office.sky.shading(false);
       // Even out of sight the act still sets the grade, the light on the hands and the names over friends.
@@ -275,6 +278,8 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     gather(place, cue);
   }
 
+  let building = 'building';
+  let rehearsing = 0;
   try {
     await told();
     await host.warm(() => {
@@ -284,6 +289,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     });
     await production.paints?.(kit);
     for (const slot of slots) {
+      building = slot.id;
       places.push({ slot, act: await slot.make(kit), owner: newOwner(body) });
       await told();
     }
@@ -298,6 +304,8 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       if (i === places.length) practice.again();
       const next = order[order.indexOf(slot) + 1];
       const pose = (time: number) => {
+        building = slot.id;
+        rehearsing = time;
         const cue = cueAt(time, soft);
         appear(place, cue);
         body.see(camera);
@@ -336,6 +344,8 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     }
     if (office)
       await practice.pose(() => {
+        building = office.slot.id;
+        rehearsing = opens / 2;
         const cue = cueAt(opens / 2, soft);
         appear(office, cue, { at: host.camera.position.clone(), yaw: 0 });
         body.see(camera);
@@ -345,7 +355,9 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     host.rehearsing = false;
     // The rehearsal was postage-stamp sized. Allocate the real plates now, not on the first beat.
     const { width, height } = remaster.sizes().render;
-    const first = cueAt(timeOfBar(slots[0].from), soft);
+    building = slots[0].id;
+    rehearsing = timeOfBar(slots[0].from);
+    const first = cueAt(rehearsing, soft);
     camera.aspect = host.camera.aspect;
     appear(places[0], first);
     body.see(camera);
@@ -361,6 +373,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     // Drawing only queues work, and the song must not start with a second of it still ahead of the first frame.
     await settle();
   } catch (error) {
+    options.onFailure?.(building, rehearsing);
     dispose();
     throw error;
   } finally {
