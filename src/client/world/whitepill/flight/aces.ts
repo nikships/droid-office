@@ -146,6 +146,9 @@ void main() {
   const blown = new THREE.Vector3();
   const UP = new THREE.Vector3(0, 1, 0);
 
+  /** Not behind their back, where a whole droid costs as much as in front of them. */
+  const seen = (spot: THREE.Vector3, { eye, ahead }: Owner) => way.subVectors(spot, eye).dot(ahead) > -2;
+
   /** The visit that is on, if there is one, and how far they have come, 0 to 1. */
   function visitAt(time: number, { deeds }: Owner): Visit | null {
     const n = VISITS.findIndex(([from, until]) => time > from - 0.7 && time < until + 0.9);
@@ -194,6 +197,7 @@ void main() {
       const last = owner.deeds.log.findLast(({ kind }) => kind === 'emote' || kind === 'throw' || kind === 'five' || kind === 'kick');
       const stirred = last ? envelope(time, last.time + 0.1, last.time + 0.3, last.time + 1, last.time + 2.2) : 0;
       const here = ramp(time, F.start - 0.4, F.start + 0.6) * (1 - ramp(time, F.you + 0.4, F.love));
+      let shown = 0;
       const lift = (y: number) => Math.max(y, low + 2.5);
       for (let wing = 0; wing < WINGS; wing++) {
         const place = (when: number, member: number, out: THREE.Vector3) => {
@@ -216,29 +220,26 @@ void main() {
         const near = 1 - clamp01((at.length() - 10) / 8);
         const bank = THREE.MathUtils.clamp((wingAt(wing, time + 0.25, next).x - 2 * at.x + wingAt(wing, time - 0.25, way).x) * 0.12, -0.9, 0.9);
         for (let member = 0; member < EACH; member++) {
-          const slot = wing * EACH + member;
           place(time, member, at);
           const { x, y, z } = seat;
           // A barrel roll now and then, one after another.
           const rolls = TAU * ramp((beat + wing * 2.7 + member * 0.3) % 16, 0, 2);
           const greeting = Math.max(member === 0 || member === 3 ? near : 0, stirred);
-          troupe.set(
-            slot,
-            { x: at.x, y: at.y - 0.6, z: at.z, turn: Math.atan2(x, z), tilt: Math.PI / 2 - Math.asin(THREE.MathUtils.clamp(y, -1, 1)), size: SIZE * here, color: coats[slot] },
-            greets(beat + member * 0.2, greeting, rolls + bank),
-          );
+          if (seen(at, owner))
+            troupe.set(
+              shown++,
+              { x: at.x, y: at.y - 0.6, z: at.z, turn: Math.atan2(x, z), tilt: Math.PI / 2 - Math.asin(THREE.MathUtils.clamp(y, -1, 1)), size: SIZE * here, color: coats[wing * EACH + member] },
+              greets(beat + member * 0.2, greeting, rolls + bank),
+            );
           const line = TRAILS.indexOf(member);
           if (line >= 0) lay(wing * TRAILS.length + line, wing, here * (member ? 0.7 : 1), (ago, out) => void place(time - ago, member, out), time);
         }
       }
       for (let i = 0; i < RIDERS; i++) {
         const { k, turn } = riderAt(i, time, low, at);
-        const seat1 = WINGS * EACH + 1 + i;
-        if (k > 0.01) troupe.set(seat1, { x: at.x, y: at.y, z: at.z, turn, tilt: 0.15, size: SIZE * k, color: COATS[(i * 3 + 1) % COATS.length] }, rides(time, i));
-        else troupe.hide(seat1);
+        if (k > 0.01 && seen(at, owner)) troupe.set(shown++, { x: at.x, y: at.y, z: at.z, turn, tilt: 0.15, size: SIZE * k, color: COATS[(i * 3 + 1) % COATS.length] }, rides(time, i));
       }
       // Somebody alongside, with a hand up.
-      const slot = WINGS * EACH;
       const visit = visitAt(time, owner);
       const came = visit ? visit.k : 0;
       if (visit && came > 0.001) {
@@ -258,7 +259,7 @@ void main() {
         const arm = [mix(-2.95, -2.05 + 0.4 * hit, up), 0, 0.08 * visit.side] as const;
         const other = [-0.5 + wag, 0, visit.side * 0.5] as const;
         troupe.set(
-          slot,
+          shown++,
           { x: seat.x, y: seat.y, z: seat.z, turn: yaw + spin, tilt: mix(0.9, 0.06, up), size: Math.min(1, came * 5), color: VISITORS[visit.n] },
           {
             body: [0, 0, wag],
@@ -274,12 +275,12 @@ void main() {
         );
         lay(lines - 1, tints.length - 1, came < 0.97 ? 1.2 : 0, (ago, out) => void put(time - ago, visitAt(time - ago, owner)?.k ?? 0, out), time);
       } else {
-        troupe.hide(slot);
         lay(lines - 1, 0, 0, (_ago, out) => void out.copy(them), time);
       }
       (trails.material as THREE.ShaderMaterial).uniforms.uKick.value = kick;
       spots.needsUpdate = ways.needsUpdate = looks.needsUpdate = true;
       mesh.visible = trails.visible = here > 0.001;
+      mesh.count = shown;
       troupe.commit();
     },
     /** Whether a hand is up for them right now. For `press` and `prompt`. */

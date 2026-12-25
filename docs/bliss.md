@@ -79,6 +79,7 @@ Beats count from 0 at bar 53. The owner comes in facing north and the park is be
 - **What everything reads.** `city/globe.ts` has the globe's place and its day (`uGlobe`, `uDay`), so towers, water, planks, grass and runners are lit by it. `uFrom` is where the owner landed, `uBeat` puts the windows out from there, and `tShut` holds the faces they closed.
 - **Everybody's place follows from the time.** `city/way.ts` knows where the palm, the throw and the glide are, and `runningAt` where each runner is. A runner who cannot reach the park by beat 24.6 sits down in the street.
 - **The view in the grass stays clear.** The strip inside the gate is the runners' (`theirs`), and nobody in the crowd sits up between the owner and the globe.
+- **Inside the star.** Before the monitor comes on, the dark room is closed on all six sides. Once the star has grown round the whole room, the city need no longer be drawn behind it.
 
 Measured from the swing to the grass at 1728×1117 and twice the pixels, on a busy machine: a median of 7.3 ms, 9.5 ms for the slowest twentieth and 14 ms at worst. Rooms and the people in them are only drawn behind windows near the owner, far towers are one plain mesh, and the water mirrors the place only while the owner is over it.
 

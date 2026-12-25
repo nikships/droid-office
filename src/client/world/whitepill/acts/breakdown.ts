@@ -10,6 +10,7 @@ import { BASKET, buildFleet, buildOwn, risen } from '../paper/balloons';
 import { buildCards } from '../paper/cards';
 import { buildCranes } from '../paper/cranes';
 import { CIPHER, PLAIN } from '../paper/enigma';
+import { flung, steadied } from '../paper/flick';
 import { CLOUD, lettering, SHIRT, SOCK, STAR } from '../paper/glyphs';
 import { buildGround } from '../paper/ground';
 import { buildLaundry } from '../paper/laundry';
@@ -54,8 +55,12 @@ const PIXELS = ['1010111', '1010001', '1110111', '0010100', '0010111'];
 const SCREEN = { across: 11, down: 7, away: 30, size: 2.5 };
 /** The headliner, who folds it all: how big it is, and where from the middle of a fold. */
 const GIANT = { size: 25, u: 40, v: 60 };
-/** It leans in over the end of the week. */
-const WEEKEND = { u: 17, v: 74 };
+/** Head and shoulders over the panels round the rotor. */
+const OVER = { u: 25, v: 84 };
+/** Metres behind the page with the word cut out of it, where whoever looks through its door has all of it in there: it is the I. */
+const DOORWAY = 40;
+/** Down on a knee at the end of the week, or there would be nothing of it in the picture but its boots. */
+const WEEKEND = { u: 16, v: 100 };
 /** Where the pencil is drawing. */
 const POINT = { u: -34, v: 78 };
 const PUT_DOWN = { u: -105, v: 170 };
@@ -67,11 +72,10 @@ const DOES: readonly (readonly [at: number, move: Move, energy: number])[] = [
   [-1e9, 'conduct', 1],
   [W.flick - 0.25, 'hoist', 1],
   [W.rotor, 'groove', 1],
-  [W.book - 0.1, 'present', 0.8],
-  [W.tips, 'point', 0.9],
+  [W.book - 0.1, 'idle', 1],
+  [W.slam, 'point', 0.9],
   [W.number, 'conduct', 1],
-  [W.week, 'groove', 0.7],
-  [W.ever, 'present', 0.6],
+  [W.week - 0.1, 'kneel', 0.7],
 ];
 
 /** From where a fold was laid out: metres to the right, up and ahead; seconds from the word until it is up; how big, which, which way and in what colours. */
@@ -282,17 +286,19 @@ export const breakdown: MakeAct = async (kit) => {
       cards.put(pose, [PANELS.wide, PANELS.tall, 0.16], found ? TONES.gold : i % 2 ? TONES.cream : TONES.sky, 'print', { front, back, tall: 5.4, color: found ? TONES.red : i % 2 ? TONES.blue : TONES.cream });
     }
   }
+  const step = { u: 0, v: 0 };
+  /** Where they are under the page. Whatever they do, the letter that is a door comes down over them. */
+  function under(time: number, owner: Owner, anchor: Anchor) {
+    const { x, z } = time < W.slam ? owner.at : (owner.trail.seen(W.slam, feet)?.at ?? owner.at);
+    return toLocal(anchor, x, z, step);
+  }
   /** How far the page has come up, and then over: 0 lying away from them, 0.5 on end, 1 on top of them. */
   const tipped = (time: number) => 0.5 * ramp(time, W.book + 0.05, W.kid + 0.25) + 0.5 * clamp01((time - W.tips) / (W.slam - W.tips)) ** 2.4;
   function leaf(cue: Cue, owner: Owner) {
     const { time } = cue;
     if (!during(time, 'book', 0, 0.3)) return;
     const anchor = from('book', owner);
-    // Whatever they do, the letter that is a door comes down over them.
-    const step = time < W.slam ? owner.at : (owner.trail.seen(W.slam, feet)?.at ?? owner.at);
-    const [c, s] = [Math.cos(anchor.yaw), Math.sin(anchor.yaw)];
-    const across = (step.x - anchor.x) * c - (step.z - anchor.z) * s;
-    const along = -(step.x - anchor.x) * s - (step.z - anchor.z) * c;
+    const { u: across, v: along } = under(time, owner, anchor);
     const angle = tipped(time) * Math.PI;
     const sunk = ramp(time, W.number, W.number + 0.3);
     let u = across - LEAF.wide / 2;
@@ -329,13 +335,25 @@ export const breakdown: MakeAct = async (kit) => {
     const { time } = cue;
     const anchor = from('pleats', owner);
     const away = 90 * ramp(time, W.ever, W.work);
-    for (const { u, v, y, size, turn, sway } of CLOUDS)
+    // None of them hangs in front of the headliner's face while it stands in the door of the page.
+    const shy = envelope(time, W.book - 0.3, W.book + 0.3, W.number, W.number + 0.8);
+    const face = shy > 0 ? placed(FORM.book, time, owner, to) : null;
+    for (const { u, v, y: hangs, size, turn, sway } of CLOUDS) {
+      let y = hangs;
+      if (face) {
+        toWorld(anchor, u, v, at);
+        const [cx, cz, fx, fz] = [at.x - owner.at.x, at.z - owner.at.z, face.x - owner.at.x, face.z - owner.at.z];
+        const [near, far] = [Math.hypot(cx, cz), Math.hypot(fx, fz)];
+        const beside = Math.abs(Math.atan2(cx * fz - cz * fx, cx * fx + cz * fz)) - size / 2 / near;
+        if (near < far + size) y += shy * 0.75 * near * (1 - ramp(beside, 0.08, 0.3));
+      }
       for (const n of [0, 1]) {
         const [s, c] = [Math.sin(turn) * n, Math.cos(turn) * n];
         stand(anchor, u + 2.4 * c - 0.8 * s, y - 1.4 * n + away + 1.4 * Math.sin(time * 0.9 + sway + n * 0.4), v + 2.4 * s + 0.8 * c, turn);
         pose.multiply(spin.makeRotationZ(0.05 * Math.sin(time * 0.7 + sway)));
         cards.put(pose, [size, size, 0.3], n ? TONES.sky : TONES.cream, 'shape', { front: CLOUD });
       }
+    }
   }
   /** Whoever jumps in front of the answer or throws something at it sets it off: when, and where on it from the middle of its foot. */
   function answered(time: number, owner: Owner) {
@@ -479,6 +497,20 @@ export const breakdown: MakeAct = async (kit) => {
       .setY(44 * k * (1 - k));
     props.write(at, before.yaw + k * Math.atan2(Math.sin(now.yaw - before.yaw), Math.cos(now.yaw - before.yaw)), beat);
   }
+  /** Where the headliner is for one of the folds, always somewhere that whoever looks at what is going on has its face in the picture. */
+  function placed(i: number, time: number, owner: Owner, out: THREE.Vector3) {
+    // It watches the last one from where it was.
+    const n = Math.min(i, FORM.week);
+    const { form } = FOLDS[n];
+    const anchor = page.anchor(n, owner, stage);
+    if (form === 'week') return toWorld(anchor, WEEKEND.u, WEEKEND.v, out, -1.5);
+    if (form === 'rotor') return toWorld(anchor, OVER.u, OVER.v, out, -1.5);
+    if (form !== 'book') return toWorld(anchor, GIANT.u, GIANT.v, out, -1.5);
+    const { u, v } = under(time, owner, anchor);
+    // The page comes down so hard that it is thrown clear.
+    const k = ramp(time, W.slam - 0.05, W.slam + 0.45);
+    return toWorld(anchor, mix(u, GIANT.u, k), mix(v + LEAF.away + DOORWAY, GIANT.v, k), out, -1.5 + 48 * k * (1 - k));
+  }
   /** The headliner stands over the far edge of the sheet and folds it. In the end it goes up with everybody else. */
   function giant(cue: Cue, owner: Owner) {
     const { time } = cue;
@@ -491,12 +523,10 @@ export const breakdown: MakeAct = async (kit) => {
       return;
     }
     const i = Math.max(1, page.index);
-    const [now, before] = [page.anchor(i, owner, anchors[FOLDS[i].form]), page.anchor(Math.max(1, i - 1), owner, stage)];
     const k = ramp(time, FOLDS[i].at, FOLDS[i].at + 0.5);
-    const [then, there] = [i - 1, i].map((n) => (n === FORM.week ? WEEKEND : GIANT));
-    toWorld(before, then.u, then.v, at);
-    toWorld(now, there.u, there.v, singer.position, -1.5).lerp(at.setY(-1.5), 1 - k);
+    placed(i, time, owner, singer.position).lerp(placed(Math.max(1, i - 1), time, owner, at), 1 - k);
     singer.scale.setScalar(GIANT.size);
+    const [now, before] = [page.anchor(i, owner, anchors[FOLDS[i].form]), page.anchor(Math.max(1, i - 1), owner, stage)];
     singer.rotation.set(0, bearing(singer.position, to.set(mix(before.x, now.x, k), 0, mix(before.z, now.z, k))) + Math.PI, 0);
     const n = DOES.findLastIndex(([start]) => time >= start);
     const [start, move, energy] = DOES[n];
@@ -582,7 +612,7 @@ export const breakdown: MakeAct = async (kit) => {
       const { now } = page;
       Object.assign(venue, { ground: page.height, solids: standing(time, owner), gravity: 1, footing: 'soft', bounds });
       Object.assign(bounds, { x: now.x, z: now.z, radius: 40 });
-      if (time > W.flick - 0.1 && time < W.rotor + 0.1) venue.gravity = 2;
+      if (time > W.flick && time < W.rotor + 0.1) venue.gravity = owner.deeds.last('flick')?.strength ?? 2;
       if (time > W.flick + 0.5 && time < W.book + 0.3) {
         const { x, z } = from('rotor', owner);
         const up = ramp(time, W.flick + 0.5, W.rotor - 0.15) * (1 - ramp(time, W.book, W.book + 0.3));
@@ -610,8 +640,14 @@ export const breakdown: MakeAct = async (kit) => {
       const now = (moment: number) => time >= moment && time - dt < moment;
       if (now(W.flick)) {
         const { x, z } = from('rotor', owner);
-        body.lob(to.set(x, ROTOR.high, z), 4.6);
+        const thrown = flung(body.pos, to.set(x, ROTOR.high, z), W.rotor + 0.05 - time, page.height);
+        body.launch(thrown.x, thrown.y, thrown.z);
+        owner.deeds.note('flick', time, body.pos, undefined, thrown.gravity);
         host.sound('whoosh', 0.8);
+      } else if (time > W.flick && time < W.rotor - 0.1 && !body.grounded && owner.deeds.last('flick')) {
+        const { x, z } = from('rotor', owner);
+        const back = steadied(owner.at, owner.velocity, to.set(x, ROTOR.high, z), W.rotor + 0.05 - time, ROTOR.radius - 5);
+        body.shove(back.x, back.z);
       }
       if (now(W.start + 0.05)) host.sound('rustle', 1);
       for (const fold of FOLDS) if (fold.at > W.flick && now(fold.at)) host.sound('paper', 0.9);
