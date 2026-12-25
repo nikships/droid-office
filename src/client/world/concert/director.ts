@@ -481,6 +481,14 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     get prompt() {
       return where?.act.prompt?.(now, where.owner) ?? null;
     },
+    /** Whether the place would still ask for what it asks for now in so many seconds, if they stayed as they are. */
+    asksFor(seconds: number): boolean {
+      if (!where || leaving) return false;
+      const { slot, act, owner } = where;
+      const then = cueAt(now.time + seconds, soft);
+      const next = order[order.indexOf(slot) + 1];
+      return !(next && then.bar >= next.from) && act.prompt?.(then, owner) === act.prompt?.(now, owner);
+    },
     /** When `clock` starts for a show that opens around the owner in the live office: this long before the recording. */
     opens,
     /** Opens the show round the owner where they stand. `eyes` is where the office had their eyes. */

@@ -59,6 +59,17 @@ const HINTS: Record<HintId, (programme: Programme) => (HTMLElement | string)[]> 
   emote: () => [key('G'), 'to dance'],
 };
 
+const CONTROLS = new Set(['Click', 'Space', 'Shift', 'W', 'A', 'S', 'D', 'C']);
+/** A prompt taken apart, so that its keys can be drawn as keys: "Hold W to swing higher". They come first, or right after "Hold". */
+export function takeApart(prompt: string): { word: string; control: boolean }[] {
+  const words = prompt.split(' ');
+  const first = words[0] === 'Hold' ? 1 : 0;
+  let last = first;
+  while (CONTROLS.has(words[last]) || (last > first && /^(and|or)$/.test(words[last]) && CONTROLS.has(words[last + 1]))) last++;
+  const rest = words.slice(last).join(' ');
+  return [...words.slice(0, last).map((word) => ({ word, control: CONTROLS.has(word) })), ...(rest ? [{ word: rest, control: false }] : [])];
+}
+
 /** What is on the glass during a show: the words, the name of the place, and what the hands could do. */
 export function stageHud(programme: Programme, captions: Captions | undefined) {
   const place = h('div.concert-place', { 'aria-live': 'polite' });
@@ -74,13 +85,13 @@ export function stageHud(programme: Programme, captions: Captions | undefined) {
   let called = '';
   let hinted: HintId | null = null;
   return {
-    update(time: number, where: { title: string; n: number; of: number }, wanted: string | null, hinting: HintId | null) {
+    update(time: number, where: { title: string; n: number; of: number }, prompting: string | null, hinting: HintId | null) {
       captions?.update(time);
-      const text = wanted ?? '';
+      const text = prompting ?? '';
       if (text !== asked) {
         asked = text;
         // The last words fade out rather than blinking away.
-        if (text) prompt.textContent = text;
+        if (text) prompt.replaceChildren(...takeApart(text).map(({ word, control }) => (control ? key(word) : h('span', {}, word))));
         prompt.classList.toggle('on', !!text);
       }
       // A place without a title goes on being the last one that had one.
