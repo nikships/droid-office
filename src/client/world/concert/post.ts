@@ -138,7 +138,8 @@ vec3 stretch(vec3 ray, float left, float next) {
 }
 vec3 meet() {
   vec3 ray = forward + across * (vUv.x * 2.0 - 1.0) + upward * (vUv.y * 2.0 - 1.0);
-  float a = metres(zFrom, clipFrom), b = metres(zTo, clipTo) / scaleTo;
+  float a = metres(zFrom, clipFrom);
+  float b = seam == 5 && dot(eye - gateAt, gateNormal) > 0.0 ? FAR : metres(zTo, clipTo) / scaleTo;
   vec3 span = stretch(ray, a, b);
   bool there = gateShut < 1.0 && span.y > span.x && a >= span.x && !(a > span.y && b > span.y);
   vec3 c = there ? frame(tTo, tBloomTo, vUv, to) : frame(tFrom, tBloomFrom, vUv, from);
