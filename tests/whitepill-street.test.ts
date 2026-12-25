@@ -113,3 +113,18 @@ test('whatever can be stood on is somewhere, and grows out of the ground rather 
     });
   }
 });
+
+test('the 0 that has crept up on somebody is out of their way before the balloons take them up, and otherwise stays to see them off', () => {
+  for (const [from, sinks] of [
+    [[1.5, -2.5], true],
+    [[0, 3], true],
+    [[0, 14], false],
+    [[-9, -9], false],
+  ] as const) {
+    const owner = walk({ x: 0, z: 0, yaw: 0 }, 0, 0, () => {});
+    for (let time = END; time <= AT.tonight + 0.1; time += 0.05) owner.trail.note({ time, at: owner.at, yaw: 0, size: 1, grounded: true });
+    owner.deeds.note('hop', AT.office - 0.5, new THREE.Vector3(owner.at.x + from[0], 0, owner.at.z + from[1]), owner.ahead);
+    assert.equal(read(owner, AT.tonight - 0.5).sunk, 0);
+    assert.equal(read(owner, AT.tonight).sunk > 0.45, sinks, `${from}`);
+  }
+});
