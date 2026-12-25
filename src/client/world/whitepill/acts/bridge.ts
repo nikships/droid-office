@@ -29,6 +29,10 @@ const FEET = LEG.radius + Math.sin(LEG.open) * LEG.length;
 const ROOM = FEET + 2.2;
 /** Half the deck that can be walked, between the houses and the rails. */
 const WALKED = { x: 39.2, z: 27.2 } as const;
+/** How far in front of them the headliner stops, so that its hand is within reach. */
+const AWAY = 0.96;
+/** The palm it holds out, from its feet. They are drawn along too fast to look for it where it was drawn last. */
+const PALM = new THREE.Vector3(-0.16, 1.21, 0.6);
 /** What the exhaust strikes first is the deck, and this is when. */
 const STRIKES = B.down - 1.15;
 /** Seconds after the engine stops that something in it ticks as it cools. */
@@ -40,7 +44,7 @@ const DOES: readonly (readonly [at: number, move: Move, energy: number])[] = [
   [-1e9, 'reach', 0.7],
   [B.gather - 0.2, 'raise', 0.8],
   [B.free, 'float', 0.8],
-  [B.hand - 0.25, 'reach', 0.8],
+  [B.hatch, 'offer', 0.8],
 ];
 
 /** Fourteen million endings, the tree they make, and the one that comes back down. The middle of the ship's deck is 0, 0, and whoever comes looks down -z. */
@@ -144,7 +148,7 @@ export const bridge: MakeAct = async (kit) => {
     doorway(time, owner, 0.4, out);
     // A step in front of them, wherever they are, and then ahead of them to the door.
     const toward = Math.atan2(owner.at.x - out.x, owner.at.z - out.z);
-    to.set(owner.at.x - Math.sin(toward) * 1.35, owner.at.y + 0.12, owner.at.z - Math.cos(toward) * 1.35);
+    to.set(owner.at.x - Math.sin(toward) * AWAY, owner.at.y + 0.06, owner.at.z - Math.cos(toward) * AWAY);
     return out.lerp(to, k * (1 - ramp(time, B.end - 0.55, B.end - 0.1))).addScaledVector(AXIS, 0.5 * Math.sin(k * Math.PI));
   }
   /** The way into the light, from where they stood when it took their hand. */
@@ -253,12 +257,11 @@ export const bridge: MakeAct = async (kit) => {
     const shines = ramp(time, B.free + 0.7, B.free + 2);
     singer.visible = time < B.free + 2 || time > B.hatch + 0.05;
     singer.scale.setScalar(0.9 * (time < B.hatch ? 1 - 0.96 * shines : 1));
-    // Hand in hand they both look where they are going.
-    const leads = ramp(time, B.hand + 0.3, B.hand + 0.7);
+    // It leads them in backwards, and does not take its eyes off them.
     singer.rotation.set(0, bearing(singer.position, owner.at) + Math.PI, 0);
     const n = DOES.findLastIndex(([start]) => time >= start);
     const [start, move, energy] = DOES[n];
-    kit.performer.update(cue, { move, was: DOES[Math.max(0, n - 1)][1], blend: ramp(time, start, start + 0.35), energy, gaze: owner.eye, sing: leads < 1 });
+    kit.performer.update(cue, { move, was: DOES[Math.max(0, n - 1)][1], blend: ramp(time, start, start + 0.35), energy, gaze: owner.eye, sing: time < B.hand + 0.7 });
   }
 
   function shadows(owner: Owner, time: number) {
@@ -349,6 +352,7 @@ export const bridge: MakeAct = async (kit) => {
   const seats: (Spot & { at: THREE.Vector3 })[] = Array.from({ length: 4 }, () => ({ at: new THREE.Vector3(), yaw: 0 }));
   const cord: Handle = { grip: 'hold', at: new THREE.Vector3(), yaw: 0, hand: 'right', upright: true, works: true };
   const holding: Handle = { grip: 'hold', at: new THREE.Vector3(), yaw: 0, apart: 0.56 };
+  const taken: Handle = { grip: 'hold', at: new THREE.Vector3(), yaw: 0, hand: 'left' };
   const sight = new THREE.Vector3();
   return {
     id: 'bridge',
@@ -452,7 +456,14 @@ export const bridge: MakeAct = async (kit) => {
     },
     prompt: ({ time }, { deeds }) => (time > B.saw + 0.3 && time < B.out && !deeds.last('reach') ? 'Click to reach for an ending' : null),
     grip({ time }, owner) {
-      if (time > B.hand) return 'fly';
+      if (time > B.hand - 0.12) {
+        // The hand that is held out to them, for as long as it is.
+        if (time > B.end - 0.5) return 'fly';
+        lead(time, owner, at);
+        const yaw = bearing(owner.at, at);
+        taken.at.copy(PALM).applyAxisAngle(AXIS, yaw).add(at);
+        return Object.assign(taken, { yaw });
+      }
       if (time > B.set + 0.1) return null;
       const { x, y, z } = floorOf(time, owner, floor);
       const reach = owner.deeds.last('reach');
@@ -480,8 +491,9 @@ export const bridge: MakeAct = async (kit) => {
           const out = i % 2 ? 1 : -1;
           const yaw = doorYaw(time, owner);
           drawn(time - 0.12 - 0.05 * i, owner, seat.at);
-          const side = out * (1.3 + 0.5 * (i >> 1)) * (1 - ramp(time, B.end - 0.35, B.end));
-          seat.at.add(to.set(Math.cos(yaw) * side + Math.sin(yaw) * (0.9 + 0.8 * (i >> 1)), 0.2 * Math.sin(time * 3 + i), -Math.sin(yaw) * side + Math.cos(yaw) * (0.9 + 0.8 * (i >> 1))));
+          // Two of them ahead, where they are seen, and two behind.
+          const [side, back] = [out * (i < 2 ? 1.9 : 1.5) * (1 - ramp(time, B.end - 0.35, B.end)), i < 2 ? -1.5 : 1.2];
+          seat.at.add(to.set(Math.cos(yaw) * side + Math.sin(yaw) * back, 0.3 + 0.2 * Math.sin(time * 3 + i), -Math.sin(yaw) * side + Math.cos(yaw) * back));
           return Object.assign(seat, { yaw, size: 1, pose: 'fly' as const, settled: ramp(time, B.hand, B.hand + 0.5) });
         }
         const inside = (i < 2 ? -0.42 : 0.42) * NEIGHBOURS[i % 2].size * 1.5;
