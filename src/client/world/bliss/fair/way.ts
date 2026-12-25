@@ -9,7 +9,7 @@ export const T = {
   grass: sung('Go touch', 'grass', 2),
   kites: sung('Close all', 'windows', 5),
   dance: timeOfBar(83),
-  /** Bar lines on which it brings its foot down, and the whole meadow leaves the ground. */
+  /** Bar lines on which the whole meadow leaves the ground: it brings its foot down, and then its hand, twice. */
   stomps: [timeOfBar(83), timeOfBar(84), timeOfBar(85)],
   /** It starts to come down, and is on its knees. */
   down: sung('Close all', 'windows', 6),
@@ -48,8 +48,8 @@ float hiddenAt(vec2 p) {
 `;
 /** The meadow they have to themselves: from there to just over the crest. */
 export const ROOM = { x: 3, z: 40, radius: 47 } as const;
-/** Behind the hill, up to its knees in the next valley. */
-export const STAGE = on(-4, -66);
+/** Behind the hill, up to its knees in the next valley, and far enough off that somebody who looks straight ahead has all of it in view. */
+export const STAGE = on(-4, -96);
 
 /** Four springy leaves on the way in, each with somewhere of its own to throw people. */
 export const CLOVER = { x: 3, z: 64.5 } as const;
