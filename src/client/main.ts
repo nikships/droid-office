@@ -418,7 +418,7 @@ const concert = createConcert({
   keepsake: (id) => (id === 'whitepill' ? leavePill(office.jukebox.group) : leaveGrass(office.bossLaptopAnchor)),
   renderWake,
   changed: (id, ended) => void (frames.trackConcert(id, ended), setConcertScale(concert.live), syncJukebox()),
-  waiting: () => waitingInOrder(store.workers.values()).filter((w) => w.status === 'needs_input'),
+  waiting: () => waitingInOrder(store.workers.values()),
   answer: openWorkerTerminal,
   gpuMs: () => frames.gpuMs,
 });
