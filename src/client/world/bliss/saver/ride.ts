@@ -71,7 +71,8 @@ export function ride(way: Way, deck: Deck, stairs: Stairs, shift: THREE.Vector3,
       if (beat >= TURNS.thrown && beat < TURNS.out) {
         p.sub(on);
         way.speed(beat, dir).normalize();
-        p.addScaledVector(dir, -p.dot(dir) * smoothstep(beat, TURNS.swallowed - 0.9, TURNS.swallowed));
+        // Catch up along the pipe while it is still straight. Waiting for the bend spends all the slack in a few frames.
+        p.addScaledVector(dir, -p.dot(dir) * smoothstep(beat, TURNS.thrown, TURNS.swallowed));
         const room = lerp(LOOSE, BORE - SKIN, smoothstep(beat, TURNS.swallowed - 1.2, TURNS.swallowed - 0.1));
         const away = p.length();
         if (away > room) p.multiplyScalar(room / away);
@@ -80,7 +81,8 @@ export function ride(way: Way, deck: Deck, stairs: Stairs, shift: THREE.Vector3,
         const street = beat < TURNS.edge;
         const long = street ? lerp(BORE, DECK.long - 1, smoothstep(beat, TURNS.out, TURNS.out + 1)) : lerp(DECK.long - 1, 8, smoothstep(beat, TURNS.edge, TURNS.edge + 1));
         p.z = clamp(p.z, on.z - long, on.z + long);
-        const out = DECK.wide - 0.6 + Math.max(0, p.y - ROOFS) * 1.3;
+        // A steep shoulder shoves somebody falling fast sideways at the speed of their fall, then stops them dead.
+        const out = DECK.wide - 0.6 + Math.max(0, p.y - ROOFS) * 0.35;
         const over = street ? out : lerp(out, WIDE - 1, smoothstep(beat, TURNS.edge, TURNS.stairs - 0.3));
         p.x = clamp(p.x, -over, over);
         // Never left behind by a step it came at too low.
@@ -118,16 +120,13 @@ export function ride(way: Way, deck: Deck, stairs: Stairs, shift: THREE.Vector3,
         // A held jump must not keep firing on alternate frames as the cap overtakes the feet.
         if (speed.y > JUMP_V && Math.hypot(at.x, at.z) < CAP + 0.4) venue.jump = 0;
         if (beat > -0.05) venue.bounds = { x: shift.x, z: shift.z, radius: CAP - 0.5 };
-      } else if (beat < TURNS.swallowed) {
-        venue.mode = 'fly';
-        venue.pace = 1.2;
-        venue.lens = 66;
-        const hurry = lerp(0.7, 7, smoothstep(beat, TURNS.swallowed - 1.3, TURNS.swallowed));
-        drift.copy(speed).addScaledVector(on.sub(at), hurry);
       } else if (beat < TURNS.out) {
         venue.mode = 'fly';
-        venue.pace = 1.5;
-        venue.lens = 68;
+        const inside = smoothstep(beat, TURNS.swallowed - 0.5, TURNS.swallowed);
+        venue.pace = lerp(1.2, 1.5, inside);
+        venue.lens = lerp(66, 68, inside);
+        const hurry = lerp(0.7, 7, smoothstep(beat, TURNS.swallowed - 1.3, TURNS.swallowed));
+        drift.copy(speed).addScaledVector(on.sub(at), hurry * (1 - inside));
         // Down is wherever the bend throws them: the floor on the straight, and a long way up the wall in a turn.
         dir.copy(speed).normalize();
         way
@@ -136,7 +135,7 @@ export function ride(way: Way, deck: Deck, stairs: Stairs, shift: THREE.Vector3,
           .divideScalar(0.24 * BEAT);
         at.addScaledVector(dir, -at.dot(dir));
         before.set(0, -8.5, 0).addScaledVector(at, soft ? -0.1 : -0.13);
-        drift.copy(speed).add(before.clampLength(0, 17));
+        drift.addScaledVector(before.clampLength(0, 17), inside);
       } else if (beat < TURNS.caught) {
         venue.mode = 'walk';
         venue.gravity = pull(beat);
