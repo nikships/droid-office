@@ -29,6 +29,7 @@ import {
   door,
   DOOR,
   drawn as step,
+  asks,
   draws,
   hemAt,
   KEEPER,
@@ -238,7 +239,7 @@ export const night: MakeAct = async (kit) => {
       const passed = (when: number) => time >= when && time - dt < when;
       strokes.follow(time, owner);
       if (time < T.in + CAUGHT && fell(owner)) owner.body.hold(caught(time, spot));
-      if (draws(time, owner)) owner.deeds.note('drawn', time, owner.at);
+      if (draws(time, owner, !!owner.deeds.last('asked'))) owner.deeds.note('drawn', time, owner.at);
       const steps = step(time, owner, spot);
       if (steps) owner.body.hold(steps, 0.8);
       if (takes(time, owner)) {
@@ -266,7 +267,7 @@ export const night: MakeAct = async (kit) => {
     },
     press({ time }, owner) {
       if (time < T.lift) {
-        if (draws(time, owner, true)) owner.deeds.note('drawn', time, owner.at);
+        if (asks(time, owner)) owner.deeds.note('asked', time, owner.at);
         return true;
       }
       if (time < SINKS[0]) {
@@ -289,9 +290,9 @@ export const night: MakeAct = async (kit) => {
       return true;
     },
     prompt({ time }, owner) {
-      if (draws(time, owner, true)) return 'Click to pull the blanket up';
+      if (asks(time, owner)) return 'Click to pull the blanket up';
       if (packs(time, owner, true)) return 'Click to take your things';
-      if (time > T.shift + 0.5 && time < T.anymore) return owner.deeds.last('lamp') ? null : 'Click to switch a lamp off';
+      if (time > T.shift + 0.25 && time < T.anymore) return owner.deeds.last('lamp') ? null : 'Click to switch a lamp off';
       if (time > T.talking && time < T.glow) return owner.deeds.last('line') ? null : 'Move to draw. Click to throw light';
       return null;
     },

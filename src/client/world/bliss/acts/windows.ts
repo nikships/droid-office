@@ -35,8 +35,9 @@ import { breathe } from '../../concert/turns';
 const GRASS = 'Go touch the grass';
 const T = {
   touch: sung(GRASS, 'touch'),
-  the: sung(GRASS, 'the'),
   grass: sung(GRASS, 'grass'),
+  /** It has waited long enough for them, and bows by itself. */
+  waits: sung(GRASS, 'grass') - 0.16,
   last: timeOfBar(25),
   /** The bar of the last window snaps shut in the dark, and then the sky goes up. */
   clears: SHUT + 0.3,
@@ -161,8 +162,8 @@ export const windows: MakeAct = async (kit) => {
     out.setLength(BLADE.away).add(deed?.at ?? foot);
     return out.setY(hill.heightAt(out.x, out.z));
   };
-  /** They touch it, or on the word it stops waiting for them. */
-  const touched = ({ deeds }: Owner) => deeds.log.find(({ kind }) => kind === 'touch')?.time ?? T.the;
+  /** They touch it, or just before the word it stops waiting for them. */
+  const touched = ({ deeds }: Owner) => deeds.log.find(({ kind }) => kind === 'touch')?.time ?? T.waits;
 
   return {
     id: 'windows',
@@ -273,6 +274,12 @@ export const windows: MakeAct = async (kit) => {
         deeds.note('touchdown', time, at, owner.ahead);
         body.shake(1.3);
       }
+      // A hand held out before the blade is up is the first thing it meets.
+      if (deeds.last('offer') && !deeds.last('touch') && landed(owner) && time > BLADE.at + 0.12) {
+        deeds.note('touch', time, bladeAt(owner, tip));
+        host.sound('chime', 1);
+        host.sound('rustle', 0.5);
+      }
       const shut = emptied(owner);
       let loud = 0;
       for (let i = 0; i < fallen.count; i++) {
@@ -347,7 +354,7 @@ export const windows: MakeAct = async (kit) => {
         return true;
       }
       const one = time > LAND + 0.3 && time < SHUT - 0.2 ? fallen.aim(eye, ahead, time, emptied(owner)) : null;
-      const wanted = time > BLADE.at && time < T.the && !deeds.last('touch') && spot.subVectors(bladeAt(owner, tip), eye).normalize().dot(ahead) > 0.8;
+      const wanted = time < T.waits && !deeds.last('touch') && spot.subVectors(bladeAt(owner, tip), eye).normalize().dot(ahead) > 0.8;
       if (one !== null && !wanted) {
         deeds.note('empty', time, fallen.middle(one, time, spot), ahead, 1, String(one));
         host.sound(({ shatter: 'shatter', burst: 'pop', gulp: 'pop', flush: 'splash', fold: 'rustle', tear: 'rustle', roll: 'squeak' } as const)[fallen.way(one) as 'shatter'] ?? 'thud', 1);
@@ -362,10 +369,7 @@ export const windows: MakeAct = async (kit) => {
         return true;
       }
       if (time > LAND) {
-        if (time < BLADE.at || deeds.last('touch') || time > T.the) return true;
-        deeds.note('touch', time, bladeAt(owner, tip));
-        host.sound('chime', 1);
-        host.sound('rustle', 0.5);
+        if (!deeds.last('touch') && !deeds.last('offer') && time < T.waits) deeds.note('offer', time, owner.at);
         return true;
       }
       const near = fallers.aim(eye, ahead, time, shutting(owner));
@@ -388,10 +392,10 @@ export const windows: MakeAct = async (kit) => {
     prompt({ time }, { deeds }) {
       const did = (...kinds: string[]) => deeds.log.some(({ kind }) => kinds.includes(kind));
       if (time > B(0) + 0.2 && time < B(6) && !did('close', 'wall')) return 'Click a window to close it';
-      if (time > BLADE.at + 0.2 && time < T.the - 0.1 && !did('touch')) return 'Click to touch the grass';
+      if (time > LAND && time < T.waits && !did('offer')) return 'Click to touch the grass';
       if (time > T.grass + 0.5 && time < HOPS[0] - 0.1 && !did('empty')) return 'Click a window to let somebody out';
-      if (time > HOPS[0] && time < SHUT - 0.3 && !did('pull')) return 'Click to pull it down';
-      if (time > SHUT + 0.7 && time < STOMPS[TOSS + 1] && !did('hurl')) return 'Click to throw your laptop';
+      if (time > HOPS[0] - 0.1 && time < SHUT - 0.2 && !did('pull')) return 'Click to pull it down';
+      if (time > SHUT + 0.7 && time < STOMPS[TOSS] && !did('hurl')) return 'Click to throw your laptop';
       if (time > DOWN + 0.1 && time < STOMPS[TOSS + 1] + EVERY / 2 && deeds.log.every(({ kind, time: when }) => kind !== 'jump' || when < DOWN)) return 'Jump with the wave to fly higher';
       return null;
     },

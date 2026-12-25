@@ -147,9 +147,9 @@ export const accept: MakeAct = async (kit) => {
     prompt(cue, owner) {
       const beat = beatOf(cue.time);
       if (beat > 0.8 && beat < 6) return owner.deeds.last('press') ? null : 'Click to stamp it';
-      if (beat > LAUNCH + 0.4 && beat < FORK.settled) return 'A for the big jump';
-      if (beat > FORK.until && beat < JACKPOT + 0.6) return owner.deeds.last('tilt') ? null : 'Space to tilt the table';
-      return beat > JACKPOT + 0.8 && beat < FLIP ? 'Click for the flippers' : null;
+      // While the plunger hangs over them, so that there is time to read it.
+      if (beat > LAUNCH - 0.6 && beat < FORK.settled) return 'Hold A for the big jump';
+      return beat > FLIP - 2.7 && beat < FLIP ? 'Click for the flippers' : null;
     },
     grip(cue, owner) {
       const beat = beatOf(cue.time);

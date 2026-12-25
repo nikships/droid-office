@@ -42,6 +42,8 @@ const DIVE = 0.8;
 const ACROSS = 0.5;
 /** The last moment to change sides. Two beats before the bar the way out opens, and it is measured from the button they are bound for. */
 const LATEST = timeOfBar(20.5) - 0.02;
+/** From here on they can go for a button. It comes up under whoever jumps before it is there. */
+const ASKS = LATEST - 1.24;
 /** When the walls stand up, and when they are down again. */
 const STANDS = [0, 0.07, 0.03, 0.05] as const;
 const FLAT = timeOfBar(19.25);
@@ -392,7 +394,7 @@ export const help: MakeAct = async ({ host, soft }) => {
           host.sound('chime', 0.7);
         }
         if (body.wish.hop && age > HOP.long + 0.05) {
-          if (time > T.would) return leap(owner, aimed(owner), time);
+          if (time > ASKS) return leap(owner, aimed(owner), time);
           deeds.note('hop', time, at);
           deeds.note('strum', time, at, owner.ahead, 0.6);
           host.sound('jump', 0.8);
@@ -445,7 +447,7 @@ export const help: MakeAct = async ({ host, soft }) => {
       }
     },
     press({ time }, owner) {
-      if (time < T.would + 0.05 || time > T.press) return time > T.press;
+      if (time < ASKS || time > T.press) return time > T.press;
       const to = aimed(owner);
       if (riding(owner, time)) {
         leap(owner, to, time);
@@ -459,8 +461,11 @@ export const help: MakeAct = async ({ host, soft }) => {
     },
     prompt({ time }, owner) {
       if (time > T.on + 0.25 && time < T.out && !owner.deeds.last('hop')) return 'Lean left and right, and hop';
-      if (time > T.would + 0.1 && time < T.leaps && !leapt(owner)) return aimed(owner) ? 'Click to jump on Also yes' : 'Click to jump on Yes';
-      return null;
+      if (time < ASKS || time > LATEST) return null;
+      // Whoever was thrown at one hasn't said yet that they want it.
+      const going = leapt(owner);
+      if (going && (!owner.deeds.last('flung') || owner.deeds.last('swap'))) return null;
+      return (going ? !which(going) : aimed(owner)) ? 'Click to jump on Also yes' : 'Click to jump on Yes';
     },
     grip({ time }, owner) {
       if (flying(owner, time)) return 'fall';

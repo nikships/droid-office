@@ -140,6 +140,11 @@ export function draws(time: number, owner: Owner, clicked = false): boolean {
   const near = apart(owner);
   return near < DRAWN && (x * (BED.x - owner.at.x) + z * (BED.z - owner.at.z)) / near > -0.8;
 }
+/** Whether they can call for the blanket. The headliner looks round when it is ready, and then they are on their way. */
+export const asks = (time: number, owner: Owner): boolean => {
+  const { deeds } = owner;
+  return time > T.in + 0.7 && time < ALONE - 0.6 && !deeds.last('hem') && !deeds.last('drawn') && !deeds.last('asked') && apart(owner) < CALLED;
+};
 /** Where those steps have taken them, or null for somebody who isn't on them. */
 export function drawn(time: number, owner: Owner, out: THREE.Vector3): THREE.Vector3 | null {
   const from = owner.deeds.last('drawn');
