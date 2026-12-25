@@ -1,6 +1,6 @@
 import { blendTree, ease, mirror, mirrorArm, mix, reacher, sink, strike, swing, track, wrap, type ArmPose, type Pose, type V3 } from './pose';
 
-export type Move = 'idle' | 'groove' | 'point' | 'spin' | 'jump' | 'float' | 'present' | 'reach' | 'sleep' | 'walk' | 'kneel' | 'crouch' | 'stomp' | 'conduct' | 'hoist' | 'carry' | 'cup' | 'raise';
+export type Move = 'idle' | 'groove' | 'point' | 'spin' | 'jump' | 'float' | 'present' | 'reach' | 'sleep' | 'walk' | 'kneel' | 'crouch' | 'stomp' | 'conduct' | 'hoist' | 'carry' | 'cup' | 'raise' | 'offer';
 /** Metres a body with legs this long travels per beat of `walk` for its feet to stay put on the ground. */
 export const STRIDE = 0.75;
 
@@ -535,6 +535,25 @@ function carry(at: Beat): Pose {
   return p;
 }
 
+/** Off the ground and leaning down to somebody, with its right hand held out to be taken. The hand keeps still however much the rest of it floats. */
+function offer(at: Beat): Pose {
+  const { time, beat, energy } = at;
+  const p = float({ ...at, energy: 0 });
+  const breath = Math.sin(time * 1.2);
+  p.root = [0, 0.1, 0];
+  p.yaw = p.roll = 0;
+  p.pitch = 0.03;
+  p.pelvis = [0.06, 0.06, 0];
+  p.spine = [0.02, 0.06, 0.03];
+  p.chest = [0.04, 0.1, 0.02];
+  p.neck = [-0.08, -0.1, 0];
+  p.head = [-0.06 + 0.06 * sink(beat) * energy, -0.12, 0.12 + 0.02 * breath];
+  p.right = mirrorArm({ ...wristAt([0.27, 1.32, 0.43], [0.5, -1, -0.2]), fingers: [0.02, 0.1, 1], thumb: [0.9, 0.4, 0.1], curl: 0.14, point: 0.1, pinch: 0 });
+  p.left = { ...wristAt([0.44, 1.02 + 0.02 * breath, -0.1], [0.6, -0.6, -0.8]), fingers: [0.7, -0.5, 0.1], thumb: [0.1, 0.3, 0.9], curl: 0.2, point: 0.2, pinch: 0 };
+  p.joy = 0.6;
+  return p;
+}
+
 /** Two open hands side by side, for somebody to stand in. Nothing below the neck moves, so that the floor they make keeps still. */
 function palms({ time, beat, energy }: Beat, wrist: V3, bow: number): Pose {
   const p = still();
@@ -551,7 +570,7 @@ function palms({ time, beat, energy }: Beat, wrist: V3, bow: number): Pose {
 const cup = (at: Beat) => palms(at, [0.05, 1.49, 0.47], 0.12);
 const raise = (at: Beat) => palms(at, [0.05, 1.735, 0.17], -0.2);
 
-export const MOVES: Record<Move, (at: Beat) => Pose> = { idle, groove, point, spin, jump, float, present, reach, sleep, walk, kneel, crouch, stomp, conduct, hoist, carry, cup, raise };
+export const MOVES: Record<Move, (at: Beat) => Pose> = { idle, groove, point, spin, jump, float, present, reach, sleep, walk, kneel, crouch, stomp, conduct, hoist, carry, cup, raise, offer };
 
 export type Dance<M extends string = Move> = {
   move: M;
