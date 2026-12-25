@@ -90,7 +90,7 @@ export const verse2: MakeAct = async (kit) => {
     arrive: () => ({ at: new THREE.Vector3(0, 4.4, 0), yaw: 0 }),
     leaves: ({ time }, { at, velocity }) => leaving.copy(at).addScaledVector(velocity, max(0, ON.end - time)),
     venue({ time }, owner) {
-      Object.assign(base, { solids: undefined, bounds: undefined, keep: undefined, slick: 0, bounce: 0, gravity: 1, jump: 1, footing: 'grass', edge: 'stop' });
+      Object.assign(base, { solids: undefined, bounds: undefined, keep: undefined, impact: undefined, slick: 0, bounce: 0, gravity: 1, jump: 1, footing: 'grass', edge: 'stop' });
       if (inside(time)) {
         const floor = floorAt(owner, time, soft);
         base.ground = (x, z) => paving(floor, x, z);
@@ -122,6 +122,15 @@ export const verse2: MakeAct = async (kit) => {
       base.slick = over ? 0 : 1;
       base.footing = over ? 'soft' : 'floor';
       const held = caught(owner, time);
+      if (over && !held) {
+        base.impact = (at, speed, left) => {
+          const { deeds, body } = owner;
+          const flop = deeds.last('flop');
+          const fresh = flop && flop.time > (deeds.last('sink')?.time ?? 0);
+          deeds.note('sink', time - left, at, owner.ahead, speed, fresh ? 'flop' : body.wish.jump ? 'pump' : undefined);
+          bed.sinks = sinks(owner);
+        };
+      }
       base.jump = held || !over ? 0 : 1;
       if (over && sinks(owner).length) base.gravity = owner.deeds.last('sink')?.what === 'pump' ? BOUNCY * PUMP : BOUNCY;
       return base;
@@ -257,15 +266,8 @@ export const verse2: MakeAct = async (kit) => {
         if (claps !== null && (now(claps) || (claps === ON.cord && now(claps - BEAT / 2)))) host.sound('click', 1);
         return;
       }
-      const sink = caught(owner, time);
       const landed = body.cues.find(({ kind }) => kind === 'land');
-      if (landed && !sink) {
-        const flop = deeds.last('flop');
-        const fresh = flop && flop.time > (deeds.last('sink')?.time ?? 0);
-        deeds.note('sink', time - dt, at, owner.ahead, landed.strength, fresh ? 'flop' : body.wish.jump ? 'pump' : undefined);
-        host.sound('bounce', clamp01(landed.strength / 12));
-        return;
-      }
+      if (landed) host.sound('bounce', clamp01(landed.strength / 12));
       const { velocity } = owner;
       const kick = sinks(owner).at(-1)?.kick;
       if (kick && now(kick.time)) {

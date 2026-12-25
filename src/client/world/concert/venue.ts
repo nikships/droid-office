@@ -40,6 +40,8 @@ export type Solid = {
 export type Venue = {
   /** Height of the ground under a point, given the height of the feet. -Infinity over nothing. */
   ground(x: number, z: number, y: number): number;
+  /** A yielding floor can change its height at touchdown, with the remaining seconds of the step to give. */
+  impact?(at: THREE.Vector3, speed: number, left: number): void;
   solids?: readonly Solid[];
   /** What the ground is made of, where the owner is now. Left out, a hard floor. */
   footing?: Footing;

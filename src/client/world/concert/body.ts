@@ -470,7 +470,7 @@ export class Body {
     this.meet(vx - (this.pos.x - x) / dt, vz - (this.pos.z - z) / dt, this.touched);
 
     under(venue, this.pos.x, this.pos.z, this.pos.y, size, this.foot);
-    const ground = this.foot.y;
+    let ground = this.foot.y;
     if (!this.jump(venue) && this.grounded && ground < this.pos.y && this.pos.y - ground <= (STEP + 0.05) * size) {
       const down = this.pos.y - ground;
       if (down > 0.06 * size) this.smooth += down;
@@ -491,6 +491,11 @@ export class Body {
         this.cues.push({ kind: 'bump', strength: 1 });
       }
       if (this.grounded && this.pos.y > ground + 0.02 * size) this.leave('edge');
+    }
+    if (venue.impact && !this.grounded && !this.foot.on && this.rise < 0 && this.pos.y <= ground) {
+      const left = Math.min(dt, (ground - this.pos.y) / -this.rise);
+      venue.impact(this.pos, -this.rise / size, left);
+      ground = venue.ground(this.pos.x, this.pos.z, this.pos.y);
     }
     this.land(ground, venue);
     const pace = this.legs.length() / size;
