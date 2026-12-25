@@ -8,7 +8,7 @@ import { look, type MakeAct } from '../act';
 import { type Cue, ramp, timeOfBar } from '../score';
 import { buildInk, PLUCKS } from '../wire/ink';
 import { buildPads, COLOURS, type Press, topOf } from '../wire/pads';
-import { buildLitter } from '../wire/litter';
+import { buildLitter, type Flight } from '../wire/litter';
 import { BLOTS, buildPage } from '../wire/page';
 import { buildPlates, dip, goes } from '../wire/plates';
 import { buildRoom } from '../wire/room';
@@ -43,6 +43,17 @@ const STANDS = [0, 0.07, 0.03, 0.05] as const;
 const FLAT = timeOfBar(19.25);
 /** The end of the line butts the door open on "go". */
 const OPENS = T.out - 0.42;
+/** Friends step off the line on to paper darts as it starts to climb, and come down beside the buttons. */
+const TAKES = T.climbs - 0.35;
+const LANDS = T.would - 0.1;
+const STOPS = [
+  [16.4, -78],
+  [-16.4, -78],
+  [17.6, -83],
+  [-17.6, -83],
+] as const;
+/** How far beyond that they swing out, and how high, so that nobody comes between the owner and the sun. */
+const SWING = { wide: 25, high: 9 } as const;
 /** How far they can wander before the line has picked them up. */
 const WALKS = { radius: 7 } as const;
 
@@ -90,6 +101,34 @@ const chosen = (owner: Owner) => {
   const leap = leapt(owner);
   return leap ? which(leap) : 0;
 };
+/** Where friend `i` stands on the line, behind the owner. `way` is left as the line's own there. */
+const inRow = (i: number, time: number) => {
+  const along = rideAt(time) - (1.7 + i * 1.45);
+  const at = rail.at(along, new THREE.Vector3());
+  rail.way(along, way);
+  at.y += THICK.rail;
+  return at;
+};
+const UNUSED: readonly Flight[] = BEHIND.map(() => ({ at: new THREE.Vector3(0, -5000, 0), yaw: 0, bank: 0 }));
+/** Friend `i` on a dart: off the line on their own side, out wide, and down on the page beside the buttons. */
+const onDart =
+  (soft: boolean) =>
+  (i: number, time: number, owner: Owner): Flight => {
+    const from = inRow(i, TAKES);
+    const [x, z] = STOPS[i];
+    const side = Math.sign(x);
+    const swung = (k: number, out: THREE.Vector3) => {
+      const [a, b, c] = [(1 - k) ** 2, 2 * k * (1 - k), k * k];
+      return out.set(a * from.x + b * side * SWING.wide + c * x, a * from.y + b * SWING.high, a * from.z + b * (from.z - 12) + c * z);
+    };
+    const k = ramp(time, TAKES + i * 0.05, LANDS);
+    const before = Math.min(k, 0.98);
+    swung(before + 0.02, way).sub(swung(before, across));
+    const yaw = Math.atan2(-way.x, -way.z);
+    const at = swung(k, new THREE.Vector3());
+    if (!soft) at.y -= 9 * Math.max(0, time - goes(Math.hypot(at.x - sideOf(chosen(owner)), at.z - BUTTONS.z), T.breaks)) ** 2;
+    return { at, yaw, bank: -side * 0.6 * Math.sin(Math.PI * k) };
+  };
 /** The middle of a button's top when nobody is on it. */
 const target = (i: number, out: THREE.Vector3) => out.set(sideOf(i), BUTTONS.high, BUTTONS.z);
 const lie = (soft: boolean) => (time: number) => {
@@ -112,6 +151,7 @@ const nod = through([
 
 export const help: MakeAct = async ({ host, soft }) => {
   const scene = new THREE.Scene();
+  const dart = onDart(soft);
   const page = buildPage();
   await breathe();
   const list = strokes();
@@ -237,30 +277,16 @@ export const help: MakeAct = async ({ host, soft }) => {
     },
     wide: ({ time }) => (time < T.scoops ? 3 : time < T.climbs + 0.3 ? 9 : BUTTONS.apart + BUTTONS.width),
     squad({ time }, owner) {
-      if (time < T.climbs - 0.1) {
-        // Behind them from the first moment, and then in a row on the same line, however it bends.
-        const came = owner.deeds.last('came')?.at ?? spot.set(0, 0, 0);
-        const on = ramp(time, T.on - 0.15, T.on + 0.2);
-        const settled = ramp(time, T.sees - 0.3, T.sees) * (1 - ramp(time, T.climbs - 0.35, T.climbs - 0.1));
-        return BEHIND.map(([x, z], i): Spot => {
-          const along = rideAt(time) - (1.7 + i * 1.45);
-          const at = rail.at(along, new THREE.Vector3());
-          rail.way(along, way);
-          at.y += THICK.rail;
-          return { at: at.lerp(point.set(came.x + x, 0, came.z + z), 1 - on), yaw: Math.atan2(-way.x, -way.z) * on, settled };
-        });
-      }
-      const falls = (at: THREE.Vector3) => (soft ? 0 : Math.max(0, time - goes(Math.hypot(at.x - sideOf(chosen(owner)), at.z - BUTTONS.z), T.breaks)));
-      const settled = ramp(time, T.climbs + 0.1, T.climbs + 0.6) * (1 - ramp(time, T.breaks + 0.1, T.breaks + 0.45));
-      return [
-        [16.4, -78],
-        [-16.4, -78],
-        [17.6, -83],
-        [-17.6, -83],
-      ].map(([x, z]): Spot => {
-        const at = new THREE.Vector3(x, 0, z);
-        at.y = -9 * falls(at) ** 2;
-        return { at, yaw: bearing(at, owner.at), settled };
+      const settled = ramp(time, T.sees - 0.3, T.sees) * (1 - ramp(time, T.breaks + 0.1, T.breaks + 0.45));
+      // Behind them from the first moment, and then in a row on the same line, however it bends.
+      const came = owner.deeds.last('came')?.at ?? spot.set(0, 0, 0);
+      const on = ramp(time, T.on - 0.15, T.on + 0.2);
+      if (time < TAKES) return BEHIND.map(([x, z], i): Spot => ({ at: inRow(i, time).lerp(point.set(came.x + x, 0, came.z + z), 1 - on), yaw: Math.atan2(-way.x, -way.z) * on, settled }));
+      return BEHIND.map((_, i): Spot => {
+        const { at, yaw } = dart(i, time, owner);
+        const lands = ramp(time, LANDS - 0.1, LANDS + 0.4);
+        const turn = bearing(at, owner.at) - yaw;
+        return { at, yaw: yaw + Math.atan2(Math.sin(turn), Math.cos(turn)) * lands, settled };
       });
     },
     venue({ time }, owner) {
@@ -472,7 +498,7 @@ export const help: MakeAct = async ({ host, soft }) => {
       const x = Math.max(0, time - OPENS);
       const open = soft ? 1.9 * ramp(x, 0, 0.5) : 2 * (1 - Math.exp(-6.5 * x) * Math.cos(5 * x));
       walls.update(up, open, time);
-      litter.update(time, spot.set(0, 0, owner.at.z * 0.8 - 8));
+      litter.update(time, spot.set(0, 0, owner.at.z * 0.8 - 8), time > TAKES ? BEHIND.map((_, i) => dart(i, time, owner)) : UNUSED);
       uniforms.uRoom.value.set(ramp(up[0], 0.3, 0.95), ramp(open, 0, 1.3));
 
       uniforms.uPaper.value.copy(PLAIN.paper).lerp(OUTDOORS.paper, outside);

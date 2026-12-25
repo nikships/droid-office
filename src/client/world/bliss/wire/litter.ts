@@ -21,6 +21,8 @@ const BALLS = [
   [19, -30, 2],
 ] as const;
 const FLOCK = 16;
+/** Darts with somebody on them. */
+export const RIDDEN = 4;
 
 /** The folds and corners of a thing as thin rods, for the pen that drew it. Their paint is less than nothing, which the shader takes for ink. */
 function penned(geometry: THREE.BufferGeometry, angle: number, wide: number) {
@@ -152,13 +154,16 @@ function dart() {
   geometry.setAttribute(
     'id',
     new THREE.InstancedBufferAttribute(
-      Float32Array.from({ length: FLOCK }, (_, i) => i),
+      Float32Array.from({ length: FLOCK + RIDDEN }, (_, i) => i),
       1,
     ),
   );
-  geometry.instanceCount = FLOCK;
+  geometry.instanceCount = FLOCK + RIDDEN;
   return geometry;
 }
+
+/** Somebody on a dart: their feet, the way it goes, and how far it leans. */
+export type Flight = { at: THREE.Vector3; yaw: number; bank: number };
 
 const PAPERY = /* glsl */ `
 vec3 papery(vec3 n, vec3 paint, float wetness) {
@@ -171,7 +176,7 @@ vec3 papery(vec3 n, vec3 paint, float wetness) {
 export function buildLitter(page: Page) {
   const things = lying();
   const plane = dart();
-  const uniforms = { ...page.uniforms, uTime: { value: 0 }, uMiddle: { value: new THREE.Vector3() } };
+  const uniforms = { ...page.uniforms, uTime: { value: 0 }, uMiddle: { value: new THREE.Vector3() }, uRidden: { value: Array.from({ length: RIDDEN }, () => new THREE.Vector4()) }, uBanks: { value: new THREE.Vector4() } };
   const solid = new THREE.ShaderMaterial({
     uniforms,
     vertexShader: /* glsl */ `
@@ -204,6 +209,7 @@ void main() {
 attribute float id;
 uniform float uTime;
 uniform vec3 uMiddle;
+uniform vec4 uRidden[${RIDDEN}], uBanks;
 varying vec3 vNormal, vPlace;
 varying float vId;
 vec3 way(float t) {
@@ -214,13 +220,22 @@ vec3 way(float t) {
 void main() {
   vec3 at = way(uTime);
   vec3 f = normalize(way(uTime + 0.06) - at);
-  vec3 s = normalize(cross(f, vec3(0.0, 1.0, 0.0)));
   // They lean into the turn they are always in.
-  vec3 u = normalize(cross(s, f) + s * (mod(id, 2.0) < 0.5 ? -0.55 : 0.55));
+  float leans = mod(id, 2.0) < 0.5 ? -0.55 : 0.55;
+  float size = 1.1 + 0.5 * mod(id * 0.37, 1.0);
+  int seat = int(id) - ${FLOCK};
+  if (seat >= 0) {
+    at = uRidden[seat].xyz;
+    f = vec3(-sin(uRidden[seat].w), 0.0, -cos(uRidden[seat].w));
+    leans = uBanks[seat];
+    size = 1.5;
+  }
+  vec3 s = normalize(cross(f, vec3(0.0, 1.0, 0.0)));
+  vec3 u = normalize(cross(s, f) + s * leans);
   s = normalize(cross(f, u));
   mat3 turn = mat3(s, u, -f);
   vNormal = turn * normal;
-  vPlace = at + turn * position * (1.1 + 0.5 * mod(id * 0.37, 1.0));
+  vPlace = at + turn * position * size;
   vId = id;
   gl_Position = projectionMatrix * viewMatrix * vec4(vPlace, 1.0);
 }`,
@@ -241,10 +256,14 @@ void main() {
   group.add(...meshes);
   return {
     group,
-    /** The darts keep going round over whoever is there. */
-    update(time: number, over: THREE.Vector3) {
+    /** The darts keep going round over whoever is there, except the ones somebody stands on. */
+    update(time: number, over: THREE.Vector3, ridden: readonly Flight[]) {
       uniforms.uTime.value = time;
       uniforms.uMiddle.value.copy(over);
+      ridden.forEach(({ at, yaw, bank }, i) => {
+        uniforms.uRidden.value[i].set(at.x, at.y - 0.16, at.z, yaw);
+        uniforms.uBanks.value.setComponent(i, bank);
+      });
     },
     dispose() {
       things.dispose();
