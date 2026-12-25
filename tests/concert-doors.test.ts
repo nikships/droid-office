@@ -1,0 +1,123 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import * as THREE from 'three';
+import { frontOfHouse } from '../src/client/runtime/concert-front.js';
+import { type Doing, Hints } from '../src/client/runtime/concert-hints.js';
+import { memories, type Outing, Tally } from '../src/client/runtime/concert-tally.js';
+import { type HintId, sayStep } from '../src/client/ui/concert.js';
+import type { Cue } from '../src/client/world/concert/score.js';
+import { CROSSES, lobby } from '../src/client/world/concert/lobby.js';
+import { newGate } from '../src/client/world/concert/seam.js';
+import { Body } from '../src/client/world/concert/body.js';
+import { newOwner, watch } from '../src/client/world/concert/owner.js';
+import { JUKEBOX } from '../src/shared/layout.js';
+
+const threw = (n: number) => `threw ${n}`;
+const quiet: Outing = { time: 60, ran: 0, jump: 0, air: 0, still: 0, small: 1, big: 1, thrown: 0, pressed: 0, emotes: 0 };
+
+test('the ticket names the kit, then each place as it is built, then rehearses to the last step', () => {
+  const say = sayStep(['kit', 'one', 'two', 'three'], ['a', 'b']);
+  assert.deepEqual(
+    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((done) => say(done, 10)),
+    ['kit', 'one', 'two', 'three', 'a', 'a', 'a', 'b', 'b', 'b', 'b'],
+  );
+});
+
+test('the stub only says what happened, and has room for whoever came along', () => {
+  assert.deepEqual(memories(quiet, [], threw), []);
+  assert.deepEqual(memories(quiet, ['Nibble'], threw), ['Nibble came along.']);
+  assert.deepEqual(memories({ ...quiet, thrown: 3 }, [], threw), ['threw 3']);
+  const busy: Outing = { time: 200, ran: 400, jump: 2, air: 30, still: 100, small: 0.1, big: 1, thrown: 2, pressed: 4, emotes: 1 };
+  const lines = memories(busy, ['A', 'B', 'C', 'D'], threw);
+  assert.equal(lines.length, 4);
+  assert.equal(lines.at(-1), 'A, B and 2 more came along.');
+  assert.equal(memories(busy, [], threw).length, 4);
+});
+
+test('running and jumping are counted in the owner’s own metres, and a ride or a launch is neither', () => {
+  const tally = new Tally();
+  const body = { pos: new THREE.Vector3(), velocity: new THREE.Vector3(0.4, 0, 0), size: 0.1, grounded: true, riding: false, flying: false, cues: [] as { kind: 'jump' | 'launch'; strength: number }[] };
+  const step = (dt: number, over: Partial<typeof body> = {}) => tally.step(Object.assign(body, { cues: [] }, over) as never, 'desk', null, dt);
+  for (let i = 0; i < 100; i++) step(0.1);
+  assert.ok(Math.abs(tally.outing.ran - 40) < 1e-6);
+  step(0.1, { riding: true });
+  assert.ok(Math.abs(tally.outing.ran - 40) < 1e-6);
+  step(0.1, { riding: false, grounded: false, cues: [{ kind: 'jump', strength: 1 }] });
+  body.pos.y = 0.12;
+  step(0.1);
+  assert.ok(Math.abs(tally.outing.jump - 1.2) < 1e-6);
+  step(0.1, { cues: [{ kind: 'launch', strength: 1 }] });
+  body.pos.y = 9;
+  step(0.1);
+  assert.ok(Math.abs(tally.outing.jump - 1.2) < 1e-6);
+  assert.equal(tally.outing.small, 0.1);
+});
+
+/** Lives through `seconds` of the same thing and returns what they were told, in order. */
+function told(hints: Hints, seconds: number, doing: Partial<Doing>) {
+  const said: HintId[] = [];
+  let last: HintId | null = null;
+  for (let t = 0; t < seconds; t += 0.1) {
+    const now = hints.step({ afoot: true, moving: true, flying: false, busy: false, did: [], ...doing }, 0.1);
+    if (now && now !== last) said.push(now);
+    last = now;
+  }
+  return said;
+}
+
+test('a hint is for something they could do and have not, and never comes back once they have', () => {
+  const learnt: HintId[][] = [];
+  const hints = new Hints(new Set(), (known) => learnt.push([...known]));
+  assert.equal(told(hints, 8, {})[0], undefined, 'nobody is told to walk while they walk');
+  assert.deepEqual([...new Set(told(hints, 60, { did: ['jump'] }))], ['throw', 'run']);
+  assert.deepEqual(learnt, [['jump']]);
+  assert.ok(!told(hints, 300, {}).includes('jump'));
+  assert.deepEqual(told(new Hints(new Set(['jump', 'throw', 'run', 'emote']), () => {}), 300, {}), []);
+});
+
+test('nobody is told anything while the place has something to say, or more than twice', () => {
+  assert.deepEqual(told(new Hints(new Set(), () => {}), 300, { busy: true }), []);
+  const said = told(new Hints(new Set(), () => {}), 900, { moving: false });
+  assert.equal(said.filter((id) => id === 'move').length, 2);
+});
+
+test('the jukebox counts four, three, two, one, says each once, and is let go on the first note', () => {
+  const cues: string[] = [];
+  const shown: (string | null)[] = [];
+  const front = frontOfHouse({ announce: (marquee) => void shown.push(marquee?.text ?? null), doorCue: (cue) => void cues.push(cue), behindDoors: () => {} });
+  front.open();
+  cues.length = 0;
+  for (let beat = -8; beat < 1; beat += 0.05) front.counting('BLISS', beat);
+  assert.deepEqual(cues, ['count', 'count', 'count', 'count']);
+  assert.deepEqual([...new Set(shown)], ['BLISS', '4', '3', '2', '1', null]);
+});
+
+test('a friend turns up on each number of the count, and everybody is there for the first note', () => {
+  const { act } = lobby({ scene: new THREE.Scene(), colliders: [], sky: { lightAt: () => 1 } } as never, -4);
+  const here = (beat: number) => [0, 1, 2, 3].map((i) => Math.round(act.joins!({ beat } as Cue, i)));
+  assert.deepEqual(here(-4.1), [0, 0, 0, 0]);
+  assert.deepEqual(here(-3.1), [1, 0, 0, 0]);
+  assert.deepEqual(here(-1.1), [1, 1, 1, 0]);
+  assert.deepEqual(here(0), [1, 1, 1, 1]);
+});
+
+test('the show closes in round the owner, crosses them as a ball, and ends in the jukebox with nothing left of it', () => {
+  const place = lobby({ scene: new THREE.Scene(), colliders: [], sky: { lightAt: () => 1 } } as never, -4);
+  const body = new Body(false);
+  const at = new THREE.Vector3(JUKEBOX.x - 3, 0, JUKEBOX.z);
+  body.place(at, 0, 1);
+  const owner = newOwner(body);
+  watch(owner, body);
+  place.close(at, 0, false);
+  const gate = newGate();
+  const jukebox = new THREE.Vector3(JUKEBOX.x, 1.25, JUKEBOX.z);
+  let last = Infinity;
+  for (let gone = 0; gone <= 1.0001; gone += 0.02) {
+    place.act.gate!({} as Cue, owner, 1 - gone, gate);
+    assert.ok(gate.radius <= last + 1e-6, `it grew again at ${gone.toFixed(2)}`);
+    last = gate.radius;
+    if (Math.abs(gone - CROSSES) < 0.011) assert.ok(gate.radius < 0.45 && gate.at.distanceTo(at) < 1.2);
+  }
+  assert.ok(last < 1e-3);
+  assert.ok(gate.at.distanceTo(jukebox) < JUKEBOX.depth);
+});
