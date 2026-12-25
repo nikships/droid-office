@@ -32,7 +32,7 @@ Polish means: contact shadows under everything that touches the ground, secondar
 | `crowd/`, `performer/`, `thrown.ts` | The audience, the headliner's body and what a click throws. |
 | `office/` | Borrows the live office for a frame and puts it back. |
 
-`src/client/runtime/concert.ts` runs a show in the office: it builds while the owner works, takes their body in, keeps the song and the frame clock together, and brings them back. `src/client/ui/concert.ts` is everything on the glass: the ticket while it loads, captions, prompts, the pause menu and the set list.
+`src/client/runtime/concert.ts` runs a show in the office: it builds while the owner works, takes their body in, keeps the song and the frame clock together, and brings them back. `src/client/ui/concert.ts` is what is on the glass during it: captions, the name of the place, prompts, hints and the pause menu with the set list. Everything before the first note and after the last is in [The way in and out](#the-way-in-and-out).
 
 ### A place
 
@@ -42,7 +42,7 @@ Polish means: contact shadows under everything that touches the ground, secondar
 - `venue(cue, owner)`: ground height, solids to stand on and bump into, `mode` (`walk`, `fly`, `fall`), gravity, drift, bounds, size, lens, how far a lean tips the view (`tip`), near and far, and what the ground is made of (`footing`). It must not depend on `update` having run. Build the object once and change its fields; it is asked for several times a frame.
 - `focus(cue, out, owner)`: the thing worth looking at now. A place that builds itself around the owner reads from them where that is. The squad asks for the last second of it too, so it must hold for a `cue` a little in the past. `wide(cue, owner)`, when the thing is big, is how many metres across it is: friends keep all of it clear.
 - `play(cue, owner, dt)`: once a frame before the body moves, only while the owner is here. This is where a place carries them (`body.hold` every frame of a ride, with `body.wish` for what the owner asks of it: `ahead`, `right`, `run`, `jump`, and `way`, where their legs would go in the place's own axes), throws them (`body.launch`), shoves or shakes them, notes what they set off (`owner.deeds.note('lit', …)`) and makes sounds (`host.sound`).
-- `press(cue, owner)`: a click. Return false and they throw something instead. `prompt(cue, owner)`: three to five words, only when it is true right now.
+- `press(cue, owner)`: a click. Return false and they throw something instead. `prompt(cue, owner)`: three to five words, only when it is true right now, with the key first (`Click to kick`, `Hold W to swing higher`). See [The way in and out](#the-way-in-and-out) for how long it needs.
 - `grip(cue, owner)`: what their hands do, when it is not what the body says. See [Hands](#hands).
 - `self(cue, owner)`: what they see of themselves when they look down, when it is not what the body does. See [The owner's own body](#the-owners-own-body).
 - `squad(cue, owner)`: only when the owner's friends can't find their own way. See below. `instant(cue)`, for a place that stops the clock, is the moment they are at, so that they stop in the middle of a step too.
@@ -50,6 +50,7 @@ Polish means: contact shadows under everything that touches the ground, secondar
 - `gate(cue, owner, progress, gate)`: reshapes the seam out of this place.
 - `leaves(cue, owner)`: where a ride will have the owner's feet at the moment they cross into the next place. Needed only by a ride that does not go straight on to the end; without it the next place is laid out in the wrong spot and they cross with a jump.
 - `doorstep(cue, owner)`: the spot of this place that lies on the next one's arrival, for a way out that moves, such as a door that comes to whoever does not go to it. It is asked again every frame until they cross, so the next place travels with the door and nobody can miss it. Have it under their feet, at their height, as the bar line comes.
+- `joins(cue, friend)`: how much of each friend has turned up, 0 to 1, for a place they come into or leave one after another. Left out, everybody is there.
 - `drawn()`: gives back what was borrowed from the live office. `dispose()`: frees everything.
 
 ### Moving
@@ -187,7 +188,7 @@ All of it comes from the trail, the deeds and the clock (`regard.ts`), so it sur
 
 ### Seams
 
-The seam into a slot runs from `lead` beats before its bar to `tail` beats after it, and the body crosses on the bar line. `ring` swells out of a point, `level` is a plane sweeping up or across, `door` is a rectangle in the world, and `hull` is a glass pill round the place being left, which goes on running inside it while the owner grows out into the next. All four draw both places from the same eyes and let depth decide, so the next place really is behind, under, inside or around this one. Give the way out a cause in the place being left: a button pressed, a window that closes, a page that turns, water that rises. A `hull` is laid by the `gate` of the place being left: `at`, `normal` (the way it lies), `radius` and `half.x` for its size, `turn` to spin it with everything in it, `fill` for how far up it is porcelain and not glass, and `shut` to give way to a real pill standing in the next place. Growing has to be one similarity in both places (`whitepill/pill/nesting.ts` works it out), or the two pictures slide against each other. `cut` is only for two places that already look identical at the moment of the cut. `mix` and `white` are for reduced motion and last resorts.
+The seam into a slot runs from `lead` beats before its bar to `tail` beats after it, and the body crosses on the bar line. `ring` swells out of a point, `level` is a plane sweeping up or across, `door` is a rectangle in the world, and `hull` is a glass pill round the place being left, which goes on running inside it while the owner grows out into the next. All four draw both places from the same eyes and let depth decide, so the next place really is behind, under, inside or around this one. For a door or a level the far plate need only cover the opening plus room for its bloom. The owner's own plate always supplies depth for the names over friends. Give the way out a cause in the place being left: a button pressed, a window that closes, a page that turns, water that rises. A `hull` is laid by the `gate` of the place being left: `at`, `normal` (the way it lies), `radius` and `half.x` for its size, `turn` to spin it with everything in it, `fill` for how far up it is porcelain and not glass, and `shut` to give way to a real pill standing in the next place. On a `ring`, `shut` fills it with its own light. Growing has to be one similarity in both places (`whitepill/pill/nesting.ts` works it out), or the two pictures slide against each other. `cut` is only for two places that already look identical at the moment of the cut. `mix` is for two places that are the same room, such as a last place that is the office itself. Otherwise `mix` and `white` are last resorts.
 
 No second of a show flashes a quarter of the picture more than three times.
 
@@ -199,6 +200,33 @@ Everything lands on the song: `sung('line start', 'word', occurrence)`, `timeOfB
 
 Places set in it go through `concert/office/`: `set.ts` borrows the room and its real colliders, `lease.ts` undoes every change in `drawn()`. Change the office only through the lease. No worker, session or setting is ever touched, and the owner can walk everywhere they normally can.
 
+### The way in and out
+
+A show starts at the jukebox and ends there. The way in and out belongs to the office, not to any place, and exists only in a real one: `stage.mjs` starts at the first note.
+
+| Module | Role |
+| --- | --- |
+| `ui/concert-ticket.ts` | The paper ticket, the stub that comes back, and the stub tucked into the poster. |
+| `runtime/concert-front.ts` | What the jukebox shows and does: the marquee, the count, the flash as the show drops back in. |
+| `sound/doors-sfx.ts` | The band heard through the doors, the printer, the punch, the house lights, the count, the way home. |
+| `world/concert/lobby.ts` | The live office as a place of its own (`office`): house lights, friends turning up, the ring that closes. |
+| `runtime/concert-hints.ts`, `runtime/concert-tally.ts` | When a control is mentioned, and what the owner did. |
+
+1. **The ticket prints as fast as the show is built.** It comes out of a slot in the bottom left corner while the office goes on as usual. Meanwhile the jukebox glows brighter and the band behind the doors gets louder and clearer. **Cancel** gives the room back at once. The build itself only stops at its next `breathe()`, so the next ticket waits for it. A recording that is missing or will not play is noticed as soon as it arrives.
+2. **The doors open** when everything is built and the owner is free. If they are in a terminal or on the roof, the ticket says so and the band waits. The ticket is punched and torn, and the house lights go down to `DARK`.
+3. **The count** is the eight beats before the first note (`COUNT`), at the song's own tempo, so its pulse runs straight into the song. The jukebox's glass counts the last four out loud, and on each number one friend springs up out of the floor (`joins`). `clock` is negative until the first note.
+4. **The first place takes over** from 1 s before the first note to 0.7 s after it, as a ring, or as a mix when it is set in the office too. A first place that opens in the dark starts from `DARK`, or the lit room flashes up on the first note.
+5. **The way home** takes `HOMEWARD` seconds. The show closes in round the owner as a thin, warm line, becomes a ring in front of their chest, fills with light, and flies into the jukebox as an ember. They stand where they stood when it began. Never let it turn white or fill the view: `gate` in `lobby.ts` keeps the light a line near the eyes.
+6. **Whoever is already home stays put.** An owner who leaves, or whose show ends, in the live office at their own size keeps the spot they are standing on, even in the middle of a jump. There is no ring, the lights stay as the last place left them, and friends duck out one after another.
+7. **The stub** comes back 1.1 s after they are home, if they were there for more than 20 s. It holds up to four lines that are true of them (`memories`): what never happened is not mentioned. It goes away after 16 s and is tucked into the poster until the next one. A show heard to its last note also leaves a keepsake: a white pill on the jukebox, or a blade of grass between the keys of the owner's laptop.
+
+What is on the glass keeps out of the way of the show, and of each other:
+
+- **The name of a place** goes up in the top left corner for two bars as somebody comes into it, in the show's own hand (`card`). A place with an empty `title` keeps the last name and is not in the set list. Don't name a place after a line that something puts up in full as it begins, such as the balloon of BLISS's helper.
+- **A prompt** is the place's own. It sits below the middle of the view, over the words and between the hands, with its keys drawn as keys. It is up for at least 1.2 s (`READ`) unless they answer it, and **one that the place would take back sooner is never shown**. So open the window for it early enough, and take a click that comes before the thing is quite there.
+- **A hint** is about a control (move, jump, fly, throw, run, emotes). It is shown only when the owner could have done it for a while and hasn't, never while a prompt is up, and never again once they have done it.
+- **Words** are the show's captions. **L** hides them.
+
 ## Rules
 
 1. Build everything up front. Nothing is created, compiled or uploaded during playback. `links` has to say 0.
@@ -206,6 +234,14 @@ Places set in it go through `concert/office/`: `set.ts` borrows the room and its
 3. Shared parts (headliner, crowd, hill, colony) are posed inside `update`, never once in `make`; `reset` clears them between places. Look at a place with its neighbours loaded before calling it done.
 4. Words appear in the world only when they are an object there. Lyrics are the HUD's.
 5. Everything is original. No logos, products, artwork or real people.
+
+## Concert resolution
+
+`SongScale` starts at the owner's ceiling and follows the song in four-second sections. The initial ceilings come from fixed 100% Mac passes at 3456×2168, 120 Hz. To refresh them, run `node tools/concert/scale-plan.mjs <bliss-fixed/presented.json> <whitepill-fixed/presented.json>` and format its output as `src/client/world/concert/scale-plan.ts`. Count intervals of two refreshes, not longer stalls. Smooth the three demand tiers with the neighbouring sections. Adjust for the current pixel rate and clamp to 60% through the owner's choice. Start a descent 650 ms ahead; take steps of at most six points, at least 75 ms apart. Wait for the lighter section before going up.
+
+During playback a missed slot (a gap over 1.5 planned intervals) at a settled scale cuts once per section. Use the actual drawable on Mac and the animation clock in browsers. One GPU query covers the whole WebGL frame even with the overlay off. At or above 80% of a slot cut two points instead of one. A query alone never triggers a cut: on Metal it may include other frames in the queue. Hold a correction rather than probing for recovery. After an uninterrupted play, save the corrected ceilings locally and add two points in clean sections for next time. A pause holds the scale. A seek, resize or change of pace detaches old queries. The offline stage has no real display cadence: `ConcertResolution` there uses GPU time and the upcoming seam, not a prediction of live scale.
+
+Build the plates at the ceiling and change only their viewports. Use `host.plateHeight` for a projected size in `update`, or the target's `viewport.w` at draw time. Never resize a texture to follow it. On Mac the composite and grade shrink too; [the presenter](../src/desktop/presenter.md#render-scale) expands the scene before adding the foreground. In a browser the composite expands the plates with a local, edge-aware filter. Hands, squad names, lyrics and HUD stay at output size. The closing seam is still part of the show. Afterwards the office goes back to its own render scale.
 
 ## Building around a working office
 
@@ -223,7 +259,7 @@ The owner goes on working while a show is built, so nothing may hold the page fo
 - `sheet` to see a walk through the place, `round` to see every way the owner can look, `clip` for an MP4 with the song.
 - `check` sets thirteen kinds of owner loose, from one who stands still to six who run about at random (`--roamers 40` for more: run it on your own place alone, from the second it starts, or they all come in the same way), and fails when anyone falls out, is teleported, moves absurdly or makes the place throw an error. It checks the whole show by default. Use `--from` and `--to` to check just one place and the seams either side.
 - `links` draws every frame, then jumps to every place, and lists each shader that was only linked then. Each is a dropped frame.
-- `bench` for frame time, draw calls and triangles.
+- `bench` for frame time, draw calls and triangles. The stage defaults to native. Use `--scale 60` through `--scale 100` for matched stills or `--scale auto` for the controller at 120 FPS. With `--scale auto`, `bench` writes `scale.json` in the output directory (song seconds, frame ms including readback, percent, GPU ms). These are stage timings, not presented FPS.
 - `play` prints a URL to walk through it yourself.
 - `--show yard` is a place no show has: plain ground with one of everything the engine offers, to try it out and to copy from (`tools/concert/yard.ts`). Its acts are `yard`, `rides` (one of each, a bar apart), `tiny` and `giant` (the yard at 0.02 and 50 times the size) and `crush`, the middle of a crowd.
 - `--grip hang` puts the owner's hands in a grip in any place.

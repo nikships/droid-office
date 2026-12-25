@@ -15,7 +15,7 @@ import { bearing, PARTY } from '../world/concert/owner';
 import type { Footing } from '../world/concert/venue';
 import { canStand, type Checked } from './cloakroom';
 import { frontOfHouse, type FrontHost } from './concert-front';
-import { Hints } from './concert-hints';
+import { answers, Hints, Prompts, READ } from './concert-hints';
 import { memories, Tally } from './concert-tally';
 
 export type ConcertHost = FrontHost & {
@@ -43,7 +43,7 @@ export type ConcertHost = FrontHost & {
   keepsake(id: ConcertId): void;
   renderWake(): void;
   /** A show started or stopped. */
-  changed(): void;
+  changed(id: ConcertId | null, ended?: boolean): void;
   /** Workers who can't go on without an answer, longest first. */
   waiting(): readonly { id: string; name: string }[];
   /** Opens the terminal of a worker. The show holds still behind it. */
@@ -88,6 +88,7 @@ type Live = {
   number: number;
   tally: Tally;
   hints: Hints;
+  prompts: Prompts;
   release(): void;
 };
 
@@ -246,6 +247,7 @@ export function createConcert(host: ConcertHost) {
       number: ticket.number,
       tally: new Tally(),
       hints: new Hints(new Set(readStorage<HintId[]>(KNOWN, [])), (known) => writeStorage(KNOWN, known)),
+      prompts: new Prompts(),
       release() {
         player.rig = null;
         player.onPress = onPress;
@@ -262,7 +264,7 @@ export function createConcert(host: ConcertHost) {
     });
     document.addEventListener('visibilitychange', hidden);
     host.setAudio(audio);
-    host.changed();
+    host.changed(programme.id);
     host.renderWake();
   }
 
@@ -276,6 +278,7 @@ export function createConcert(host: ConcertHost) {
     const walked = inOffice(show) && Math.abs(body.size - 1) < 0.1 && canStand(player, stood);
     live.leaving = { ended, volume: audio.volume };
     host.hush();
+    live.prompts.clear();
     // It is part of the office the show opens on to.
     if (ended) host.keepsake(live.programme.id);
     hud.leave();
@@ -285,7 +288,7 @@ export function createConcert(host: ConcertHost) {
   }
   function arrived() {
     if (!live) return;
-    const { show, programme, checked, release, tally, number } = live;
+    const { show, programme, checked, release, tally, number, leaving } = live;
     const { body } = show;
     const friends = show.friends.flatMap(({ name }) => name ?? []);
     live = null;
@@ -305,7 +308,7 @@ export function createConcert(host: ConcertHost) {
         handBack(programme, number, memories(tally.outing, friends, programme.threw));
         host.doorCue('tear');
       }, HANDED);
-    host.changed();
+    host.changed(null, leaving?.ended);
     host.renderWake();
   }
   function land(dt: number) {
@@ -346,6 +349,7 @@ export function createConcert(host: ConcertHost) {
     live.audio.currentTime = live.clock.currentTime = Math.min(time + 0.01, live.audio.duration - 0.1);
     live.show.appear();
     host.hush();
+    live.prompts.clear();
     host.renderWake();
   }
   /** By its number in the set list. */
@@ -411,14 +415,14 @@ export function createConcert(host: ConcertHost) {
   const driver = (programmes: Record<ConcertId, () => Programme>): ConcertDriver => ({
     state() {
       const on = live;
-      const { body, here, prompt, ahead } = on?.show ?? {};
+      const { body, here, ahead } = on?.show ?? {};
       return {
         show: (on ?? opening)?.programme.id ?? null,
         phase: phase(),
         blocked: !!on?.blocked,
         time: on ? on.clock.currentTime : null,
         place: here ? { id: here.slot.id, title: here.slot.title } : null,
-        prompt: prompt ?? null,
+        prompt: on?.prompts.showing ?? null,
         owner: body ? { x: body.pos.x, y: body.pos.y, z: body.pos.z, yaw: body.yaw, pitch: body.pitch, size: body.size, speed: body.velocity.length(), mode: body.mode, grounded: body.grounded, riding: body.riding } : null,
         seam: ahead ?? null,
         gpuMs: on ? host.gpuMs() : null,
@@ -461,7 +465,7 @@ export function createConcert(host: ConcertHost) {
     land(dt);
   }
   /** What they have found out, and what they could still be told. */
-  function learn({ show, hints, clock, leaving }: Live, dt: number) {
+  function learn({ show, hints, prompts, clock, leaving }: Live, dt: number) {
     const { body } = show;
     const did: HintId[] = [];
     const afoot = body.mode === 'walk' && body.grounded && !body.riding;
@@ -473,7 +477,7 @@ export function createConcert(host: ConcertHost) {
     if (show.doing.did?.kind === 'throw') did.push('throw');
     if (waved) did.push('emote');
     waved = false;
-    return hints.step({ afoot, moving: body.moving, flying, busy: !!leaving || !!show.prompt || clock.currentTime < SETTLED, did }, dt);
+    return hints.step({ afoot, moving: body.moving, flying, busy: !!leaving || !!prompts.showing || clock.currentTime < SETTLED, did }, dt);
   }
 
   const input: Input = { ahead: 0, right: 0, run: false, jump: false, down: false, yaw: 0, pitch: 0 };
@@ -511,7 +515,7 @@ export function createConcert(host: ConcertHost) {
     /** Runs after the player took their input for the frame, and before anything reads the camera. */
     step(dt: number) {
       if (!live) return idle(dt);
-      const { show, clock, hud, programme, setList, tally } = live;
+      const { show, clock, hud, programme, setList, tally, prompts } = live;
       // Esc gives the pointer back without the page hearing the key.
       if (live.locked && !player.locked) pause();
       live.locked = player.locked;
@@ -524,6 +528,7 @@ export function createConcert(host: ConcertHost) {
       input.yaw = player.camYaw;
       input.pitch = player.lookPitch;
       show.step(went, input, presses);
+      const clicked = presses > 0;
       presses = 0;
       if (!went || live.leaving) host.wind(0, 0);
       else {
@@ -537,14 +542,20 @@ export function createConcert(host: ConcertHost) {
       if (clock.currentTime > 0 && !live.leaving) tally.step(show.body, show.here.slot.id, show.doing.did, went);
       if (live.leaving) front.homeward(programme.title, show.left);
       else front.counting(programme.title, show.cue.beat);
-      hud.update(clock.currentTime, { title: show.here.slot.title, n: n + 1, of: setList.length }, show.prompt, learn(live, went));
+      const prompt = prompts.step(
+        show.prompt,
+        () => show.asksFor(READ),
+        (shown) => answers(shown, input, clicked),
+        went,
+      );
+      hud.update(clock.currentTime, { title: show.here.slot.title, n: n + 1, of: setList.length }, prompt, learn(live, went));
       watch(hud);
       if (show.left >= 1) return arrived();
       if (!inOffice(show)) return;
       show.see(camera);
       camera.updateProjectionMatrix();
     },
-    draw: () => live?.show.draw(),
+    draw: (percent?: number) => live?.show.draw(percent),
     /** Whether a key was the show's to answer. Emotes stay the office's. */
     key(event: KeyboardEvent): boolean {
       if (!live) return false;

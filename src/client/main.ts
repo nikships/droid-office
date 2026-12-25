@@ -74,7 +74,7 @@ const loading = loadingScreen(() => () => {});
 loadPropManifest().catch(() => {});
 void loadFonts();
 const canvas = $('scene') as HTMLCanvasElement;
-const { renderer, skipHiddenMatrixWorld, mountViewport, setRenderScale } = createScenePresentation(canvas);
+const { renderer, skipHiddenMatrixWorld, mountViewport, setRenderScale, setConcertScale } = createScenePresentation(canvas);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color('#0a0720');
 scene.fog = new THREE.Fog('#0a0720', 40, 90);
@@ -420,7 +420,7 @@ const concert = createConcert({
   behindDoors: (ready, beat) => sound.behindDoors(ready, beat),
   keepsake: (id) => (id === 'whitepill' ? leavePill(office.jukebox.group) : leaveGrass(office.bossLaptopAnchor)),
   renderWake,
-  changed: syncJukebox,
+  changed: (id, ended) => void (frames.trackConcert(id, ended), setConcertScale(concert.live), syncJukebox()),
   waiting: () => waitingInOrder(store.workers.values()).filter((w) => w.status === 'needs_input'),
   answer: openWorkerTerminal,
   gpuMs: () => frames.gpuMs,
@@ -498,8 +498,8 @@ function officeKey(e: KeyboardEvent): boolean {
   return e.key === '/' ? (e.preventDefault(), workers.showSearch(), true) : false;
 }
 world.mountControls();
-let remasterResized: ((percent: number, height: number) => void) | undefined;
-mountViewport(camera, hands, (percent, height) => remasterResized?.(percent, height), renderWake);
+let remasterResized: ((percent: number, height: number, concert: boolean) => void) | undefined;
+mountViewport(camera, hands, (percent, height, packed) => remasterResized?.(percent, height, packed), renderWake);
 let spotSavedAt = 0;
 const lookDir = new THREE.Vector3();
 const hud = createHudDock({
@@ -554,7 +554,7 @@ const frames = createFrameLoop({
   fidgeting: () => !modalOpen() && (!!hands.fidgeting || workerScene.fidgeting()),
   drawFrame,
 });
-const { renderLoop, gpuScene, gpuHands, frameStats } = frames;
+const { renderLoop, gpuScene, gpuHands, frameStats, concertFrames } = frames;
 frames.applyGraphics();
 const remasterPipeline = createRemasterPipeline({
   renderer,
@@ -577,7 +577,7 @@ const remasterPipeline = createRemasterPipeline({
 });
 const { remaster } = remasterPipeline;
 remasterPipeline.applyRemaster();
-remasterResized = (percent, height) => remaster.resized(percent / 100, height);
+remasterResized = (percent, height, packed) => void (concertFrames.reset(packed), remaster.resized(percent / 100, height, packed));
 setRenderScale(settings.graphics.renderScale);
 frames.mountWakeListeners();
 function renderWake() {
@@ -680,16 +680,21 @@ function drawFrame(dt: number, t: number, frame: { at: number; paced: boolean })
   if (navigation.upTop) navigation.roof?.update(t, dt, { dark: sky.lampsOn });
   if (!concert.live) world.updateTarget();
   const timing = settings.graphics.stats || concert.live;
-  if (timing) gpuScene.begin();
+  if (concert.live) frames.gpuConcert.begin();
+  else if (timing) gpuScene.begin();
+  const stage = concert.show;
+  const quality = stage
+    ? concertFrames.begin(stage, Math.min(settings.graphics.renderScale, Math.round(remaster.resolution * 100)), !concert.moving(), Math.max(1000 / settings.graphics.fpsCap, renderLoop.refreshMs), gpuScene.supported, frame.at)
+    : null;
+  if (!stage && concertFrames.percent !== null) concertFrames.reset();
   renderer.info.reset();
   const drawStart = performance.now();
-  if (concert.live) concert.draw();
+  if (quality) concert.draw(quality.percent);
   else remasterPipeline.drawScene();
   const sceneEnd = performance.now();
-  if (timing) void (gpuScene.end(), gpuHands.begin());
+  if (!quality && timing) void (gpuScene.end(), gpuHands.begin());
   void (frames.updateWarmup(drawStart, sceneEnd), hud.pointToWaiting(now));
-  if (!concert.live) remaster.drawLabels(scene, camera);
-  const stage = concert.show;
+  if (!quality) remaster.drawLabels(scene, camera);
   void (hands.setLight(stage ? 1 : sky.lightAt(camera.position)), hands.setTint(stage?.hands ?? null, stage?.handsOf), sky.shading(false));
   const autoClear = renderer.autoClear;
   renderer.autoClear = false;
@@ -700,7 +705,8 @@ function drawFrame(dt: number, t: number, frame: { at: number; paced: boolean })
   }
   const handsEnd = performance.now();
   remaster.finishFrame();
-  if (timing) gpuHands.end();
+  if (quality) frames.gpuConcert.end(quality.measured);
+  else if (timing) gpuHands.end();
   void (loading.drew(), frameStats.record({ at: frame.at, paced: frame.paced, cpu: { update: drawStart - frameStart, scene: sceneEnd - drawStart, hands: handsEnd - sceneEnd, finish: performance.now() - handsEnd } }));
 }
 const boot = () => void void (net.connect(), void frames.startWhenReady(shadersReady));

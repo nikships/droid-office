@@ -10,6 +10,8 @@ test('display settings and the desktop boundary agree on the four render scales'
   for (const percent of [67, 75, 85, 100]) {
     assert.equal(normalizeGraphics({ renderScale: percent }).renderScale, percent);
     assert.deepEqual(parseHostMessage(JSON.stringify({ t: 'scale', percent })), { t: 'scale', percent });
+    assert.deepEqual(parseHostMessage(JSON.stringify({ t: 'scale', percent, concert: true })), { t: 'scale', percent, concert: true });
+    assert.equal(parseHostMessage(JSON.stringify({ t: 'scale', percent, concert: 'true' })), null);
   }
   for (const percent of [0, 0.85, 66, 70, 99, 101, '75', null, undefined]) {
     assert.equal(normalizeGraphics({ renderScale: percent }).renderScale, 100);
@@ -21,6 +23,9 @@ test('the scene fits below the native foreground even with fractional rows, and 
   for (const height of [701, 900, 1084])
     for (const ratio of [1, 2])
       for (const scale of [67, 75, 85, 100]) {
+        const concert = pageSize({ width: 1728, height }, scale, true);
+        assert.equal(Math.floor(((concert.height - 1) * 100) / (100 + scale)), height);
+        assert.ok(concert.height * ratio >= (height + 1) * ratio + Math.round((height * ratio * scale) / 100));
         const page = pageSize({ width: 1728, height }, scale);
         assert.equal(page.width, 1728);
         if (scale === 100) {

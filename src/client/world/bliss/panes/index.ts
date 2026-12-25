@@ -58,7 +58,7 @@ const size = new THREE.Vector2();
 function measure(mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>) {
   mesh.onBeforeRender = (renderer, _scene, camera) => {
     const target = renderer.getRenderTarget();
-    const height = target ? target.height : renderer.getDrawingBufferSize(size).y;
+    const height = target ? target.viewport.w : renderer.getDrawingBufferSize(size).y;
     mesh.material.uniforms.pixel.value = 2 / (camera.projectionMatrix.elements[5] * height);
     mesh.material.uniformsNeedUpdate = true;
   };

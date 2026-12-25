@@ -37,7 +37,7 @@ void main() {
   points.frustumCulled = false;
   points.renderOrder = 8;
   points.onBeforeRender = (renderer) => {
-    uniforms.uHeight.value = renderer.getRenderTarget()?.height ?? renderer.domElement.height;
+    uniforms.uHeight.value = renderer.getRenderTarget()?.viewport.w ?? renderer.domElement.height;
     points.material.uniformsNeedUpdate = true;
   };
   return { points, uniforms };

@@ -12,8 +12,10 @@ input[type=checkbox]:disabled, input[type=radio]:disabled { cursor: default; } :
 /* The Metal presenter consumes the lower part of the canvas, not a second UI viewport. */
 html.metalfx, .metalfx body { background: transparent; color-scheme: normal; }
 .metalfx body { height: var(--office-height); transform: translateZ(0); overflow: visible; color-scheme: dark; }
-.metalfx #scene, .metalfx .scene-hdr { height: var(--surface-height); }
-.metalfx .backdrop { grid-template-rows: minmax(0, 1fr); }
+/* The ticket and its shadow slide below the UI. Only the canvases, anchored to the transformed body, may paint there. */
+.metalfx #app { overflow: clip; }
+.metalfx #scene, .metalfx .scene-hdr { position: fixed; height: var(--surface-height); }
+.metalfx .backdrop { grid-template-rows: minmax(0, 1fr); overflow: clip; }
 .metalfx .backdrop > .modal:not(.thread-maximized) { max-height: 100%; }
 .metalfx .modal.term.thread-open.thread-maximized { height: var(--office-height); }
 .panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); }

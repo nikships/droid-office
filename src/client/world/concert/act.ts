@@ -67,6 +67,8 @@ export type Spot = {
 export type Host = {
   renderer: THREE.WebGLRenderer;
   remaster: Remaster;
+  /** Active pixels for sizing particles and choosing mips, not the plate's allocation or the packed page. */
+  readonly plateHeight: number;
   /** The live office. Null on the preview stage. */
   office: { scene: THREE.Scene; sky: Sky; colliders: readonly Collider[] } | null;
   /** The owner's camera, for its aspect ratio. */
@@ -89,7 +91,7 @@ export type Host = {
   warm(run: () => void): Promise<void>;
 };
 /** What a show is given to be built with. The rest of `Host` is the director's own. */
-export type Given = Omit<Host, 'rehearsing' | 'picture' | 'warm'>;
+export type Given = Omit<Host, 'rehearsing' | 'picture' | 'warm' | 'plateHeight'>;
 
 /** How the finished frame is graded. Acts may change it per frame. */
 export type Look = {
@@ -147,7 +149,7 @@ export type Act = {
   play?(cue: Cue, owner: Owner, dt: number): void;
   /** A click. Return false to let them throw something instead. */
   press?(cue: Cue, owner: Owner): boolean;
-  /** A few words on what a key or a click would do right now, or null. */
+  /** A few words on what a key or a click would do right now, or null. Also asked about a moment a little later, to see whether there is time to read them. */
   prompt?(cue: Cue, owner: Owner): string | null;
   /**
    * What their hands hold or do. Left out or null, they follow the body: 'free' on foot, 'fly' and 'fall' in the air.

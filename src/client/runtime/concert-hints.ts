@@ -1,4 +1,5 @@
-import type { HintId } from '../ui/concert';
+import { type HintId, takeApart } from '../ui/concert';
+import type { Input } from '../world/concert/body';
 
 /** What could be true of them this frame. */
 export type Doing = {
@@ -52,3 +53,43 @@ export class Hints {
   }
 }
 const ORDER: readonly HintId[] = ['move', 'fly', 'jump', 'throw', 'run', 'emote'];
+
+const PUSHED: Record<string, (input: Input, clicked: boolean) => boolean> = {
+  Click: (_, clicked) => clicked,
+  Space: ({ jump }) => jump,
+  Shift: ({ run }) => run,
+  C: ({ down }) => down,
+  W: ({ ahead }) => ahead > 0,
+  S: ({ ahead }) => ahead < 0,
+  A: ({ right }) => right < 0,
+  D: ({ right }) => right > 0,
+};
+/** Whether they are doing what a prompt says. One that names no key is answered by any of them. */
+export function answers(prompt: string, input: Input, clicked: boolean): boolean {
+  const named = takeApart(prompt).flatMap(({ word, control }) => (control ? word : []));
+  return (named.length ? named : Object.keys(PUSHED)).some((name) => PUSHED[name](input, clicked));
+}
+
+/** Seconds a prompt is up at least. Any less and the chance is over before it has been read. */
+export const READ = 1.2;
+/** What the place asks of them, for long enough to be read. */
+export class Prompts {
+  showing: string | null = null;
+  private left = 0;
+  private answered = false;
+
+  /** `wanted` is what the place asks for now, and `lasts` whether it would still ask for it in `READ` seconds. */
+  step(wanted: string | null, lasts: () => boolean, answered: (prompt: string) => boolean, dt: number): string | null {
+    this.left -= dt;
+    if (this.showing) {
+      this.answered ||= answered(this.showing);
+      if (wanted === this.showing || (this.left > 0 && !this.answered)) return this.showing;
+      this.showing = null;
+    }
+    if (wanted && lasts()) [this.showing, this.left, this.answered] = [wanted, READ, false];
+    return this.showing;
+  }
+  clear() {
+    this.showing = null;
+  }
+}

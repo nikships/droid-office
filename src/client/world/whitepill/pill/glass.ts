@@ -432,7 +432,7 @@ export async function buildGlass(kit: Kit, rolls: (level: number) => number): Pr
   const size = new THREE.Vector2();
   quad.onBeforeRender = (renderer, _scene, camera) => {
     const target = renderer.getRenderTarget();
-    const height = target ? target.height : renderer.getDrawingBufferSize(size).y;
+    const height = target ? target.viewport.w : renderer.getDrawingBufferSize(size).y;
     uniforms.pixel.value = (2 * Math.tan(THREE.MathUtils.degToRad((camera as THREE.PerspectiveCamera).fov / 2))) / height;
   };
   const scene = new THREE.Scene();
