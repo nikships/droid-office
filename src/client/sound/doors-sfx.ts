@@ -37,6 +37,8 @@ type Wall = { source: AudioBufferSourceNode; tone: BiquadFilterNode; level: Gain
 
 export function doorSounds(kit: SynthKit) {
   const { ctx } = kit;
+  const bus = ctx.createGain();
+  bus.connect(kit.ambience);
   let wall: Wall | null = null;
   const thump = ({ ambience }: SynthKit, at: number, from: number, gain: number) => blip(ctx, ambience, at, from, 0.36, 0.2, gain);
 
@@ -111,11 +113,16 @@ export function doorSounds(kit: SynthKit) {
   };
 
   return {
+    stop() {
+      wall?.source.stop();
+      wall = null;
+      bus.disconnect();
+    },
     play(cue: DoorCue) {
       kit.count(`concert.${cue}`);
       const ambience = ctx.createGain();
       ambience.gain.value = LEVEL[cue];
-      ambience.connect(kit.ambience);
+      ambience.connect(bus);
       PLAY[cue]({ ...kit, ambience });
     },
     /** The band behind the doors, louder and clearer the nearer they are to opening. Null once they are. */
@@ -137,7 +144,7 @@ export function doorSounds(kit: SynthKit) {
         source
           .connect(tone)
           .connect(level)
-          .connect(panTo(kit, AT, 2.2, 1.3));
+          .connect(panTo(kit, AT, 2.2, 1.3, bus));
         source.start(now);
         kit.count('concert.behind');
         wall = { source, tone, level };

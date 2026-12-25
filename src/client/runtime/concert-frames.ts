@@ -1,6 +1,31 @@
+import * as THREE from 'three';
+import type { GpuTimer } from '../gpu-timer';
+import type { Hands } from '../world/hands';
 import { ConcertResolution } from '../world/concert/resolution';
 import { SongScale } from '../world/concert/song-scale';
 import type { Show } from '../world/concert/director';
+
+/** A failed off-screen pass can leave even the next office frame pointing at a concert texture. */
+export function saveGraphics(renderer: THREE.WebGLRenderer, hands: Pick<Hands, 'dropConcert'>, timer: GpuTimer) {
+  const { autoClear, toneMapping, toneMappingExposure } = renderer;
+  const shadowed = renderer.shadowMap.enabled;
+  const clear = renderer.getClearColor(new THREE.Color());
+  const alpha = renderer.getClearAlpha();
+  return (entered: boolean) => {
+    timer.reset();
+    if (entered) hands.dropConcert();
+    renderer.autoClear = autoClear;
+    renderer.toneMapping = toneMapping;
+    renderer.toneMappingExposure = toneMappingExposure;
+    renderer.shadowMap.enabled = shadowed;
+    renderer.setRenderTarget(null);
+    renderer.setClearColor(clear, alpha);
+    renderer.setScissorTest(false);
+    const { width, height } = renderer.domElement;
+    const ratio = renderer.getPixelRatio();
+    renderer.setViewport(0, 0, width / ratio, height / ratio);
+  };
+}
 
 /** One query covers the scene and hands. On Metal, two adjacent queries can time the same command buffer. */
 export class ConcertFrames {

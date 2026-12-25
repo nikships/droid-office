@@ -104,7 +104,7 @@ Every row has `v`, unique `id`, UTC `at`, monotonic `ms` since recorder construc
 | `ui.click` | `el` (explicit `data-tel` for hire, send, worker, chat, pane, floor and settings controls; otherwise ID or tag/classes), `tag`, `role`, `route`, `view`, `pane`, `modal`, `theme`, `input` (mouse/touch/key). Controls with `data-worker` also link to the top-level `worker` and its known `sessionId`. No page text or dynamic labels. |
 | `ui.key` | Shortcut `combo`, focused `el`, `view`. Excludes ordinary text entry and key repeats. |
 | `ui.view` | `route`, `view`, `pane`, `modal`, `from`, `dwellMs` in the previous view. |
-| `ui.error` | `name`, `message`, `stack`, `view` for errors and unhandled rejections. |
+| `ui.error` | `name`, `message`, `stack`, `view` for errors and unhandled rejections. Interrupted concerts also include `show`, `place` (`building` before a place is known) and `time` in song seconds. |
 | `server.error` | `where`, `name`, formatted `message`, `stack`, `args` from warnings, errors, unhandled rejections or the fatal exception monitor. |
 | `desktop.error` | `kind`, `reason`, optional `stack` from the Mac app's renderer, GPU or presenter failures while connected to its own daemon. |
 | `perf.sample` | Every 60 s: browser `n` counts eligible frame gaps used for `p50`, `p95`, `p99` frame times in ms and `missed`. `n` saturates at 65,535 without truncating the measurements. An empty window reports only `n: 0`; older samples without `n` have an unknown count. Separate server samples report `eventLoopP99Ms`, `rssMB`, `clients`, live `workers`, `queueDepth`, cumulative `dropped`. |
