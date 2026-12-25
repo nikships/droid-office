@@ -33,7 +33,7 @@ export type Gate = {
   turn: number;
   /** How far up the hull is white porcelain and not glass, in its radii: from -1, all of it glass, by way of 0 at its middle. */
   fill: number;
-  /** How much of the hull has given way to whatever the next place has standing there, 0 to 1. */
+  /** How much of what is inside is gone, 0 to 1: a hull gives way to whatever the next place has standing there, and a ring to its own light. */
   shut: number;
   /** Light along the edge, bright enough to bloom. */
   glow: THREE.Color;

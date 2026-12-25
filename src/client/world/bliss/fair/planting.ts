@@ -5,7 +5,7 @@ import { clamp01 } from '../../whitepill/stage/kit';
 import type { Ex } from '../ex';
 import type { Mound } from '../hill/shape';
 import type { Performer, Touch } from '../performer';
-import { ramp, type Cue } from '../score';
+import { ramp, timeOfBar, type Cue } from '../score';
 import { buildSeedling } from '../toys/seedling';
 import { land, on, STAGE, START, T } from './way';
 
@@ -30,6 +30,9 @@ const GROWS = 3.1;
 /** When it straightens up again, and how long that takes. */
 const UP = T.plant + 0.25;
 const RISES = 1.9;
+const BAR = timeOfBar(2) - timeOfBar(1);
+/** How fast each of its stomps throws whoever stands on the meadow: up to their chest, over their head, and higher than a house. */
+const THROWN = [6.8, 9, 12] as const;
 /** Beside the giant, over the hill. */
 const EX = on(48, -84, GIANT * 1.42);
 
@@ -75,14 +78,16 @@ export function buildPlanting(scene: THREE.Scene, performer: Performer, ex: Ex) 
       return mound;
     },
     play(cue: Cue, owner: Owner, host: Host) {
-      for (const [kind, time, strong] of [
-        ['knees', T.kneel - 0.2, 0.35],
-        ['planted', T.plant, 0.8],
-      ] as const) {
+      for (const [kind, time, strong] of [['knees', T.kneel - 0.2, 0.35], ['planted', T.plant, 0.8], ...T.stomps.map((time, i) => [`stomp-${i}`, time, 0.35 + 0.15 * i] as const)] as const) {
         if (cue.time < time || cue.time > time + 0.3 || owner.deeds.last(kind)) continue;
         owner.deeds.note(kind, cue.time, landing(owner));
         owner.body.shake(strong);
-        host.sound('planted', 0.4 + 0.75 * strong);
+        const stomps = kind.startsWith('stomp');
+        host.sound(stomps ? 'stomp' : 'planted', stomps ? 1 : 0.4 + 0.75 * strong);
+        // Only off the grass: nobody is shaken off a stair, a cloud or a net.
+        const { x, y, z } = owner.at;
+        if (!stomps || !owner.grounded || owner.body.riding || y > land(x, z) + 0.8) continue;
+        owner.body.launch(owner.velocity.x, THROWN[Number(kind.slice(6))], owner.velocity.z);
       }
     },
     update(cue: Cue, owner: Owner) {
@@ -114,7 +119,8 @@ export function buildPlanting(scene: THREE.Scene, performer: Performer, ex: Ex) 
       const wide = GIANT * (THREE.MathUtils.lerp(CARRIED, SMALL, carried) * 0.5 + 0.015);
       for (const [i, side] of [-1, 1].entries()) palms[i].at.set(hand.x + toward.z * side * wide, hand.y - 0.02 * GIANT * (1 - carried) + 0.03 * GIANT * carried, hand.z - toward.x * side * wide);
       for (const palm of palms) palm.amount = reach;
-      performer.update(cue, { move: 'kneel', was: 'groove', blend: down, energy: 1 - 0.8 * down, sun: 1, gaze, touch: palms });
+      const stomps = ramp(time, T.dance - BAR, T.dance - 0.6 * BAR);
+      performer.update(cue, down > 0 ? { move: 'kneel', was: 'stomp', blend: down, energy: 1 - 0.8 * down, sun: 1, gaze, touch: palms } : { move: 'stomp', was: 'groove', blend: stomps, energy: 1, sun: 1, gaze, touch: palms });
 
       hollow = open > 0.001;
       const round = performer.globe.radius * GIANT;
