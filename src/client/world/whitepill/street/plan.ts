@@ -21,9 +21,7 @@ type Stop = {
   away: number;
   /** Radians to the left of where they are looking that it would rather stand, so the street winds. */
   bend?: number;
-  /** Radians it is turned to the left of square on, so what is one long row is not seen end on. */
-  skew?: number;
-  /** It is too long to run just anywhere, but it always starts right in front of their eyes. */
+  /** It is too big to stand just anywhere, but it always starts right in front of their eyes. */
   starts?: true;
   /** Metres across, for the owner's friends to keep clear. */
   wide: number;
@@ -39,6 +37,15 @@ type Stop = {
 
 const line = (from: number, to: number, r: number, count: number): Disc[] => Array.from({ length: count }, (_, i) => ({ x: 0, z: from + ((to - from) * i) / (count - 1), r }));
 export const GOAL_AWAY = 55;
+/** The ground the dominoes run round, and all of the ground inside. */
+const LOOP: readonly Disc[] = [
+  { x: -5, z: -10, r: 6 },
+  { x: 5, z: -10, r: 6.5 },
+  { x: -5.5, z: -21, r: 7 },
+  { x: 9.5, z: -20, r: 7 },
+  { x: 2, z: -27, r: 6.5 },
+  { x: 2, z: -17, r: 5 },
+];
 
 /** When the owner's body comes in. */
 const HERE = timeOfBar(16.5);
@@ -48,7 +55,7 @@ export const STOPS: readonly Stop[] = [
   { name: 'years', call: ON.stair - 0.9, word: ON.stair, away: 9, bend: 0.4, wide: 11, covers: line(2, -7, 5.4, 2), usual: { x: 0, z: -59, yaw: 0 }, from: 10 },
   { name: 'paradise', call: ON.pope - 1.15, word: ON.pope, away: 17, bend: -0.4, wide: 26, covers: [-14, -5, 5, 14].map((x) => ({ x, z: 0, r: 5 })), clears: [{ x: 0, z: 7, r: 10 }], usual: { x: 0, z: -86, yaw: 0 }, from: 13 },
   { name: 'cup', call: ON.world - 1.5, word: ON.world, away: 14, bend: -0.4, wide: 12, covers: [{ x: 0, z: 0, r: 7 }], usual: { x: 0, z: -116, yaw: 0 }, from: 11 },
-  { name: 'dominoes', call: ON.eighty - 0.75, word: ON.eighty, until: ON.years, away: 4, skew: -0.17, starts: true, wide: 5, covers: line(-14, -72, 4, 7), usual: { x: 7, z: -120, yaw: -0.5 }, from: 1 },
+  { name: 'dominoes', call: ON.eighty - 0.75, word: ON.eighty, until: ON.years, away: 1.7, starts: true, wide: 24, covers: LOOP, usual: { x: 7, z: -120, yaw: -0.3 }, from: 1.7 },
   { name: 'clock', call: timeOfBar(32.4), word: timeOfBar(33), away: 0, wide: 22, covers: [{ x: 0, z: -34, r: 10 }], usual: { x: 14, z: -134, yaw: -0.1 }, from: 0 },
 ];
 export const stop = (name: StopName) => STOPS.find((s) => s.name === name)!;
@@ -87,7 +94,7 @@ const clash = (a: Disc, b: Disc) => max(0, a.r + b.r - hypot(a.x - b.x, a.z - b.
  * nearest thing to that which is level and not already built on.
  */
 export function choose(name: StopName, at: { x: number; z: number }, yaw: number, speed: { x: number; z: number }, built: ReadonlyMap<StopName, Frame>): Frame {
-  const { away, word, until = word, call, bend = 0, skew = 0, starts } = stop(name);
+  const { away, word, until = word, call, bend = 0, starts } = stop(name);
   const wait = until - call;
   const old = [...built].filter(([other]) => other !== 'dominoes').map(([other, frame]) => covered(other, frame));
   const them = { x: at.x + speed.x * wait * 0.9, z: at.z + speed.z * wait * 0.9, r: 2.2 };
@@ -101,7 +108,7 @@ export function choose(name: StopName, at: { x: number; z: number }, yaw: number
       const toward = starts ? yaw : heading;
       const pace = max(0, -speed.x * sin(toward) - speed.z * cos(toward));
       const reach = (away + pace * wait * 0.9) * stretch;
-      const frame = { x: at.x - sin(toward) * reach, z: at.z - cos(toward) * reach, yaw: heading + skew };
+      const frame = { x: at.x - sin(toward) * reach, z: at.z - cos(toward) * reach, yaw: heading };
       let cost = abs(turn - bend) * 3 + (stretch - 1) * 6;
       const discs = covered(name, frame);
       for (const disc of discs) cost += (max(0, abs(disc.x) + disc.r * 0.8 - LEVEL) + max(0, disc.z + disc.r * 0.8 - SHORE)) * 2 + clash(disc, them) * 3;
@@ -189,7 +196,7 @@ export function road(all: readonly Site[], time: number) {
     const run = 1 - (1 - k) ** 3;
     points.push({ x: from.x + (site.x - from.x) * run, z: from.z + (site.z - from.z) * run, since: site.since });
     if (site.name !== 'dominoes') continue;
-    const far = 74 * run;
+    const far = 34 * run;
     points.push({ x: site.x - sin(site.yaw) * far, z: site.z - cos(site.yaw) * far, since: site.since });
   }
   return points;
