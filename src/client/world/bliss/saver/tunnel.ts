@@ -138,6 +138,20 @@ float streaks() {
   float s = fract(vAlong.x / (9.0 + 9.0 * r) - uBeat * (1.6 + r) + r * 7.0);
   float across = abs(fract(vAlong.y * 150.0) - 0.5) * 2.0;
   return smoothstep(0.55, 1.0, s) * smoothstep(1.0, 0.98, s) * smoothstep(1.0, 0.3, across);
+}
+// Sprinkles set in the wall, wound the other way from its stripes: the colour of one, and how much of it is here.
+// They are only there for whoever has their face up against it, where a stripe is wider than the picture.
+vec4 sprinkle(float away) {
+  float at = vAlong.y * 27.0 - vAlong.x / 26.0, lane = mod(floor(at), 27.0);
+  float r = fract(sin(lane * 57.3 + 1.0) * 4375.5), s = vAlong.x / 9.0 + r;
+  float kind = fract(sin(lane * 12.7 + floor(s) * 78.2) * 4375.5);
+  // In metres, from the line down its middle.
+  vec2 q = vec2(max(abs(fract(s) - 0.5) * 9.0 - 1.5 - kind, 0.0), (fract(at) - 0.5) * 1.16);
+  float d = length(q) - 0.17, w = max(fwidth(vAlong.x) + fwidth(at), 1e-3) * 0.5;
+  vec3 c = kind < 0.3 ? vec3(1.0, 0.1, 0.36) : kind < 0.55 ? vec3(0.03, 0.48, 1.0) : kind < 0.78 ? vec3(0.48, 0.86, 0.06) : vec3(1.0, 0.76, 0.1);
+  // Lit from above, like everything else that is sweet.
+  c = c * (0.78 + 0.4 * smoothstep(0.17, -0.12, q.y * sign(vN.y + 0.01))) + 0.5 * smoothstep(0.05, 0.02, abs(q.y + 0.07)) * step(q.x, 0.02);
+  return vec4(c, smoothstep(w, -w, d) * smoothstep(14.0, 7.0, away));
 }`;
   const group = new THREE.Group();
   const sugar = solid(
@@ -159,6 +173,8 @@ void main() {
   vec3 r = reflect(-v, n);
   float f = 0.06 + 0.94 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
   c += hoops(wall, length(toEye)) + studio(vec3(r.x, abs(r.y), r.z)) * f * 0.55;
+  vec4 sweet = sprinkle(length(toEye));
+  c = mix(c, vec3(0.95, 0.96, 1.0) * (0.75 + 0.25 * dot(sweet.rgb, vec3(0.6))), sweet.a);
   float wet = water();
   c = mix(c, c * vec3(0.72, 0.86, 1.0) + vec3(0.6, 0.85, 1.0) * streaks() * 0.8, wet);
   gl_FragColor = vec4(c, 1.0);
@@ -181,6 +197,9 @@ void main() {
   float thick = mix(0.16, 1.0, uShut);
   if (inside) {
     c += hoops(tint, length(toEye)) * 0.8;
+    vec4 sweet = sprinkle(length(toEye));
+    c = mix(c, sweet.rgb, sweet.a);
+    thick = max(thick, sweet.a);
     float wet = water();
     c = mix(c, vec3(0.25, 0.62, 0.95) + vec3(0.7, 0.92, 1.0) * streaks() * 1.1 + studio(vec3(r.x, abs(r.y), r.z)) * f * 0.4, wet * 0.85);
     thick = mix(thick, max(thick, 0.8), wet);

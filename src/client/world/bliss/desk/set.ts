@@ -76,6 +76,20 @@ export function fittings(parts: Parts) {
     );
   };
   gel.customProgramCacheKey = () => 'bliss-gel';
+  const screen = new THREE.MeshBasicMaterial({ map: monitor.texture, color: new THREE.Color().setScalar(0.72) });
+  screen.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <map_fragment>',
+      /* glsl */ `#include <map_fragment>
+      // Red, green and blue in rows, as on any tube, for whoever is close enough to see them. Further off they add up to the same picture.
+      vec2 dots = vMapUv * vec2(160.0, 120.0);
+      dots.y += 0.5 * mod(floor(dots.x), 2.0);
+      vec3 across = abs(fract(dots.x - vec3(1.0, 3.0, 5.0) / 6.0 + 0.5) - 0.5) * 6.0;
+      vec3 lamp = smoothstep(1.25, 0.55, across) * smoothstep(0.5, 0.36, abs(fract(dots.y) - 0.5));
+      diffuseColor.rgb *= mix(vec3(1.0), 0.46 + 1.95 * lamp, 0.8 * smoothstep(0.085, 0.03, max(fwidth(vMapUv.x) * 160.0, fwidth(vMapUv.y) * 120.0)));`,
+    );
+  };
+  screen.customProgramCacheKey = () => 'bliss-tube';
   const material = {
     gel,
     pearl: moulded(new THREE.MeshPhysicalMaterial({ ...paint, color: '#bcc2ce', roughness: 0.24, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 0.85 }), grain),
@@ -91,7 +105,7 @@ export function fittings(parts: Parts) {
     bulb: new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffdca0').multiplyScalar(9) }),
     lamp: new THREE.MeshBasicMaterial({ color: new THREE.Color('#8dff7a').multiplyScalar(3) }),
     led: ember(),
-    screen: new THREE.MeshBasicMaterial({ map: monitor.texture, color: new THREE.Color().setScalar(0.72) }),
+    screen,
   };
   type Finish = keyof typeof material;
   const prop = (name: string, finishes: readonly Finish[], place: (at: THREE.Object3D) => void) => {
