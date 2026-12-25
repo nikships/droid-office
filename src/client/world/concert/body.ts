@@ -153,6 +153,9 @@ export class Body {
   private lift = 0;
   private bob = 0;
   private smooth = 0;
+  /** Metres the ground under them has come up this frame, and as much of that as it did the frame before as well. */
+  private rose = 0;
+  private heaved = 0;
   private knock = 0;
   private clock = 0;
   private bank = 0;
@@ -443,6 +446,9 @@ export class Body {
     // Ground that comes up under the feet lifts them, and throws them when it stops.
     under(venue, this.pos.x, this.pos.z, this.pos.y, size, this.foot, HEAVE);
     const here = this.foot.y;
+    const rose = Number.isFinite(here) && Number.isFinite(this.under) ? here - this.under : 0;
+    this.heaved = Math.max(0, Math.min(rose, this.rose));
+    this.rose = rose;
     if (this.grounded && Number.isFinite(here) && Number.isFinite(this.under)) {
       const speed = (here - this.under) / dt;
       // A smooth crest slows down faster than a body can long before it falls away, and the feet leave it there.
@@ -638,8 +644,8 @@ export class Body {
     }
     // Somebody put down inside a hill comes up through it, and not in one frame.
     if (this.grounded) this.smooth -= Math.min(1.2 * size, ground - this.pos.y);
-    // Whoever comes down just under an edge is put up on it, and the eyes glide there.
-    else if (!skimming && this.before.y < ground) this.smooth -= Math.min(1.2 * size, ground - this.before.y);
+    // Whoever comes down just under an edge is put up on it, and the eyes glide there. Ground that is on its way up takes them along.
+    else if (!skimming) this.smooth -= clamp(ground - this.before.y - this.heaved, 0, 1.2 * size);
     this.pos.y = ground;
     this.rise = 0;
     this.kicks = 0;
@@ -731,6 +737,7 @@ export class Body {
   private float(dt: number, speed: THREE.Vector3, venue: Venue) {
     const { drift } = venue;
     const { size } = this;
+    this.heaved = this.rose = 0;
     this.rise = speed.y;
     this.push.set(speed.x, 0, speed.z);
     this.pos.addScaledVector(speed, dt);
