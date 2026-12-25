@@ -90,6 +90,8 @@ export function createConcert(host: ConcertHost) {
   const { player, camera } = host;
   let opening: Opening | null = null;
   let live: Live | null = null;
+  /** The last build, until it has let go of everything. One that is called off only stops at its next breath. */
+  let clearing: Promise<void> = Promise.resolve();
   let presses = 0;
   let steering: Steering | null = null;
   const front = frontOfHouse(host);
@@ -97,12 +99,14 @@ export function createConcert(host: ConcertHost) {
   /** What is left between where the show had the owner's eyes and where the office has them. */
   const landing = { from: new THREE.Vector3(), fov: 0, left: 0 };
 
-  async function build({ programme: { id }, controller: { signal } }: Opening, soft: boolean, clock: { currentTime: number }, onProgress: (done: number, of: number) => void) {
+  async function build(mine: Opening, soft: boolean, clock: { currentTime: number }, onProgress: (done: number, of: number) => void) {
+    const { id } = mine.programme;
+    const { signal } = mine.controller;
     const [{ prepareShow, RUNNING_ORDER }, { timeOfBar, timeOfBeat }] = await (id === 'bliss'
       ? Promise.all([import('../world/bliss/show'), import('../world/bliss/score')])
       : Promise.all([import('../world/whitepill/show'), import('../world/whitepill/score')]));
     signal.throwIfAborted();
-    if (opening) opening.beat = timeOfBeat(1) - timeOfBeat(0);
+    mine.beat = timeOfBeat(1) - timeOfBeat(0);
     // Nothing is heard of the rehearsal, whatever a place does in it.
     const sound: Given['sound'] = (kind, strength) => live && !live.audio.paused && host.sound(kind, strength, live.show.body.footing);
     const show = await prepareShow({ ...host.stage(), sound }, clock, { soft, signal, onProgress });
@@ -112,13 +116,28 @@ export function createConcert(host: ConcertHost) {
   async function open(programme: Programme, soft: boolean) {
     const { title } = programme;
     if (opening || live) return void toast(opening?.programme.title === title ? `${title} is already on its way` : `One show at a time. ${(opening ?? live)?.programme.title} is first.`);
+    const before = clearing;
+    clearing = sell(programme, soft, before);
+    await clearing;
+  }
+  /** They changed their mind. The room is theirs again at once, whatever the build still has to put away. */
+  function callOff() {
+    if (!opening) return;
+    opening.controller.abort();
+    opening.ticket.remove();
+    opening = null;
+    front.shut();
+  }
+
+  async function sell(programme: Programme, soft: boolean, before: Promise<void>) {
+    const { title } = programme;
     const controller = new AbortController();
     const { signal } = controller;
     const friends = host.stage().workers.slice(0, PARTY);
     const ticket = doors(
       programme,
       friends.map(({ name }) => name),
-      () => controller.abort(),
+      () => callOff(),
     );
     const mine: Opening = { programme, controller, waiting: false, ticket, beat: 0.46 };
     opening = mine;
@@ -135,8 +154,11 @@ export function createConcert(host: ConcertHost) {
       URL.revokeObjectURL(url);
     };
     try {
+      await before;
+      signal.throwIfAborted();
       const clock = { currentTime: 0 };
       const progress = (done: number, of: number) => {
+        if (signal.aborted) return;
         ticket.stage(done, of);
         if (host.free()) front.feed(performance.now());
       };
@@ -166,14 +188,14 @@ export function createConcert(host: ConcertHost) {
       // Leaving while one half still loads must release the other.
       controller.abort();
       release();
-      front.shut();
+      if (opening === mine) front.shut();
       if (!signal.aborted || (error as Error).name !== 'AbortError') {
         console.warn('concert: could not start', error);
         toast(`Couldn’t play ${title}. Try again from the jukebox.`, 'warn');
       }
     } finally {
       ticket.remove();
-      opening = null;
+      if (opening === mine) opening = null;
     }
   }
 
@@ -398,7 +420,7 @@ export function createConcert(host: ConcertHost) {
   });
 
   function quit() {
-    if (opening) opening.controller.abort();
+    if (opening) callOff();
     else leave(false);
   }
 
