@@ -97,6 +97,8 @@ export const finale: MakeAct = async (kit) => {
         .copy(owner.trail.seen(when - 0.25, print)?.at ?? owner.at)
         .sub(off)
         .multiplyScalar(-4);
+      // Out of the way of where they will be by then.
+      off.addScaledVector(moment.going, Math.min(EARLY, 45 / Math.max(1, moment.going.length())));
       leadAt(Math.min(when + EARLY, HELD), palms, off, under, yaw, passing);
       sightOf(off, passing.at, passing.head, moment.sight);
       moment.time = when;

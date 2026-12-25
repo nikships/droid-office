@@ -65,14 +65,14 @@ const off = new THREE.Vector3();
 export function slideAside(at: THREE.Vector3, wide: number, side: number, { eye, ahead, low, high, right }: Sight, much: number) {
   off.subVectors(at, eye);
   const along = off.dot(ahead) / ahead.lengthSq();
-  if (along <= 0 || along >= 1.3) return;
+  if (along <= -0.12 || along >= 1.3) return;
   const now = side * (off.dot(right) - along * ahead.dot(right));
   // Lying down it takes more room to one side than to the other.
   const reach = Math.max(0, side * low.dot(right), side * high.dot(right));
-  const need = (HALF + reach) * along + wide + 2;
+  const need = (HALF + reach) * Math.max(0, along) + wide + 2;
   // Whatever is well clear of it stays where it is, and nothing changes sides.
   const soft = 9;
   const then = need + soft * Math.log1p(Math.exp((now - need) / soft));
-  const k = THREE.MathUtils.smoothstep(along, 0, 0.12) * (1 - THREE.MathUtils.smoothstep(along, 1.05, 1.3));
+  const k = THREE.MathUtils.smoothstep(along, -0.12, 0.02) * (1 - THREE.MathUtils.smoothstep(along, 1.05, 1.3));
   at.addScaledVector(right, side * mix(0, then - now, k * much));
 }
