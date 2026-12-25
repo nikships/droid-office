@@ -6,17 +6,20 @@ import { OFFICE_LENS, type Venue } from '../../concert/venue';
 import { look, release, type MakeAct } from '../act';
 import { buildAces } from '../flight/aces';
 import { buildAir } from '../flight/air';
-import { buildChart, chartAt, chartTop } from '../flight/chart';
+import { buildChart, chartAt, chartRises, chartTop } from '../flight/chart';
 import { afloat, courseAt, course } from '../flight/current';
-import { buildFlock, CALLED, CALLS, type Called, PILLS, pillsCome } from '../flight/flock';
+import { buildFlock, CALLED, CALLS, type Called, COLORS } from '../flight/flock';
+import { PAIRS, PILLS } from '../flight/forms';
 import { buildGlimpse, fallen, GLIMPSE } from '../flight/glimpse';
 import { GIANT, leadAt, lifted, newLead, outOf } from '../flight/lead';
 import { buildRings } from '../flight/rings';
-import { buildTreasures, type Perch } from '../flight/treasures';
+import { buildShells, pillAt } from '../flight/shells';
+import { newSight, sightOf, type Moment } from '../flight/sight';
+import { buildTreasures, EARLY, type Perch, SLOWLY } from '../flight/treasures';
 import { F } from '../flight/when';
 import { measure } from '../night/palms';
 import { SAID } from '../pill/rooms';
-import { ramp, type Cue } from '../score';
+import { envelope, ramp, type Cue } from '../score';
 import { coins } from '../stage/coins';
 import { flock as wings } from '../stage/flock';
 import { clamp01, mix, reflected } from '../stage/kit';
@@ -35,11 +38,12 @@ export const finale: MakeAct = async (kit) => {
   const scene = new THREE.Scene();
   const env = await reflected(host, { sky: '#6fb6e2', horizon: '#ffe0a8', ground: '#c47a30', key: '#fff3dc' });
   scene.environment = env.texture;
-  const flock = await buildFlock(host.workers);
+  const flock = buildFlock(host.workers);
   await breathe();
   const palms = measure(performer);
   await breathe();
-  const chart = buildChart();
+  const chart = buildChart(COLORS);
+  const shells = buildShells();
   const rings = buildRings();
   const treasures = await buildTreasures(host);
   await breathe();
@@ -52,7 +56,7 @@ export const finale: MakeAct = async (kit) => {
   const income = coins(520, { inner: 7, outer: 46, rise: 88, size: 1.05 });
   await breathe();
   const glimpse = await buildGlimpse(kit);
-  scene.add(flock.mesh, chart.mesh, rings.mesh, treasures.group, aces.group, air.group, socks.mesh, income.mesh, glimpse.mesh);
+  scene.add(flock.mesh, shells.mesh, chart.mesh, rings.mesh, treasures.group, aces.group, air.group, socks.mesh, income.mesh, glimpse.mesh);
   const singer = performer.group;
   const grade = look({ bloom: 0.55, bloomThreshold: 1, vignette: 0.3 });
 
@@ -61,6 +65,8 @@ export const finale: MakeAct = async (kit) => {
   const way = course();
   const world = new THREE.Matrix4();
   const them = new THREE.Vector3();
+  const nearly = new THREE.Vector3();
+  const sight = newSight();
   const under = new THREE.Vector3();
   const at = new THREE.Vector3();
   const sun = new THREE.Vector3();
@@ -74,13 +80,37 @@ export const finale: MakeAct = async (kit) => {
     if (time > HELD) under.copy(owner.trail.seen(HELD, print)?.at ?? owner.at);
     else under.copy(them).lerp(owner.at, ramp(time, HELD - 0.7, HELD));
     under.y -= 90 * (1 - ramp(time, F.smarter, HELD - 0.05));
-    return leadAt(time, palms, them, under, facingThem(time, owner), lead);
+    leadAt(time, palms, them, under, facingThem(time, owner), lead);
+    sightOf(them, lead.at, lead.head, sight);
+    nearly.set(0, 0, 0);
+    lately(time, 0.3, (moment, weight) => void nearly.addScaledVector(owner.trail.seen(moment, print)?.at ?? owner.at, weight));
+    return lead;
+  }
+  const past: Moment[] = [];
+  const passing = newLead();
+  /** What the monuments make way by. Call it after `fly`. */
+  function moments(time: number, owner: Owner): readonly Moment[] {
+    let n = 0;
+    lately(time, SLOWLY, (when, weight, change) => {
+      const moment = (past[n] ??= { time: 0, weight: 0, change: 0, sight: newSight(), going: new THREE.Vector3() });
+      n++;
+      off.copy(owner.trail.seen(when, print)?.at ?? owner.at);
+      moment.going
+        .copy(owner.trail.seen(when - 0.25, print)?.at ?? owner.at)
+        .sub(off)
+        .multiplyScalar(-4);
+      leadAt(Math.min(when + EARLY, HELD), palms, off, under, lead.time < F.smarter ? 0 : facingThem(time, owner), passing);
+      sightOf(off, passing.at, passing.head, moment.sight);
+      Object.assign(moment, { time: when, weight, change });
+    });
+    return past;
   }
   /** Its face comes round to the way they are looking, and stays there once it has them. */
-  function facingThem(time: number, owner: Owner) {
-    if (time < F.smarter - 0.5) return 0;
+  const facingThem = (time: number, owner: Owner) => (time < F.smarter - 0.5 ? 0 : looking(Math.min(time, HELD + 0.3), 0.9, owner));
+  /** The way they have been looking for a while. */
+  function looking(time: number, seconds: number, owner: Owner) {
     let [x, z] = [0, 0];
-    lately(Math.min(time, HELD + 0.3), 0.9, (moment, weight) => {
+    lately(time, seconds, (moment, weight) => {
       const yaw = owner.trail.seen(moment, print)?.yaw ?? owner.yaw;
       x += Math.sin(yaw) * weight;
       z += Math.cos(yaw) * weight;
@@ -104,9 +134,9 @@ export const finale: MakeAct = async (kit) => {
     const { time } = cue;
     scene.add(colony.group, singer, crowd.group);
     scene.fog = colony.fog;
-    // The sun goes out along the line of it, and then there are thirty thousand small lights, and its eyes.
+    // The sun goes out along the line of it, and then there are twelve thousand small lights, and its eyes.
     const day = 1 - ramp(time, F.love + 0.15, F.still + 0.2);
-    colony.update(cue, { day: 0.86 * day, gold: 1, wind: 0.8, path: 0, clouds: 0.3 * day, haze: 0.5 * day + 9 * air.inBank(time), afloat: afloat(time, world) });
+    colony.update(cue, { day: 0.86 * day, gold: 1, wind: 0.8, path: 0, clouds: 0.3 * day * (1 - envelope(time, F.tips, F.low - 0.2, F.climb, F.climb + 0.5)), haze: 0.5 * day + 9 * air.inBank(time), afloat: afloat(time, world) });
     fly(time, owner);
     singer.position.copy(lead.at);
     singer.quaternion.copy(lead.turn);
@@ -116,9 +146,10 @@ export const finale: MakeAct = async (kit) => {
     const low = landAt(time, 0, 0);
     crowd.update(cue, {
       shape: 'float',
-      present: 0.55,
+      // Only those who drift close in. Everybody else is in the flock.
+      present: 0.001,
       hype: 1,
-      lights: 0.4,
+      escort: 24,
       // Those who drift close in are round the owner, wherever they fly.
       center: at
         .copy(them)
@@ -134,20 +165,25 @@ export const finale: MakeAct = async (kit) => {
       if (deed.thrown && time > deed.thrown.burst && time < deed.thrown.burst + CALLED.fades) called.push({ at: whereabouts(deed.thrown, deed.thrown.burst - deed.thrown.at, new THREE.Vector3()), time: deed.thrown.burst });
     for (const deed of owner.deeds.all('five')) if (time < deed.time + CALLED.fades) called.push({ at: deed.at, time: deed.time });
     called.splice(0, called.length - CALLS);
-    chart.update(time, cue.kick);
+    chart.update(time, cue.beat, cue.kick, owner, colony.fog.color);
     rings.update(cue, owner);
-    treasures.update(cue, low, owner);
+    treasures.update(cue, low, owner, moments(time, owner));
     aces.update(cue, owner, low);
     const { keyDir, keyColor, shadeColor, axisColor } = colony.air;
+    const broke = PAIRS.map((_, n) => brokeAt(owner, n, time));
+    shells.update(time, them, broke);
     flock.update({
       time,
       beat: cue.beat,
       kick: cue.kick,
-      owner: owner.at,
+      owner,
       them,
-      broke: [brokeAt(owner, 'red', time), brokeAt(owner, 'blue', time)],
+      nearly,
+      yaw: looking(time, 0.5, owner),
+      broke,
       twist: -owner.at.x * 0.012,
       lead: { feet: lead.at, head: lead.head, room: 30 },
+      sight,
       floor: low,
       chart: chartAt(time),
       called,
@@ -156,7 +192,6 @@ export const finale: MakeAct = async (kit) => {
       key: keyColor.value,
       shade: axisColor.value.clone().add(shadeColor.value),
       bright: mix(0.06, 1, day),
-      here: 1,
     });
     const flown = ramp(time, F.socks - 0.1, F.socks + 1.6);
     socks.mesh.visible = flown > 0 && time < F.low;
@@ -164,7 +199,7 @@ export const finale: MakeAct = async (kit) => {
     if (socks.mesh.visible) socks.update(cue, mix(-95, -34, flown) + 130 * ramp(time, F.tips, F.low), mix(12, 33, flown));
     income.update(time, PAID, PAID + 1.6);
     income.mesh.position.set(0, Math.max(low, -26), -24);
-    air.update(cue, owner, low, landAt(time, owner.at.x, owner.at.z));
+    air.update(cue, owner, low, landAt(time, owner.at.x, owner.at.z), sight);
     glimpse.update(time, owner);
     scene.environmentIntensity = mix(0.05, 0.95, day);
     // By the time the eye is all there is, it is graded as the office is.
@@ -181,31 +216,42 @@ export const finale: MakeAct = async (kit) => {
       .lerp(WAKING.hands, fall);
   }
 
-  /** Seconds since they broke one of the two pills. */
-  const brokeAt = ({ deeds }: Owner, which: 'red' | 'blue', time: number) => {
-    const deed = deeds.log.find(({ kind, what }) => kind === 'break' && what === which);
+  /** Seconds since they broke one of the pills. */
+  const brokeAt = ({ deeds }: Owner, n: number, time: number) => {
+    const deed = deeds.log.find(({ kind, what }) => kind === 'break' && what === String(n));
     return deed ? Math.max(0.001, time - deed.time) : 0;
   };
-  /** Whether a point is in one of the two pills. */
-  function inPill(which: 'red' | 'blue', time: number, owner: Owner, point: THREE.Vector3) {
-    if (time < F.red - 0.4 || time > F.im) return false;
+  /** Whether a point is in one of the pills. */
+  function inPill(n: number, time: number, owner: Owner, point: THREE.Vector3) {
+    if (time < F.red - 0.2 || time > F.im) return false;
     fly(time, owner);
-    const x = point.x - them.x - (which === 'red' ? -PILLS.aside : PILLS.aside);
-    return Math.hypot(x, point.y - them.y - 4, point.z - them.z - pillsCome(time)) < PILLS.radius + PILLS.half * 0.5;
+    return point.distanceTo(pillAt(n, time, them, at)) < PILLS.radius + PILLS.half * 0.5;
   }
   const venue: Venue = { ground: NOWHERE, lens: LENS, far: 4200, footing: 'floor' };
   const drift = new THREE.Vector3();
   /** How fast whatever each of them stood on last was going. */
   const rode = new WeakMap<Owner, THREE.Vector3>();
+  /** How far boots have taken on the way of what they are on. Whoever only brushes past something isn't snatched along by it. */
+  const holds = ({ deeds }: Owner, time: number) => {
+    const last = deeds.log.findLast(({ kind }) => kind === 'perch' || kind === 'kick' || kind === 'off');
+    return last?.kind === 'perch' ? ramp(time - last.time, 0, 0.5) : 0;
+  };
   const carries = (owner: Owner) => rode.get(owner) ?? rode.set(owner, new THREE.Vector3()).get(owner)!;
   /** What is right under their boots, or will be in a moment: something loose, or a bar of the chart. */
   function footholdOf(time: number, owner: Owner) {
+    // A kick has to get them clear of a roof that goes up in front of them.
+    const kicked = owner.deeds.last('kick');
+    if (kicked && time > kicked.time && time - kicked.time < 0.4) return null;
     const { x, y, z } = owner.at;
     const bar = chartTop(time, x, z);
-    const loose = treasures.under(time, landAt(time, 0, 0), owner, x, y, z);
-    return loose && !(bar > loose.top && bar < y + 0.5) ? loose : bar < y + 0.5 && bar > -Infinity ? Object.assign(onBar, { top: bar }) : null;
+    fly(time, owner);
+    const loose = treasures.under(time, landAt(time, 0, 0), owner, moments(time, owner), x, y, z);
+    if (loose && !(bar > loose.top && bar < y + 0.5)) return loose;
+    if (bar === -Infinity || bar >= y + 0.5) return null;
+    onBar.moves.y = chartRises(time, x, z, bar);
+    return Object.assign(onBar, { top: bar });
   }
-  const onBar: Perch = { name: 'chart', springs: 0, footing: 'glass', moves: new THREE.Vector3(), top: 0 };
+  const onBar: Perch = { name: 'chart', springs: 0, footing: 'floor', moves: new THREE.Vector3(), top: 0 };
   return {
     id: 'finale',
     scene,
@@ -253,12 +299,12 @@ export const finale: MakeAct = async (kit) => {
         deeds.note('skim', time, pos, undefined, skims);
         host.sound('rustle', 0.25 + 0.6 * skims);
       }
-      for (const which of ['red', 'blue'] as const) {
-        if (deeds.log.some(({ kind, what }) => kind === 'break' && what === which)) continue;
+      for (const n of PAIRS.keys()) {
+        if (brokeAt(owner, n, time)) continue;
         // By going in head first, or with a pill of their own.
-        const thrown = deeds.all('throw').some(({ thrown }) => thrown && time > thrown.burst && time < thrown.burst + 0.3 && inPill(which, time, owner, whereabouts(thrown, thrown.burst - thrown.at, off)));
-        if (!thrown && !inPill(which, time, owner, pos)) continue;
-        deeds.note('break', time, pos, ahead, 1, which);
+        const thrown = deeds.all('throw').some(({ thrown }) => thrown && time > thrown.burst && time < thrown.burst + 0.3 && inPill(n, time, owner, whereabouts(thrown, thrown.burst - thrown.at, off)));
+        if (!thrown && !inPill(n, time, owner, pos)) continue;
+        deeds.note('break', time, pos, ahead, 1, String(n));
         host.sound('burst', 1);
         body.shake(0.4);
       }
@@ -269,13 +315,14 @@ export const finale: MakeAct = async (kit) => {
         if (on) deeds.note('off', time, pos, off.copy(carries(owner)).normalize(), carries(owner).length());
         return;
       }
-      carries(owner).copy(hold.moves);
+      const held = holds(owner, time);
+      carries(owner).set(hold.moves.x * held, hold.moves.y, hold.moves.z * held);
       if (body.wish.hop && pos.y - hold.top < 0.6) {
         off.copy(ahead).multiplyScalar(0.85);
         off.y = Math.max(off.y, -0.1) + 0.55;
         off.normalize();
         deeds.note('kick', time, pos, off, 17, hold.name);
-        body.launch(off.x * 32 + hold.moves.x, off.y * 32 + hold.moves.y, off.z * 32 + hold.moves.z);
+        body.launch(off.x * 32 + hold.moves.x * held, off.y * 32 + hold.moves.y, off.z * 32 + hold.moves.z * held);
         host.sound('launch', 0.9);
       } else if (!(on && last.what === hold.name) && pos.y + (velocity.y - hold.moves.y) * dt * 1.5 < hold.top + 0.15) {
         deeds.note('perch', time, pos, undefined, THREE.MathUtils.clamp(hold.moves.y - velocity.y, 3, 30), hold.name);
@@ -300,7 +347,8 @@ export const finale: MakeAct = async (kit) => {
     },
     focus({ time }, out, owner) {
       const { head, at: soles } = fly(time, owner);
-      return out.copy(head).lerp(soles, 0.2);
+      // On top of the curve it is the curve there is to see, with the headliner standing on it.
+      return out.copy(head).lerp(soles, mix(0.2, 0.8, envelope(time, F.climb + 0.6, F.most - 0.1, F.outcome + 0.7, F.red - 0.5)));
     },
     wide: () => 20,
     venue({ time }, owner) {
@@ -329,10 +377,10 @@ export const finale: MakeAct = async (kit) => {
       drift.set(0, 0, 0);
       const hold = footholdOf(time, owner);
       const gap = hold ? pos.y - hold.top : Infinity;
-      const kicked = owner.deeds.last('kick');
-      if (hold && gap < 1.3 && !(kicked && time - kicked.time < 0.4)) {
+      if (hold && gap < 1.3) {
         // Boots stay on what they are on, wherever it goes.
-        drift.copy(hold.moves);
+        const held = holds(owner, time);
+        drift.set(hold.moves.x * held, hold.moves.y, hold.moves.z * held);
         drift.y -= owner.velocity.y - hold.moves.y < 4 ? 2 + 3 * gap : 0;
       } else {
         // Whoever slips off something keeps the way it had for a while.
@@ -350,7 +398,7 @@ export const finale: MakeAct = async (kit) => {
       drift.y += 14 * clamp01(1 - (pos.y - land) / 4.5);
       // Whoever the curve comes up through goes up with it, and stands on it in the end.
       const top = chartTop(time, pos.x, pos.z);
-      if (top > pos.y) drift.y += Math.min(48, 7 * (top - pos.y));
+      if (top > pos.y + 0.5) drift.y += chartRises(time, pos.x, pos.z, top) + Math.min(48, 9 * (top - pos.y));
       venue.ground = time > HELD - 0.8 ? handsAt : floor(hold?.top ?? -Infinity);
       venue.drift = drift;
       return venue;

@@ -11,7 +11,7 @@ const COUNT = LAST - FIRST + 1;
 const NARROW = 17;
 const WIDE = 25;
 /** How many beats ahead of everybody they open. */
-const AHEAD = 8;
+const AHEAD = 5;
 const AFTER = 0.7;
 const Z = new THREE.Vector3(0, 0, 1);
 

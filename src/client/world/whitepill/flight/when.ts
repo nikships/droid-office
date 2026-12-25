@@ -27,7 +27,7 @@ export const F = {
   climb: sung(INCOME, 'income', 3) + 0.65,
   most: sung(MOST, 'most', 3),
   likely: sung(MOST, 'likely', 3),
-  /** Thirty thousand of them come up under everybody at once. */
+  /** The bars of it come up under everybody at once. */
   outcome: sung(MOST, 'outcome', 3),
   red: sung(PILLS, 'Red', 2),
   blue: sung(PILLS, 'blue', 2),
