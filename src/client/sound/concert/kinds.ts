@@ -14,6 +14,8 @@ export type Kind = {
   carries?: number;
   /** Something so big that the small sounds step back for it. */
   hero?: boolean;
+  /** It is in their own ears, and nothing muffles it. */
+  inner?: boolean;
 };
 const kinds = <K extends string>(all: Record<K, Kind>) => all;
 
@@ -99,7 +101,7 @@ export const WHITEPILL = kinds({
   clockedoff: { loud: 1, gap: 1, many: 1, hero: true },
   touchdown: { loud: 3, gap: 1, many: 1, hero: true },
   burst: { loud: 4, gap: 0.2, many: 2, hero: true },
-  ringing: { loud: -13, gap: 3, many: 1 },
+  ringing: { loud: -11, gap: 3, many: 1, inner: true },
   flipped: { loud: -9, gap: 0.3, many: 1 },
   greeted: { loud: -13, gap: 0.05, many: 1, sings: true },
 });

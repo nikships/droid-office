@@ -138,7 +138,7 @@ export function concertSounds(office: SynthKit) {
     /** `strength` is 0 to 1, and a little over for something out of all proportion. `time` is the song's. */
     play(kind: Sound, time: number, strength = 1, footing: Footing = 'floor', { pan, far = 0 }: Where = {}) {
       const now = ctx.currentTime;
-      const { gap, sings, hero, lead = 0, carries = 8 }: Kind = KINDS[kind];
+      const { gap, sings, hero, inner, lead = 0, carries = 8 }: Kind = KINDS[kind];
       const made = takes.get(`${kind}.${footing}`) ?? takes.get(kind);
       const before = last.get(kind);
       const since = now - (before?.at ?? -Infinity);
@@ -158,7 +158,7 @@ export function concertSounds(office: SynthKit) {
       voice.source?.stop(now);
       const source = ctx.createBufferSource();
       void ((source.buffer = made[which]), (source.playbackRate.value = speed), source.connect(voice.tone));
-      void (voice.pan.disconnect(), voice.pan.connect(hero ? big : small));
+      void (voice.pan.disconnect(), voice.pan.connect(inner ? office.ambience : hero ? big : small));
       voice.gain.gain.cancelScheduledValues(now);
       voice.gain.gain.setValueAtTime((s ** 0.55 * near * (kind in EVERYDAY ? under(time) : 1)) / (1 + (hero ? 0 : STEPS_BACK * crowd)), now);
       // Whatever is gentle or far away has lost its edge.
