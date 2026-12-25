@@ -7,8 +7,10 @@ import * as THREE from 'three';
 registerHooks({
   resolve: (specifier, context, next) => (specifier.endsWith('?url') ? { url: `data:text/javascript,export default ${encodeURIComponent(JSON.stringify(specifier))}`, format: 'module', shortCircuit: true } : next(specifier, context)),
 });
-const { all, along, busiest, gather, TABLES, under } = await import('../src/client/world/whitepill/pill/crew.js');
-const { wrap } = await import('../src/client/world/concert/owner.js');
+const { all, along, busiest, comes, gather, TABLES, under } = await import('../src/client/world/whitepill/pill/crew.js');
+const { Chase } = await import('../src/client/world/whitepill/pill/chase.js');
+const { Body } = await import('../src/client/world/concert/body.js');
+const { newOwner, wrap } = await import('../src/client/world/concert/owner.js');
 const { DESK_SIZE, DESKS } = await import('../src/shared/layout.js');
 
 const solids = DESKS.map(({ x, z }) => ({ x, z, half: [DESK_SIZE.width / 2 - 0.05, DESK_SIZE.depth / 2 - 0.02] as const, top: DESK_SIZE.height }));
@@ -64,4 +66,79 @@ test('no chair rolls through another, or through the owner', () => {
           assert.ok(gap > 0.55, `${what}: ${ago.toFixed(2)} s, ${gap.toFixed(2)} m between ${ride.desk} and ${rides[m].desk}`);
         }
       }
+});
+
+/** An owner who is called to at `from` and then goes round these corners, at a run, and stands. */
+function walker(from: readonly [number, number], corners: readonly (readonly [number, number])[]) {
+  const owner = newOwner(new Body());
+  const at = new THREE.Vector3(from[0], 0, from[1]);
+  const called = owner.deeds.note('called', 0, at, new THREE.Vector3(0, 0, -1));
+  const left = corners.map(([x, z]) => new THREE.Vector3(x, 0, z));
+  const been: THREE.Vector3[] = [];
+  for (let time = 0; time < 9; time += 1 / 60) {
+    const way = left[0]?.clone().sub(at);
+    if (way && time > 0.2) {
+      at.addScaledVector(way.clone().normalize(), Math.min(way.length(), 7.5 / 60));
+      if (way.length() < 0.2) left.shift();
+    }
+    owner.trail.note({ time, at, yaw: 0, size: 1, grounded: true });
+    been.push(at.clone());
+  }
+  return { owner, called, been };
+}
+const table = TABLES[0];
+const start = [table.x, table.z + 3.25] as const;
+const venue = { ground: () => 0, solids };
+const crew = [0, 1, 2, 3, 4];
+
+/** Where everybody is, every frame. */
+function followed(corners: readonly (readonly [number, number])[], yaw = 0) {
+  const { owner, called, been } = walker(start, corners);
+  const rides = gather(crew, called.at, yaw, solids);
+  const chase = new Chase();
+  const frames = been.map((toes, i) => {
+    const at = rides.map(() => new THREE.Vector3());
+    chase.follow(i / 60, owner, called);
+    comes(rides, i / 60, chase, venue, at);
+    return { time: i / 60, toes, at };
+  });
+  return { rides, frames };
+}
+
+test('they come after somebody who walks off, round every table and never through each other, and are there when they turn round', () => {
+  const walks = {
+    'to the far corner': [
+      [4, 0],
+      [16, -11.5],
+    ],
+    'round the table': [
+      [start[0] - 3.4, start[1]],
+      [start[0] - 3.4, -11],
+      [4, -11],
+    ],
+    'a little way': [[start[0] + 4.5, start[1]]],
+    'there and back': [[4, 0], start],
+  } as const;
+  for (const [walk, corners] of Object.entries(walks))
+    for (const yaw of [0, 1.5, 3.1, -1.5]) {
+      const { rides, frames } = followed(corners, yaw);
+      assert.ok(rides.length >= 4);
+      for (const [i, { time, toes, at }] of frames.entries())
+        for (const [n, one] of at.entries()) {
+          const where = `${walk}, ${n}, ${time.toFixed(2)} s after the call`;
+          if (i) assert.ok(one.distanceTo(frames[i - 1].at[n]) < 0.7, `${where}: a jump`);
+          assert.ok(
+            at.slice(0, n).every((other) => one.distanceTo(other) > 0.45),
+            `${where}: through somebody`,
+          );
+          assert.ok(time < 1 || solids.every((solid) => Math.abs(one.x - solid.x) > solid.half[0] || Math.abs(one.z - solid.z) > solid.half[1]), `${where}: through a table`);
+          // Everybody has been standing for a second by then.
+          if (time > 6) assert.ok(one.distanceTo(toes) > 1.2 && one.distanceTo(toes) < 3.6, `${where}: ${one.distanceTo(toes).toFixed(1)} m away`);
+        }
+    }
+});
+
+test('nobody is come after for a few steps', () => {
+  const { rides, frames } = followed([[start[0] + 1.8, start[1]]]);
+  for (const [n, { way }] of rides.entries()) assert.ok(frames.at(-1)!.at[n].distanceTo(way.at(-1)!) < 1e-6);
 });

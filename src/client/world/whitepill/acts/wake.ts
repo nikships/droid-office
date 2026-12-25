@@ -523,6 +523,8 @@ export const wake: MakeAct = async (kit) => {
         seat.at.set(spot.x, 0, spot.z);
         seat.yaw = Math.atan2(-ux, -uz);
         // They make room for an owner who comes to hide in the same place.
+        // Nobody who hides has their name over them, least of all in front of what they hide from.
+        seat.named = 1 - Math.min(1, settled * 4);
         seat.settled = settled * ramp(Math.hypot(owner.at.x - spot.x, owner.at.z - spot.z), 1.6, 3.2);
       }
       return behind;

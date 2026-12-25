@@ -18,7 +18,8 @@ export const BEAT = timeOfBar(20.25) - timeOfBar(20);
 export const sideline = (time: number) => FENCE.x + 4 * ease(time, AT.nine, 0.8);
 
 export const GATE = { half: 9.3, open: 3.9, tapeZ: 3.6 };
-export const DIGIT = { x: -4.5, radius: 2.2, hop: 14, scale: 0.42 };
+/** `perch` is the top of the plinth. The stone and the jacket are half their width and depth, and how high they reach from the plinth's foot. */
+export const DIGIT = { x: -4.5, hop: 14, scale: 0.42, perch: 1.87, stone: { half: [2.8, 1.1], top: 10.5 }, jacket: { half: [5.05, 2.18], z: 0.33, from: 1.76, top: 7.27 } } as const;
 export const STAIR = { days: 5, hours: 8, kept: 3, rise: 0.1875, run: 0.4, half: 4, front: 4 };
 export const PARADISE = { open: 4.3, half: 21, rose: 1.2, scale: 0.52 };
 export const BALL = { radius: 5, flight: 1.5, reach: 8.2, knocks: 12.5 };
@@ -296,7 +297,10 @@ export function rubble(street: Street, time: number, out: Rubble): Rubble {
     out.box(0, 0, 10.5 * DIGIT.scale, 6.5 * DIGIT.scale, 4.45 * DIGIT.scale);
     out.frame = zero;
     out.stands = 1 - street.sunk;
-    out.post(0, 0, DIGIT.radius, 10);
+    const { stone, jacket, perch } = DIGIT;
+    const down = street.hopped ? perch : 0;
+    out.box(0, 0, ...stone.half, stone.top - down);
+    if (time > ON.jacket) out.box(0, jacket.z, ...jacket.half, jacket.top - down, { bottom: max(0, jacket.from - down) });
   }
   return out;
 }
