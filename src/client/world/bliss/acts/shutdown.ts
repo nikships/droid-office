@@ -15,6 +15,7 @@ import { unculled } from '../../concert/act';
 import { look, release, type MakeAct } from '../act';
 import { bakeClouds, skyDome } from '../office/clouds';
 import { Keys } from '../office/keys';
+import { Mirrored } from '../office/mirrored';
 import { windows } from '../office/panes';
 import { quiet } from '../office/quiet';
 import { PAGE, pages, SAFE } from '../office/screens';
@@ -46,6 +47,8 @@ const WHOLE = T.computer + 0.14;
 const READ = 2;
 /** Seconds their keys have to be left alone before the way in carries them on. */
 const RESTS = 0.45;
+/** Seconds whoever walks in gets to see the hall before the way home is what there is to follow. */
+const LOOKS = 0.8;
 
 /** How near the grass has to be to touch it. */
 const REACH = 2.9;
@@ -83,11 +86,12 @@ export const shutdown: MakeAct = async (kit) => {
   const shift = new Shift(set, undefined, host.workers);
   await breathe();
   const boss = set.desks.length;
+  const mirrored = new Mirrored(ink, screens.list[boss]);
   const keys = new Keys(set.boss, screens.list[boss]);
   const hush = quiet(set);
   const switches = new Switches(screens.list, boss, BOARD, NOTES, WHOLE + READ, LAST);
   const guests = new THREE.Group();
-  guests.add(outside, sunrise.group, screens.group, keys.group, shift.droids.group, blade.group, others.group, real.group);
+  guests.add(outside, sunrise.group, screens.group, mirrored.mesh, keys.group, shift.droids.group, blade.group, others.group, real.group);
   const seen = unculled(host, guests);
   /** Whoever was only lent to an empty desk goes the way dew does. */
   const lent = new Set<THREE.MeshToonMaterial | THREE.MeshBasicMaterial>([shift.droids.eyes]);
@@ -189,7 +193,7 @@ export const shutdown: MakeAct = async (kit) => {
     // Two of the sixteen are kept for the screens with the words on.
     let [lit, said] = [0, 14];
     screens.group.visible = left > 0;
-    screens.show(t, 1, (screen, i) => {
+    const picture = (screen: Screen, i: number) => {
       const after = t - switches.offAt(i, owner);
       const words = switches.words.has(i);
       const before = t - T.its + 0.62;
@@ -210,6 +214,11 @@ export const shutdown: MakeAct = async (kit) => {
       } else if (off < 3) return { page: PAGE.hill, age: 9, typed: off, gain: words ? 0.95 : 0.8 };
       else if (told > 0 && t < LAST + 0.5) return { page: PAGE.safe, age: 9, typed: t > LAST ? -collapse(t - LAST) : typed, gain: told };
       return { page: PAGE.hill, age: 9, typed: 3, gain: left };
+    };
+    screens.show(t, 1, (screen, i) => {
+      const shown = picture(screen, i);
+      if (i === boss) mirrored.show(mix(0.42, 0.24, morning), shown);
+      return shown;
     });
     if (t < T.settle) {
       const setting = 1 - ramp(t, T.settle - 1, T.settle);
@@ -286,7 +295,9 @@ export const shutdown: MakeAct = async (kit) => {
     scene,
     look: grade,
     spawn: ({ time }) => ({ at: wayIn.at(time, new THREE.Vector3()), yaw: wayIn.yaw }),
-    focus({ time }, out, { at }) {
+    focus({ time }, out, owner) {
+      const { at } = owner;
+      if (time > T.home + LOOKS && wayIn.leads(time, owner, out)) return out;
       const upstairs = at.y > 1.5;
       if (time < T.bar96) return out.copy(upstairs ? screens.list[boss].at : time < T.its ? DESKS : BOARD);
       return out.copy(upstairs ? SPROUT : lawn.reduce((best, blade) => (blade.at.distanceTo(at) < best.at.distanceTo(at) ? blade : best)).at);
@@ -307,7 +318,8 @@ export const shutdown: MakeAct = async (kit) => {
       const alone = (deeds.last('walks')?.time ?? -Infinity) > (deeds.last('rests')?.time ?? -Infinity);
       if (wish.hop || wish.way.lengthSq() > 0.01) {
         if (!alone) deeds.note('walks', cue.time, owner.at);
-      } else if (alone && cue.time < T.computer && owner.grounded && rested(owner, cue.time) && wayFrom(owner.at, cue.time)) deeds.note('rests', cue.time, owner.at);
+      } else if (alone && !(cue.time > T.computer && wayIn.home(owner.at)) && owner.grounded && rested(owner, cue.time) && wayFrom(owner.at, cue.time)) deeds.note('rests', cue.time, owner.at);
+      wayIn.watch(cue.time, owner);
       if (cue.time >= LAST && cue.time - dt < LAST) host.sound('goodnight', 1);
       switches.play(cue, owner, host);
     },

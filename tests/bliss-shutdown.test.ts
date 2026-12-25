@@ -8,7 +8,7 @@ import { leaveGrass } from '../src/client/world/bliss/keepsake.js';
 import { SPROUT } from '../src/client/world/bliss/office/blade.js';
 import { Switches } from '../src/client/world/bliss/office/switches.js';
 import { wayFrom, wayIn } from '../src/client/world/bliss/office/way-in.js';
-import { cueAt } from '../src/client/world/bliss/score.js';
+import { cueAt, timeOfBar } from '../src/client/world/bliss/score.js';
 import { host } from './helpers/concert.js';
 
 /** Three desks in a row facing +z, the owner's far from them, and the big screen on the wall. */
@@ -67,6 +67,32 @@ test('BLISS shutdown: whoever lets go of the keys is carried on to their own des
     assert.ok(way.from + way.lasts <= 176.7, `${place} takes ${way.lasts.toFixed(1)} s`);
   }
   assert.equal(wayFrom(new THREE.Vector3(-16, 0, -11), 175), undefined);
+});
+
+test('BLISS shutdown: whoever comes in backwards is taken to the window of the loft, and to their desk as soon as they turn round', () => {
+  const owner = newOwner(new Body(false));
+  const home = timeOfBar(93);
+  const desk = wayIn.at(Infinity, new THREE.Vector3());
+  const from = new THREE.Vector3();
+  owner.at.copy(wayIn.at(home, from));
+  let fastest = 0;
+  const live = (since: number, until: number, yaw: number) => {
+    for (let time = since; time < until; time += 1 / 60) {
+      owner.trail.note({ time, at: owner.at, yaw, size: 1, grounded: true });
+      wayIn.watch(time, owner);
+      const drift = wayIn.drift(time, owner);
+      if (!drift) continue;
+      owner.at.addScaledVector(from.set(drift.x, 0, drift.z), 1 / 60);
+      fastest = Math.max(fastest, from.length());
+    }
+    owner.at.y = desk.y;
+  };
+  live(home, 176, Math.PI);
+  const window = owner.at.clone();
+  assert.ok(Math.abs(window.x - 11) < 0.2 && window.z > 11.5, `stands at ${window.toArray()}`);
+  live(176, 178, 0);
+  assert.ok(owner.at.distanceTo(desk) < 0.1, `${owner.at.distanceTo(desk)} m from the desk`);
+  assert.ok(fastest < 9, `${fastest} m/s`);
 });
 
 test('BLISS leaves one blade of grass on the owner’s laptop, however big the laptop is drawn', () => {
