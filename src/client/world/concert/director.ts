@@ -3,7 +3,7 @@ import type { EmoteId } from '../../../shared/emotes';
 import type { HandsOn } from '../hand-grips';
 import { look, type Act, type Grip, type Given, type Host, type MakeAct } from './act';
 import { Body, STILL, type Input } from './body';
-import { CROSSES, lobby } from './lobby';
+import { COUNT, CROSSES, lobby } from './lobby';
 import { readyDroid } from './crowd/droid';
 import { bearing, newOwner, watch, type Owner } from './owner';
 import { Post } from './post';
@@ -79,8 +79,6 @@ const QUICK = 0.5;
 const FALLING = 0.85;
 /** A step back in the song this long is somebody choosing to go back, and not the clock settling. */
 const BACK = 0.25;
-/** Beats between the lights going down in the office and the first note. */
-const COUNT = 8;
 /** Seconds either side of the first note in which the office gives way to the first place. */
 const OPENS = [1, 0.7] as const;
 /** Seconds the way home takes. The body crosses in the middle of it. */
@@ -135,7 +133,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
   figures.group.add(self.group);
   /** When the lights go down, before the recording starts. */
   const opens = host.office ? timeOfBeat(-COUNT) : 0;
-  const foyer = host.office && lobby(host.office, opens);
+  const foyer = host.office && lobby(host.office);
   const office: Place<K> | null = foyer && { slot: { id: 'office', title: '', from: 0, make: () => foyer.act, seam: 'cut', lead: 0, tail: 0 }, act: foyer.act, owner: newOwner(body) };
 
   /** `held` is where they wait for the office to reach them, unless they are standing in it. `takes` is how long it all takes, and `lingers` that the last place goes on for as long. */
@@ -199,7 +197,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     enlist(place, cue, into);
     const names = owner.here && figures.needsDepth(bounds ? through : null);
     const draw = !bounds || names || (bounds.x < bounds.z && bounds.y < bounds.w);
-    post.plates[plate].deep(deep || names);
+    post.plates[plate].deep(deep || !!act.look.ebb || names);
     remaster.gi.paused = true;
     shadowMap.enabled = production.shadows ?? shadowed;
     try {
@@ -354,7 +352,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       shoot(opening, cue, plate, camera, true);
       await settle();
     }
-    post.compose(look(), null, null, 0, 1);
+    post.compose(look(), null, camera, null, 0, 1);
     await renderer.compileAsync(post.scene, post.camera);
     await renderer.compileAsync(figures.names, camera);
     // Drawing only queues work, and the song must not start with a second of it still ahead of the first frame.
@@ -719,7 +717,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       hands.copy(from.act.look.hands);
       if (to) hands.lerp(to.act.look.hands, progress);
       ({ handsOf } = (to && progress > 0.5 ? to : from).act.look);
-      post.compose(from.act.look, to?.act.look ?? null, to && joined && { seam: seam!, progress, gate, camera: eyes, next: ahead, scale: joined.scale }, now.time, remaster.settings.exposure, remaster.concert ? 0 : 1 - width / render.width);
+      post.compose(from.act.look, to?.act.look ?? null, eyes, to && joined && { seam: seam!, progress, gate, next: ahead, scale: joined.scale }, now.time, remaster.settings.exposure, remaster.concert ? 0 : 1 - width / render.width);
       remaster.finish(post, percent);
       remaster.concertForeground(percent);
       figures.drawNames(renderer, camera, post.plates[home === from ? 0 : 1].color);

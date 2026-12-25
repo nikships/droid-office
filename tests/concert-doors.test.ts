@@ -81,19 +81,19 @@ test('nobody is told anything while the place has something to say, or more than
   assert.equal(said.filter((id) => id === 'move').length, 2);
 });
 
-test('the jukebox counts four, three, two, one, says each once, and is let go on the first note', () => {
+test('every beat of the count is heard once, the jukebox counts the last four, and is let go on the first note', () => {
   const cues: string[] = [];
   const shown: (string | null)[] = [];
   const front = frontOfHouse({ announce: (marquee) => void shown.push(marquee?.text ?? null), doorCue: (cue) => void cues.push(cue), behindDoors: () => {} });
   front.open();
   cues.length = 0;
   for (let beat = -8; beat < 1; beat += 0.05) front.counting('BLISS', beat);
-  assert.deepEqual(cues, ['count', 'count', 'count', 'count']);
+  assert.deepEqual(cues, ['bank', 'bank', 'bank', 'count', 'count', 'count', 'count']);
   assert.deepEqual([...new Set(shown)], ['BLISS', '4', '3', '2', '1', null]);
 });
 
 test('a friend turns up on each number of the count, and everybody is there for the first note', () => {
-  const { act } = lobby({ scene: new THREE.Scene(), colliders: [], sky: { lightAt: () => 1 } } as never, -4);
+  const { act } = lobby({ scene: new THREE.Scene(), colliders: [], sky: { lightAt: () => 1 } } as never);
   const here = (beat: number) => [0, 1, 2, 3].map((i) => Math.round(act.joins!({ beat } as Cue, i)));
   assert.deepEqual(here(-4.1), [0, 0, 0, 0]);
   assert.deepEqual(here(-3.1), [1, 0, 0, 0]);
@@ -101,8 +101,36 @@ test('a friend turns up on each number of the count, and everybody is there for 
   assert.deepEqual(here(0), [1, 1, 1, 1]);
 });
 
+test('the light passes the owner on the beat wherever they stand, and whoever looks up from their work is let go after every frame', () => {
+  const scene = new THREE.Scene();
+  const worker = new THREE.Group();
+  const head = new THREE.Object3D();
+  head.name = 'worker-head';
+  head.rotation.y = 0.2;
+  scene.add(worker.add(head));
+  scene.updateMatrixWorld(true);
+  const place = lobby({ scene, colliders: [], sky: { lightAt: () => 1 } } as never);
+  const body = new Body(false);
+  for (const x of [JUKEBOX.x - 1.5, 0, -16]) {
+    const at = new THREE.Vector3(x, 0, 9);
+    body.place(at, 0, 1);
+    const owner = newOwner(body);
+    watch(owner, body);
+    place.open(at, 0);
+    place.act.update({ beat: -3, phase: 0 } as Cue, owner);
+    const ebb = place.act.look.ebb!;
+    assert.ok(Math.abs(ebb.beat + ebb.to.distanceTo(owner.eye) / ebb.reach + 3) < 1e-6);
+    assert.ok(Math.abs(head.rotation.y - 0.2) > 0.5);
+    place.act.drawn!();
+    assert.equal(head.rotation.y, 0.2);
+  }
+  place.close(new THREE.Vector3(), 0, 'here');
+  place.act.update({ beat: -3, phase: 0 } as Cue, newOwner(body));
+  assert.equal(place.act.look.ebb, null);
+});
+
 test('the show closes in round the owner, crosses them as a ball, and ends in the jukebox with nothing left of it', () => {
-  const place = lobby({ scene: new THREE.Scene(), colliders: [], sky: { lightAt: () => 1 } } as never, -4);
+  const place = lobby({ scene: new THREE.Scene(), colliders: [], sky: { lightAt: () => 1 } } as never);
   const body = new Body(false);
   const at = new THREE.Vector3(JUKEBOX.x - 3, 0, JUKEBOX.z);
   body.place(at, 0, 1);
@@ -125,7 +153,7 @@ test('the show closes in round the owner, crosses them as a ball, and ends in th
 });
 
 test('a show that ends in the owner’s own room leaves its lights alone, and the friends duck out instead of vanishing', () => {
-  const place = lobby({ scene: new THREE.Scene(), colliders: [], sky: { lightAt: () => 1 } } as never, -4);
+  const place = lobby({ scene: new THREE.Scene(), colliders: [], sky: { lightAt: () => 1 } } as never);
   const body = new Body(false);
   const at = new THREE.Vector3(JUKEBOX.x - 2, 0, JUKEBOX.z);
   body.place(at, 0, 1);
