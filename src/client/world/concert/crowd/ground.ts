@@ -52,8 +52,11 @@ function* measure(heightAt: HeightAt): Generator<void, { heights: Float32Array; 
 /** Measures a ground between the office's frames, so that the crowd built on it afterwards needn't stop for it. */
 export const readyGround = (heightAt: HeightAt) => inTurns(measure(heightAt));
 
-/** A ground given by a height function. `use` swaps in another; each is surveyed once, the first time it is used. */
-export function surveyed(first: HeightAt): Ground & { use(heightAt: HeightAt): void } {
+/** A hill that comes up under them: its middle, how far its foot is from there, and how high it stands now. */
+export type Swell = { at: { x: number; z: number }; radius: number; high: number };
+
+/** A ground given by a height function. `use` swaps in another; each is surveyed once, the first time it is used. `swell` moves it. */
+export function surveyed(first: HeightAt): Ground & { use(heightAt: HeightAt): void; swell(hill: Swell | undefined): void } {
   const maps = new Map<HeightAt, Survey>();
   const survey = (heightAt: HeightAt): Survey => {
     const { heights, half } = soon(measure(heightAt));
@@ -66,6 +69,7 @@ export function surveyed(first: HeightAt): Ground & { use(heightAt: HeightAt): v
   let map: Survey = survey(first);
   maps.set(first, map);
   const uHeights = { value: map.texture };
+  const uSwell = { value: new THREE.Vector4(0, 0, 1, 0) };
   const mapped = (x: number, z: number) => {
     const at = (v: number) => THREE.MathUtils.clamp((v / SPAN + 0.5) * CELLS - 0.5, 0, CELLS - 1.001);
     const u = at(x);
@@ -81,14 +85,26 @@ export function surveyed(first: HeightAt): Ground & { use(heightAt: HeightAt): v
     glsl: /* glsl */ `
 uniform highp sampler2D uHeights;
 uniform float uLand;
-float heightOn(vec2 p) { return textureLod(uHeights, p / ${SPAN.toFixed(1)} + 0.5, 0.0).r; }
+uniform vec4 uSwell;
+float swellOn(vec2 p) {
+  vec2 to = (p - uSwell.xy) / uSwell.z;
+  float k = max(1.0 - dot(to, to), 0.0);
+  return uSwell.w * k * k * k;
+}
+float heightOn(vec2 p) { return textureLod(uHeights, p / ${SPAN.toFixed(1)} + 0.5, 0.0).r + swellOn(p); }
 vec3 onLand(vec3 p) { return uLand < 0.5 ? p : vec3(p.x, p.y + heightOn(p.xz), p.z); }
 float leanAt(float x) { return 0.0; }
 vec2 slopeAt(vec2 p) { return uLand * vec2(heightOn(p + vec2(0.6, 0.0)) - heightOn(p - vec2(0.6, 0.0)), heightOn(p + vec2(0.0, 0.6)) - heightOn(p - vec2(0.0, 0.6))) / 1.2; }
 `,
-    uniforms: { uHeights },
+    uniforms: { uHeights, uSwell },
     stand: (x, y, z) => [x, y + heightAt(x, z), z],
     uneven: (x, z) => heightAt(x, z) - mapped(x, z),
+    lifted(x, z) {
+      const { x: cx, y: cz, z: radius, w: high } = uSwell.value;
+      return high * Math.max(0, 1 - ((x - cx) ** 2 + (z - cz) ** 2) / radius ** 2) ** 3;
+    },
+    liftedMost: () => uSwell.value.w,
+    swell: (hill) => void uSwell.value.set(hill?.at.x ?? 0, hill?.at.z ?? 0, hill?.radius ?? 1, hill?.high ?? 0),
     version: () => map.version,
     use(next) {
       if (next === heightAt) return;

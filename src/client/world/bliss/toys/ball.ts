@@ -3,23 +3,33 @@ import { patch } from '../../whitepill/stage/kit';
 import { PALETTE } from '../act';
 
 export type Ball = {
+  /** One metre in radius until it is scaled. */
   mesh: THREE.Mesh;
-  /** `beat` counts bounces: whole numbers are landings. It travels in a line and turns as it goes. */
-  bounce(beat: number, from: THREE.Vector3, to: THREE.Vector3, height: number, heightAt: (x: number, z: number) => number): void;
+  /** Flattens it against the ground, whichever way up it is: 1 is round. It keeps its volume. */
+  squash(amount: number): void;
   dispose(): void;
 };
-/** The pinball, let out: a beach ball `radius` metres across the middle, six gores of glossy vinyl with welded seams and a valve. */
+/** The pinball, let out: a beach ball, six gores of glossy vinyl with welded seams and a valve. `radius` is what it will be drawn at. */
 export function buildBall(radius: number): Ball {
   const colors = ['#e64f9c', PALETTE.cloud, PALETTE.luna, PALETTE.cloud, PALETTE.lemon, PALETTE.cloud].map((c) => new THREE.Color(c));
+  const squash = { value: 1 };
   const mesh = new THREE.Mesh(
-    new THREE.SphereGeometry(1, 72, 48),
+    new THREE.SphereGeometry(1, 96, 64),
     patch(
-      new THREE.MeshPhysicalMaterial({ roughness: 0.2, clearcoat: 1, clearcoatRoughness: 0.06 }),
+      new THREE.MeshPhysicalMaterial({ roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.05 }),
       'bliss-ball',
-      { gores: { value: colors } },
+      { gores: { value: colors }, squash },
       {
-        head: 'varying vec3 vBall;',
-        vertex: { begin_vertex: 'vBall = position;\n  { float g = abs(fract(atan(position.z, position.x) / 6.2831853 * 6.0) - 0.5) * 2.0; transformed *= 1.0 - 0.022 * smoothstep(0.75, 1.0, g) * (1.0 - position.y * position.y); }' },
+        head: 'varying vec3 vBall;\nuniform float squash;',
+        vertex: {
+          begin_vertex: `vBall = position;
+  { float g = abs(fract(atan(position.z, position.x) / 6.2831853 * 6.0) - 0.5) * 2.0; transformed *= 1.0 - ${(0.05 / Math.sqrt(radius)).toFixed(4)} * smoothstep(0.72, 1.0, g) * (1.0 - position.y * position.y); }
+  {
+    vec3 up = normalize(transpose(mat3(modelMatrix)) * vec3(0.0, 1.0, 0.0));
+    float h = dot(transformed, up);
+    transformed = (transformed - up * h) / sqrt(squash) + up * h * squash;
+  }`,
+        },
         fragmentHead: 'varying vec3 vBall;\nuniform vec3 gores[6];',
         fragment: {
           color_fragment: `{
@@ -27,35 +37,22 @@ export function buildBall(radius: number): Ball {
           float turn = fract(atan(q.z, q.x) / 6.2831853 + 1.0) * 6.0;
           diffuseColor.rgb = gores[int(min(floor(turn), 5.0))];
           float seam = (0.5 - abs(fract(turn) - 0.5)) * sqrt(max(1.0 - q.y * q.y, 0.0));
-          diffuseColor.rgb *= 0.72 + 0.28 * smoothstep(0.004, 0.022, seam);
-          float cap = smoothstep(0.966, 0.972, abs(q.y));
+          diffuseColor.rgb *= 0.72 + 0.28 * smoothstep(0.004, 0.016, seam);
+          // A welded hem runs beside every seam, dimpled like the real thing.
+          diffuseColor.rgb *= 1.0 - 0.1 * smoothstep(0.03, 0.022, abs(seam - 0.05)) * step(0.5, fract(q.y * 46.0));
+          float cap = smoothstep(0.966, 0.970, abs(q.y));
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95), cap);
           diffuseColor.rgb *= 1.0 - 0.45 * smoothstep(0.9992, 0.9996, q.y);
         }`,
+          emissivemap_fragment: 'totalEmissiveRadiance += diffuseColor.rgb * 0.12;',
         },
       },
     ),
   );
   mesh.castShadow = true;
-  const axis = new THREE.Vector3();
-  const path = new THREE.Vector3();
   return {
     mesh,
-    bounce(beat, from, to, height, heightAt) {
-      const k = beat - Math.floor(beat);
-      path.subVectors(to, from);
-      const { position } = mesh;
-      position.copy(from).addScaledVector(path, beat);
-      // Squashed for the instant it is down, and it keeps its volume.
-      const down = Math.max(0, 1 - Math.min(k, 1 - k) * 14);
-      const squash = 1 - 0.26 * down * down;
-      position.y = heightAt(position.x, position.z) + radius * squash + 4 * height * k * (1 - k);
-      mesh.scale.set(radius / Math.sqrt(squash), radius * squash, radius / Math.sqrt(squash));
-      // A squashed ball must not turn, or the flat would roll with it.
-      const travel = path.length() * (Math.floor(beat) + k);
-      axis.set(path.z, 0, -path.x).normalize();
-      mesh.quaternion.setFromAxisAngle(axis, down > 0 ? Math.round((travel / radius) * 0.6) : (travel / radius) * 0.6);
-    },
+    squash: (amount) => void (squash.value = amount),
     dispose() {
       mesh.geometry.dispose();
       (mesh.material as THREE.Material).dispose();
