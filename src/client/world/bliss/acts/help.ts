@@ -43,13 +43,14 @@ const STANDS = [0, 0.07, 0.03, 0.05] as const;
 const FLAT = timeOfBar(19.25);
 /** The end of the line butts the door open on "go". */
 const OPENS = T.out - 0.42;
-/** Strums on the beats the drums leave out. */
+/** How far they can wander before the line has picked them up. */
 const WALKS = { radius: 7 } as const;
 
 const spot = new THREE.Vector3();
 const way = new THREE.Vector3();
 const across = new THREE.Vector3();
 const point = new THREE.Vector3();
+const lit = new THREE.Color();
 
 /** The way to the right of whoever rides it, level. Where the line goes straight up it keeps to the side they face. */
 const rightOf = (along: number, out: THREE.Vector3) => {
@@ -526,7 +527,7 @@ export const help: MakeAct = async ({ host, soft }) => {
               bright: Math.min(1.4, creep * 5) + burst * 3,
               knocked: since,
               gone: time - T.breaks,
-              glow: spot2.set(glow),
+              glow: lit.set(glow),
             }
           : null,
       );
@@ -546,4 +547,3 @@ export const help: MakeAct = async ({ host, soft }) => {
     },
   };
 };
-const spot2 = new THREE.Color();

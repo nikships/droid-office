@@ -22,41 +22,72 @@ const BALLS = [
 ] as const;
 const FLOCK = 16;
 
-const tinted = (geometry: THREE.BufferGeometry, color: (x: number, y: number, z: number) => string, at: THREE.Vector3) => {
+/** The folds and corners of a thing as thin rods, for the pen that drew it. Their paint is less than nothing, which the shader takes for ink. */
+function penned(geometry: THREE.BufferGeometry, angle: number, wide: number) {
+  const edges = new THREE.EdgesGeometry(geometry, angle);
+  const ends = edges.getAttribute('position');
+  const position: number[] = [];
+  const [a, b, along, u, v] = Array.from({ length: 5 }, () => new THREE.Vector3());
+  const corner = (from: THREE.Vector3, k: number) => {
+    const turn = (k / 3) * Math.PI * 2;
+    return from
+      .clone()
+      .addScaledVector(u, Math.cos(turn) * wide)
+      .addScaledVector(v, Math.sin(turn) * wide)
+      .toArray();
+  };
+  for (let i = 0; i < ends.count; i += 2) {
+    along.subVectors(b.fromBufferAttribute(ends, i + 1), a.fromBufferAttribute(ends, i)).normalize();
+    u.set(Math.abs(along.y) > 0.9 ? 1 : 0, Math.abs(along.y) > 0.9 ? 0 : 1, 0)
+      .cross(along)
+      .normalize();
+    v.crossVectors(along, u);
+    for (let k = 0; k < 3; k++) {
+      const [p, q, r, s] = [corner(a, k), corner(a, k + 1), corner(b, k + 1), corner(b, k)];
+      position.push(...p, ...q, ...r, ...p, ...r, ...s);
+    }
+  }
+  edges.dispose();
+  const count = position.length / 3;
+  const rods = new THREE.BufferGeometry();
+  rods.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  rods.setAttribute('paint', new THREE.BufferAttribute(new Float32Array(count * 3).fill(-1), 3));
+  rods.computeVertexNormals();
+  return rods;
+}
+
+const tinted = (geometry: THREE.BufferGeometry, color: (x: number) => string, angle = 40, wide = 0.05) => {
+  const lines = penned(geometry, angle, wide);
   const flat = geometry.index ? geometry.toNonIndexed() : geometry;
   if (flat !== geometry) geometry.dispose();
   flat.deleteAttribute('uv');
   flat.deleteAttribute('normal');
   const { array, count } = flat.getAttribute('position');
   const paint = new Float32Array(count * 3);
-  const middle = new Float32Array(count * 2);
   const c = new THREE.Color();
   for (let i = 0; i < count; i += 3) {
-    const mean = [0, 1, 2].map((axis) => (array[i * 3 + axis] + array[i * 3 + 3 + axis] + array[i * 3 + 6 + axis]) / 3);
-    c.set(color(mean[0], mean[1], mean[2]));
-    for (let k = 0; k < 3; k++) {
-      c.toArray(paint, (i + k) * 3);
-      middle.set([at.x, at.z], (i + k) * 2);
-    }
+    c.set(color((array[i * 3] + array[i * 3 + 3] + array[i * 3 + 6]) / 3));
+    for (let k = 0; k < 3; k++) c.toArray(paint, (i + k) * 3);
   }
   flat.setAttribute('paint', new THREE.BufferAttribute(paint, 3));
-  flat.setAttribute('middle', new THREE.BufferAttribute(middle, 2));
   flat.computeVertexNormals();
-  return flat;
+  const whole = mergeGeometries([flat, lines]);
+  flat.dispose();
+  lines.dispose();
+  return whole;
 };
 
 function lying() {
   const all: THREE.BufferGeometry[] = [];
   const put = (geometry: THREE.BufferGeometry, x: number, y: number, z: number, turn: number) => geometry.applyMatrix4(new THREE.Matrix4().makeRotationY(turn).setPosition(x, y, z));
   for (const { x, z, turn, long, r, color } of PENCILS) {
-    const at = new THREE.Vector3(x, 0, z);
     const part = (from: number, to: number, a: number, b: number, sides: number, c: string) => {
       const piece = new THREE.CylinderGeometry(b, a, to - from, sides, 1)
         .rotateY(Math.PI / 6)
         .translate(0, (from + to) / 2 - long / 2, 0)
         .rotateX(-Math.PI / 2);
       return put(
-        tinted(piece, () => c, at),
+        tinted(piece, () => c),
         x,
         r * 0.87,
         z,
@@ -73,7 +104,7 @@ function lying() {
     );
   }
   const { x, z, turn, size } = RUBBER;
-  const rubber = tinted(new THREE.BoxGeometry(size[0], size[1], size[2], 9, 1, 1), (px) => (px > size[0] * 0.1 ? '#4f7dff' : '#ffffff'), new THREE.Vector3(x, 0, z));
+  const rubber = tinted(new THREE.BoxGeometry(size[0], size[1], size[2], 9, 1, 1), (px) => (px > size[0] * 0.1 ? '#4f7dff' : '#ffffff'));
   all.push(put(rubber, x, size[1] / 2, z, turn));
   for (const [bx, bz, r] of BALLS) {
     const ball = new THREE.IcosahedronGeometry(r, 2);
@@ -86,7 +117,7 @@ function lying() {
     }
     all.push(
       put(
-        tinted(ball, () => '#ffffff', new THREE.Vector3(bx, 0, bz)),
+        tinted(ball, () => '#ffffff', 34, 0.012 * r),
         bx,
         r * 0.72,
         bz,
@@ -130,12 +161,10 @@ function dart() {
 }
 
 const PAPERY = /* glsl */ `
-vec3 papery(vec3 n, vec3 paint, float wetness, vec3 toEye) {
+vec3 papery(vec3 n, vec3 paint, float wetness) {
   float up = n.y * 0.5 + 0.5;
   vec3 shade = mix(vec3(0.42, 0.54, 0.86), vec3(1.02), smoothstep(0.1, 0.9, up + 0.25 * dot(n, vec3(0.3, 0.0, -0.5))));
-  vec3 c = uPaper * mix(vec3(1.0), paint, wetness) * shade + uSunny * 0.2 * max(dot(n, SUNWARD), 0.0);
-  // Its outline is in ink, where it turns away.
-  return mix(vec3(0.05, 0.08, 0.17), c, smoothstep(0.05, 0.22, abs(dot(n, normalize(toEye)))));
+  return uPaper * mix(vec3(1.0), paint, wetness) * shade + uSunny * 0.2 * max(dot(n, SUNWARD), 0.0);
 }`;
 
 /** Pencils, a rubber and pages that went wrong, as big as they are to somebody on the paper, and folded darts over it all. */
@@ -147,25 +176,25 @@ export function buildLitter(page: Page) {
     uniforms,
     vertexShader: /* glsl */ `
 attribute vec3 paint;
-attribute vec2 middle;
 varying vec3 vPlace, vNormal, vPaint;
-varying vec2 vMiddle;
 void main() {
   vPlace = position;
   vNormal = normal;
   vPaint = paint;
-  vMiddle = middle;
   gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0);
 }`,
     fragmentShader: /* glsl */ `
 varying vec3 vPlace, vNormal, vPaint;
-varying vec2 vMiddle;
 ${pageChunk}
 ${PAPERY}
 void main() {
+  if (vPaint.r < 0.0) {
+    gl_FragColor = vec4(0.05, 0.08, 0.17, 1.0);
+    return;
+  }
   // The paint climbs a thing from the foot once it gets there.
   float wetness = uWash.w * smoothstep(0.0, 9.0, uWash.z - length(vPlace.xz - uWash.xy) - vPlace.y * 1.4 + 5.0 * (cloudy(vPlace.xz + vPlace.y) - 0.5));
-  gl_FragColor = vec4(papery(normalize(vNormal), vPaint, wetness, cameraPosition - vPlace) * (0.75 + 0.25 * smoothstep(0.0, 0.8, vPlace.y)), 1.0);
+  gl_FragColor = vec4(papery(normalize(vNormal), vPaint, wetness) * (0.75 + 0.25 * smoothstep(0.0, 0.8, vPlace.y)), 1.0);
 }`,
   });
   const airy = new THREE.ShaderMaterial({
@@ -203,7 +232,7 @@ ${PAPERY}
 void main() {
   vec3 n = normalize(vNormal) * (gl_FrontFacing ? 1.0 : -1.0);
   vec3 paint = mix(vec3(1.0), 0.55 + 0.45 * cos(vId * 1.7 + vec3(0.0, 2.1, 4.2)), 0.75);
-  gl_FragColor = vec4(papery(n, paint, smoothstep(0.35, 0.8, uSky), cameraPosition - vPlace), 1.0);
+  gl_FragColor = vec4(papery(n, paint, smoothstep(0.35, 0.8, uSky)), 1.0);
 }`,
   });
   const group = new THREE.Group();

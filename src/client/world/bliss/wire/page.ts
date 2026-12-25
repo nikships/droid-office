@@ -136,8 +136,8 @@ vec4 floorAt(vec3 place) {
   vec2 px = fwidth(place.xz);
   float near = 1.0 - smoothstep(60.0, 160.0, away);
   float row = (fract(place.z / 2.4) - 0.5) * 2.4;
-  c = mix(c, c * vec3(0.55, 0.74, 0.95), 0.6 * near * ruled(row, 0.035, px.y));
-  c = mix(c, c * vec3(1.0, 0.45, 0.45), 0.6 * near * ruled(place.x + 8.0, 0.045, px.x));
+  c = mix(c, c * vec3(0.4, 0.62, 0.95), 0.75 * near * ruled(row, 0.045, px.y));
+  c = mix(c, c * vec3(1.0, 0.36, 0.38), 0.75 * near * ruled(place.x + 8.0, 0.055, px.x));
   c *= 0.985 + 0.03 * cloudy(place.xz * 3.0);
   float lit = daylight(place.xz);
   c *= mix(vec3(0.44, 0.53, 0.78), vec3(1.0), lit) + uSunny * 0.36 * lit;
@@ -161,6 +161,9 @@ vec2 fallen(vec3 p) {
   return p.xz + fall * max(p.y, 0.0);
 }
 vec4 onFloor(vec2 xz) { vec2 q = (xz - uShade.xy) / uShade.zw * 2.0; return vec4(q.x, -q.y, 0.0, 1.0); }`;
+
+/** Nearly as far as anything is drawn. A seam takes the sky to be further still, so past the rim it would cut a slit along the horizon. */
+const RIM = 3900;
 
 export function buildPage() {
   const shade = new THREE.WebGLRenderTarget(SHADE, SHADE, { type: THREE.HalfFloatType, format: THREE.RGFormat, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
@@ -192,7 +195,7 @@ export function buildPage() {
     uRoom: { value: new THREE.Vector2() },
   };
   const floor = new THREE.Mesh(
-    new THREE.CircleGeometry(880, 96).rotateX(-Math.PI / 2),
+    new THREE.CircleGeometry(RIM, 96).rotateX(-Math.PI / 2),
     new THREE.ShaderMaterial({
       uniforms,
       transparent: true,
