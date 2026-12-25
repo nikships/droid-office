@@ -109,6 +109,8 @@ export function buildFlume(rise: Rise) {
     },
     line,
     riding,
+    /** Nobody has to look at the headliner through sweets. */
+    clear: slide.clear,
     /** Call every frame from `play`. */
     play(cue: Cue, owner: Owner, host: Host): boolean {
       const { body, deeds, at, size } = owner;

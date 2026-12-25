@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 
-/** Where the headliner's globe is, how big, and how bright: the only daylight left in a dark city. */
-export const globeUniforms = () => ({ uGlobe: { value: new THREE.Vector4(0, 0, 0, 1) }, uDay: { value: new THREE.Color(0, 0, 0) } });
+/** Where the headliner's globe is, how big, and how bright: the only daylight left in a dark city. `uStar` is where the last star has come down to, and how strong. */
+export const globeUniforms = () => ({ uStar: { value: new THREE.Vector4(0, 0, 0, 0) }, uGlobe: { value: new THREE.Vector4(0, 0, 0, 1) }, uDay: { value: new THREE.Color(0, 0, 0) } });
 
 export const GLOBE_GLSL = /* glsl */ `
-uniform vec4 uGlobe;
+uniform vec4 uGlobe, uStar;
 uniform vec3 uDay;
 // The globe in something shiny at 'at', looking along 'back': its hill, its sky, and the shine round it.
 vec3 globeIn(vec3 at, vec3 back) {
@@ -23,7 +23,10 @@ vec3 globeIn(vec3 at, vec3 back) {
 vec3 dayOn(vec3 at, vec3 n) {
   vec3 to = uGlobe.xyz - at;
   float far = dot(to, to), wide = uGlobe.w * uGlobe.w;
-  return uDay * vec3(0.8, 0.95, 1.1) * max(0.0, dot(n, to) / sqrt(far) + 0.12) * 4.0 * wide / (wide * 3.0 + far);
+  vec3 day = uDay * vec3(0.8, 0.95, 1.1) * max(0.0, dot(n, to) / sqrt(far) + 0.12) * 4.0 * wide / (wide * 3.0 + far);
+  vec3 up = uStar.xyz - at;
+  float off = dot(up, up);
+  return day + uStar.w * vec3(1.0, 0.52, 0.17) * max(0.0, 0.75 * dot(n, up) / sqrt(off) + 0.25) * (1.0 / (1.2 + off) + 0.05 / (1.0 + off * 0.006));
 }
 // A wet floor shows it as a long broken streak.
 vec3 wetAt(vec3 at, vec3 ray, vec2 rough) {

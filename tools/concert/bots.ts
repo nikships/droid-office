@@ -13,7 +13,7 @@ const point = new THREE.Vector3();
 const turn = (from: number, to: number, most: number) => from + THREE.MathUtils.clamp(Math.atan2(Math.sin(to - from), Math.cos(to - from)), -most, most);
 
 /**
- * `stand` looks at what there is to see. `follow` also walks up to it. `roam` walks and jumps about at random, looking
+ * `stand` looks at what there is to see. `away` turned its back on that as it came in, and stays like that. `follow` also walks up to it. `roam` walks and jumps about at random, looking
  * anywhere, and clicks, and `roam 36` is another one of them, as `check` names them. `spin` turns on the spot. `jump` jumps on the spot. Anything else is a list of keys and seconds,
  * counted from the first frame: `W@0-2.5,Space@1,Click@2,dance@3`.
  */
@@ -42,6 +42,14 @@ export function bot(called: string, given = 1): Bot {
       if (name === 'jump') input.jump = true;
       return { input, presses: 0 };
     };
+  if (name === 'away') {
+    let back: number | undefined;
+    return (show, dt, looking) => {
+      clock += dt;
+      back ??= watch(show, dt, looking).yaw + Math.PI;
+      return { input: still(back, 0), presses: 0 };
+    };
+  }
   if (name === 'spin')
     return (_, dt, looking) => {
       clock += dt;

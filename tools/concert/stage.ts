@@ -111,6 +111,21 @@ window.stage = {
   let yaw = 0;
   let pitch = 0;
   const grip = q.get('grip') as Grip | null;
+  /** Metres from the owner the picture is taken from instead: to the right of the way to what there is to see, up, and along it. */
+  const beside = q.get('beside')?.split(',').map(Number);
+  if (beside) {
+    const see = body.see.bind(body);
+    const [there, ahead] = [new THREE.Vector3(), new THREE.Vector3()];
+    body.see = (view) => {
+      see(view);
+      const { act, owner } = show.here;
+      act.focus(show.cue, there, owner);
+      ahead.subVectors(there, owner.eye).setY(0).normalize();
+      const [right, up, along] = beside;
+      view.position.set(owner.at.x + ahead.x * along - ahead.z * right, owner.at.y + up, owner.at.z + ahead.z * along + ahead.x * right);
+      view.lookAt(there);
+    };
+  }
   let lyrics: { el: HTMLElement; update(time: number): void } | undefined;
   if (q.has('lyrics')) {
     await import('../../src/client/style.css');
@@ -154,7 +169,7 @@ window.stage = {
     show.draw(frame?.percent ?? scale);
     body.yaw = y;
     body.pitch = p;
-    if (turn || tilt) return void sceneTime.end();
+    if (turn || tilt || beside) return void sceneTime.end();
     hands.setTint(show.hands, show.handsOf);
     const { autoClear } = renderer;
     renderer.autoClear = false;

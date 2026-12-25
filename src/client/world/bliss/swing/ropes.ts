@@ -180,6 +180,5 @@ void main() {
       time.value = now;
       for (const attribute of [from, to, how, seats.instanceMatrix]) attribute.needsUpdate = true;
     },
-    dispose: () => seats.dispose(),
   };
 }

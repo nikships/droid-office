@@ -6,7 +6,7 @@ import type { Venue } from '../../concert/venue';
 import { GRAVITY } from '../../../player';
 import { costume, Troupe } from '../../whitepill/monuments/troupe';
 import { openQuarry } from '../../whitepill/monuments/materials';
-import { look, type MakeAct } from '../act';
+import { look, release, type MakeAct } from '../act';
 import { buildSkyline } from '../city/towers';
 import { STRANGERS, unorange } from '../crowd';
 import type { Touch } from '../performer';
@@ -403,15 +403,9 @@ export const happy: MakeAct = async (kit) => {
       grade.hands.copy(DUSK_HANDS).multiplyScalar(lerp(1, 0.8, ramp(time, T.happy, T.water)));
     },
     dispose() {
-      for (const part of [dusk, canal, ropes, drops, tries, people, quarry]) part.dispose();
-      for (const mesh of [bank.mesh, face, canopy, skyline.mesh]) {
-        mesh.geometry.dispose();
-        mesh.material.dispose();
-      }
-      face.dispose();
-      canopy.dispose();
-      bank.texture.dispose();
-      scene.clear();
+      scene.remove(performer.group, people.mesh, tries.line);
+      for (const part of [dusk, canal, tries, people, quarry]) part.dispose();
+      release(scene);
     },
   };
 };

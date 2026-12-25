@@ -23,6 +23,7 @@ const tones = Object.fromEntries(
 export const MAX_CLEARINGS = 14;
 export const MAX_ROAD = 10;
 export const MAX_LAMPS = 3;
+export const FURROW_SIDES = 16;
 export type AirUniforms = ReturnType<typeof airUniforms>;
 export function airUniforms(noise: THREE.Texture, land: THREE.Texture, data: THREE.Texture) {
   return {
@@ -54,6 +55,8 @@ export function airUniforms(noise: THREE.Texture, land: THREE.Texture, data: THR
     lake: { value: new THREE.Vector4(0, 0, 0, 0) },
     /** Middle and half width across x, then from and to along z. */
     furrow: { value: new THREE.Vector4(0, 0, 0, 0) },
+    /** Half its width at as many places along it, evenly from one end to the other. */
+    furrowSides: { value: new Array<number>(FURROW_SIDES).fill(0) },
     mownMap: { value: null as THREE.Texture | null },
     mownRect: { value: new THREE.Vector4(0, 0, 1, 1) },
     mownReveal: { value: 0 },
@@ -107,6 +110,7 @@ export const AIR_GLSL = /* glsl */ `
 #define MAX_CLEARINGS ${MAX_CLEARINGS}
 #define MAX_ROAD ${MAX_ROAD}
 #define MAX_LAMPS ${MAX_LAMPS}
+#define FURROW_SIDES ${FURROW_SIDES}
 uniform sampler2D noiseMap, landMap, dataMap, mownMap;
 uniform vec3 hazeColor, blazeColor, paneColor, keyColor, shadeColor, axisColor, keyDir, landEye;
 uniform float lineLevel, moon, night, clock, wind, haze, cloudiness, pathHalf, mownReveal;
@@ -115,6 +119,7 @@ uniform vec2 road[MAX_ROAD], roadSize;
 uniform vec4 ripple, mownRect, lake, furrow, drawnFrom, drawnSize;
 uniform vec4 lamps[MAX_LAMPS];
 uniform vec3 lampTint[MAX_LAMPS];
+uniform float furrowSides[FURROW_SIDES];
 uniform float lampsOn;
 ${SURVEY_GLSL}
 ${HEAVE_GLSL}
@@ -224,8 +229,11 @@ float lakeAt(vec2 p) {
   return 1.0 - smoothstep(0.86, 1.0, length((p - lake.xy) / lake.zw) + (ragged - 0.67) * 0.3);
 }
 float furrowAt(vec2 p) {
-  if (furrow.y <= 0.0) return 0.0;
-  return (1.0 - smoothstep(0.0, 0.7, abs(p.x - furrow.x) - furrow.y)) * (1.0 - smoothstep(0.0, 0.5, furrow.z - p.y)) * (1.0 - smoothstep(0.0, 0.8, p.y - furrow.w));
+  float aside = abs(p.x - furrow.x);
+  if (furrow.y <= 0.0 || aside > furrow.y + 0.7) return 0.0;
+  float u = clamp((p.y - furrow.z) / (furrow.w - furrow.z), 0.0, 0.9999) * float(FURROW_SIDES - 1);
+  int i = int(u);
+  return (1.0 - smoothstep(0.0, 0.7, aside - mix(furrowSides[i], furrowSides[i + 1], fract(u)))) * (1.0 - smoothstep(0.0, 0.5, furrow.z - p.y)) * (1.0 - smoothstep(0.0, 0.8, p.y - furrow.w));
 }
 float standingAt(vec2 p) {
   float k = pathHalf > 0.0 ? smoothstep(pathHalf, pathHalf + 0.9, abs(p.x)) : 1.0;

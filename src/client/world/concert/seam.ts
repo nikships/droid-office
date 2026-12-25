@@ -129,7 +129,8 @@ const along = new THREE.Vector3();
 const side = new THREE.Vector3();
 
 /** The plate on the other side of a plane is only sampled through its opening. Returns that plate's index
- * and writes the bounds in picture coordinates. Close to crossing, let the shader settle which side we're on. */
+ * and writes the bounds in picture coordinates, empty for an opening wholly out of sight. Close to crossing,
+ * let the shader settle which side we're on. */
 export function opening(seam: Seam, gate: Gate, eyes: THREE.PerspectiveCamera, out: THREE.Vector4): 0 | 1 | null {
   if (seam !== 'door' && seam !== 'level') return null;
   const { at, normal, half } = gate;
@@ -144,16 +145,25 @@ export function opening(seam: Seam, gate: Gate, eyes: THREE.PerspectiveCamera, o
     side.set(-normal.z, 0, normal.x).normalize();
     left = low = Infinity;
     right = high = -Infinity;
+    let behind = 0;
     for (let i = 0; i < 4; i++) {
       corner.copy(at).addScaledVector(side, i & 1 ? half.x : -half.x).y += i & 2 ? half.y : -half.y;
       corner.applyMatrix4(eyes.matrixWorldInverse);
-      if (corner.z >= 0) return null;
+      if (corner.z >= 0) {
+        behind++;
+        continue;
+      }
       corner.applyMatrix4(eyes.projectionMatrix);
       left = Math.min(left, corner.x);
       low = Math.min(low, corner.y);
       right = Math.max(right, corner.x);
       high = Math.max(high, corner.y);
     }
+    if (behind === 4) {
+      out.setScalar(0);
+      return other;
+    }
+    if (behind) return null;
   } else {
     // The plane's horizon: only rays with x*u + y*v >= z can reach its other side.
     along.copy(normal).transformDirection(eyes.matrixWorldInverse);

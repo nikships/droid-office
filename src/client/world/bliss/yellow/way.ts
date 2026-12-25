@@ -1,12 +1,18 @@
 import * as THREE from 'three';
 import type { Deed, Owner } from '../../concert/owner';
+import { inHand, STAR } from '../city/star';
 import { ramp, sung, timeOfBar, timeOfBeat } from '../score';
 
 const { lerp, clamp, smoothstep, smootherstep } = THREE.MathUtils;
 
 const NAME = sung('The first time', 'Yellowstone');
+const BEAT = timeOfBeat(1) - timeOfBeat(0);
+/** It comes in strips, one a beat, as it did over a telephone, and the last lands on its name. */
+const STRIPS = 14;
 export const T = {
   in: timeOfBar(61),
+  /** The star they came in with goes into the glass, and that is what starts it. The first two strips come with it. */
+  lit: NAME - (STRIPS - 2) * BEAT,
   name: NAME,
   grows: NAME + 0.5,
   cant: sung("I can't touch", "can't"),
@@ -43,14 +49,63 @@ export function frame(time: number, eye: number, soft: boolean, out: Frame): Fra
   return out;
 }
 
-/** It comes in strips, one a beat, as it did over a telephone, and the last lands on its name. */
-const STRIPS = 14;
-const BEAT = timeOfBeat(1) - timeOfBeat(0);
 export function arrived(time: number) {
   if (time >= T.name) return 1;
+  if (time < T.lit) return 0;
   const strip = clamp((time - T.name) / BEAT + STRIPS, 0, STRIPS);
   const whole = Math.floor(strip);
   return Math.floor(((whole + ramp(strip - whole, 0.1, 0.72)) / STRIPS) * 90) / 90;
+}
+
+const [from, above, by, glass] = Array.from({ length: 4 }, () => new THREE.Vector3());
+/** The star they came in with: in their hand, and then past the one on the cushion and into the glass. */
+export function flies(time: number, owner: Owner, out: THREE.Vector3): THREE.Vector3 {
+  if (time <= STAR.leaves) return inHand(owner, time, out);
+  const gone = Math.min(1, (time - STAR.leaves) / (T.lit - STAR.leaves));
+  const k = gone * (0.35 + 0.65 * gone);
+  inHand(owner, STAR.leaves, from);
+  above.set(from.x + 0.25, 1.75, Math.min(from.z - 0.9, 1.6));
+  by.set(0.95, 1.2, -0.45);
+  glass.set(0.06, MONITOR.y + 0.08, MONITOR.z + 0.02);
+  return out
+    .set(0, 0, 0)
+    .addScaledVector(from, (1 - k) ** 3)
+    .addScaledVector(above, 3 * k * (1 - k) ** 2)
+    .addScaledVector(by, 3 * k * k * (1 - k))
+    .addScaledVector(glass, k ** 3);
+}
+
+/** What the light of each strip looks like by the time it is on the floor: pines, pale ground, and then in to the blue and out again. */
+const TINTS = ['#2f9c8c', '#b9a7c9', '#ff7a2a', '#ff9d2a', '#ffc93a', '#5fe0b0', '#2fb4ff', '#1f6dff', '#36d0e8', '#ffd23c', '#ff9a26', '#ff6a1e', '#ff8a3c', '#ffd9a0'].map((tint) => new THREE.Color(tint));
+/** How far the walls are, and then some: by its name there is light on all of them. */
+const ROOM = 11.5;
+/**
+ * Every strip sends its light out over the boards in a wave, and behind the wave some of it stays. `x` is where the crest is in metres from the
+ * glass, `y` how bright it is, `z` how far the light that stays has got, and `w` how strong that is.
+ */
+export function thrown(time: number, out: THREE.Vector4, tint: THREE.Color): THREE.Vector4 {
+  if (time < T.lit) return out.set(0, 0, 0, 0);
+  const beats = (time - T.name) / BEAT + STRIPS;
+  const strip = Math.min(STRIPS, Math.floor(beats + 1e-6));
+  const since = beats - strip;
+  const reach = (n: number) => ROOM * (Math.max(0, n - 1) / (STRIPS - 1)) ** 0.45;
+  const run = 1 - (1 - clamp(since / 0.95, 0, 1)) ** 1.6;
+  tint.copy(TINTS[Math.min(strip, STRIPS - 1)]);
+  return out.set(
+    0.3 + 11 * run,
+    (0.55 + 0.45 * (strip / STRIPS)) * Math.exp(-since * 1.7) * (strip === 2 || strip === STRIPS ? 1.7 : 1),
+    lerp(reach(strip - 1), reach(strip), 1 - (1 - clamp(since / 0.7, 0, 1)) ** 3),
+    0.4 + (0.6 * Math.min(STRIPS, beats)) / STRIPS,
+  );
+}
+
+/** The four walls and the ceiling. */
+export const SHELL = { left: -3.4, right: 4.9, back: 6.4, front: -4.3, top: 4.4 } as const;
+/** Where a click goes into the light: on whatever they are looking at. */
+export function stirs({ eye, ahead }: Owner, out: THREE.Vector3): THREE.Vector3 {
+  const until = (from: number, way: number, low: number, high: number) => (Math.abs(way) < 1e-4 ? Infinity : ((way > 0 ? high : low) - from) / way);
+  const far = Math.min(until(eye.x, ahead.x, SHELL.left, SHELL.right), until(eye.y, ahead.y, 0, SHELL.top), until(eye.z, ahead.z, SHELL.front, SHELL.back));
+  return out.copy(eye).addScaledVector(ahead, Math.max(0, far));
 }
 
 /** It hears somebody come in, once they can see that it does. */
