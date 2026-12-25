@@ -10,7 +10,7 @@ import { land, on, PERCH, springs } from './way';
 
 const WIDE = 2.1;
 const LONG = 2.94;
-const THICK = 0.05;
+const THICK = 0.085;
 /** From one card up to the next. Legs take 0.3 without a jump. */
 const RISER = 0.285;
 /** Seconds between two cards being dealt, and that one is in the air. */
@@ -111,6 +111,8 @@ export async function buildCards(rise: Rise) {
     vec2 q = abs(fract(vCard.xy * vec2(9.0, 13.0)) - 0.5);
     diffuseColor.rgb = mix(vec3(0.02, 0.09, 0.62), vec3(0.32, 0.55, 1.0), smoothstep(0.42, 0.5, q.x + q.y));
   }`,
+          // From the meadow it is their backs and edges that show, and the grass throws light up at those.
+          emissivemap_fragment: 'if (vCard.z < 0.5) totalEmissiveRadiance += diffuseColor.rgb * (vCard.z < -0.5 ? 0.5 : 0.22);',
         },
       },
     ),
