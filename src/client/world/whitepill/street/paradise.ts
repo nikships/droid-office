@@ -24,7 +24,14 @@ function scatter(geometry: THREE.BufferGeometry, random: () => number) {
   for (let i = 0; i < corners.count / 3; i++) until.push((total += read(i).getArea()));
   return (at: THREE.Vector3, out: THREE.Vector3) => {
     const want = random() * total;
-    read(until.findIndex((area) => area >= want)).getNormal(out);
+    let lo = 0;
+    let hi = until.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (until[mid] < want) lo = mid + 1;
+      else hi = mid;
+    }
+    read(lo).getNormal(out);
     const [a, b] = [Math.sqrt(random()), random()];
     at.copy(triangle.a)
       .multiplyScalar(1 - a)

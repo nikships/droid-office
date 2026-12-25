@@ -125,12 +125,16 @@ class Builder {
     const y = (p: readonly number[]) => p[1] + p[3] * 0.07;
     const inside = (p: readonly number[], own: Seed, other: Seed) => ((x(p) - other[0]) ** 2 + (y(p) - other[1]) ** 2 - (x(p) - own[0]) ** 2 - (y(p) - own[1]) ** 2) / (2 * Math.hypot(own[0] - other[0], own[1] - other[1]));
     const nearest = (p: readonly number[]) => seeds.reduce((best, seed) => (inside(p, seed, best) > 0 ? seed : best));
-    const whole = Array.from({ length: this.anchor.length / 6 }, (_, t) =>
-      [0, 1, 2].map((k) => {
-        const v = t * 3 + k;
-        return [...this.anchor.slice(v * 2, v * 2 + 2), ...this.offset.slice(v * 3, v * 3 + 3), ...this.normal.slice(v * 3, v * 3 + 3), ...this.paint.slice(v * 3, v * 3 + 3)];
-      }),
-    );
+    const whole: number[][][] = [];
+    for (let t = 0; t < this.anchor.length / 6; t++) {
+      if (t % 128 === 0) await breathe();
+      whole.push(
+        [0, 1, 2].map((k) => {
+          const v = t * 3 + k;
+          return [...this.anchor.slice(v * 2, v * 2 + 2), ...this.offset.slice(v * 3, v * 3 + 3), ...this.normal.slice(v * 3, v * 3 + 3), ...this.paint.slice(v * 3, v * 3 + 3)];
+        }),
+      );
+    }
     for (const list of [this.anchor, this.offset, this.normal, this.paint, this.shard]) list.length = 0;
     const keep = (points: readonly number[][], own: Seed) => {
       for (const p of points) {

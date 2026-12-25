@@ -550,6 +550,7 @@ void main() { vec3 toEye = cameraPosition - vP; vec3 v = normalize(toEye), n = n
   await breathe();
   const still = forge();
   for (const { x, z } of lampposts) {
+    await breathe();
     still.add(new THREE.CylinderGeometry(0.1, 0.16, 5, 6), at(x, 2.5, z), '#c9d6e6', 1);
     still.add(new THREE.SphereGeometry(0.5, 24, 16), at(x, 5.3, z), '#fff0b8', 2);
   }
@@ -585,6 +586,7 @@ void main() { vec3 toEye = cameraPosition - vP; vec3 v = normalize(toEye), n = n
     '#dfe8f2',
     1,
   );
+  await breathe();
   // What closes the table off below the flippers, and the button on it.
   const apron = new THREE.Shape(
     [
@@ -613,6 +615,7 @@ void main() { vec3 toEye = cameraPosition - vP; vec3 v = normalize(toEye), n = n
     '#dfe8f2',
     1,
   );
+  await breathe();
   const sling = new THREE.Shape(
     [
       [SLING.x + SLING.half - 0.9, SLING.z + 11],
@@ -630,11 +633,14 @@ void main() { vec3 toEye = cameraPosition - vP; vec3 v = normalize(toEye), n = n
   const crown = LOOP.radius * 2 + 1.3;
   for (const side of [-1, 1]) still.add(new THREE.CylinderGeometry(0.24, 0.34, crown, 14), at(side * 5, crown / 2, LOOP.z), '#dfe8f2', 1);
   still.add(new THREE.CapsuleGeometry(0.24, 10, 6, 14), at(0, crown, LOOP.z, [0, 0, Math.PI / 2]), '#dfe8f2', 1);
+  await breathe();
   for (const rail of rails()) still.add(rail, at(0, 0, 0), '#dfe8f2', 1);
+  await breathe();
   const over = wires();
   for (const part of over.parts) still.add(part, at(0, 0, 0), '#eaf4ff', 1);
   group.add(solid(still.done(), paint));
 
+  await breathe();
   // Hoops of light over the road: each waits in its own colour, flares as the ball goes through, and stays green.
   group.add(
     solid(
@@ -732,6 +738,7 @@ void main() {
     );
     return build.done();
   };
+  await breathe();
   const shape = paddle();
   const flippers = [1, -1].map((side) => {
     const mesh = solid(shape, paint);
@@ -740,6 +747,7 @@ void main() {
     return { mesh, side };
   });
 
+  await breathe();
   const targets = TARGETS.z.map((z, i) => {
     const [front, back] = [
       ['#ff2f7d', '#ffd0e2'],
@@ -764,6 +772,7 @@ void main() {
     return mesh;
   });
 
+  await breathe();
   const button = forge();
   button.add(
     lathe(

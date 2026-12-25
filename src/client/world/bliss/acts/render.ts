@@ -1,16 +1,18 @@
 import * as THREE from 'three';
 import { footprint, lately, type Owner } from '../../concert/owner';
 import { look, release, type MakeAct } from '../act';
+import { feet } from '../hill/feet';
 import { heightAt } from '../hill/shape';
 import { breathe } from '../../concert/turns';
 import { buildAlive } from '../render/alive';
 import { buildCountry } from '../render/country';
-import { BROW, Course, type Detail, DOUBLINGS, floorAt, FOLD, FOOT, LIGHT, lightAt, newDetail, spread, STOP } from '../render/course';
+import { beatenAt, BROW, Course, type Detail, DOUBLINGS, floorAt, FOLD, FOOT, LIGHT, lightAt, newDetail, spread, STOP } from '../render/course';
 import { buildField } from '../render/field';
 import { buildFold } from '../render/fold';
 import { ITSELF, unfinished } from '../render/hero';
 import { awayAt, DARK, LAYERS, lightAt as lightLeft, moments } from '../render/recede';
 import { buildSun } from '../render/sun';
+import type { Touch } from '../performer';
 import { cueAt, ramp, timeOfBeat, type Cue } from '../score';
 
 /** Friends wait until there is ground of another colour to stand on. */
@@ -38,6 +40,7 @@ export const render: MakeAct = async ({ host, performer, crowd, hill }) => {
   const [ground, grass, heaven] = hill.group.children;
 
   const near = new THREE.Vector3();
+  const gust = new THREE.Vector3();
   const toSun = new THREE.Vector3();
   const seen = footprint();
   const { light } = country;
@@ -48,6 +51,25 @@ export const render: MakeAct = async ({ host, performer, crowd, hill }) => {
   const plain = newDetail();
   const black = new THREE.Color(0);
   const shoved = ({ time }: Cue, { deeds }: Owner) => deeds.log.some((deed) => (deed.kind === 'shove' || deed.kind === 'shut') && time >= deed.time && time - deed.time < SHOVED);
+
+  /** Come on! And once the sun is up: look at that! */
+  function calling({ time, beat }: Cue): Touch[] {
+    const { hero } = course;
+    const amount = hero.turned * (1 - hero.leap);
+    if (amount <= 0) return [];
+    const [s, c] = [Math.sin(hero.yaw), Math.cos(hero.yaw)];
+    const reach = (hand: 'left' | 'right', out: number, up: number, ahead: number, more: Partial<Touch>): Touch => {
+      const x = hand === 'left' ? out : -out;
+      return { hand, at: new THREE.Vector3(hero.at.x + c * x + s * ahead, hero.at.y + up, hero.at.z - s * x + c * ahead), amount, ...more };
+    };
+    if (time > LIGHT) {
+      const sway = 0.08 * Math.sin(beat * Math.PI);
+      return [reach('left', 0.62 + sway, 1.78, 0.12, { palm: 1 }), reach('right', 0.62 - sway, 1.78, 0.12, { palm: 1 })];
+    }
+    // Out with an open hand, and back in with a closed one, on every beat.
+    const pull = 0.5 - 0.5 * Math.cos((beat % 1) * Math.PI * 2);
+    return [reach('right', 0.2, 1.2 + 0.24 * pull, 0.62 - 0.3 * pull, { palm: 1, grip: 0.75 * pull })];
+  }
 
   /** Everything there is on the hill, at one instant. `then` is the moment its day has got to. */
   function pose(cue: Cue, owner: Owner, detail: Detail, then: number, layer: number) {
@@ -67,6 +89,9 @@ export const render: MakeAct = async ({ host, performer, crowd, hill }) => {
       wind: 0.9,
       clouds: 0.62,
       shadow: detail.level >= 5 ? { at: owner.at, reach: 38 } : undefined,
+      feet: detail.level >= 7 ? feet(cue, owner, heightAt) : undefined,
+      // The wall of light drives a wind before it.
+      kick: detail.level >= 7 && !layer ? { from: gust.set(detail.from.x, 0, detail.from.y), beats: (time - LAST) / (timeOfBeat(1) - timeOfBeat(0)), strength: 1 } : undefined,
     });
     light.glowColor.value.multiplyScalar(lit);
     light.sunColor.value.multiplyScalar(0.62 + 0.38 * lit);
@@ -77,14 +102,28 @@ export const render: MakeAct = async ({ host, performer, crowd, hill }) => {
 
     const level = layer ? detail.level : course.levelAt(hero.at.x, hero.at.z);
     const itself = level >= ITSELF;
-    const running = ramp(hero.speed, 0.6, 3.4);
     performer.group.position.copy(hero.at);
     if (layer) performer.group.position.y = floorAt(level, hero.at.x, hero.at.z);
+    performer.group.position.y += hero.hop;
     performer.group.rotation.set(0, hero.yaw, 0);
     performer.group.visible = itself;
     rough.group.visible = !itself;
     rough.show(level);
-    performer.update({ ...cue, time: running > 0.02 ? timeOfBeat(hero.steps) : time }, { move: 'run', was: 'idle', blend: running, energy: 1, sing: false, night: 0, storm: 0, room: 0.5 + 0.35 * lit, glow: 0.12, sun: lit });
+    performer.update(
+      { ...cue, time: timeOfBeat(hero.steps) },
+      {
+        ...(hero.leap > 0 ? { move: 'jump', was: 'run', blend: hero.leap } : { move: 'run', was: 'idle', blend: hero.running }),
+        energy: 1,
+        sing: false,
+        gaze: owner.eye,
+        touch: calling(cue),
+        night: 0,
+        storm: 0,
+        room: 0.5 + 0.35 * lit,
+        glow: 0.12,
+        sun: lit,
+      },
+    );
 
     // The crowd comes up behind, wherever the owner is on the way.
     near.set(0, 0, 0);
@@ -165,7 +204,13 @@ export const render: MakeAct = async ({ host, performer, crowd, hill }) => {
     spawn: () => ({ at: FOOT.clone().setY(course.floor(FOOT.x, FOOT.z)), yaw: 0 }),
     arrive: () => ({ at: FOOT.clone().setY(course.floor(FOOT.x, FOOT.z)) }),
     venue: (cue, owner) => course.venue(cue, owner),
-    focus: (cue, out, owner) => (cue.time < DOUBLINGS[0] ? out.set(FOOT.x, heightAt(0, 0), BROW - 8) : out.copy(course.at(held(cue), owner).hero.at).setY(course.hero.at.y + 1.2)),
+    focus(cue, out, owner) {
+      out.set(FOOT.x, heightAt(0, 0), BROW - 8);
+      if (cue.time < DOUBLINGS[0]) return out;
+      const { at } = course.at(held(cue), owner).hero;
+      // Nobody is to turn round for it while it is behind them.
+      return out.lerp(near.copy(at).setY(at.y + 1.2), 1 - ramp(beatenAt(cue.time), 0, 0.5));
+    },
     squad: ({ time }) => (time < GREEN ? 'away' : null),
     grip: (cue, owner) => (shoved(cue, owner) ? 'push' : null),
     // They leave the two of them room to run in.
@@ -178,6 +223,11 @@ export const render: MakeAct = async ({ host, performer, crowd, hill }) => {
     play({ time }, owner) {
       // Everything stops, their own feet and whatever jump they were in the middle of.
       if (time >= STOP) owner.body.hold(owner.trail.seen(STOP, stopped)?.at ?? owner.at);
+      // The first real step on real grass.
+      if (time > LAST + 0.15 && time < STOP && owner.grounded && !owner.deeds.last('grass')) {
+        owner.deeds.note('grass', time, owner.at);
+        host.sound('rustle');
+      }
       const taken = time > DOUBLINGS[0] && time < LIGHT ? lightAt(owner) : -1;
       if (taken < 0) return;
       owner.deeds.note('light', time, owner.at, owner.ahead, 1, `${taken}`);

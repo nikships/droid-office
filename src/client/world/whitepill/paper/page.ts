@@ -152,7 +152,7 @@ type Fold = {
 };
 export const FOLDS: readonly Fold[] = [
   { form: 'plain', at: -1e6, takes: 1, spread: 1e6, busy: 0 },
-  { form: 'pleats', at: W.start - 0.12, takes: 0.44, spread: 125, busy: 0, inward: true },
+  { form: 'pleats', at: W.start - 0.34, takes: 0.62, spread: 125, busy: 0, inward: true },
   { form: 'linen', at: W.flick, takes: 0.42, spread: 110, busy: 1.2 },
   { form: 'rotor', at: W.flick + 0.72, takes: 0.5, spread: 130, busy: 2.4 },
   { form: 'book', at: W.book, takes: 0.5, spread: 110, busy: 2.2 },
