@@ -102,9 +102,11 @@ export const shutdown: MakeAct = async (kit) => {
   const lent = new Set<THREE.MeshToonMaterial | THREE.MeshBasicMaterial>([shift.droids.eyes]);
   for (const group of [screens.group, shift.droids.group])
     group.traverse((node) => {
-      if (node instanceof THREE.Mesh && node.material instanceof THREE.MeshToonMaterial) lent.add(node.material);
+      if (!(node instanceof THREE.Mesh && (node.material === shift.droids.eyes || node.material instanceof THREE.MeshToonMaterial))) return;
+      lent.add(node.material);
+      node.renderOrder = -10;
     });
-  for (const material of lent) material.alphaHash = true;
+  for (const material of lent) material.transparent = true;
 
   const air = new THREE.Color();
   const tint = new THREE.Color();
