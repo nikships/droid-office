@@ -14,6 +14,7 @@ import { air, heard, whence } from '../world/concert/heard';
 import { bearing, PARTY } from '../world/concert/owner';
 import type { Footing } from '../world/concert/venue';
 import { canStand, type Checked } from './cloakroom';
+import { pictureTime } from './concert-clock';
 import { frontOfHouse, type FrontHost } from './concert-front';
 import { answers, Hints, Prompts, READ } from './concert-hints';
 import { memories, Tally } from './concert-tally';
@@ -52,8 +53,6 @@ export type ConcertHost = FrontHost & {
   gpuMs(): number | null;
 };
 
-/** The recording and the frame clock disagree by a few milliseconds all the time. Past this it is a real jump. */
-const ADRIFT = 0.12;
 const OFFICE_FOV = 55;
 const PARKED = () => undefined;
 /** Seconds the office's own camera takes to settle where the show left the owner's eyes. */
@@ -263,6 +262,7 @@ export function createConcert(host: ConcertHost) {
       toast(`Couldn’t play ${programme.title}. Try again from the jukebox.`, 'warn');
     });
     document.addEventListener('visibilitychange', hidden);
+    window.addEventListener('blur', pause);
     host.setAudio(audio);
     host.changed(programme.id);
     host.renderWake();
@@ -293,6 +293,7 @@ export function createConcert(host: ConcertHost) {
     const friends = show.friends.flatMap(({ name }) => name ?? []);
     live = null;
     document.removeEventListener('visibilitychange', hidden);
+    window.removeEventListener('blur', pause);
     checked.back(body.pos, body.yaw, body.pitch);
     show.see(camera);
     landing.from.copy(camera.position);
@@ -364,7 +365,7 @@ export function createConcert(host: ConcertHost) {
       if (!leaving.ended) clock.currentTime += dt;
       return dt;
     }
-    const covered = modalOpen();
+    const covered = document.hidden || modalOpen();
     if (clock.currentTime < 0 && !covered) {
       clock.currentTime = Math.min(0, clock.currentTime + dt);
       return dt;
@@ -382,16 +383,11 @@ export function createConcert(host: ConcertHost) {
           },
         );
     }
-    if (covered) return 0;
-    const heard = audio.currentTime;
-    if (heard === 0) return 0;
-    const next = clock.currentTime + dt * audio.playbackRate;
-    const off = heard - next;
-    // A song that has only just started is late by a few frames, and everything that is on the beat with it.
-    const eased = next + off * (1 - Math.exp(-(3 + 200 * Math.abs(off)) * dt));
-    // Late sound (wireless headphones) slows the show down. Going back would play a moment twice.
-    clock.currentTime = Math.abs(off) > ADRIFT ? heard : Math.max(eased, clock.currentTime + dt / 4);
-    return audio.paused ? 0 : dt;
+    if (covered || audio.paused || audio.seeking) return 0;
+    const before = clock.currentTime;
+    clock.currentTime = pictureTime(before, audio.currentTime, dt, audio.playbackRate);
+    // Move the body by the same interval as the ground it stands on.
+    return Math.max(0, clock.currentTime - before);
   }
 
   /** Only new calls get the quiet line. A worker already waiting can finish or ask again between looks. */

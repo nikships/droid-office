@@ -7,6 +7,7 @@ import { newOwner } from '../src/client/world/concert/owner.js';
 import { leaveGrass } from '../src/client/world/bliss/keepsake.js';
 import { SPROUT } from '../src/client/world/bliss/office/blade.js';
 import { Switches } from '../src/client/world/bliss/office/switches.js';
+import { wayFrom, wayIn } from '../src/client/world/bliss/office/way-in.js';
 import { cueAt } from '../src/client/world/bliss/score.js';
 import { host } from './helpers/concert.js';
 
@@ -45,6 +46,27 @@ test('BLISS shutdown: passing a desk switches it off for good, and the words wai
   assert.equal(switches.press(cueAt(READ - 1), owner, host), false);
   assert.equal(switches.press(cueAt(READ + 0.5), owner, host), true);
   assert.equal(switches.offAt(WALL, owner), READ + 0.5);
+});
+
+test('BLISS shutdown: whoever lets go of the keys is carried on to their own desk from wherever they are, in time for the grass', () => {
+  const desk = wayIn.at(Infinity, new THREE.Vector3());
+  const places: [number, number, number][] = [
+    [-3, 0, 12],
+    [-8, 0, 15],
+    [-2, 0, 4],
+    [8, 0, 7],
+    [13, 0, 9],
+    [6, 1.5, 12.1],
+    [16, 3, 9],
+  ];
+  for (const place of places) {
+    const at = new THREE.Vector3(...place);
+    const way = wayFrom(at, 172)!;
+    assert.ok(way, `from ${place}`);
+    assert.ok(way.curve.getPointAt(0).distanceTo(at) < 1e-6 && way.curve.getPointAt(1).distanceTo(desk) < 1e-6);
+    assert.ok(way.from + way.lasts <= 176.7, `${place} takes ${way.lasts.toFixed(1)} s`);
+  }
+  assert.equal(wayFrom(new THREE.Vector3(-16, 0, -11), 175), undefined);
 });
 
 test('BLISS leaves one blade of grass on the owner’s laptop, however big the laptop is drawn', () => {
