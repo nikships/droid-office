@@ -151,6 +151,8 @@ export class Body {
   /** Share of the office's gravity that pulls them down on foot here. */
   private weight = 1;
   private held = false;
+  /** On a ride until the last step, however they came off it. */
+  private rode = false;
   private under = Number.NaN;
   private lift = 0;
   private bob = 0;
@@ -196,7 +198,7 @@ export class Body {
     this.leapt = this.slipped = false;
     this.facing = yaw;
     this.under = Number.NaN;
-    this.held = false;
+    this.held = this.rode = false;
     this.thrown = null;
     this.caught = Infinity;
     this.grounded = true;
@@ -320,8 +322,7 @@ export class Body {
     this.wish.way.set(input.right * c - input.ahead * s, 0, -input.right * s - input.ahead * c).multiplyScalar(share);
     if (this.grip > 0) this.ride(dt);
     else {
-      const { held } = this;
-      if (held) {
+      if (this.held) {
         // Off the ride with whatever speed it had.
         this.held = false;
         this.leave();
@@ -329,10 +330,11 @@ export class Body {
         this.glide.copy(this.velocity);
         this.rise = this.velocity.y;
       }
+      sent.copy(this.push);
       if (this.mode === 'fly') this.fly(dt, input, venue, wanted);
       else if (this.mode === 'fall') this.fall(dt, input, venue);
       else this.walk(dt, input, venue);
-      if (held) this.clamber(dt);
+      if (this.rode) this.clamber(dt);
     }
     this.fence(dt, venue);
     if (venue.keep) {
@@ -399,7 +401,7 @@ export class Body {
       this.pos.copy(this.holding).addScaledVector(this.short, (1 + k) * Math.exp(-k));
     }
     this.carried.add(this.pos);
-    this.held = true;
+    this.held = this.rode = true;
     this.grounded = false;
     this.legs.set(0, 0, 0);
     this.rise = 0;
@@ -408,7 +410,8 @@ export class Body {
 
   /** A ride goes through things. Whoever lets go inside one is put out at its side at once, and the eyes glide there. */
   private clamber(dt: number) {
-    aim.copy(this.pos).sub(this.before).addScaledVector(this.velocity, -dt).setY(0);
+    this.rode = false;
+    aim.copy(this.pos).sub(this.before).addScaledVector(sent, -dt).setY(0);
     if (aim.length() < 0.3 * this.size) return;
     this.aside.sub(aim);
     // How far they are put out is not a speed.
@@ -870,4 +873,5 @@ export class Body {
 }
 const UP = new THREE.Vector3(0, 1, 0);
 const aim = new THREE.Vector3();
+const sent = new THREE.Vector3();
 const NOWHERE = new THREE.Vector3();

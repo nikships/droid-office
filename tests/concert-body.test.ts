@@ -738,7 +738,12 @@ test('ground that shoots up and stops, or slows down, takes the eyes along with 
 
 test('whoever lets go of a ride inside something solid is put out at its side, and the eyes glide there', () => {
   for (const size of SIZES)
-    for (const mode of ['walk', 'fly', 'fall'] as const) {
+    for (const [mode, jumps] of [
+      ['walk', false],
+      ['walk', true],
+      ['fly', false],
+      ['fall', false],
+    ] as const) {
       const post: Venue = { ground: () => 0, size, mode, solids: [{ x: 0.4 * size, z: 0, half: [2 * size, 3 * size], top: 30 * size }] };
       const body = new Body();
       const eye = new THREE.Vector3();
@@ -746,6 +751,7 @@ test('whoever lets go of a ride inside something solid is put out at its side, a
       body.place(new THREE.Vector3(0, 8 * size, 0), 0, size);
       for (let i = 0; i < 90; i++) {
         if (i < 30) body.hold(new THREE.Vector3(0, 8 * size, -0.01 * i * size));
+        if (i === 30 && jumps) body.launch(0, 6 * size, 0);
         body.step(DT, go(), post);
         body.eye(eye);
         const gone = Math.hypot(eye.x - was.x, eye.z - was.z) / size;
