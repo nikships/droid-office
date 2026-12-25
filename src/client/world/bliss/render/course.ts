@@ -248,13 +248,20 @@ export class Course {
     return high;
   }
 
+  /** A step against the fence asks for the ground behind it before it is turned back, and that can be the next block. */
+  private underfoot(x: number, z: number) {
+    const [ox, oz] = [x - ROOM.x, z - ROOM.z];
+    const pull = Math.min(1, (ROOM.radius - 0.01) / (Math.hypot(ox, oz) || 1));
+    return this.groundAt(ROOM.x + ox * pull, ROOM.z + oz * pull);
+  }
+
   /** Whoever keeps running gets to the brow with the song, however often they stopped to jump. */
   venue(cue: Pick<Cue, 'time'>, owner: Owner): Venue {
     this.at(cue, owner);
     const left = Math.max(0.4, STOP - cue.time);
     const stopped = cue.time >= STOP;
     return {
-      ground: (x, z) => this.groundAt(x, z),
+      ground: (x, z) => this.underfoot(x, z),
       solids: cue.time >= START ? [this.solid] : [],
       footing: this.levelAt(owner.at.x, owner.at.z) > 5.5 ? 'grass' : 'floor',
       bounds: ROOM,

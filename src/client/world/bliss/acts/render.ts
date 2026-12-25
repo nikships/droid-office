@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { footprint, lately, type Owner } from '../../concert/owner';
+import type { Spot } from '../../concert/act';
+import { bearing, footprint, lately, type Owner } from '../../concert/owner';
 import { look, release, type MakeAct } from '../act';
 import { feet } from '../hill/feet';
 import { heightAt } from '../hill/shape';
@@ -22,6 +23,13 @@ const LAST = DOUBLINGS[7];
 /** Corners of the crowd are snapped to a grid this wide at each level. */
 const COARSE = [0.2, 0.2, 0.13, 0.085, 0.05, 0.022] as const;
 const SHOVED = 0.42;
+/** Where they fly on the way up: how far round from the headliner, in radians to the right, how far off and how high. */
+const WINGS = [
+  [0.66, 5, 0.5],
+  [-0.64, 5.4, -0.3],
+  [1, 4.4, -0.7],
+  [-1.04, 4.6, 0.9],
+] as const;
 
 export const render: MakeAct = async ({ host, performer, crowd, hill }) => {
   hill.useShadows(host.renderer);
@@ -52,6 +60,7 @@ export const render: MakeAct = async ({ host, performer, crowd, hill }) => {
   const stopped = footprint();
   const plain = newDetail();
   const black = new THREE.Color(0);
+  const wings = WINGS.map((): Spot => ({ at: new THREE.Vector3(), yaw: 0, settled: 0, pose: 'fly' }));
   const shoved = ({ time }: Cue, { deeds }: Owner) => deeds.log.some((deed) => (deed.kind === 'shove' || deed.kind === 'shut') && time >= deed.time && time - deed.time < SHOVED);
 
   /** Come on! And once the sun is up: look at that! */
@@ -214,7 +223,21 @@ export const render: MakeAct = async ({ host, performer, crowd, hill }) => {
       // Nobody is to turn round for it while it is behind them.
       return out.lerp(near.copy(at).setY(at.y + hop + 1.2), 1 - ramp(beatenAt(cue.time), 0, 0.5));
     },
-    squad: ({ time }) => (time < GREEN ? 'away' : null),
+    squad(cue, owner) {
+      if (cue.time < GREEN) return 'away';
+      if (cue.time < LIFT.at) return null;
+      // Everything is about to stop for good with whoever is in front of the headliner still there.
+      const { at: star } = course.at(held(cue), owner).hero;
+      const show = bearing(owner.at, star);
+      for (const [i, spot] of wings.entries()) {
+        const [round, away, high] = WINGS[i];
+        const [x, z] = [owner.at.x - Math.sin(show - round) * away, owner.at.z - Math.cos(show - round) * away];
+        spot.at.set(x, Math.max(owner.at.y + high, course.groundAt(x, z) + 0.4), z);
+        spot.yaw = show - 0.5 * round;
+        spot.settled = ramp(cue.time, LIFT.at, LIFT.at + 0.55);
+      }
+      return wings;
+    },
     grip: (cue, owner) => (shoved(cue, owner) ? 'push' : null),
     // They leave the two of them room to run in.
     wide: () => 11,

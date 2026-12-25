@@ -49,6 +49,20 @@ test('the ground stays under every kind of feet while it settles', () => {
   }
 });
 
+test('nobody who backs along the fence sinks into the ground and is put back up in one frame', () => {
+  for (const turn of [0, 0.4, 0.6, 0.8, 1, 1.2]) {
+    let [last, most] = [Number.NaN, 0];
+    run(
+      (time) => ({ ahead: -1, yaw: -turn * Math.max(0, 0.75 + 0.52 * (time - START - 0.75)) }),
+      (_, { pos }, time) => {
+        if (time > START && !Number.isNaN(last)) most = Math.max(most, pos.y - last);
+        last = pos.y;
+      },
+    );
+    assert.ok(most < 0.4, `${turn}: ${most.toFixed(2)} m`);
+  }
+});
+
 test('a runner comes to the brow with the song and a stroller well up the hill', () => {
   const sprinter = run(ways.sprint);
   assert.ok(sprinter.owner.at.z < BROW + 6, `the sprinter stops ${(sprinter.owner.at.z - BROW).toFixed(1)} m short`);

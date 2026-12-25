@@ -48,7 +48,7 @@ export const grown = (bar: number, room: number, shares?: Shares) => GROWS ** (p
 
 /** One way out: where the hull lies in the room being left, and the points the growing goes away from, in both rooms. */
 export type Wall = {
-  /** The middle of the hull, on the floor. */
+  /** The middle of the hull. On the floor, unless the place has a shell of its own. */
   at: THREE.Vector3;
   /** The way it lies: across the view of whoever is in it. */
   along: THREE.Vector3;
@@ -61,6 +61,8 @@ export type Room = {
   size: number;
   /** The middle of its floor, and how far the floor goes each way. */
   floor: { x: number; z: number; half: readonly [x: number, z: number] };
+  /** For a place that is a pill already: its middle, and the yaw of somebody who looks down the length of it. */
+  shell?: { at: THREE.Vector3; yaw: number };
 };
 /** Where the pill is in a room, and the way somebody faces who has come to rest in front of it. */
 export type Stand = { size: number; pill: THREE.Vector3; yaw: number };
@@ -87,8 +89,11 @@ export function hullRound({ size, floor }: Room, at: THREE.Vector3, yaw: number)
 }
 
 /** The way out for somebody standing at `at` in one room and looking along `yaw`, to where they come to rest in the next. */
-export function wayOut(room: Room, at: THREE.Vector3, yaw: number, stand: Stand): Wall & { arrival: Arrival } {
-  const { at: middle, along } = hullRound(room, at, yaw);
+export function wayOut(room: Room, at: THREE.Vector3, looks: number, stand: Stand): Wall & { arrival: Arrival } {
+  const { shell } = room;
+  // They leave by one round end or the other, whichever is behind them.
+  const yaw = !shell ? looks : Math.cos(looks - shell.yaw) < 0 ? shell.yaw + Math.PI : shell.yaw;
+  const { at: middle, along } = shell ? { at: shell.at, along: new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)) } : hullRound(room, at, yaw);
   const share = 1 / GROWS;
   // Their feet, as seen from the next room before they grow.
   const start = new THREE.Vector3()

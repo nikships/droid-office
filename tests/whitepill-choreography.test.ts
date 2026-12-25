@@ -22,7 +22,7 @@ const rail = await import('../src/client/world/whitepill/timeline/rail.js');
 const { Deeds, newOwner } = await import('../src/client/world/concert/owner.js');
 const { Body } = await import('../src/client/world/concert/body.js');
 
-const MOVES = ['idle', 'groove', 'point', 'spin', 'jump', 'float', 'present', 'reach', 'sleep', 'walk', 'kneel', 'crouch', 'stomp', 'conduct', 'hoist', 'carry', 'cup', 'raise', 'offer'] as const;
+const MOVES = ['idle', 'groove', 'point', 'spin', 'jump', 'float', 'present', 'reach', 'sleep', 'walk', 'kneel', 'crouch', 'stomp', 'conduct', 'hoist', 'carry', 'cup', 'raise', 'offer', 'soar', 'skim'] as const;
 type Pose = ReturnType<typeof poseAt>;
 const LIMBS = [
   ['left', 'upper'],

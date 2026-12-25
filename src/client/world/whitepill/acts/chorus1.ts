@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { bearing, footprint, lately, type Owner } from '../../concert/owner';
-import type { Solid, Venue } from '../../concert/venue';
+import { inFlight, whereabouts } from '../../concert/thrown';
 import { breathe } from '../../concert/turns';
+import type { Solid, Venue } from '../../concert/venue';
 import { look, PALETTE, release, type MakeAct } from '../act';
 import { blocksAt, type Heave, heaveAt, MAX_RINGS } from '../colony/heave';
 import { envelope, ramp, sung, timeOfBar, timeOfBeat, type Cue } from '../score';
 import { answers } from '../pyro/answer';
-import { buildBlocks, padAt } from '../stage/blocks';
+import { buildBlocks, padAt, RINGS_FOR, type Sign, type Touch } from '../stage/blocks';
 import { capsule } from '../stage/capsule';
 import { buildChaff } from '../stage/chaff';
 import { coins } from '../stage/coins';
@@ -96,6 +97,15 @@ const T = {
   fling: timeOfBar(43) - 0.05,
 };
 
+/** What the curve spells out, a letter to a block. */
+const SIGNS: readonly Sign[] = [
+  { text: 'MOST^', first: 6, from: T.most, to: T.likely - 0.04 },
+  { text: 'LIKELY^', first: 5, from: T.likely, to: T.outcome - 0.06 },
+  { text: 'OUTCOME', first: 5, from: T.outcome, to: T.outcome + 1.45 },
+  { text: 'RED', first: 4, from: T.red, to: T.im },
+  { text: 'BLUE', first: 9, from: T.blue, to: T.im },
+];
+
 /** The headliner's moves, each starting when named. */
 const ROUTINE: Routine = [
   [0, 'reach', 0.8],
@@ -167,7 +177,7 @@ export const chorus1: MakeAct = async (kit) => {
   await breathe();
   const board = endingBoard(CARD);
   await breathe();
-  const blocks = buildBlocks(FIELD);
+  const blocks = buildBlocks(FIELD, SIGNS);
   await breathe();
   const chaff = buildChaff(SPEED, TALL, soft);
   await breathe();
@@ -238,6 +248,7 @@ export const chorus1: MakeAct = async (kit) => {
   ].map(([x, y, z]) => ({ on: new THREE.Vector3(x, y, z), at: new THREE.Vector3(), yaw: 0, settled: 0, size: 1.5, pose: 'stand' as 'stand' | 'fly' }));
   const print = footprint();
   const lingered = new THREE.Vector3();
+  const spot = new THREE.Vector3();
   /** How near they have been over the last moments, 0 to 1, and round about where. It takes its time to notice, and to get up. */
   function company({ time }: Cue, { at, trail }: Owner) {
     let near = 0;
@@ -251,16 +262,27 @@ export const chorus1: MakeAct = async (kit) => {
   }
   /** The lines it sings to whoever has come up to it. In between it has everybody else to play to. */
   const sings = (time: number) => Math.max(envelope(time, T.skynet + 0.2, T.up + 0.5, T.wake - 0.9, T.wake - 0.3), envelope(time, T.fling + 0.3, T.fling + 1.1, T.most - 1.2, T.most - 0.4));
+  /** How long they have been up on the curve, or over it, 0 to 1. */
+  function above({ time }: Cue, { at, trail }: Owner) {
+    if (time < T.most) return 0;
+    let up = 0;
+    lately(time, 0.9, (then, weight) => {
+      const top = PEAK * risen(then, soft);
+      const { y, z } = trail.when(then, print)?.at ?? at;
+      if (top > 1.5) up += weight * ramp(y / top, 0.35, 0.8) * (1 - ramp(z, BROW + 8, BROW + 22));
+    });
+    return up;
+  }
   /** How far it has stepped back to have them in front of it, and how far down it is for them. */
   function beside(cue: Cue, owner: Owner) {
-    // It gives the top of the curve up to them while they are on their way there.
-    const swap = soft ? 0 : ramp(cue.time, T.outcome, T.outcome + 1.3);
+    // It has the top of the curve until they are up there themselves, and leaps off the back of it to make room.
+    const swap = above(cue, owner);
     const near = Math.max(swap, company(cue, owner) * ramp(cue.time, T.skynet, T.up));
     const low = near * sings(cue.time);
     const room = mix(mix(TALLER, ROOM, low), ACROSS, swap);
     lingered.z = mix(lingered.z, BROW - 9, swap);
     const across = Math.min(room, Math.abs(lingered.x));
-    return { near, low, back: near * THREE.MathUtils.clamp(Math.sqrt(room * room - across * across) - lingered.z, 0, UPSTAGE) };
+    return { near, low, swap, back: near * THREE.MathUtils.clamp(Math.sqrt(room * room - across * across) - lingered.z, 0, UPSTAGE) };
   }
   /** How high somebody that size stands at x: on the curve, until they have stepped back off the far side of it. */
   const perch = (x: number, back: number) => blocksAt(land, x, FIELD.z) * (1 - ramp(back, FIELD.depth / 2 + 1, FIELD.depth / 2 + 11));
@@ -289,7 +311,7 @@ export const chorus1: MakeAct = async (kit) => {
   function knelt(cue: Cue, owner: Owner) {
     const { time } = cue;
     const { at } = owner;
-    const { near, low, back } = beside(cue, owner);
+    const { near, low, swap, back } = beside(cue, owner);
     const down = ramp(time, T.im - 0.3, T.white + 0.9);
     // Straight towards them or straight back from them, and never over their heads.
     const away = Math.max(0.01, Math.hypot(at.x, at.z + back));
@@ -297,7 +319,7 @@ export const chorus1: MakeAct = async (kit) => {
     const x = at.x * stride;
     const z = -back + (at.z + back) * stride;
     heaved(cue, owner);
-    const y = mix(perch(0, back) - SINK * low, Math.max(0, blocksAt(land, at.x, at.z)) - SINK, down);
+    const y = mix(perch(0, back) - SINK * low + 26 * swap * (1 - swap), Math.max(0, blocksAt(land, at.x, at.z)) - SINK, down);
     const yaw = Math.atan2(mix(lingered.x, at.x, down) - x, mix(lingered.z, at.z, down) - z) * Math.max(near, down) + turned(time) * (1 - near);
     return { x, y, z, yaw, scale: mix(GIANT, NEAR, down), low, down, back };
   }
@@ -347,6 +369,24 @@ export const chorus1: MakeAct = async (kit) => {
     board.update(thud(clamp01((time - T.dropped + 0.42) / 0.42) + Math.max(0, time - T.dropped) * 1.4));
   }
 
+  /** Everything that has just touched the curve: boots, hands, and whatever was thrown at it. */
+  function touches(cue: Cue, { deeds }: Owner): Touch[] {
+    const { time } = cue;
+    if (risen(time, soft) < 0.02) return [];
+    const found: Touch[] = [];
+    const touch = (at: THREE.Vector3, when: number) => {
+      const z = THREE.MathUtils.clamp(at.z, FIELD.z - FIELD.depth / 2, BROW);
+      const top = blocksAt(land, at.x, z);
+      if (when <= time && time - when < RINGS_FOR && top > 0.5 && Math.abs(at.z - z) < 2.5 && at.y > 0.4 && at.y < top + 2.5) found.push({ at, time: when });
+    };
+    for (const { kind, at, time: when } of deeds.log) if (kind === 'land' || kind === 'jump' || kind === 'lamp') touch(at, when);
+    for (const thrown of inFlight(deeds, cue)) {
+      for (const { at, after } of thrown.hits) touch(at.clone().multiplyScalar(thrown.size), thrown.at + after);
+      touch(whereabouts(thrown, thrown.burst - thrown.at, new THREE.Vector3()).multiplyScalar(thrown.size), thrown.burst);
+    }
+    return found.sort((a, b) => a.time - b.time);
+  }
+
   function update(cue: Cue, owner: Owner) {
     const { time } = cue;
     scene.add(kit.colony.group, giant, kit.crowd.group, kit.pyro.group);
@@ -372,7 +412,13 @@ export const chorus1: MakeAct = async (kit) => {
     line.update(cue, ramp(time, T.folding, T.socks + 0.25), ramp(time, T.up, T.folding) * (1 - ramp(time, T.wake - 0.5, T.wake + 0.3)));
 
     income.update(time, T.universal - 0.3, T.most, ramp(time, T.universal, T.income) * 0.6 + 0.4);
-    blocks.update(land.blocks.heights, cue, owner.grounded && blocksAt(land, owner.at.x, owner.at.z) > 0.5 ? owner.at : null);
+    const chosen = 1 - ramp(time, T.im - 0.2, T.white);
+    blocks.update(land.blocks.heights, cue, {
+      standing: owner.grounded && blocksAt(land, owner.at.x, owner.at.z) > 0.5 ? owner.at : null,
+      touches: touches(cue, owner),
+      red: ramp(time, T.red - 0.08, T.red + 0.12) * chosen,
+      blue: ramp(time, T.blue - 0.08, T.blue + 0.12) * chosen,
+    });
 
     const { x, y, z, yaw, scale, low, back } = knelt(cue, owner);
     const twist = (pill: typeof red, word: number, side: number) => {
@@ -479,7 +525,7 @@ export const chorus1: MakeAct = async (kit) => {
       return venue;
     },
     play(cue, owner, dt) {
-      const { body, at, velocity, ahead } = owner;
+      const { body, at, velocity, ahead, deeds } = owner;
       for (const { beat } of answers(owner, cue)) {
         const heard = (on: number) => timeOfBeat(on) <= cue.time && timeOfBeat(on) > cue.time - dt;
         if (heard(beat + 1)) host.sound('spark', 1);
@@ -497,7 +543,19 @@ export const chorus1: MakeAct = async (kit) => {
         const flight = rise / GRAVITY + Math.sqrt((2 * OVER) / GRAVITY);
         // The air takes some of the speed on the way.
         const reach = 0.3 / (1 - Math.exp(-0.3 * flight));
-        body.launch((x - at.x) * reach, rise, (BROW - 6 - at.z) * reach);
+        // Whoever is right in front of it comes down just over the edge, or they would fly into the face on the way up.
+        body.launch((x - at.x) * reach, rise, (Math.max(BROW - 6, BROW - 0.8 * (at.z - BROW)) - at.z) * reach);
+        return;
+      }
+      // The face of the curve takes whoever touches it up to the top, over its lamps.
+      const face = at.z > BROW - 0.2 && at.z < BROW + 1.4 ? blocksAt(land, at.x, BROW) : 0;
+      if (face > 1.2 && at.y < face + 0.3 && cue.time < T.blue - 0.4) {
+        const lift = Math.min(19, Math.sqrt(2 * GRAVITY * (face + 2.2 - at.y)));
+        if (velocity.y < lift - 3) {
+          body.launch(velocity.x * 0.5, lift, face - at.y < 1.5 ? -6 : -2);
+          deeds.note('lamp', cue.time, spot.set(at.x, at.y + 1, BROW));
+          host.sound('chime', 0.5);
+        }
         return;
       }
       if (owner.grounded && up > 0.3 && blocksAt(land, at.x, at.z) > 0.5 && padAt(at.x, at.z) !== padAt(at.x - velocity.x * dt, at.z - velocity.z * dt)) host.sound('chime', 0.4);

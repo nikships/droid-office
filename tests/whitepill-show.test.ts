@@ -60,6 +60,8 @@ function outgrow(wall: number, room: Room, at: THREE.Vector3, yaw: number, stand
     see(bar, { at: feet, size: here }, { at: mapped.copy(feet).applyMatrix4(joined.to), size: there }, way, joined);
   }
 }
+/** The colony is a pill already, and whoever grows out of it goes through its own hull. */
+const COLONY: Room = { size: 44.7, floor: { x: 0, z: 0, half: [48, 280] }, shell: { at: new THREE.Vector3(0, 260, 0), yaw: 0 } };
 /** All over the room and looking every way, and a few times out of a room for a giant into one for somebody ordinary. */
 function* everywhere() {
   const stands: Stand[] = [
@@ -70,6 +72,7 @@ function* everywhere() {
     for (const [i, x] of [-16, -5, -1.8, 4, 16].entries())
       for (const [j, z] of [-11, 0, 2.2, 11].entries())
         yield { room: { size, floor: { x: 0, z: 0, half: [18 * size, 13 * size] as const } }, at: new THREE.Vector3(x * size, 0, z * size), yaw: (i * 4 + j) * 1.3, stand: stands[(i + j) % 2] };
+  for (const [i, x] of [-40, 0, 40].entries()) yield { room: COLONY, at: new THREE.Vector3(x, 0, x * 3), yaw: i * 1.9, stand: stands[0] };
 }
 
 test('growing out of a pill is one exact similarity: the pill never moves in their view, and they come to rest in front of it', () => {

@@ -48,7 +48,7 @@ vec3 painted(vec2 xz) {
   if (uWash.w > 0.0) {
     float n = wet(xz * 0.11);
     vec4 k = soaked(uWash.z - length(xz - uWash.xy) + (n - 0.5) * 16.0, 9.0);
-    c = dyed(c, mix(vec3(0.24, 0.62, 0.1), vec3(0.62, 0.9, 0.26), wet(xz * 0.045 + 3.0)), k.x * uWash.w * (0.78 + 0.3 * n), k.y);
+    c = dyed(c, mix(vec3(0.16, 0.56, 0.09), vec3(0.52, 0.86, 0.2), wet(xz * 0.045 + 3.0)), k.x * uWash.w * (0.78 + 0.3 * n), k.y);
   }
   for (int i = 0; i < ${BLOTS}; i++) {
     if (uBlots[i].w <= 0.0) continue;
@@ -76,8 +76,8 @@ vec3 sweep(vec3 d) {
     float brush = 1.0 - smoothstep(0.52, 0.66, wet(q * vec2(0.8, 1.7) + 9.0)) * smoothstep(0.05, 0.2, d.y);
     c = dyed(c, mix(vec3(0.5, 0.82, 1.0), vec3(0.07, 0.36, 0.95), smoothstep(-0.05, 0.6, d.y + (n - 0.5) * 0.2)), k.x * brush * (0.85 + 0.25 * n), k.y * brush);
     float up = d.y / level, turn = atan(d.x, -d.z);
-    float far1 = 0.1 + 0.034 * sin(turn * 3.0 + 0.6) + 0.018 * sin(turn * 7.0 + 2.0);
-    float near1 = 0.045 + 0.03 * sin(turn * 4.0 + 2.6) + 0.014 * sin(turn * 9.0);
+    float far1 = 0.108 + 0.034 * sin(turn * 3.0 + 0.6) + 0.018 * sin(turn * 7.0 + 2.0);
+    float near1 = 0.056 + 0.03 * sin(turn * 4.0 + 2.6) + 0.014 * sin(turn * 9.0);
     float grown = smoothstep(0.0, 0.25, uRidge - abs(turn));
     float px = 0.0016;
     c = mix(c, uPaper * mix(vec3(0.5, 0.82, 0.42), vec3(0.34, 0.7, 0.3), n), smoothstep(px, -px, up - far1) * grown * 0.9);
@@ -92,6 +92,9 @@ vec3 sweep(vec3 d) {
     vec4 k = soaked(splat(vec2(dot(d, side), dot(d, cross(side, at))), -uBlots[i].w, uInks[i].w, at.x), -uBlots[i].w * 0.5);
     c = dyed(c, uInks[i].rgb, k.x * step(0.0, dot(d, at)), k.y * step(0.0, dot(d, at)));
   }
+  // The light of a press has run past the horizon by now, and goes on up.
+  float climbs = (d.y + 0.05 - (uPulse.z - 24.0) * 0.022) / 0.13;
+  c += uPulseColor * uPulse.w * 1.3 * exp(-climbs * climbs);
   float glare = max(toSun, 0.0);
   return c + uSunny * (0.5 * pow(glare, 6.0) + 0.9 * pow(glare, 60.0));
 }
@@ -133,11 +136,11 @@ vec4 floorAt(vec3 place) {
   vec2 px = fwidth(place.xz);
   float near = 1.0 - smoothstep(60.0, 160.0, away);
   float row = (fract(place.z / 2.4) - 0.5) * 2.4;
-  c = mix(c, c * vec3(0.55, 0.74, 0.95), 0.6 * near * ruled(row, 0.035, px.y));
-  c = mix(c, c * vec3(1.0, 0.45, 0.45), 0.6 * near * ruled(place.x + 8.0, 0.045, px.x));
+  c = mix(c, c * vec3(0.4, 0.62, 0.95), 0.75 * near * ruled(row, 0.045, px.y));
+  c = mix(c, c * vec3(1.0, 0.36, 0.38), 0.75 * near * ruled(place.x + 8.0, 0.055, px.x));
   c *= 0.985 + 0.03 * cloudy(place.xz * 3.0);
   float lit = daylight(place.xz);
-  c *= mix(vec3(0.44, 0.53, 0.78), vec3(1.0), lit) + uSunny * 0.55 * lit;
+  c *= mix(vec3(0.44, 0.53, 0.78), vec3(1.0), lit) + uSunny * 0.36 * lit;
   c = mix(c, sweep(normalize(vec3(eye.x, -eye.y, eye.z))), 0.05 + 0.3 * glance);
   c = mix(c, sweep(normalize(vec3(eye.x, 0.0, eye.z))), smoothstep(90.0, 320.0, away));
   return vec4(c, mix(0.93, 0.74, glance));
@@ -158,6 +161,9 @@ vec2 fallen(vec3 p) {
   return p.xz + fall * max(p.y, 0.0);
 }
 vec4 onFloor(vec2 xz) { vec2 q = (xz - uShade.xy) / uShade.zw * 2.0; return vec4(q.x, -q.y, 0.0, 1.0); }`;
+
+/** Nearly as far as anything is drawn. A seam takes the sky to be further still, so past the rim it would cut a slit along the horizon. */
+const RIM = 3900;
 
 export function buildPage() {
   const shade = new THREE.WebGLRenderTarget(SHADE, SHADE, { type: THREE.HalfFloatType, format: THREE.RGFormat, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
@@ -189,7 +195,7 @@ export function buildPage() {
     uRoom: { value: new THREE.Vector2() },
   };
   const floor = new THREE.Mesh(
-    new THREE.CircleGeometry(880, 96).rotateX(-Math.PI / 2),
+    new THREE.CircleGeometry(RIM, 96).rotateX(-Math.PI / 2),
     new THREE.ShaderMaterial({
       uniforms,
       transparent: true,

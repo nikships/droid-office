@@ -14,8 +14,8 @@ export const LEADS = [4, 1, 1, 1, 1] as const;
 const LANDS = { aside: 0.42, near: 0.85, far: 1.8 } as const;
 const REACH = 2.2;
 
-/** One place of the ending: how big they are there at rest, and the pill they stand in front of. */
-export type Place = { room: Room; stand: Stand };
+/** One place of the ending: how big they are there at rest, the pill they stand in front of, and how far up the pill round it is porcelain. */
+export type Place = { room: Room; stand: Stand; fill?: number };
 /** A way out that somebody has taken: where they stood as it began, and what they have done to the pill since. */
 type Taken = Wall & { feet: THREE.Vector3; yaw: number; flicks: readonly Deed[] };
 /** What a place of the ending leaves to these. */
@@ -40,14 +40,20 @@ export class Ways {
   }
 
   /** Where somebody stood who has since grown out of a room, once the glass has shut round it. */
-  little(n: number, bar: number): { at: THREE.Vector3; yaw: number } | null {
+  little(n: number, bar: number): { at: THREE.Vector3; size: number } | null {
     const out = this.taken[n];
-    return out && bar > WALLS[n] ? { at: out.feet, yaw: out.yaw } : null;
+    return out && bar > WALLS[n] ? { at: out.feet, size: this.places[n].room.size } : null;
+  }
+
+  /** How far the pill in front of them has been turned: by their own hand, and by itself until it lies across their view if they came out of its end. */
+  turned(n: number, { bar, time }: Pick<Cue, 'bar' | 'time'>, flicks: readonly Deed[]): number {
+    const out = n > 0 && this.places[n - 1].room.shell ? 1 - ramp(bar, WALLS[n - 1] + 0.16, WALLS[n - 1] + 0.6) : 0;
+    return spun(flicks, time) - (out * Math.PI) / 2;
   }
 
   /** What a place does with whoever is in it. `rest` is the ground they walk on while they stand still. */
   through(n: number, host: Host, rest: (cue: Cue, owner: Owner) => Venue): Parts {
-    const { room, stand } = this.places[n];
+    const { room, stand, fill = 0 } = this.places[n];
     const way = (wall: number) => this.way(wall);
     const { taken, places, shares } = this;
     const behind = (bar: number) => passed(bar, shares);
@@ -114,15 +120,16 @@ export class Ways {
         }
         body.hold(feet);
       },
-      gate({ bar, time }, _owner, _progress, gate) {
+      gate: (cue, _owner, _progress, gate) => {
+        const { bar } = cue;
         const { at, along } = way(n);
         const size = room.size * closing(bar, n, LEADS[n]);
         gate.at.copy(at);
         gate.normal.copy(along);
         gate.radius = HULL.radius * size;
         gate.half.set(HULL.half * size, 0);
-        gate.fill = 0;
-        gate.turn = spun(taken[n]?.flicks ?? [], time);
+        gate.fill = fill;
+        gate.turn = this.turned(n + 1, cue, taken[n]?.flicks ?? []) + (room.shell ? Math.PI / 2 : 0);
         gate.shut = ramp(bar, WALLS[n] + SHUTS, WALLS[n] + 0.745);
       },
       press(cue, owner) {
