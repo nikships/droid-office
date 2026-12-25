@@ -195,6 +195,8 @@ The seam into a slot runs from `lead` beats before its bar to `tail` beats after
 
 No second of a show flashes a quarter of the picture more than three times.
 
+Outside a ring the near picture still gets light at every surface. The far picture and its depth are only needed on rays going towards the centre. Keep that entire half-space, not just the sphere: the luminous edge can still be hidden by something on the far side.
+
 ### Time
 
 Everything lands on the song: `sung('line start', 'word', occurrence)`, `timeOfBar`, `timeOfBeat`, `cue.kick`, `cue.clap`, `cue.voice`. Never type in seconds.
