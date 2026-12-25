@@ -4,6 +4,7 @@ import { bearing, footprint, type Owner } from '../../concert/owner';
 import { inFlight, whereabouts } from '../../concert/thrown';
 import type { Solid, Venue } from '../../concert/venue';
 import { look, release, type MakeAct } from '../act';
+import { berth, cordEnd, FLEET, floorAt, HEADLINER, NEIGHBOURS, pulled, STARS } from '../paper/aloft';
 import { BASKET, buildFleet, buildOwn, risen } from '../paper/balloons';
 import { buildCards } from '../paper/cards';
 import { buildCranes } from '../paper/cranes';
@@ -12,7 +13,7 @@ import { CLOUD, lettering, SHIRT, SOCK, STAR } from '../paper/glyphs';
 import { buildGround } from '../paper/ground';
 import { buildLaundry } from '../paper/laundry';
 import { paperLight, skyChunk, STAINS } from '../paper/light';
-import { DAY, days, FOLDS, FORM, type FormName, gone, LANDINGS, Page, THROWN, toWorld, type Anchor } from '../paper/page';
+import { DAY, days, FOLDS, FORM, type FormName, gone, LANDINGS, Page, THROWN, toLocal, toWorld, type Anchor } from '../paper/page';
 import { buildProps } from '../paper/props';
 import { buildProtein } from '../paper/protein';
 import { buildRange } from '../paper/range';
@@ -32,6 +33,7 @@ const TONES = {
   sky: new THREE.Color('#2f7d96'),
   ink: new THREE.Color('#16121a'),
 };
+const FIRE = new THREE.Color(2.5, 0.95, 0.14);
 const TINTS = [
   [TONES.cream, TONES.red],
   [TONES.blue, TONES.cream],
@@ -58,9 +60,6 @@ const POINT = { u: -34, v: 78 };
 const PUT_DOWN = { u: -105, v: 170 };
 /** Metres over the sheet that they go through the middle of the protein, and how far off that is. */
 const CORE = { y: 14, v: 17 };
-/** Seconds that a flame lasts, and metres that it lifts them. */
-const FLAME = 0.9;
-const LIFTS = 2.2;
 
 /** What the headliner does on each line. */
 const DOES: readonly (readonly [at: number, move: Move, energy: number])[] = [
@@ -94,21 +93,6 @@ const WASHING = (() => {
   });
 })();
 
-/** The others who go up at dusk. From the middle of their basket: metres to the right, up and ahead, how big, and seconds after them that they leave the ground. */
-const NEIGHBOURS = [
-  { u: -19, y: 0.4, v: 16, size: 0.74, late: -0.1 },
-  { u: 20, y: -2.4, v: 18, size: 0.74, late: 0.05 },
-] as const;
-const HEADLINER = { u: 1.9, y: 0.7, v: 6.2, size: 0.3 } as const;
-const FLEET = (() => {
-  const random = seeded(167);
-  return Array.from({ length: 28 }, (_, i) => {
-    const a = (i / 28) * Math.PI * 2 + random() * 0.5;
-    const away = mix(38, 260, (i % 7) / 7 + random() * 0.14);
-    return { u: Math.sin(a) * away, v: Math.cos(a) * away, y: mix(-4, 34, random() ** 1.5) * (away / 130), size: mix(0.9, 1.3, random()), late: 1.4 * random() - 0.5, turn: random() * 6 };
-  });
-})();
-
 /** What stands up out of the page once it has landed: which letter, metres to the right and ahead, how tall, which way it is turned, and in what colours from the front. */
 const ALPHABET = (() => {
   const random = seeded(26);
@@ -135,15 +119,8 @@ const CLOUDS = (() => {
   });
 })();
 
-/** Stars, let down on threads as it gets dark: from the middle of the basket, clear of whoever goes up beside them. */
-const STARS = (() => {
-  const random = seeded(90);
-  return Array.from({ length: 44 }, (_, i) => {
-    const a = i * 2.39996;
-    const away = mix(12, 52, Math.sqrt((i + 0.5) / 44));
-    return { u: Math.sin(a) * away, v: Math.cos(a) * away, y: mix(7, 48, random()), size: mix(2.4, 6, random()), late: 0.5 * random(), sway: random() * 6, turn: -a };
-  }).filter(({ u, v }) => NEIGHBOURS.every((other) => Math.hypot(u - other.u, v - other.v) > 9));
-})();
+/** The last words, which are printed on the inside of the sheet that closes over them. */
+const SUNG = [W.work, W.is, W.over] as const;
 
 /** Where one fold begins and the next has it. */
 const during = (time: number, form: FormName, lead = 0, tail = 0) => {
@@ -154,7 +131,7 @@ const during = (time: number, form: FormName, lead = 0, tail = 0) => {
 const balloon = (time: number) => ({
   sides: ramp(time, W.ever + 0.22, W.after + 0.12),
   curl: ramp(time, W.ever + 0.36, W.work + 0.12) ** 1.35,
-  up: ramp(time, W.work + 0.1, W.over - 0.02 + 0.28),
+  up: ramp(time, W.is + 0.14, W.over + 0.45),
 });
 
 /** As small as a full stop, on a sheet of paper as big as a town that folds itself again on every line. */
@@ -355,22 +332,46 @@ export const breakdown: MakeAct = async (kit) => {
         cards.put(pose, [size, size, 0.3], n ? TONES.sky : TONES.cream, 'shape', { front: CLOUD });
       }
   }
+  /** Whoever jumps in front of the answer or throws something at it sets it off: when, and where on it from the middle of its foot. */
+  function answered(time: number, owner: Owner) {
+    const anchor = from('bits', owner);
+    const hits: { time: number; u: number; y: number; short: number }[] = owner.deeds
+      .all('jump')
+      .filter((deed) => deed.time > W.number && deed.time < W.week)
+      .map((deed) => ({ time: deed.time, u: 0, y: 0, short: 0 }));
+    for (const { at: ink, since } of inks) {
+      if (time - since < W.number + 0.15 || since > 5) continue;
+      const { u, v } = toLocal(anchor, ink.x, ink.z, { u: 0, v: 0 });
+      if (v > 4 && v < SCREEN.away + 9 && Math.abs(u) < 18) hits.push({ time: time - since, u, y: ink.y, short: Math.max(0, SCREEN.away - v) });
+    }
+    return hits;
+  }
+  const blaze = new THREE.Color();
   function screen(cue: Cue, owner: Owner) {
     const { time } = cue;
     if (!during(time, 'bits', 0, 0.5)) return;
     const anchor = from('bits', owner);
     const { across, down, away, size } = SCREEN;
     const sink = ramp(time, W.week, W.week + 0.4);
+    const hits = answered(time, owner);
     for (let j = 0; j < down; j++)
       for (let i = 0; i < across; i++) {
         const on = PIXELS[j - 1]?.[i - 2] === '1';
         const wait = 0.05 * ((i * 7 + j * 5) % 9);
         const up = ramp(time, W.number + wait * 0.5, W.number + 0.35 + wait);
-        const since = struck(stand(anchor, (i - (across - 1) / 2) * size, 0, away) && at, 1.6 + (down - 1 - j) * size, 5);
-        const out = -9 * rocks(since) + (on ? 4.5 * ramp(time, W.number + 0.15 + wait, W.number + 0.45 + wait) : 0.5 * (0.5 + 0.5 * Math.sin(beatAt(time) * Math.PI * 2 + i * 1.7 + j * 2.3)));
-        const y = 1.6 + (down - 1 - j) * size - 26 * (1 - up) - 24 * sink;
-        stand(anchor, (i - (across - 1) / 2) * size, y, away - out / 2);
-        cards.put(pose, [size * 0.94, size * 0.94, size + out], on ? TONES.red : TONES.straw, 'bit');
+        const [u, high] = [(i - (across - 1) / 2) * size, 1.6 + (down - 1 - j) * size];
+        // It runs through the wall from where it was hit, and every cube jumps out, goes round once and comes back alight.
+        const since = hits.reduce((least, hit) => {
+          const late = time - hit.time - Math.hypot(u - hit.u, high - hit.y) / 34 - hit.short / 80;
+          return late > 0 ? Math.min(least, late) : least;
+        }, 1e9);
+        const leap = since < 0.6 ? Math.sin((since / 0.6) * Math.PI) : 0;
+        const alight = since < 1.4 ? Math.min(1, since * 12) * (1 - ramp(since, 0.7, 1.4)) : 0;
+        const out = on ? 4.5 * ramp(time, W.number + 0.15 + wait, W.number + 0.45 + wait) : 0.5 * (0.5 + 0.5 * Math.sin(beatAt(time) * Math.PI * 2 + i * 1.7 + j * 2.3));
+        stand(anchor, u, high - 26 * (1 - up) - 24 * sink, away - out / 2 - (on ? 5 : 2) * leap);
+        pose.multiply(spin.makeRotationX(since < 0.6 ? Math.PI * 2 * (1 - (1 - since / 0.6) ** 2) : 0));
+        blaze.copy(on ? TONES.red : TONES.straw).lerp(on ? FIRE : TONES.blue, on ? alight : 0.85 * alight);
+        cards.put(pose, [size * 0.94, size * 0.94, size + out], blaze, 'bit');
       }
   }
   function week(cue: Cue, owner: Owner) {
@@ -392,16 +393,8 @@ export const breakdown: MakeAct = async (kit) => {
     }
   }
 
-  /** Every time they asked the flame for more. */
-  const flames = ({ deeds }: Owner) => deeds.all('flame');
-  /** How high the floor of the basket is. */
-  const floorAt = (time: number, owner: Owner) => flames(owner).reduce((sum, deed) => sum + LIFTS * ramp(time, deed.time, deed.time + 1.3), 0.14 + risen(time - W.work - 0.15));
-  /** The floor of a balloon beside theirs: the neighbours', and then the headliner's. None of them hangs quite still. */
-  function berth(i: number, time: number, owner: Owner, out: THREE.Vector3) {
-    const { u, y, v, late } = i < 2 ? NEIGHBOURS[i] : { ...HEADLINER, late: 0 };
-    const loose = ramp(time, W.over, W.end) * (i < 2 ? 1.6 : 0.5);
-    return toWorld(from('field', owner), u + loose * Math.sin(time * 0.8 + i * 2.1), v, out, y + 0.14 + risen(time - W.work - 0.15 - late) + loose * Math.sin(time * 1.3 + i * 1.7));
-  }
+  /** Every time they pulled the cord. */
+  const pulls = ({ deeds }: Owner) => deeds.all('flame');
   function stars(cue: Cue, owner: Owner) {
     const { time } = cue;
     if (time < W.work) return;
@@ -425,16 +418,16 @@ export const breakdown: MakeAct = async (kit) => {
       return fleet.commit();
     }
     const anchor = from('field', owner);
-    const floor = floorAt(time, owner);
+    const floor = floorAt(time, pulls(owner));
     const { sides, curl, up } = balloon(time);
-    const asked = flames(owner).reduce((most, deed) => Math.max(most, envelope(time, deed.time - 0.01, deed.time + 0.06, deed.time + 0.4, deed.time + FLAME)), 0);
-    const burn = Math.max(envelope(time, W.work - 0.04, W.work + 0.06, W.over, W.end + 0.6) * (0.55 + 0.25 * Math.sin(time * 23) * Math.sin(time * 37) ** 2), asked, 0.35 * ramp(time, W.work, W.work + 0.1));
-    own.update(anchor.x, anchor.z, anchor.yaw, { ground: 0, floor, sides, curl, up, burn, time });
+    const asked = pulled(time, pulls(owner));
+    const burn = Math.max(envelope(time, W.work - 0.04, W.work + 0.06, W.over, W.end + 0.6) * (0.55 + 0.25 * Math.sin(time * 23) * Math.sin(time * 37) ** 2), 1.5 * asked, 0.35 * ramp(time, W.work, W.work + 0.1));
+    own.update(anchor.x, anchor.z, anchor.yaw, { ground: 0, floor, sides, curl, up, burn, cord: cordEnd(anchor, owner.at, asked, at), time, sung: SUNG.map((word) => ramp(time, word - 0.03, word + 0.05)) });
     flame.position.set(anchor.x, floor + 3.1, anchor.z);
     flame.intensity = 26 * burn * up;
     if (up > 0.02) {
       const glow = (i: number) => 0.5 + 0.45 * Math.max(0, Math.sin(time * 1.9 + i * 2.1)) ** 2;
-      for (const i of [0, 1, 2]) fleet.put(berth(i, time, owner, at), anchor.yaw + 0.3 * i, i < 2 ? NEIGHBOURS[i].size : HEADLINER.size, glow(i));
+      for (const i of [0, 1, 2]) fleet.put(berth(i, time, anchor, at), anchor.yaw + 0.3 * i, i < 2 ? NEIGHBOURS[i].size : HEADLINER.size, glow(i));
       for (const [i, { u, v, y, size, late, turn }] of FLEET.entries()) fleet.put(toWorld(anchor, u, v, at, Math.max(0, y) + (0.55 + 0.05 * (i % 6)) * risen(time - W.work + 0.6 - late)), turn + time * 0.06, size, glow(i + 3));
     }
     fleet.commit();
@@ -478,7 +471,7 @@ export const breakdown: MakeAct = async (kit) => {
     const { time } = cue;
     scene.add(singer);
     if (time > W.work + 0.05) {
-      berth(2, time, owner, singer.position).y += 0.04;
+      berth(2, time, from('field', owner), singer.position).y += 0.04;
       singer.scale.setScalar(0.9);
       singer.rotation.set(0, bearing(singer.position, owner.at) + Math.PI, 0);
       kit.performer.update(cue, { move: 'reach', was: 'groove', blend: ramp(time, W.over, W.over + 0.6), energy: 0.7, gaze: owner.eye, sing: true });
@@ -544,6 +537,7 @@ export const breakdown: MakeAct = async (kit) => {
   }
 
   const seats: (Spot & { at: THREE.Vector3 })[] = Array.from({ length: 4 }, () => ({ at: new THREE.Vector3(), yaw: 0 }));
+  const cord: Handle = { grip: 'hold', at: new THREE.Vector3(), yaw: 0, hand: 'right', upright: true, works: true };
   const holding: Handle = { grip: 'hold', at: new THREE.Vector3(), yaw: 0, apart: 0.56 };
   return {
     id: 'breakdown',
@@ -566,7 +560,7 @@ export const breakdown: MakeAct = async (kit) => {
       if (time < W.slam) return toWorld(anchor, 0, LEAF.away, out, 13 * ramp(time, W.book, W.kid) * (1 - ramp(time, W.tips, W.slam)) + 2);
       if (time < W.week) return toWorld(anchor, 0, SCREEN.away, out, 9.5);
       if (time < W.ever) return toWorld(anchor, 0, mix(20, 34, ramp(time, W.week, W.ever)), out, 2.4);
-      return toWorld(from('field', owner), 1.5, 40, out, 5 + 9 * envelope(time, W.work - 0.2, W.work + 0.1, W.work + 0.3, W.over + 0.2) + floorAt(time, owner));
+      return toWorld(from('field', owner), 1.5, 40, out, 5 + 9 * envelope(time, W.work - 0.2, W.work + 0.1, W.work + 0.3, W.over + 0.2) + floorAt(time, pulls(owner)));
     },
     wide: () => 26,
     venue(cue, owner) {
@@ -590,7 +584,7 @@ export const breakdown: MakeAct = async (kit) => {
       if (time > W.week && time < W.ever + 0.1) venue.gravity = 1.35;
       if (time >= W.ever + 0.26) {
         const { x, z } = from('field', owner);
-        const y = floorAt(time, owner);
+        const y = floorAt(time, pulls(owner));
         venue.ground = () => y;
         Object.assign(bounds, { x, z, radius: BASKET.half - 0.42 });
         venue.footing = 'floor';
@@ -619,7 +613,18 @@ export const breakdown: MakeAct = async (kit) => {
           toWorld(from('week', owner), 0, LANDINGS[i], to, 0.2);
           body.lob(to, 0.75);
         }
-      if (inFlight(owner.deeds, cue).some(({ burst }) => now(burst))) host.sound('splash', 0.7);
+      // Whoever is still up over the calendar is caught by the sheet, and is on the floor of the basket by the time it shuts.
+      if (now(W.ever + 0.28) && body.pos.y > 1.5) owner.deeds.note('caught', time, body.pos, body.velocity);
+      const caught = owner.deeds.last('caught');
+      if (caught && time < W.work) {
+        const { x, z } = from('field', owner);
+        const takes = W.work - caught.time;
+        const t = clamp01((time - caught.time) / takes);
+        const [left, speed] = [(1 + 2 * t) * (1 - t) ** 2, t * (1 - t) ** 2 * takes];
+        body.hold(to.set(x, floorAt(time, []), z).lerp(caught.at, left).addScaledVector(caught.toward, speed));
+      }
+      if (inFlight(owner.deeds, cue).some(({ burst }) => now(burst))) host.sound('splash', 0.4);
+      if (answered(time, owner).some((hit) => now(hit.time))) host.sound('chime', 1);
       if (now(W.slam + 0.12)) host.sound('pop', 0.8);
       if (now(W.number + 0.1)) host.sound('press', 0.8);
       if (now(W.work)) host.sound('whoosh', 1);
@@ -633,16 +638,20 @@ export const breakdown: MakeAct = async (kit) => {
       host.sound('whoosh', 0.6);
       return true;
     },
-    prompt: ({ time }, { deeds }) => (time > W.over - 0.1 && !deeds.last('flame') ? 'Click for more flame' : null),
+    prompt: ({ time }, { deeds }) => (time > W.over - 0.1 && !deeds.last('flame') ? 'Click to pull the cord' : null),
     /** The rim, for as long as they stand at it and look out. */
     grip({ time }, owner) {
       if (time < W.after + 0.15) return null;
       const { x, z, yaw } = from('field', owner);
+      const pull = owner.deeds.last('flame');
+      const end = cordEnd(anchors.field, owner.at, pulled(time, pulls(owner)), cord.at);
+      toWorld(anchors.field, end.x, -end.z, cord.at, end.y + floorAt(time, pulls(owner)));
+      if (pull && time - pull.time < 0.6) return Object.assign(cord, { yaw: owner.yaw });
       const side = Math.round((owner.yaw - yaw) / (Math.PI / 2)) * (Math.PI / 2);
       const [s, c] = [-Math.sin(yaw + side), -Math.cos(yaw + side)];
       const away = BASKET.half - ((owner.at.x - x) * s + (owner.at.z - z) * c);
       if (away > 1.15) return null;
-      holding.at.set(owner.at.x + s * away, floorAt(time, owner) + BASKET.high + 0.04, owner.at.z + c * away);
+      holding.at.set(owner.at.x + s * away, floorAt(time, pulls(owner)) + BASKET.high + 0.04, owner.at.z + c * away);
       holding.yaw = yaw + side;
       return holding;
     },
@@ -653,11 +662,11 @@ export const breakdown: MakeAct = async (kit) => {
       return seats.map((seat, i) => {
         const inside = (i < 2 ? -0.42 : 0.42) * NEIGHBOURS[i % 2].size * 1.5;
         const { yaw } = anchors.field;
-        berth(i % 2, time, owner, seat.at).add(at.set(inside * Math.cos(yaw) + 0.4 * Math.sin(yaw), 0.02, -inside * Math.sin(yaw) + 0.4 * Math.cos(yaw)));
+        berth(i % 2, time, anchors.field, seat.at).add(at.set(inside * Math.cos(yaw) + 0.4 * Math.sin(yaw), 0.02, -inside * Math.sin(yaw) + 0.4 * Math.cos(yaw)));
         return Object.assign(seat, { yaw: bearing(seat.at, at.set(x, 0, z)), size: 1, pose: 'stand' as const, settled: 1 });
       });
     },
-    leaves: (_cue, owner) => to.copy(owner.at).setY(floorAt(W.end, owner)),
+    leaves: (_cue, owner) => to.copy(owner.at).setY(floorAt(W.end, pulls(owner))),
     dispose() {
       scene.remove(singer);
       env.dispose();
