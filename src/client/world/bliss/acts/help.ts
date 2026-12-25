@@ -191,8 +191,11 @@ export const help: MakeAct = async ({ host, soft }) => {
   const flight = (leap: Deed, time: number, out: THREE.Vector3) => {
     const k = clamp((time - leap.time) / (landsAt(leap) - leap.time), 0, 1);
     const to = target(which(leap), out);
-    const high = 3.2 * Math.min(1, (landsAt(leap) - leap.time) / DIVE) ** 2;
-    return out.set(lerp(leap.at.x, to.x, k), lerp(leap.at.y, to.y, k) + 4 * high * k * (1 - k), lerp(leap.at.z, to.z, k));
+    const long = landsAt(leap) - leap.time;
+    const high = 3.2 * Math.min(1, long / DIVE) ** 2;
+    out.set(lerp(leap.at.x, to.x, k), lerp(leap.at.y, to.y, k) + 4 * high * k * (1 - k), lerp(leap.at.z, to.z, k));
+    // The speed they had when they changed their mind, on top of the jump's own, bends into it.
+    return out.addScaledVector(leap.toward, leap.strength * long * k * (1 - k) ** 2);
   };
   const aimed = (owner: Owner) => {
     const [yes, also] = [0, 1].map((i) => target(i, spot).sub(owner.eye).normalize().dot(owner.ahead));
@@ -201,7 +204,25 @@ export const help: MakeAct = async ({ host, soft }) => {
   /** Off they go, to land on the kick if that is the next thing to happen. */
   const leap = (owner: Owner, to: number, time: number, long = DIVE) => {
     const lasts = time + long > T.press - 0.3 ? Math.max(0.2, T.press - time) : long;
-    owner.deeds.note('leap', time, owner.at, owner.ahead, 1, `${ANSWERS[to]} ${lasts.toFixed(4)}`);
+    return owner.deeds.note('leap', time, owner.at, new THREE.Vector3(), 0, `${ANSWERS[to]} ${lasts.toFixed(4)}`);
+  };
+  /** From one button to the other, or from the way to one to the way to the other. */
+  const swap = (owner: Owner, time: number, dt: number) => {
+    const old = leapt(owner)!;
+    const to = 1 - which(old);
+    if (time >= landsAt(old)) return void leap(owner, to, time, ACROSS);
+    const speed = flight(old, time, new THREE.Vector3()).sub(flight(old, time - dt, point));
+    const at = owner.at.clone().add(speed);
+    speed.divideScalar(dt);
+    const next = leap(owner, to, time, ACROSS);
+    next.at.copy(at);
+    speed.sub(
+      flight(next, time + 1e-3, point)
+        .sub(at)
+        .divideScalar(1e-3),
+    );
+    next.strength = speed.length();
+    next.toward.copy(speed.normalize());
   };
   const pressed = (owner: Owner, i: number, time: number): Press => {
     let down = 0;
@@ -307,6 +328,15 @@ export const help: MakeAct = async ({ host, soft }) => {
         for (const [i, solid] of solids.entries()) solid.top = Math.max(0, topOf(pressed(owner, i, time)));
         venue.solids = solids;
       }
+      // Once down they stay on it until it goes in. The next place is only as wide as its canyon, and would pull in whoever came from further out.
+      const { x: mx, half } = solids[pick];
+      venue.keep =
+        leapt(owner) && !flying(owner, time)
+          ? (at) => {
+              at.x = clamp(at.x, mx - half[0] + 0.3, mx + half[0] - 0.3);
+              at.z = clamp(at.z, BUTTONS.z - half[1] + 0.3, BUTTONS.z + half[1] - 0.3);
+            }
+          : undefined;
       return venue;
     },
     play(cue, owner, dt) {
@@ -380,9 +410,9 @@ export const help: MakeAct = async ({ host, soft }) => {
         return;
       }
       const going = leapt(owner);
-      const other = going ? 1 - which(going) : 0;
-      if (going && time < LATEST && body.wish.hop && body.wish.way.x * (sideOf(other) - at.x) > 0.3) {
-        leap(owner, other, time, ACROSS);
+      const asked = deeds.last('swap');
+      if (going && time < LATEST && ((asked && asked.time > going.time) || (body.wish.hop && body.wish.way.x * (sideOf(1 - which(going)) - at.x) > 0.3))) {
+        swap(owner, time, dt);
         host.sound('jump', 1);
       }
       const dive = flying(owner, time);
@@ -420,10 +450,7 @@ export const help: MakeAct = async ({ host, soft }) => {
       }
       const on = leapt(owner);
       // On the button or still in the air: they can change their mind either way.
-      if (on && to !== which(on) && time < LATEST) {
-        leap(owner, to, time, ACROSS);
-        host.sound('jump', 1);
-      }
+      if (on && to !== which(on) && time < LATEST) owner.deeds.note('swap', time, owner.at);
       return true;
     },
     prompt({ time }, owner) {
