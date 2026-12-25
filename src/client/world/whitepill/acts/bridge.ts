@@ -8,7 +8,7 @@ import { buildEndings, DECK, HATCH, LEG } from '../endings';
 import { AGAIN, hangEndings, inTree, TREE } from '../endings/hanging';
 import { BASE, basketAt, boosterAt, deckAt, pressure, START, swell, type Flight, type Swell } from '../endings/ride';
 import { B } from '../endings/when';
-import { cordEnd, FLEET, floorAt, HEADLINER, NEIGHBOURS, pulled } from '../paper/aloft';
+import { berth, cordEnd, FLEET, floorAt, HEADLINER, NEIGHBOURS, pulled } from '../paper/aloft';
 import { BASKET, buildFleet, buildOwn, risen } from '../paper/balloons';
 import { lettering } from '../paper/glyphs';
 import { paperLight } from '../paper/light';
@@ -83,6 +83,7 @@ export const bridge: MakeAct = async (kit) => {
   const flight: Flight = { height: 0, x: 0, z: 0, burn: 0 };
   const heave: Swell = { y: 0, pitch: 0, roll: 0 };
   const basket = new THREE.Vector3();
+  const middle = new THREE.Vector3();
   const floor = new THREE.Vector3();
   const at = new THREE.Vector3();
   const to = new THREE.Vector3();
@@ -98,7 +99,9 @@ export const bridge: MakeAct = async (kit) => {
     return out;
   }
   /** The basket of a balloon beside theirs: the neighbours', which come down too, and the headliner's, which does not. */
-  function beside(i: number, time: number, own1: THREE.Vector3, out: THREE.Vector3) {
+  function beside(i: number, time: number, out: THREE.Vector3) {
+    if (time < B.start) return berth(i, time, HOME, out).setY(out.y + BASE);
+    const own1 = basketAt(time, middle);
     const { u, y, v, late } = i < 2 ? NEIGHBOURS[i] : HEADLINER;
     const sway = 0.5 * (1 - ramp(time, B.free, B.set - 0.3));
     const over = y + risen(time - W.work - 0.15 - late) - risen(time - W.work - 0.15) + 0.5 * Math.sin(time * 1.3 + i * 1.7);
@@ -130,12 +133,10 @@ export const bridge: MakeAct = async (kit) => {
   /** In the end the booster comes off the deck too, with nothing burning. */
   const lifted = (time: number) => 1.9 * Math.max(0, time - B.hand - 0.35) ** 2;
   /** The headliner lets go of its basket on the word, goes up among them, is the one that stays, and comes back down inside it. */
-  function lead(time: number, owner: Owner, own1: THREE.Vector3, out: THREE.Vector3) {
+  function lead(time: number, owner: Owner, out: THREE.Vector3) {
     if (time < B.hatch) {
-      beside(2, Math.min(time, B.free), own1, out).y += 0.04;
+      beside(2, Math.min(time, B.free), out).y += 0.04;
       if (time <= B.free) return out;
-      basketAt(B.free, to);
-      beside(2, B.free, to, out);
       const k = clamp01((time - B.free) / 2.2);
       return out.lerp(star, k * k * (3 - 2 * k)).addScaledVector(AXIS, 6 * Math.sin(k * Math.PI));
     }
@@ -236,7 +237,7 @@ export const bridge: MakeAct = async (kit) => {
     const shrinks = 1 - ramp(time, B.gather, B.gather + 1.7);
     for (const i of [0, 1, 2]) {
       const size = i < 2 ? NEIGHBOURS[i].size * (1 - ramp(time, B.hatch - 0.4, B.hatch)) : HEADLINER.size * (1 - ramp(time, B.free + 0.4, B.free + 2));
-      if (size > 0.01) fleet.put(beside(i, time, basket, at), 0.3 * i, size, glow(i));
+      if (size > 0.01) fleet.put(beside(i, time, at), 0.3 * i, size, glow(i));
     }
     // All the others are lights as well by now, and go where the lights go.
     if (shrinks > 0.01)
@@ -248,7 +249,7 @@ export const bridge: MakeAct = async (kit) => {
   function giant(cue: Cue, owner: Owner) {
     const { time } = cue;
     scene.add(singer);
-    lead(time, owner, basket, singer.position);
+    lead(time, owner, singer.position);
     const shines = ramp(time, B.free + 0.7, B.free + 2);
     singer.visible = time < B.free + 2 || time > B.hatch + 0.05;
     singer.scale.setScalar(0.9 * (time < B.hatch ? 1 - 0.96 * shines : 1));
@@ -337,7 +338,7 @@ export const bridge: MakeAct = async (kit) => {
     grade.exposure = mix(1.12, 1, ramp(time, B.start, B.gather));
     grade.bloom = mix(0.5, 0.72, ramp(time, B.start, B.saw));
     grade.bloomThreshold = mix(1.1, 0.92, ramp(time, B.start, B.saw));
-    grade.split = 5 * pressure(time);
+    grade.split = 2.2 * pressure(time);
     grade.hands
       .copy(NIGHT.lantern)
       .lerp(NIGHT.blue, ramp(time, B.set, B.set + 0.6))
@@ -368,7 +369,7 @@ export const bridge: MakeAct = async (kit) => {
     focus({ time }, out, owner) {
       floorOf(time, owner, floor);
       const { eye } = owner;
-      beside(2, Math.min(time, B.gather), floor, out).y += 1.2;
+      beside(2, Math.min(time, B.gather), out).y += 1.2;
       if (time > B.given) turnTo(out, sight.set(floor.x + 0.3, floor.y + 1.5, floor.z - 2.1), ramp(time, B.given, B.given + 0.8), eye);
       if (time > B.gather) turnTo(out, sight.set(TREE.x, 105, TREE.z), ramp(time, B.gather, B.gather + 0.9), eye);
       if (time > B.out) turnTo(out, sight.set(0, 9, 0), ramp(time, B.ships - 0.4, B.ships + 0.6), eye);
@@ -484,7 +485,7 @@ export const bridge: MakeAct = async (kit) => {
           return Object.assign(seat, { yaw, size: 1, pose: 'fly' as const, settled: ramp(time, B.hand, B.hand + 0.5) });
         }
         const inside = (i < 2 ? -0.42 : 0.42) * NEIGHBOURS[i % 2].size * 1.5;
-        beside(i % 2, Math.min(time, B.set + 0.9), floor, seat.at).add(to.set(inside, 0.02, 0.4));
+        beside(i % 2, Math.min(time, B.set + 0.9), seat.at).add(to.set(inside, 0.02, 0.4));
         return Object.assign(seat, { yaw: bearing(seat.at, to.copy(floor)), size: 1, pose: 'stand' as const, settled: 1 - ramp(time, B.set + 0.45, B.set + 1.3) });
       });
     },
@@ -503,3 +504,5 @@ export const bridge: MakeAct = async (kit) => {
   };
 };
 const AXIS = new THREE.Vector3(0, 1, 0);
+/** Where the balloon was folded round them, in the metres of this place. */
+const HOME: Anchor = { ...START, yaw: 0 };

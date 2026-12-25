@@ -8,7 +8,7 @@ export const NAME = 'OF COURSE I STILL LOVE YOU';
 const TEXT = { inner: 16.6, outer: 22.6, half: 1.3, width: 4096, height: 256 } as const;
 export const LEG = { pivot: 3.7, length: 9.6, radius: 1.78, open: 1.968, brace: 10.5 } as const;
 /** The door in the side of the booster: metres over the deck to its sill and its top, and how far round it goes to each side. */
-export const HATCH = { sill: 4.1, top: 6.9, round: 0.62, radius: 1.86 } as const;
+export const HATCH = { sill: 4.2, top: 9.4, round: 1.7, radius: 1.86 } as const;
 /** Everybody who can throw a shadow on the deck. */
 export const STANDS = 12;
 const PUFFS = 96;
@@ -143,7 +143,8 @@ export function stage() {
   add(new THREE.CylinderGeometry(1.85, 1.85, 6.4, 64, 1, true).translate(0, 41.9, 0), black);
   add(new THREE.CylinderGeometry(1.62, 1.85, 0.4, 64).translate(0, 45.3, 0), '#24252b');
   add(new THREE.CylinderGeometry(1.9, 1.78, 1.6, 48).translate(0, 3.1, 0), '#2a2624');
-  add(box(0.42, 34, 0.24, 0, 21, 1.88), '#d9d5cb');
+  // It stops short of the door.
+  add(box(0.42, 28, 0.24, 0, 24, 1.88), '#d9d5cb');
   add(box(0.3, 34, 0.2, 0, 21, -1.88), '#d9d5cb');
   add(new THREE.TorusGeometry(1.87, 0.05, 6, 64).rotateX(Math.PI / 2).translate(0, 38.7, 0), '#8f8c86');
   add(new THREE.TorusGeometry(1.86, 0.035, 6, 64).rotateX(Math.PI / 2).translate(0, 22, 0), '#c9c5bb');
@@ -524,19 +525,24 @@ void main() {
       fragmentShader: `varying vec2 vAt; uniform vec4 uDoor; uniform float uTime;
 void main() {
   // Wheat to the horizon, and the sun just over it.
-  vec2 at = (vAt - vec2(0.5, 0.36)) * vec2(1.0, 2.43);
+  vec2 at = (vAt - vec2(0.5, 0.36)) * vec2(1.0, 1.65);
   float up = at.y;
   vec3 sky = mix(vec3(1.5, 0.74, 0.3), vec3(0.42, 0.62, 0.78), smoothstep(0.0, 1.3, up));
   vec3 land = mix(vec3(1.15, 0.52, 0.12), vec3(0.34, 0.13, 0.03), smoothstep(0.0, -0.8, up)) * (0.86 + 0.14 * sin(vAt.x * 60.0 / (0.25 - up)));
   float d = length(at - vec2(0.0, 0.16));
   vec3 c = mix(land, sky, smoothstep(-0.01, 0.01, up)) + vec3(4.2, 2.7, 1.2) * smoothstep(0.11, 0.095, d) + vec3(1.5, 0.75, 0.28) * exp(-d * 4.2);
+  // Its corners are round, and it is lit all the way round the edge.
+  vec2 q = abs((vAt - 0.5) * vec2(3.16, 5.2)) - vec2(1.58, 2.6) + 0.7;
+  float edge = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - 0.7;
+  if (edge > 0.0) discard;
+  c += vec3(2.6, 1.7, 0.8) * smoothstep(-0.14, -0.03, edge);
   gl_FragColor = vec4(c * (0.2 + 0.9 * uDoor.w), 1.0);
 }`,
     }),
   );
   const lid = solids();
   lid.add(curved(HATCH.radius + 0.05, 0.16), '#e6e1d6');
-  lid.add(box(0.5, 0.06, 0.1, 0, HATCH.sill + 0.5, HATCH.radius + 0.1), '#c4141c');
+  lid.add(box(0.9, 0.08, 0.1, 0, HATCH.sill + 0.7, HATCH.radius + 0.1), '#c4141c');
   const door = new THREE.Mesh(lid.done(), rocketHull);
   const rays = new THREE.Mesh(
     new THREE.PlaneGeometry(1, 1).translate(0, 0, 0),
