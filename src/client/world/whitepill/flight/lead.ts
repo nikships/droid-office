@@ -75,13 +75,15 @@ const PLACES: readonly Place[] = [
   [F.red - 0.5, 0.8, 'reach', 0.9, (time, { chest: at, turn }) => void (at.set(0, -4 + 3 * Math.sin(time * 1.1), -165), facing(0, 0.05, turn))],
   // To them, wherever they have got to.
   [F.im - 0.35, 1.1, 'offer', 0.7, (time, { chest: at, turn }, them) => void (at.set(6, -26 + 2 * Math.sin(time * 1.1), -92).add(them), facing(-0.08, 0.12, turn))],
-  [F.smarter + 0.1, 1.1, 'cup', 0.7, (_time, { turn }) => void facing(0, 0, turn)],
+  [F.smarter + 0.1, 1.1, 'cup', 0.7, (_time, { turn }) => void turn.identity()],
 ];
 
 const [was, is] = [
   { chest: new THREE.Vector3(), turn: new THREE.Quaternion() },
   { chest: new THREE.Vector3(), turn: new THREE.Quaternion() },
 ];
+/** How far it has lifted its hands from its chest to its face, as `Palms` counts it. */
+export const lifted = (time: number) => 0.5 * ramp(time, F.love + 0.25, F.still + 0.45);
 /** How far from the middle of it anybody gets, in metres. */
 export const ROOM = 21;
 /** Keeps somebody out of its body. Its arms are for them to fly round, and quick enough to get out of the way. */
@@ -93,6 +95,7 @@ export function outOf({ at, head }: Lead, body: THREE.Vector3) {
   if (near < ROOM) body.addScaledVector(headed, (ROOM - near) / Math.max(near, 0.01));
 }
 export type Lead = {
+  time: number;
   /** Its feet, and the way it lies. */
   at: THREE.Vector3;
   turn: THREE.Quaternion;
@@ -102,17 +105,24 @@ export type Lead = {
   energy: number;
   head: THREE.Vector3;
 };
-export const newLead = (): Lead => ({ at: new THREE.Vector3(), turn: new THREE.Quaternion(), move: 'reach', was: 'reach', blend: 1, energy: 1, head: new THREE.Vector3() });
+export const newLead = (): Lead => ({ time: 0, at: new THREE.Vector3(), turn: new THREE.Quaternion(), move: 'reach', was: 'reach', blend: 1, energy: 1, head: new THREE.Vector3() });
 
-/** The headliner, at any moment of the flight. `them` is about where the owner is, and `under` where its two open hands have to be in the end. */
-export function leadAt(time: number, palms: Palms, them: THREE.Vector3, under: THREE.Vector3, out: Lead): Lead {
+/** The headliner, at any moment of the flight. `them` is about where the owner is, and `under` where its two open hands have to be in the end, with its face to `yaw`. */
+export function leadAt(time: number, palms: Palms, them: THREE.Vector3, under: THREE.Vector3, yaw: number, out: Lead): Lead {
+  out.time = time;
   const n = PLACES.findLastIndex(([from]) => time >= from);
   const [from, takes, move, energy] = PLACES[n];
-  const { y, z } = palms.wrists(0);
+  const { y, z } = palms.wrists(lifted(time));
   const settle = (i: number, place: Stance) => {
     // With somebody in its hands it is they who say where it stands.
-    if (i === PLACES.length - 1) place.chest.set(under.x, under.y + (CHEST - y - palms.floor(0, palms.middle)) * GIANT, under.z - (z + palms.middle) * GIANT);
     PLACES[i][4](time, place, them);
+    if (i === PLACES.length - 1) {
+      facing(yaw, 0, place.turn);
+      place.chest.set(0, CHEST - y - palms.floor(0, palms.middle), -z - palms.middle).applyQuaternion(place.turn);
+      place.chest.multiplyScalar(GIANT).add(under);
+    }
+    // It keeps its distance from whoever flies up to it, and goes along with whoever flies away, until it comes to them.
+    if (i < PLACES.length - 2) place.chest.addScaledVector(them, 0.9);
   };
   settle(n, is);
   const k = ramp(time, from, from + takes);
@@ -127,5 +137,6 @@ export function leadAt(time: number, palms: Palms, them: THREE.Vector3, under: T
     .set(0, CROWN * GIANT, 0)
     .applyQuaternion(is.turn)
     .add(out.at);
+  if (lifted(time) > 0) return Object.assign(out, { move: 'raise', was: 'cup', blend: lifted(time), energy });
   return Object.assign(out, { move, was: PLACES[Math.max(0, n - 1)][2], blend: Math.min(1, (time - from) / Math.min(takes, 0.9)), energy });
 }

@@ -4,6 +4,7 @@ import type { Net } from '../net';
 import { store } from '../state';
 import { bliss, blissFeature } from './bliss';
 import type { Programme, StartConcert } from './concert';
+import { tucked } from './concert-ticket';
 import { h, openModal, toast } from './dom';
 import { toggle } from './kit';
 import { whitepill, whitepillFeature } from './whitepill';
@@ -15,6 +16,9 @@ export function openJukebox(net: Net, openVolume: () => void, start: StartConcer
     modal.close();
     start(programme, soft.input.checked);
   };
+  const feature = blissFeature({ start: () => stage(bliss()) });
+  headline.el.querySelector('.wp-poster')?.append(tucked('whitepill') ?? '');
+  feature.querySelector('.bl-poster')?.append(tucked('bliss') ?? '');
   const now = h('div.jb-now');
   const list = h('ul.list.boxed.jb-tunes');
   const url = h('input.input', { id: 'jb-stream', type: 'text', placeholder: 'https://… SoundCloud, internet radio, or an .mp3', 'aria-label': 'Stream or audio file link', spellcheck: 'false', autocomplete: 'off' }) as HTMLInputElement;
@@ -28,7 +32,7 @@ export function openJukebox(net: Net, openVolume: () => void, start: StartConcer
       'div.body.stack',
       {},
       headline.el,
-      blissFeature({ start: () => stage(bliss()) }),
+      feature,
       h('div.concert-notice', {}, h('span', { id: 'concert-notice' }, 'Songs by anabology, 3:54 and 3:01 · You are in it: walk, jump, fly · Flashing lights'), soft),
       now,
       h('section.section', {}, h('div.eyebrow', {}, 'Put on a tune'), list),

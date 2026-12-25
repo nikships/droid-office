@@ -5,7 +5,7 @@ import type { Solid } from '../../concert/venue';
 import { beatAt, envelope, ramp } from '../score';
 import { flatAt, lidAt, MARK } from './ground';
 import type { Gait } from './mouse';
-import { BOARD, PEN, ROOF } from './place';
+import { BOARD, KEY_TOP, PEN, RIM, ROOF } from './place';
 import type { Tale } from './tale';
 import { T } from './times';
 
@@ -65,6 +65,16 @@ const gone = (time: number) => {
 /** How high it stands on whatever is under it. A key is a cobble to it. */
 const under = (x: number, z: number) => Math.max(0, flatAt(clamp(x, -25, 25), clamp(z, -11, 11)));
 
+/** The mouse spans several keys. Its wheels cross the rim gradually, not one key edge at a time. */
+const tread = (x: number, z: number) => KEY_TOP * (1 - ramp(Math.abs(x - BOARD.x), RIM.keys[0] - 0.6, RIM.frame[0] + 0.6)) * (1 - ramp(Math.abs(z - BOARD.z), RIM.keys[1] - 0.6, RIM.frame[1] + 0.6));
+const [noseAt, tailAt, heelDirection] = [v(0, 0, 0), v(0, 0, 0), v(0, 0, 0)];
+function heading(u: number, out: THREE.Vector3) {
+  const half = 1.4 / way.getLength();
+  way.getPointAt(Math.min(1, u + half), noseAt);
+  way.getPointAt(Math.max(0, u - half), tailAt);
+  return out.subVectors(noseAt, tailAt).normalize();
+}
+
 /** Seconds it is awake for, and what it does in them, from the first word to the top of the monitor. */
 export function gait(time: number, soft: boolean): Gait & { flying: number } {
   if (time < T.rides) {
@@ -87,13 +97,13 @@ export function gait(time: number, soft: boolean): Gait & { flying: number } {
   if (time < T.leaps) {
     const u = clamp(gone(time) / way.getLength(), 0, 1);
     way.getPointAt(u, at);
-    way.getTangentAt(clamp(u, 0.002, 0.998), ahead);
+    heading(u, ahead);
     const yaw = Math.atan2(ahead.x, ahead.z);
     const stride = beatAt(time) * 2;
     const f = stride - Math.floor(stride);
     const bound = soft ? 0.12 : 0.55;
-    const [nose, heel] = [under(at.x + ahead.x * 3, at.z + ahead.z * 3), under(at.x - ahead.x * 3, at.z - ahead.z * 3)];
-    const lean = way.getTangentAt(Math.min(0.998, u + 0.03)).cross(ahead).y;
+    const [nose, heel] = [tread(at.x + ahead.x * 3, at.z + ahead.z * 3), tread(at.x - ahead.x * 3, at.z - ahead.z * 3)];
+    const lean = heading(Math.min(1, u + 0.03), heelDirection).cross(ahead).y;
     return {
       at: v(at.x, (nose + heel) / 2 + bound * 4 * f * (1 - f), at.z),
       yaw,
@@ -106,7 +116,7 @@ export function gait(time: number, soft: boolean): Gait & { flying: number } {
     };
   }
   const start = way.getPointAt(1, at);
-  way.getTangentAt(0.998, ahead);
+  heading(1, ahead);
   const k = clamp((time - T.leaps) / (T.roof - T.leaps), 0, 1);
   const [from, to] = [Math.atan2(ahead.x, ahead.z), PARKED.yaw];
   if (k >= 1) return skid(time - T.roof, soft);
@@ -180,8 +190,17 @@ export function onMouse({ at: where, yaw, rear = 0, roll = 0 }: Gait, x: number,
   return out.set(x, y, z).applyEuler(turn).sub(heel).multiplyScalar(BOARD.scale).add(where);
 }
 /** The owner rides behind the headliner. Feet are below the back of it, because they are sitting. */
+const seat = v(0, 0, 0);
 const pillion = (time: number, soft: boolean, out: THREE.Vector3) => {
-  onMouse(gait(time, soft), 0, 0.62, -0.62, out);
+  out.set(0, 0, 0);
+  let total = 0;
+  const frame = time * 60;
+  for (let i = Math.ceil(frame - 4); i <= frame + 4; i++) {
+    const weight = (1 - ((i - frame) / 4) ** 2) ** 2;
+    out.addScaledVector(onMouse(gait(i / 60, soft), 0, 0.62, -0.62, seat), weight);
+    total += weight;
+  }
+  out.divideScalar(total);
   out.y -= 0.62;
   return out;
 };
@@ -215,7 +234,7 @@ export function ridden(from: THREE.Vector3, since: number, time: number, soft: b
   spot.copy(out);
   out.lerpVectors(from, spot, ease);
   // Up first and along after, so that it goes under them and not through them.
-  out.y = lerp(from.y, spot.y, 1 - (1 - k) ** 3) + 5 * k * (1 - k);
+  out.y = lerp(from.y, spot.y, ramp(k, 0, 0.8)) + 20 * k * k * (1 - k) ** 2;
   return out;
 }
 /** Whoever stands in its way is scooped up. */

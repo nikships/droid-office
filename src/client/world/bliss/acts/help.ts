@@ -8,7 +8,7 @@ import { look, type MakeAct } from '../act';
 import { type Cue, ramp, timeOfBar } from '../score';
 import { buildInk, PLUCKS } from '../wire/ink';
 import { buildPads, COLOURS, type Press, topOf } from '../wire/pads';
-import { buildLitter } from '../wire/litter';
+import { buildLitter, type Flight } from '../wire/litter';
 import { BLOTS, buildPage } from '../wire/page';
 import { buildPlates, dip, goes } from '../wire/plates';
 import { buildRoom } from '../wire/room';
@@ -38,11 +38,26 @@ const FAR = { away: 3.6, high: 1.2 } as const;
 const SINKS = 0.24;
 /** Seconds of the dive on to a button. */
 const DIVE = 0.8;
+/** Seconds of a jump from one button to the other. */
+const ACROSS = 0.5;
+/** The last moment to change sides. Two beats before the bar the way out opens, and it is measured from the button they are bound for. */
+const LATEST = timeOfBar(20.5) - 0.02;
 /** When the walls stand up, and when they are down again. */
 const STANDS = [0, 0.07, 0.03, 0.05] as const;
 const FLAT = timeOfBar(19.25);
 /** The end of the line butts the door open on "go". */
 const OPENS = T.out - 0.42;
+/** Friends step off the line on to paper darts as it starts to climb, and come down beside the buttons. */
+const TAKES = T.climbs - 0.35;
+const LANDS = T.would - 0.1;
+const STOPS = [
+  [16.4, -78],
+  [-16.4, -78],
+  [17.6, -83],
+  [-17.6, -83],
+] as const;
+/** How far beyond that they swing out, and how high, so that nobody comes between the owner and the sun. */
+const SWING = { wide: 25, high: 9 } as const;
 /** How far they can wander before the line has picked them up. */
 const WALKS = { radius: 7 } as const;
 
@@ -69,12 +84,10 @@ const stoodAt = (time: number, out: THREE.Vector3) => {
 };
 const room = (time: number) => SWAY * (1 - 0.72 * ramp(time, T.over, T.out - 0.25) * (1 - ramp(time, T.out + 0.05, T.out + 0.3))) * (1 - 0.8 * ramp(time, T.climbs - 0.35, T.climbs + 0.1));
 const hopped = (age: number) => (age < 0 || age > HOP.long ? 0 : HOP.high * Math.sin((Math.PI * age) / HOP.long));
-/** Down hard, held against the stop, and let back up with a bounce. It stays a little down. */
+/** It gives under them and stays a little down. Any spring in it would have them in the air when it goes all the way in. */
 const pushed = (age: number) => {
   if (age < 0) return 0;
-  if (age < 0.1) return 0.75 * THREE.MathUtils.smoothstep(age, 0, 0.1);
-  const x = (age - 0.1) / 0.22;
-  return 0.14 + 0.61 * Math.exp(-2.6 * x) * Math.cos(4.4 * x);
+  return age < 0.1 ? 0.36 * THREE.MathUtils.smoothstep(age, 0, 0.1) : 0.26 + 0.1 * Math.exp(-6 * (age - 0.1));
 };
 const surface = (time: number, at: number, soft: boolean) => {
   const x = Math.max(0, time - at) / 0.4;
@@ -90,6 +103,34 @@ const chosen = (owner: Owner) => {
   const leap = leapt(owner);
   return leap ? which(leap) : 0;
 };
+/** Where friend `i` stands on the line, behind the owner. `way` is left as the line's own there. */
+const inRow = (i: number, time: number) => {
+  const along = rideAt(time) - (1.7 + i * 1.45);
+  const at = rail.at(along, new THREE.Vector3());
+  rail.way(along, way);
+  at.y += THICK.rail;
+  return at;
+};
+const UNUSED: readonly Flight[] = BEHIND.map(() => ({ at: new THREE.Vector3(0, -5000, 0), yaw: 0, bank: 0 }));
+/** Friend `i` on a dart: off the line on their own side, out wide, and down on the page beside the buttons. */
+const onDart =
+  (soft: boolean) =>
+  (i: number, time: number, owner: Owner): Flight => {
+    const from = inRow(i, TAKES);
+    const [x, z] = STOPS[i];
+    const side = Math.sign(x);
+    const swung = (k: number, out: THREE.Vector3) => {
+      const [a, b, c] = [(1 - k) ** 2, 2 * k * (1 - k), k * k];
+      return out.set(a * from.x + b * side * SWING.wide + c * x, a * from.y + b * SWING.high, a * from.z + b * (from.z - 12) + c * z);
+    };
+    const k = ramp(time, TAKES + i * 0.05, LANDS);
+    const before = Math.min(k, 0.98);
+    swung(before + 0.02, way).sub(swung(before, across));
+    const yaw = Math.atan2(-way.x, -way.z);
+    const at = swung(k, new THREE.Vector3());
+    if (!soft) at.y -= 9 * Math.max(0, time - goes(Math.hypot(at.x - sideOf(chosen(owner)), at.z - BUTTONS.z), T.breaks)) ** 2;
+    return { at, yaw, bank: -side * 0.6 * Math.sin(Math.PI * k) };
+  };
 /** The middle of a button's top when nobody is on it. */
 const target = (i: number, out: THREE.Vector3) => out.set(sideOf(i), BUTTONS.high, BUTTONS.z);
 const lie = (soft: boolean) => (time: number) => {
@@ -112,6 +153,7 @@ const nod = through([
 
 export const help: MakeAct = async ({ host, soft }) => {
   const scene = new THREE.Scene();
+  const dart = onDart(soft);
   const page = buildPage();
   await breathe();
   const list = strokes();
@@ -120,7 +162,6 @@ export const help: MakeAct = async ({ host, soft }) => {
   await breathe();
   const walls = buildRoom(page);
   const pads = buildPads(page);
-  await breathe();
   await breathe();
   const litter = buildLitter(page);
   await breathe();
@@ -151,8 +192,11 @@ export const help: MakeAct = async ({ host, soft }) => {
   const flight = (leap: Deed, time: number, out: THREE.Vector3) => {
     const k = clamp((time - leap.time) / (landsAt(leap) - leap.time), 0, 1);
     const to = target(which(leap), out);
-    const high = 3.2 * Math.min(1, (landsAt(leap) - leap.time) / DIVE) ** 2;
-    return out.set(lerp(leap.at.x, to.x, k), lerp(leap.at.y, to.y, k) + 4 * high * k * (1 - k), lerp(leap.at.z, to.z, k));
+    const long = landsAt(leap) - leap.time;
+    const high = 3.2 * Math.min(1, long / DIVE) ** 2;
+    out.set(lerp(leap.at.x, to.x, k), lerp(leap.at.y, to.y, k) + 4 * high * k * (1 - k), lerp(leap.at.z, to.z, k));
+    // The speed they had when they changed their mind, on top of the jump's own, bends into it.
+    return out.addScaledVector(leap.toward, leap.strength * long * k * (1 - k) ** 2);
   };
   const aimed = (owner: Owner) => {
     const [yes, also] = [0, 1].map((i) => target(i, spot).sub(owner.eye).normalize().dot(owner.ahead));
@@ -161,7 +205,27 @@ export const help: MakeAct = async ({ host, soft }) => {
   /** Off they go, to land on the kick if that is the next thing to happen. */
   const leap = (owner: Owner, to: number, time: number, long = DIVE) => {
     const lasts = time + long > T.press - 0.3 ? Math.max(0.2, T.press - time) : long;
-    owner.deeds.note('leap', time, owner.at, owner.ahead, 1, `${ANSWERS[to]} ${lasts.toFixed(4)}`);
+    return owner.deeds.note('leap', time, owner.at, new THREE.Vector3(), 0, `${ANSWERS[to]} ${lasts.toFixed(4)}`);
+  };
+  /** How far they have leaned out of the jump they are in. */
+  const leans = { jump: 0, by: new THREE.Vector3() };
+  /** From one button to the other, or from the way to one to the way to the other. */
+  const swap = (owner: Owner, time: number, dt: number) => {
+    const old = leapt(owner)!;
+    const to = 1 - which(old);
+    if (time >= landsAt(old)) return void leap(owner, to, time, ACROSS);
+    const speed = flight(old, time, new THREE.Vector3()).sub(flight(old, time - dt, point));
+    const at = flight(old, time, new THREE.Vector3()).add(leans.by);
+    speed.divideScalar(dt);
+    const next = leap(owner, to, time, ACROSS);
+    next.at.copy(at);
+    speed.sub(
+      flight(next, time + 1e-3, point)
+        .sub(at)
+        .divideScalar(1e-3),
+    );
+    next.strength = speed.length();
+    next.toward.copy(speed.normalize());
   };
   const pressed = (owner: Owner, i: number, time: number): Press => {
     let down = 0;
@@ -177,7 +241,7 @@ export const help: MakeAct = async ({ host, soft }) => {
     const since = Math.max(0, time - T.press);
     // It takes whoever is on it along, so it never goes faster than somebody falls.
     const gone = soft ? 0 : Math.max(0, time - T.press - SINKS * 0.8);
-    return { up, down: Math.max(down, final), lit: Math.max(lit, final * (0.7 + 7 * since * since)) * (soft ? 0.55 : 1), fallen: 3 * gone + 9 * gone * gone };
+    return { up, down: Math.max(down, final), lit: Math.max(lit, final * (0.7 + Math.min(0.5, 7 * since * since))) * (soft ? 0.55 : 1), fallen: 3 * gone + 9 * gone * gone };
   };
   /** How far they have pulled the line out of its way, from where they stand on it. */
   const pulled = (owner: Owner, time: number, out: THREE.Vector3) => {
@@ -237,30 +301,16 @@ export const help: MakeAct = async ({ host, soft }) => {
     },
     wide: ({ time }) => (time < T.scoops ? 3 : time < T.climbs + 0.3 ? 9 : BUTTONS.apart + BUTTONS.width),
     squad({ time }, owner) {
-      if (time < T.climbs - 0.1) {
-        // Behind them from the first moment, and then in a row on the same line, however it bends.
-        const came = owner.deeds.last('came')?.at ?? spot.set(0, 0, 0);
-        const on = ramp(time, T.on - 0.15, T.on + 0.2);
-        const settled = ramp(time, T.sees - 0.3, T.sees) * (1 - ramp(time, T.climbs - 0.35, T.climbs - 0.1));
-        return BEHIND.map(([x, z], i): Spot => {
-          const along = rideAt(time) - (1.7 + i * 1.45);
-          const at = rail.at(along, new THREE.Vector3());
-          rail.way(along, way);
-          at.y += THICK.rail;
-          return { at: at.lerp(point.set(came.x + x, 0, came.z + z), 1 - on), yaw: Math.atan2(-way.x, -way.z) * on, settled };
-        });
-      }
-      const falls = (at: THREE.Vector3) => (soft ? 0 : Math.max(0, time - goes(Math.hypot(at.x - sideOf(chosen(owner)), at.z - BUTTONS.z), T.breaks)));
-      const settled = ramp(time, T.climbs + 0.1, T.climbs + 0.6) * (1 - ramp(time, T.breaks + 0.1, T.breaks + 0.45));
-      return [
-        [16.4, -78],
-        [-16.4, -78],
-        [17.6, -83],
-        [-17.6, -83],
-      ].map(([x, z]): Spot => {
-        const at = new THREE.Vector3(x, 0, z);
-        at.y = -9 * falls(at) ** 2;
-        return { at, yaw: bearing(at, owner.at), settled };
+      const settled = ramp(time, T.sees - 0.3, T.sees) * (1 - ramp(time, T.breaks + 0.1, T.breaks + 0.45));
+      // Behind them from the first moment, and then in a row on the same line, however it bends.
+      const came = owner.deeds.last('came')?.at ?? spot.set(0, 0, 0);
+      const on = ramp(time, T.on - 0.15, T.on + 0.2);
+      if (time < TAKES) return BEHIND.map(([x, z], i): Spot => ({ at: inRow(i, time).lerp(point.set(came.x + x, 0, came.z + z), 1 - on), yaw: Math.atan2(-way.x, -way.z) * on, settled }));
+      return BEHIND.map((_, i): Spot => {
+        const { at, yaw } = dart(i, time, owner);
+        const lands = ramp(time, LANDS - 0.1, LANDS + 0.4);
+        const turn = bearing(at, owner.at) - yaw;
+        return { at, yaw: yaw + Math.atan2(Math.sin(turn), Math.cos(turn)) * lands, settled };
       });
     },
     venue({ time }, owner) {
@@ -281,6 +331,15 @@ export const help: MakeAct = async ({ host, soft }) => {
         for (const [i, solid] of solids.entries()) solid.top = Math.max(0, topOf(pressed(owner, i, time)));
         venue.solids = solids;
       }
+      // Once down they stay on it until it goes in. The next place is only as wide as its canyon, and would pull in whoever came from further out.
+      const { x: mx, half } = solids[pick];
+      venue.keep =
+        leapt(owner) && !flying(owner, time)
+          ? (at) => {
+              at.x = clamp(at.x, mx - half[0] + 0.3, mx + half[0] - 0.3);
+              at.z = clamp(at.z, BUTTONS.z - half[1] + 0.3, BUTTONS.z + half[1] - 0.3);
+            }
+          : undefined;
       return venue;
     },
     play(cue, owner, dt) {
@@ -353,17 +412,26 @@ export const help: MakeAct = async ({ host, soft }) => {
         body.hold(spot);
         return;
       }
+      const going = leapt(owner);
+      const asked = deeds.last('swap');
+      if (going && time < LATEST && ((asked && asked.time > going.time) || (body.wish.hop && body.wish.way.x * (sideOf(1 - which(going)) - at.x) > 0.3))) {
+        swap(owner, time, dt);
+        host.sound('jump', 1);
+      }
       const dive = flying(owner, time);
       if (dive) {
-        flight(dive, time - dt, point);
-        flight(dive, time, spot);
+        if (leans.jump !== dive.id) {
+          leans.jump = dive.id;
+          leans.by.set(0, 0, 0);
+        }
         // They can still lean out of it, as far as the button goes.
-        const first = time - dt <= dive.time;
-        spot.x += first ? 0 : clamp(at.x - point.x + body.wish.way.x * 7 * dt, -STRAY, STRAY);
-        spot.z += first ? 0 : clamp(at.z - point.z + body.wish.way.z * 7 * dt, -STRAY, STRAY);
+        leans.by.addScaledVector(body.wish.way, 7 * dt).clampLength(0, STRAY);
+        flight(dive, time, spot).add(leans.by);
         body.hold(spot);
         return;
       }
+      // Down on the button and nowhere else: at the speed of the jump they would be off its far side, or left in the air as it sinks.
+      if (going && now(landsAt(going))) body.launch(0, -14, 0);
       if (time < T.would || time > T.press) return;
       const over = [0, 1].find((i) => Math.abs(at.x - solids[i].x) < solids[i].half[0] + 0.3 && Math.abs(at.z - BUTTONS.z) < solids[i].half[1] + 0.3);
       if (over === undefined || !owner.grounded || at.y < 1) return;
@@ -375,11 +443,6 @@ export const help: MakeAct = async ({ host, soft }) => {
         host.sound('thud', 0.6);
         body.shake(0.5);
       }
-      const other = 1 - over;
-      if (body.wish.hop && body.wish.way.x * (sideOf(other) - at.x) > 0.3 && time < T.press - 0.25) {
-        leap(owner, other, time, 0.5);
-        host.sound('jump', 1);
-      }
     },
     press({ time }, owner) {
       if (time < T.would + 0.05 || time > T.press) return time > T.press;
@@ -390,10 +453,8 @@ export const help: MakeAct = async ({ host, soft }) => {
         return true;
       }
       const on = leapt(owner);
-      if (on && time > landsAt(on) && to !== which(on) && time < T.press - 0.25) {
-        leap(owner, to, time, 0.5);
-        host.sound('jump', 1);
-      }
+      // On the button or still in the air: they can change their mind either way.
+      if (on && to !== which(on) && time < LATEST) owner.deeds.note('swap', time, owner.at);
       return true;
     },
     prompt({ time }, owner) {
@@ -472,7 +533,7 @@ export const help: MakeAct = async ({ host, soft }) => {
       const x = Math.max(0, time - OPENS);
       const open = soft ? 1.9 * ramp(x, 0, 0.5) : 2 * (1 - Math.exp(-6.5 * x) * Math.cos(5 * x));
       walls.update(up, open, time);
-      litter.update(time, spot.set(0, 0, owner.at.z * 0.8 - 8));
+      litter.update(time, spot.set(0, 0, owner.at.z * 0.8 - 8), time > TAKES ? BEHIND.map((_, i) => dart(i, time, owner)) : UNUSED);
       uniforms.uRoom.value.set(ramp(up[0], 0.3, 0.95), ramp(open, 0, 1.3));
 
       uniforms.uPaper.value.copy(PLAIN.paper).lerp(OUTDOORS.paper, outside);

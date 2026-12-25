@@ -5,7 +5,7 @@ import type { Collider } from '../office';
 
 export const LENS = 60;
 /** The office's own camera, so that walking out of the last place changes nothing. */
-const OFFICE_LENS = 55;
+export const OFFICE_LENS = 55;
 
 /** What the ground is made of, for the sound of it. */
 export type Footing = 'floor' | 'metal' | 'glass' | 'sand' | 'grass' | 'water' | 'soft';
@@ -40,6 +40,8 @@ export type Solid = {
 export type Venue = {
   /** Height of the ground under a point, given the height of the feet. -Infinity over nothing. */
   ground(x: number, z: number, y: number): number;
+  /** A yielding floor can change its height at touchdown, with the remaining seconds of the step to give. */
+  impact?(at: THREE.Vector3, speed: number, left: number): void;
   solids?: readonly Solid[];
   /** What the ground is made of, where the owner is now. Left out, a hard floor. */
   footing?: Footing;

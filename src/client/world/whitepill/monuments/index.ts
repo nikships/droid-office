@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { release } from '../act';
 import type { Cue } from '../score';
-import { deliver } from './assets';
+import { type Assets, deliver } from './assets';
 import { buildConjecture } from './conjecture';
 import type { Monument } from './monument';
 import { buildRace } from './race';
@@ -13,6 +13,8 @@ export const MONUMENTS = Object.keys(BUILDERS) as MonumentName[];
 
 export type Monuments = {
   each: Record<MonumentName, Monument>;
+  /** What they are made from, for others to share. */
+  assets: Assets;
   /** Every monument at the same point between its headline (0) and its punchline (1). */
   pose(k: number, cue: Cue): void;
   dispose(): void;
@@ -24,6 +26,7 @@ export async function buildMonuments(renderer: THREE.WebGLRenderer, names: reado
   const each = Object.fromEntries(names.map((name) => [name, BUILDERS[name](assets)])) as Record<MonumentName, Monument>;
   return {
     each,
+    assets,
     pose(k, cue) {
       for (const name of names) each[name].pose(k, cue);
     },

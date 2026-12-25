@@ -2,10 +2,11 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { seeded } from '../../whitepill/stage/kit';
-import { footprint, type Owner } from '../../concert/owner';
+import { type Deed, footprint, type Owner } from '../../concert/owner';
 import type { Quarry } from '../../whitepill/monuments/materials';
 import { cheer, type Pose, Troupe } from '../../whitepill/monuments/troupe';
 import { type Cue, timeOfBeat } from '../score';
+import { type Bed, DOWN, STOMPS, TOSS } from './bed';
 import { Fitout, furniture } from './fitout';
 import { LAST, SHUT } from './last';
 import { stride } from './stride';
@@ -29,14 +30,20 @@ const ROWS = [
   { many: 10, z: -8, gap: 0, wide: 18 },
 ] as const;
 const LATE = 4;
+/** The most laptops the owner has in the air, and how hard they throw one. */
+const MINE = 6;
+const THROWN = { ahead: 15, up: 6.5 } as const;
 const BROW = ROWS.reduce((sum, { many }) => sum + many, 0);
+/** The one in the middle sees somebody and gets up. The first landing has the laptop out of their hands. */
 const T = {
-  /** The one in the middle sees somebody, gets up, and lets go. A beat later so does everybody. */
-  sees: timeOfBeat(101),
-  stands: timeOfBeat(101.6),
-  drops: timeOfBeat(104),
-  all: timeOfBeat(105),
+  sees: timeOfBeat(100.6),
+  stands: timeOfBeat(101.2),
+  drops: DOWN + 0.1,
 } as const;
+/** Nobody stands in the hollow where the big one jumps. */
+const HOLLOW = 6;
+/** How much of a landing the furniture makes. */
+const HEAVY = 0.42;
 const GRAVITY = 18;
 const STEP = 1.15;
 /** How hard the table goes up. */
@@ -105,7 +112,7 @@ function laptop() {
  * What was behind the last window: a hill, and a meeting that has only just noticed it is on one. Whoever was in the
  * other windows is left standing on the grass at `stands` as each one closes, and everybody else is on their way.
  */
-export async function buildMeadow(foot: THREE.Vector3, heightAt: Height, droid: THREE.BufferGeometry, colors: readonly string[], quarry: Quarry, stands: readonly { x: number; z: number }[]) {
+export async function buildMeadow(foot: THREE.Vector3, heightAt: Height, droid: THREE.BufferGeometry, colors: readonly string[], quarry: Quarry, stands: readonly { x: number; z: number }[], bed: Bed) {
   await furniture(['conference-table', 'task-chair']);
   const random = seeded(1999);
   const { sky } = quarry;
@@ -113,6 +120,9 @@ export async function buildMeadow(foot: THREE.Vector3, heightAt: Height, droid: 
   const troupe = new Troupe(CREW + stands.length + BROW, droid, quarry);
   const table = { x: foot.x + TABLE.x, z: foot.z - TABLE.away, y: 0 };
   table.y = heightAt(table.x, table.z) - 0.05;
+  /** The big landing gets to the table, and to anybody else who stands about, and there it all goes. */
+  const all = bed.reaches(TOSS, table.x, table.z);
+  const thrown = ([x, z]: readonly [number, number]) => bed.reaches(TOSS, x, z);
   const seat = (i: number) => [table.x + (i - MIDDLE) * TABLE.apart, table.z - 0.95] as const;
 
   const stuff = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, envMap: sky, envMapIntensity: 0.4 });
@@ -143,9 +153,9 @@ export async function buildMeadow(foot: THREE.Vector3, heightAt: Height, droid: 
       arrives: 0,
       ...looks,
       dice,
-      drops: first ? T.drops : T.all + 0.05 * dice,
+      drops: first ? T.drops : all + 0.05 * dice,
       up: first ? 0 : 6 + 5 * dice,
-      goes: T.all + 0.3 + 0.35 * dice,
+      goes: all + 0.1 + 0.25 * dice,
       pace: 11 + 1.6 * random(),
       end: (['cheer', 'lie', 'open', 'cheer', 'lie', 'cheer', 'open', 'lie', 'cheer'] as const)[i],
     });
@@ -155,16 +165,17 @@ export async function buildMeadow(foot: THREE.Vector3, heightAt: Height, droid: 
     // Drawn in a little way, to whoever it is that has come down in the middle.
     const off = Math.hypot(x - foot.x, z - foot.z);
     const in_ = Math.max(8.5 / off, 1 - (5 + 5 * random()) / off);
+    const stop = [foot.x + (x - foot.x) * in_, foot.z + (z - foot.z) * in_] as const;
     runners.push({
       kind: 'ring',
       from: [x, z],
-      stop: [foot.x + (x - foot.x) * in_, foot.z + (z - foot.z) * in_],
+      stop,
       arrives: 0,
       ...looks,
       dice,
-      drops: T.all + 0.05 * dice,
+      drops: thrown(stop) + 0.05 * dice,
       up: 8 + 5.5 * random(),
-      goes: T.all + 0.25 + 0.5 * dice,
+      goes: thrown(stop) + 0.1 + 0.4 * dice,
       pace: 8.6 + 2.6 * random(),
       end: (['cheer', 'open', 'run', 'cheer', 'lie', 'roll', 'cheer'] as const)[i % 7],
     });
@@ -186,9 +197,9 @@ export async function buildMeadow(foot: THREE.Vector3, heightAt: Height, droid: 
         arrives: late ? 0 : SHUT + 1.05 + 0.6 * dice + 0.08 * (3 - row),
         ...looks,
         dice,
-        drops: late ? timeOfBeat(108 + (row - LATE) + Math.floor(random() * 4)) : later ? timeOfBeat(106 + Math.floor(random() * 6)) : T.all + 0.05 * dice,
+        drops: late ? timeOfBeat(108 + (row - LATE) + Math.floor(random() * 4)) : later ? timeOfBeat(106 + Math.floor(random() * 6)) : thrown([x, stop]) + 0.05 * dice,
         up: 7.5 + 5.5 * random(),
-        goes: late ? T.all - 0.25 + 0.42 * (row - LATE) + 0.5 * dice : T.all + 0.12 + 0.4 * dice,
+        goes: late ? all + 0.42 * (row - LATE) + 0.5 * dice : thrown([x, stop]) + 0.1 + 0.4 * dice,
         pace: late ? 15 + 2 * random() : 13.6 - 0.5 * row + 1.8 * random(),
         end: late ? 'run' : n % 9 === 4 ? 'roll' : (['run', 'cheer', 'run', 'lie', 'cheer', 'run', 'open'] as const)[i % 7],
       });
@@ -196,8 +207,8 @@ export async function buildMeadow(foot: THREE.Vector3, heightAt: Height, droid: 
 
   const { base, lid } = laptop();
   const shell = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.45, envMap: sky, envMapIntensity: 0.9 });
-  const bases = new THREE.InstancedMesh(base, shell, runners.length);
-  const lids = new THREE.InstancedMesh(lid, shell, runners.length);
+  const bases = new THREE.InstancedMesh(base, shell, runners.length + MINE);
+  const lids = new THREE.InstancedMesh(lid, shell, runners.length + MINE);
   for (const mesh of [bases, lids]) {
     mesh.frustumCulled = false;
     mesh.castShadow = true;
@@ -273,7 +284,7 @@ export async function buildMeadow(foot: THREE.Vector3, heightAt: Height, droid: 
 
   /** The table goes up and over whoever is standing there, and lands on its back behind them. */
   function flip(time: number) {
-    const age = Math.max(0, time - T.all);
+    const age = Math.max(0, time - all);
     const way = Math.hypot(here.x - table.x, here.z - table.z) || 1;
     const [dx, dz] = [(here.x - table.x) / way, (here.z - table.z) / way];
     goal.set(here.x + dx * 11 - dz * 4.5, 0, here.z + dz * 11 + dx * 4.5);
@@ -285,41 +296,59 @@ export async function buildMeadow(foot: THREE.Vector3, heightAt: Height, droid: 
     const after = Math.max(0, age - flight);
     at.set(lerp(table.x, goal.x, k), from + FLIP * t - (GRAVITY / 2) * t * t + 0.5 * Math.exp(-5 * after) * Math.abs(Math.sin(after * 9)), lerp(table.z, goal.z, k));
     q.setFromAxisAngle(axis.set(dz, 0, -dx), Math.PI * 3 * k);
+    if (age <= 0) at.y += HEAVY * bed.tossed(time, table.x, table.z).up + bed.sinks(table.x, table.z);
     meeting.position.copy(at);
     meeting.quaternion.copy(q);
-    return T.all + flight;
+    return all + flight;
+  }
+
+  /** A laptop the owner threw: how long ago, and how far on its way down it is. */
+  function hurled({ at: from, toward, time: goes }: Pick<Deed, 'at' | 'toward' | 'time'>, time: number, out: THREE.Vector3) {
+    const age = time - goes;
+    const rise = THROWN.up + THROWN.ahead * toward.y;
+    let flight = 1;
+    for (let pass = 0; pass < 3; pass++) {
+      const under = heightAt(from.x + toward.x * THROWN.ahead * flight, from.z + toward.z * THROWN.ahead * flight) + 0.05;
+      flight = (rise + Math.sqrt(Math.max(1, rise * rise + 2 * GRAVITY * (from.y - under)))) / GRAVITY;
+    }
+    const t = Math.min(age, flight);
+    out.copy(from).addScaledVector(toward, THROWN.ahead * t);
+    out.y += THROWN.up * t - (GRAVITY / 2) * t * t;
+    out.y = Math.max(out.y, heightAt(out.x, out.z) + 0.05);
+    return { age, land: clamp(age / flight, 0, 1), lands: goes + flight };
   }
 
   const flops: { id: number; at: THREE.Vector3; time: number }[] = [];
   return {
     group,
     /** Where the table is until it goes, for whoever wants to run round it. */
+    hurled,
     table: { x: table.x, z: table.z, half: [4.3, 0.75] as const, top: table.y + 0.95 },
-    flips: T.all,
+    flips: all,
     /** The first laptop is on the ground by then. */
     dropped: T.drops + Math.sqrt((2 * 0.8) / GRAVITY),
-    all: T.all,
+    all,
     /** The beats a few more go up on. */
-    throws: Array.from({ length: 6 }, (_, i) => timeOfBeat(106 + i)),
+    throws: STOMPS.slice(TOSS + 1),
     /** Where and when somebody lands on their back in the grass. */
     flops,
     /** When the table comes down, and where. */
     lands: Infinity,
     landing: new THREE.Vector3(),
     /** `freed` is when each of the windows round about closed. */
-    update(cue: Cue, owner: Pick<Owner, 'at' | 'eye' | 'trail' | 'friends'>, freed: readonly number[]) {
+    update(cue: Cue, owner: Pick<Owner, 'at' | 'eye' | 'trail' | 'friends' | 'deeds'>, freed: readonly number[]) {
       const { time } = cue;
       group.visible = time > SHUT || freed.some((moment) => time > moment);
       if (!group.visible) return;
-      here.copy((time > T.all && owner.trail.when(T.all, print)?.at) || owner.at);
+      here.copy((time > all && owner.trail.when(all, print)?.at) || owner.at);
       meeting.visible = chairs.visible = time > SHUT;
       this.lands = flip(time);
       this.landing.set(goal.x, goal.y - HALFWAY, goal.z);
       for (let i = 0; i < CREW; i++) {
         const [x, z] = seat(i);
-        const age = Math.max(0, time - T.all - 0.012 * i);
+        const age = Math.max(0, time - all - 0.012 * i);
         const dice = (i * 0.618034 + 0.2) % 1;
-        const y = heightAt(x, z) - 0.09 + HALFWAY;
+        const y = heightAt(x, z) - 0.09 + HALFWAY + (age > 0 ? 0 : HEAVY * bed.tossed(time, x, z).up * (0.8 + 0.4 * dice) + bed.sinks(x, z));
         const up = 6 + 4 * dice;
         const [vx, vz] = [(i - MIDDLE) * 2.3 + (dice - 0.5) * 3, -3.5 - 3 * dice];
         // Uphill it is met by the ground before it has come all the way down again.
@@ -335,7 +364,7 @@ export async function buildMeadow(foot: THREE.Vector3, heightAt: Height, droid: 
       flops.length = 0;
 
       runners.forEach((runner, i) => {
-        const { kind, stop, size, color, dice, drops, up, end } = runner;
+        const { kind, stop, size, color, dice, spare, drops, up, end } = runner;
         const free = kind === 'ring' ? time - freed[i - CREW] - 0.12 : time - SHUT;
         if (free < 0) {
           troupe.hide(i);
@@ -361,9 +390,17 @@ export async function buildMeadow(foot: THREE.Vector3, heightAt: Height, droid: 
           x = friend.x + fx * aside;
           z = friend.z + fz * aside;
         }
+        const [bx, bz] = [x - bed.at.x, z - bed.at.z];
+        const near = Math.hypot(bx, bz) || 1e-3;
+        if (near < HOLLOW * 2) {
+          const out = Math.sqrt(near * near + HOLLOW * HOLLOW * (1 - near / (HOLLOW * 2))) / near;
+          x = bed.at.x + bx * out;
+          z = bed.at.z + bz * out;
+        }
+        const toss = bed.tossed(time, x, z, 0.3 + 0.7 * spare);
         const toward = Math.atan2(owner.eye.x - x, owner.eye.z - z);
         const heading = now.heading ?? (kind === 'crew' ? 0 : toward);
-        const ground = heightAt(x, z);
+        const ground = heightAt(x, z) + bed.lift(x, z);
         const [sx, sz] = [Math.sin(heading) * 0.5, Math.cos(heading) * 0.5];
         const slope = heightAt(x + sx, z + sz) - heightAt(x - sx, z - sz);
         const steps = now.run / STEP;
@@ -377,7 +414,7 @@ export async function buildMeadow(foot: THREE.Vector3, heightAt: Height, droid: 
         const facing = kind === 'crew' && gone <= 0 ? 0 : heading + Math.atan2(Math.sin(watched - heading), Math.cos(watched - heading)) * (1 - running) * (end === 'run' && gone > 0 ? 0 : 1);
 
         let pose: Pose;
-        let y = ground;
+        let y = ground + toss.up;
         let tilt = 0;
         let roll = 0;
         const blink = Math.abs(((time * 1.6 + dice) % 1) - 0.5) < 0.07 ? 0.1 : 1;
@@ -402,7 +439,7 @@ export async function buildMeadow(foot: THREE.Vector3, heightAt: Height, droid: 
         }
         if (time > drops - 0.12) {
           // Hands in the air from the moment they are empty. The table goes the same way as what was on it.
-          const threw = smoothstep(time, drops - 0.12, drops + 0.1) * (end === 'roll' && gone > 1.5 ? 0 : 1) * (kind === 'crew' && gone <= 0 && time < T.all - 0.12 ? 0 : 1);
+          const threw = smoothstep(time, drops - 0.12, drops + 0.1) * (end === 'roll' && gone > 1.5 ? 0 : 1) * (kind === 'crew' && gone <= 0 && time < all - 0.12 ? 0 : 1);
           const wave = Math.sin(cue.beat * Math.PI * 2 + dice * 6) * 0.25;
           pose = {
             ...pose,
@@ -427,6 +464,30 @@ export async function buildMeadow(foot: THREE.Vector3, heightAt: Height, droid: 
             y += 0.14 * down;
           }
         }
+        if (toss.k > 0) {
+          // Arms and legs out at the top, and the ones who went highest turn over on the way.
+          const out = Math.sin(Math.PI * toss.k);
+          const kick = Math.sin(time * 13 + dice * 9) * 0.35 * out;
+          const flat = end === 'lie' && settled > 0;
+          pose = {
+            ...pose,
+            armL: [lerp(pose.armL?.[0] ?? 0, -0.6 + kick, out), 0, lerp(pose.armL?.[2] ?? 0, -1.9, out)],
+            armR: [lerp(pose.armR?.[0] ?? 0, -0.6 - kick, out), 0, lerp(pose.armR?.[2] ?? 0, 1.9, out)],
+            thighL: [lerp(pose.thighL?.[0] ?? 0, -0.35 + kick, out), 0, -0.55 * out],
+            thighR: [lerp(pose.thighR?.[0] ?? 0, -0.35 - kick, out), 0, 0.55 * out],
+            shinL: [lerp(pose.shinL?.[0] ?? 0, 0.6, out), 0, 0],
+            shinR: [lerp(pose.shinR?.[0] ?? 0, 0.6, out), 0, 0],
+          };
+          if (toss.big && spare > 0.35 && !flat && end !== 'roll') {
+            const over = smoothstep(toss.k, 0.08, 0.9) * Math.PI * 2 * (dice > 0.5 ? 1 : -1);
+            tilt += over;
+            // About their middle, and not their feet.
+            const waist = 0.75 * size;
+            y += waist * (1 - Math.cos(over));
+            x -= Math.sin(facing) * waist * Math.sin(over);
+            z -= Math.cos(facing) * waist * Math.sin(over);
+          }
+        }
         if (end === 'lie' && time > ends + 0.3) flops.push({ id: i, at: new THREE.Vector3(x, ground, z), time: ends + 0.36 });
         troupe.set(i, { x, y, z, turn: facing, tilt, roll, size: size * smoothstep(free, 0, 0.12), color }, pose);
 
@@ -438,14 +499,14 @@ export async function buildMeadow(foot: THREE.Vector3, heightAt: Height, droid: 
           if (kind === 'crew') {
             const stood = i === MIDDLE ? T.stands : T.drops - 0.1 + 0.3 * dice;
             const take = smoothstep(time, stood, stood + 0.3);
-            goal.set(stop[0] + 0.02, table.y + 0.93, table.z - 0.32);
+            goal.set(stop[0] + 0.02, table.y + 0.93 + HEAVY * bed.tossed(time, table.x, table.z).up + bed.sinks(table.x, table.z), table.z - 0.32);
             at.lerpVectors(goal, at, take);
             q.slerpQuaternions(other.setFromEuler(e.set(0, Math.PI, 0)), q.clone(), take);
             open = 1.9 * (1 - take);
           }
         } else {
           const then = place(runner, drops, comes);
-          carried(then.x, heightAt(then.x, then.z), then.z, kind === 'crew' ? 0 : Math.atan2(here.x - then.x, here.z - then.z), size, at, q);
+          carried(then.x, heightAt(then.x, then.z) + bed.tossed(drops, then.x, then.z, 0.3 + 0.7 * spare).up, then.z, kind === 'crew' ? 0 : Math.atan2(here.x - then.x, here.z - then.z), size, at, q);
           const age = time - drops;
           const way = dice * 40;
           const on = then.gone > 0 ? runner.pace * 0.55 : 0;
@@ -469,6 +530,22 @@ export async function buildMeadow(foot: THREE.Vector3, heightAt: Height, droid: 
         hinge.makeRotationX(Math.PI / 2 - Math.max(0, open)).setPosition(0, 0.016, -0.15);
         lids.setMatrixAt(i, m.multiply(hinge));
       });
+      const mine = owner.deeds.all('hurl').slice(-MINE);
+      for (let i = 0; i < MINE; i++) {
+        const deed = mine[i];
+        const n = runners.length + i;
+        if (!deed) {
+          bases.setMatrixAt(n, none);
+          lids.setMatrixAt(n, none);
+          continue;
+        }
+        const { age, land } = hurled(deed, time, at);
+        q.setFromEuler(e.set(0.2 + 9 * (1 - land) * Math.min(1, age * 3), Math.atan2(deed.toward.x, deed.toward.z) + deed.id * (0.4 + land), 2.6 * (1 - land), 'YXZ'));
+        m.compose(at, q, one);
+        bases.setMatrixAt(n, m);
+        hinge.makeRotationX(Math.PI / 2 - 2.1 * Math.sin(land * Math.PI) ** 0.6 - 0.02).setPosition(0, 0.016, -0.15);
+        lids.setMatrixAt(n, m.multiply(hinge));
+      }
       troupe.commit();
       bases.instanceMatrix.needsUpdate = lids.instanceMatrix.needsUpdate = true;
     },
