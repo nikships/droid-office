@@ -73,6 +73,8 @@ export function link(owner: Owner, arrival: Arrival, focus: THREE.Vector3, size:
     .multiply(spin.makeTranslation(-from.at.x, -from.at.y, -from.at.z));
   return { to, back: to.clone().invert(), turn, scale, began: { at: new THREE.Vector3(owner.at.x, foot, owner.at.z), yaw: owner.yaw, size: owner.size } };
 }
+/** The same two places the other way round. `began` is how the owner stands in the one that is now left behind. */
+export const flip = ({ to, back, turn, scale }: Link, began: Link['began']): Link => ({ to: back, back: to, turn: -turn, scale: 1 / scale, began });
 
 /** What a seam looks like when the act says nothing about it. */
 export function shape(seam: Seam, progress: number, owner: Owner, { began }: Link, out: Gate): Gate {

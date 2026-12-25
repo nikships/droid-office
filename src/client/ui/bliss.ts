@@ -1,23 +1,20 @@
 import { type Programme, sayStep } from './concert';
 import { h } from './dom';
 
-// One line per step of the build, in running order. The second pass compiles each act.
+// The kit first, then the places in running order.
 const BUILDING = [
   'Starting up',
   'Dusting your desktop',
-  'Blocking your ex',
-  'Emptying the bin, carefully',
+  'Teaching the icons to dance',
   'Straightening one piece of wire',
   'Opening every window, so there is something to close',
   'Growing the pipes',
   'Reading every line before saying yes',
   'Tucking in the night shift',
-  'Teaching two robots to glow',
   'Looking up “happy”',
   'Switching on a city',
   'Booking Yellowstone',
   'Planting the grass, one blade at a time',
-  'Finding the last window',
   'Checking that the hill is real',
   'Making it safe to turn off',
 ];
@@ -78,6 +75,8 @@ export function bliss(): Programme {
     art: download(),
     say: sayStep(BUILDING, REHEARSING),
     throws: 'a window',
+    threw: (n) => (n === 1 ? 'You threw one window. It closed.' : `You threw ${n} windows. All of them closed.`),
+    card: (title) => h('div.bl-card', {}, h('i.bl-card-icon'), h('span', {}, title), h('i.bl-card-min'), h('i.bl-card-max'), h('i.bl-card-close')),
     captions: async (soft) => (await import('./bliss-lyrics')).blissLyrics(soft),
   };
 }

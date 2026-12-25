@@ -2,26 +2,32 @@ import { h, openModal } from './dom';
 import { toggle } from './kit';
 
 export type ConcertId = 'whitepill' | 'bliss';
+/** Something the owner can do in a show and may not have found out yet. */
+export type HintId = 'move' | 'fly' | 'jump' | 'throw' | 'run' | 'emote';
 export type Captions = { el: HTMLElement; update(time: number): void };
 export type Programme = {
   id: ConcertId;
   title: string;
   recording: URL;
-  /** Stands on the ticket while the stage is built. */
+  /** The picture on the ticket. It fills up while the stage is built. */
   art: { el: HTMLElement; fill(fraction: number): void };
   /** What the stagehands are doing at this step. */
   say(done: number, of: number): string;
   /** What a click in the show throws: "a pill". */
   throws: string;
+  /** What became of the ones they threw, for the stub. */
+  threw(n: number): string;
+  /** The name of a place, put up as somebody comes into it, in the show's own hand. */
+  card(title: string, n: number, of: number): HTMLElement;
   captions?(soft: boolean): Promise<Captions>;
 };
 export type StartConcert = (programme: Programme, soft: boolean) => void;
 
-/** One line for each act as it is built, then a few while every act is compiled. A show of n acts reports 2n + 1 steps. */
+/** A line for the kit and one for each act as it is built, then a few while every act is rehearsed, twice. A show of n acts reports 3n + 1 steps. */
 export const sayStep = (building: readonly string[], rehearsing: readonly string[]) => (done: number, of: number) => {
-  const acts = (of - 1) / 2;
-  if (done <= acts) return building[done - 1] ?? 'Raising the stage';
-  return rehearsing[Math.min(rehearsing.length - 1, Math.floor(((done - acts - 1) / (acts + 1)) * rehearsing.length))];
+  const built = (of - 1) / 3 + 1;
+  if (done < built) return building[done] ?? 'Raising the stage';
+  return rehearsing[Math.min(rehearsing.length - 1, Math.floor(((done - built) / (of - built)) * rehearsing.length))];
 };
 export const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 
@@ -43,54 +49,32 @@ export async function download(url: URL, signal: AbortSignal, progress: (fractio
   return new Blob(parts, { type: 'audio/mpeg' });
 }
 
-/** The ticket in the corner while a show is built around an office that goes on as usual. */
-export function doors({ title, art, say }: Programme, cancel: () => void) {
-  const line = h('span.concert-say', { role: 'status' }, 'Doors open in a moment');
-  const bar = h('div.concert-bar', { role: 'progressbar', 'aria-label': `Preparing ${title}`, 'aria-valuemin': 0, 'aria-valuemax': 100 }, h('i'));
-  const el = h('div.concert-ticket', {}, h('div.concert-ticket-art', {}, art.el), h('div.concert-ticket-main', {}, h('strong', {}, title), line, bar), h('button.btn.sm.ghost', { type: 'button', onclick: cancel }, 'Cancel'));
-  document.getElementById('app')!.append(el);
-  const parts = { sound: 0, stage: 0 };
-  const fill = () => {
-    const fraction = parts.sound * 0.1 + parts.stage * 0.9;
-    art.fill(fraction);
-    bar.style.setProperty('--done', String(fraction));
-    bar.setAttribute('aria-valuenow', String(Math.round(fraction * 100)));
-  };
-  fill();
-  return {
-    sound: (fraction: number) => void ((parts.sound = fraction), fill()),
-    stage: (done: number, of: number) => void ((parts.stage = done / of), (line.textContent = say(done, of)), fill()),
-    say: (text: string) => void (line.textContent = text),
-    remove: () => el.remove(),
-  };
-}
+const key = (name: string) => h('span.key', {}, name);
+const HINTS: Record<HintId, (programme: Programme) => (HTMLElement | string)[]> = {
+  move: () => [key('W'), key('A'), key('S'), key('D'), 'to walk'],
+  fly: () => [key('Space'), 'up', key('C'), 'down'],
+  jump: () => [key('Space'), 'to jump'],
+  throw: ({ throws }) => [key('Click'), `to throw ${throws}`],
+  run: () => [key('Shift'), 'to run'],
+  emote: () => [key('G'), 'to dance'],
+};
 
-const HINT_FOR = 9000;
 /** What is on the glass during a show: the words, the name of the place, and what the hands could do. */
 export function stageHud(programme: Programme, captions: Captions | undefined) {
   const place = h('div.concert-place', { 'aria-live': 'polite' });
   const prompt = h('div.concert-prompt', { role: 'status' });
-  const key = (name: string) => h('span.key', {}, name);
-  const keys = h(
-    'div.concert-keys',
-    {},
-    h('span', {}, key('WASD'), 'Move'),
-    h('span', {}, key('Space'), 'Jump'),
-    h('span', {}, key('Click'), `Throw ${programme.throws}`),
-    h('span', {}, key('G'), 'Emote'),
-    h('span', {}, key('Esc'), 'Pause'),
-  );
+  const hint = h('div.concert-hint', { role: 'status' });
   const call = h('div.concert-call', { role: 'status' });
-  const el = h('div.concert', { class: `concert-${programme.id}` }, captions?.el, call, h('div.concert-dot', { 'aria-hidden': 'true' }), prompt, place, keys);
+  const el = h('div.concert', { class: `concert-${programme.id}` }, captions?.el, call, h('div.concert-dot', { 'aria-hidden': 'true' }), prompt, place, hint);
   const app = document.getElementById('app')!;
   app.append(el);
   app.classList.add('in-concert');
   let asked = '';
   let named = '';
   let called = '';
-  const began = performance.now();
+  let hinted: HintId | null = null;
   return {
-    update(time: number, title: string, wanted: string | null) {
+    update(time: number, where: { title: string; n: number; of: number }, wanted: string | null, hinting: HintId | null) {
       captions?.update(time);
       const text = wanted ?? '';
       if (text !== asked) {
@@ -99,11 +83,15 @@ export function stageHud(programme: Programme, captions: Captions | undefined) {
         if (text) prompt.textContent = text;
         prompt.classList.toggle('on', !!text);
       }
-      if (title !== named) {
-        named = title;
-        place.replaceChildren(...(title ? [h('span', {}, title)] : []));
+      if (where.title !== named) {
+        named = where.title;
+        place.replaceChildren(...(named ? [programme.card(named, where.n, where.of)] : []));
       }
-      if (keys.isConnected && performance.now() - began > HINT_FOR) keys.remove();
+      if (hinting !== hinted) {
+        hinted = hinting;
+        if (hinting) hint.replaceChildren(...HINTS[hinting](programme));
+        hint.classList.toggle('on', !!hinting);
+      }
     },
     /** Workers who started to need the owner since the show began. */
     wanted(names: readonly string[]) {

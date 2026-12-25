@@ -4,13 +4,13 @@ import type { HandsOn } from '../hand-grips';
 import { look, type Act, type Grip, type FilmedAct, type Given, type Host, type MakeAct } from './act';
 import { Body, STILL, type Input } from './body';
 import { adapt } from './filmed';
-import { lobby } from './lobby';
+import { CROSSES, lobby } from './lobby';
 import { readyDroid } from './crowd/droid';
 import { bearing, newOwner, watch, type Owner } from './owner';
 import { Post } from './post';
 import { drained, rehearsal } from './rehearsal';
 import { ramp, type Cue, type Score } from './score';
-import { link, newGate, shape, type Arrival, type Link, type Seam } from './seam';
+import { flip, link, newGate, shape, type Arrival, type Link, type Seam } from './seam';
 import { buildSelf } from './self';
 import { company, Squad, type Casting } from './squad';
 import { buildFigures } from './squad/figures';
@@ -83,9 +83,8 @@ const BACK = 0.25;
 const COUNT = 8;
 /** Seconds either side of the first note in which the office gives way to the first place. */
 const OPENS = [1, 0.7] as const;
-/** Seconds the way home takes, and how much of it is gone when the body crosses. */
-const HOMEWARD = 1.5;
-const CROSSES = 0.45;
+/** Seconds the way home takes. The body crosses in the middle of it. */
+const HOMEWARD = 2.3;
 /** Seconds in which the eyes settle from however tall the owner is in the office to how tall they are in a show. */
 const SETTLES = 0.8;
 /** Seconds between two poses of a rehearsal, the first time through and the second, and between the two it stops looking for a change of light in. */
@@ -387,7 +386,10 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       const progress = Math.min(1, gone / HOMEWARD);
       foyer!.lights(progress);
       if (from === office) return { from, to: null, home: office, progress: 0, seam: 'cut' };
-      return { from, to: office, home: progress < CROSSES ? from : office, progress, seam: from.act.scene === office.act.scene ? 'mix' : 'ring' };
+      const home = progress < CROSSES ? from : office;
+      if (from.act.scene === office.act.scene) return { from, to: office, home, progress, seam: 'mix' };
+      // It closes round them, so it is the show that is inside the ring, and the office that was there all along.
+      return { from: office, to: from, home, progress: 1 - progress, seam: 'ring' };
     }
     if (entering && office && cue.time < OPENS[1]) {
       const [first] = places;
@@ -404,6 +406,8 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     const only = from ?? to ?? places[0];
     return { from: only, to: null, home: only, progress: 0, seam: 'cut' };
   }
+  /** On the way home it is the place they are in that closes up inside the ring, so they go through the seam from its far side. */
+  const backwards = () => !!leaving && !!scene.to && scene.from === office;
   /** Seconds until the body crosses into a place. */
   function wait(to: Place<K>, cue: Cue) {
     if (leaving) return HOMEWARD * CROSSES - leaving.gone;
@@ -419,7 +423,8 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     const ends = leaving ? undefined : from.act.leaves?.(cue, from.owner);
     if (ends) arrival.from ??= { at: ends.clone(), yaw: body.yaw };
     const walking = (from.act.venue(cue, from.owner).mode ?? 'walk') === 'walk';
-    return link(from.owner, arrival, to.act.focus(cue, spot, to.owner), sizeIn(to, cue), walking ? body.safe.y : body.pos.y, Math.max(0, wait(to, cue)));
+    const joins = link(from.owner, arrival, to.act.focus(cue, spot, to.owner), sizeIn(to, cue), walking ? body.safe.y : body.pos.y, Math.max(0, wait(to, cue)));
+    return !backwards() ? joins : flip(joins, { at: arrival.at, yaw: arrival.yaw ?? body.yaw, size: sizeIn(to, cue) });
   }
   function see(through: THREE.PerspectiveCamera) {
     body.see(through);
@@ -435,6 +440,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
   return {
     places: places as readonly { slot: { id: string; title: string; from: number }; act: Act; owner: Owner }[],
     body,
+    friends: squad.friends,
     /** The owner's eyes, in the metres of the place they are in. */
     camera,
     /** Light on their hands. */
@@ -520,11 +526,12 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
         const fits = home === office || where === office || (order.indexOf(home.slot) === order.indexOf(where.slot) + 1 && now.time - before < 2);
         if (fits) {
           joined ??= join(where, home, now);
-          body.shift(joined.to, joined.turn, joined.scale);
+          const { to: over, turn, scale } = backwards() ? flip(joined, joined.began) : joined;
+          body.shift(over, turn, scale);
           // Nobody is thrown across the office by whatever they were riding.
           if (leaving?.held) body.place(body.pos);
-          home.owner.trail.bring(where.owner.trail, joined.to, joined.turn, joined.scale);
-          yaw += joined.turn;
+          home.owner.trail.bring(where.owner.trail, over, turn, scale);
+          yaw += turn;
         } else {
           joined = null;
           appear(home, now);
@@ -536,8 +543,8 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       else {
         watch(from === home ? from.owner : to.owner, body);
         // Dropped into the middle of a seam, the place already left has to be joined on backwards.
-        if (!joined && home === to) scene = { from: to, to: null, home: to, progress: 0, seam: 'cut' };
-        else joined ??= join(from, to, now);
+        if (!joined && home === to && !backwards()) scene = { from: to, to: null, home: to, progress: 0, seam: 'cut' };
+        else joined ??= backwards() && home === to ? join(to, from, now) : join(from, to, now);
       }
       for (const place of places) place.owner.here = place === home;
       if (office) office.owner.here = office === home;
@@ -588,7 +595,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
         beyond.rotation.y += inward ? joined.turn : -joined.turn;
         clip(inward ? to : from, now, beyond);
         shape(seam!, progress, from.owner, joined, gate);
-        if (!leaving) from.act.gate?.(now, from.owner, progress, gate);
+        from.act.gate?.(now, from.owner, progress, gate);
       }
       const [eyes, ahead] = home === from ? [camera, beyond] : [beyond, camera];
       const over = (place: Place<K>) => (joined && place !== home ? (home === from ? joined.to : joined.back) : null);
