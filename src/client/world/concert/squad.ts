@@ -378,7 +378,7 @@ export class Squad {
     bones(this.stance, at, friend.yaw, friend.size * risen, blink, -cue.beat * 0.8 - dice * 6, this.bones, i);
     if (spot?.pose === 'cling' && fast > 0) at.add(pin(this.bones, i, spot.at, fast, pointed));
     // A grip can move the whole body. Check the sight line where it ends up, not where it stood before reaching.
-    friend.solid = spot?.pose === 'floor' || spot?.pose === 'lie' ? solidity(owner, friend, 0.35) : lerp(solidity(owner, friend), 1, fast);
+    friend.solid = spot?.pose === 'floor' || spot?.pose === 'lie' || spot?.pose === 'sit' ? solidity(owner, friend, 0.35) : lerp(solidity(owner, friend), 1, fast);
     const figure = this.figures[i];
     figure.floor = settled > 0.5 ? spot!.at.y : floor;
     figure.crown = at.y + (TALL + this.stance.get('hop') - this.stance.get('dip')) * friend.size;
