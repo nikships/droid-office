@@ -88,12 +88,23 @@ export function concertSounds(office: SynthKit) {
 
   function hush() {
     const now = ctx.currentTime;
+    small.gain.cancelScheduledValues(now);
+    small.gain.setTargetAtTime(1, now, HUSH / 5);
     for (const voice of voices) {
-      if (voice.ends <= now) continue;
+      const { source } = voice;
+      if (!source) continue;
+      if (voice.ends <= now) {
+        voice.source = null;
+        continue;
+      }
       voice.gain.gain.cancelScheduledValues(now);
       voice.gain.gain.setTargetAtTime(0, now, HUSH / 5);
-      voice.source?.stop(now + HUSH);
-      voice.ends = now + HUSH;
+      // A new sound can steal this voice before the fade has finished.
+      source.onended = () => {
+        if (voice.source === source) voice.source = null;
+      };
+      voice.ends = Math.min(voice.ends, now + HUSH);
+      source.stop(voice.ends);
     }
     wind?.hush();
     calm = true;

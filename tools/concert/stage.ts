@@ -385,6 +385,8 @@ window.stage = {
     ready: true,
   });
   seek(clock.currentTime);
+  // The office has always drawn its own gloves by now, whatever a place on its own puts on them.
+  renderer.render(hands.scene, hands.camera);
   draw();
   if (!q.has('play')) return;
 

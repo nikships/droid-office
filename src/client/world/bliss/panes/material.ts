@@ -252,6 +252,13 @@ void main() {
     // A thick sheet of blue glass: dark across its face, bright where the light has come along inside it to an edge.
     float edge = 1.0 - abs(dot(N, V));
     c = vec3(0.012, 0.085, 0.36) * (0.4 + light * 0.7) + vec3(0.02, 0.2, 0.62) * edge * (0.35 + sunColor * 0.4);
+    // From behind, the room shines through it, back to front and soft, with the frame dark round it.
+    int room = int(floor(vPlan.w + 0.5));
+    if (room >= 0 && vPaint.y + vPaint.z > 0.0) {
+      vec2 e = smoothstep(0.0, 0.03, min(vHole, 1.0 - vHole));
+      vec3 seen = tile(room, ${FACES}, clamp(vHole, 0.0, 1.0), max(2.6, log2(max(pixel * 128.0 * distance / vPlan.y, 1.0)))).rgb;
+      c = mix(c * 0.6, c + seen * vec3(0.1, 0.36, 0.95) * glow * vExtra.y * 0.55, e.x * e.y);
+    }
     c += sky * (0.07 + 0.8 * rim);
   } else if (part == 6.0) {
     vec2 q = vPaint.yz;

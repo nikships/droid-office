@@ -34,9 +34,6 @@ export type Pose = Partial<Record<Exclude<Joint, 'eyes'>, Turn3>> & {
 };
 export type Place = { x: number; y: number; z: number; turn?: number; tilt?: number; roll?: number; size?: number; color: THREE.ColorRepresentation };
 
-/** The office's droids are 1.3 m tall. */
-export const DROID_HEIGHT = 1.303;
-
 async function model(): Promise<WorkerModel> {
   if (!getWorkerModel()) {
     await loadPropManifest();

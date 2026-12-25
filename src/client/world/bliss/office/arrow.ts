@@ -24,7 +24,7 @@ export function hanging(at: THREE.Vector3, size: number, toward: number): Handle
 }
 
 /** Out in front, in the metres of whoever looks along the line to where it is taking them: how far off its tip is, to the left of that line and above it. */
-const TOWS = { far: 4.1, left: 0.95, up: 0.62 } as const;
+const TOWS = { far: 5.8, left: 1.45, up: 0.95 } as const;
 const frame = (along: THREE.Vector3, face: THREE.Vector3) => {
   face.addScaledVector(along, -face.dot(along)).normalize();
   return new THREE.Matrix4().makeBasis(along, face, new THREE.Vector3().crossVectors(along, face));
@@ -110,7 +110,7 @@ export function buildGrab({ ex }: Kit) {
         // Turned enough across them that they see it is an arrow, and what it is pointing at.
         tip.copy(ahead).addScaledVector(right, 0.85).addScaledVector(up, -0.5).normalize();
         group.quaternion.slerp(round.setFromRotationMatrix(frame(tip, face.copy(ahead).multiplyScalar(-1).addScaledVector(up, 0.35)).multiply(MADE)), much);
-        out(2.1, 1.5, 0.95, tail[0]);
+        out(3.2, 2.5, 1.7, tail[0]);
         tail[1].set(at.x, at.y + BAR.up * size, at.z).addScaledVector(right, -0.62 * size);
         tail[1].x -= Math.sin(toward) * BAR.ahead * size;
         tail[1].z -= Math.cos(toward) * BAR.ahead * size;

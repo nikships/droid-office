@@ -16,6 +16,8 @@ const TAKES = 0.42;
 const DEEP = 0.7;
 /** Half as thick as one is to walk into. */
 const THICK = 0.55;
+/** As high as somebody's eyes get on a jump. The lean of one is in their way up to there. */
+const EYES = 3.2;
 const WAYS: readonly Way[] = ['gulp', 'burst', 'fold', 'slam', 'flush', 'roll', 'shatter', 'deflate', 'tear'];
 const ROOMS: readonly Baked[] = ['meeting', 'charts', 'chat', 'files', 'video', 'inbox', 'calendar', 'cubicles', 'nested', 'updates', 'hourglass'];
 
@@ -117,6 +119,8 @@ export async function buildFallen(foot: THREE.Vector3, heightAt: (x: number, z: 
     const [s, c] = [Math.sin(yaw), Math.cos(yaw)];
     return [(at.x - x) * c - (at.z - z) * s, (at.x - x) * s + (at.z - z) * c] as const;
   };
+  /** How far behind its foot one hangs over whoever comes at it from the back. */
+  const hangs = slabs.map(({ pitch }) => Math.tan(-pitch) * EYES);
   return {
     group,
     count: slabs.length,
@@ -148,8 +152,9 @@ export async function buildFallen(foot: THREE.Vector3, heightAt: (x: number, z: 
     /** Which way is out for somebody one has come down on, or null. */
     under(i: number, at: THREE.Vector3): readonly [x: number, z: number] | null {
       const { width, yaw } = slabs[i];
-      const [along, off] = beside(i, at);
-      if (Math.abs(along) > width / 2 + 0.6 || Math.abs(off) > THICK + 1.5) return null;
+      const [along, before] = beside(i, at);
+      const off = before + hangs[i] / 2;
+      if (Math.abs(along) > width / 2 + 0.6 || Math.abs(off) > THICK + hangs[i] / 2 + 1.5) return null;
       const side = off < 0 ? -1 : 1;
       return [Math.sin(yaw) * side, Math.cos(yaw) * side];
     },
@@ -159,9 +164,10 @@ export async function buildFallen(foot: THREE.Vector3, heightAt: (x: number, z: 
       slabs.forEach(({ x, y, z, width, height, yaw, hits }, i) => {
         if (time <= hits || time >= shut[i] || Math.hypot(x - foot.x, z - foot.z) >= 42) return;
         // Whoever is still inside one walks out of it. As a solid it would put them outside in a single frame.
-        const [along, off] = beside(i, at);
-        if (Math.abs(along) < width / 2 + RADIUS - 0.05 && Math.abs(off) < THICK + RADIUS - 0.05) return;
-        solids.push({ x, z, half: [width / 2, THICK], yaw, top: y + height * 0.9 });
+        const [along, before] = beside(i, at);
+        const back = hangs[i] / 2;
+        if (Math.abs(along) < width / 2 + RADIUS - 0.05 && Math.abs(before + back) < THICK + back + RADIUS - 0.05) return;
+        solids.push({ x: x - Math.sin(yaw) * back, z: z - Math.cos(yaw) * back, half: [width / 2, THICK + back], yaw, top: y + height * 0.9 });
       });
       return solids;
     },

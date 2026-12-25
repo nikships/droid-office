@@ -270,13 +270,24 @@ export const help: MakeAct = async ({ host, soft }) => {
     }
     const races = ramp(time, T.on + 0.1, T.on + 0.5) * (1 - ramp(time, T.climbs - 0.5, T.climbs));
     out.set(Math.sin(time * 9.5) * 0.5, 0.25 + 0.3 * Math.sin(time * 12.3), 0).multiplyScalar(races * (soft ? 0.4 : 1));
-    // Hanging beside them at the top it turns to look, and gets impatient on the words.
-    const waits = ramp(time, T.top, T.silence) * (1 - ramp(time, T.press, T.press + 0.2));
+    // It leads them up, and at the top it turns to look, hangs beside them and gets impatient on the words.
+    const waits = ramp(time, T.climbs - 0.2, T.climbs + 0.25) * (1 - ramp(time, T.press, T.press + 0.2));
     if (waits > 0) {
       // It looks them in the eye, wherever they look, and gets out of the way when there is something to see.
       const points = ramp(time, T.would - 0.05, T.would + 0.22);
-      rail.at(rail.length, point);
-      spot.copy(owner.ahead).multiplyScalar(2.5).add(owner.eye).sub(point).clampLength(0, 1.6);
+      const climbs = 1 - ramp(time, T.top - 0.2, T.silence);
+      rail.at(tipAt(time), point);
+      // To the left of what they are looking at while they go up, so that the sun stays in the picture.
+      spot
+        .copy(owner.ahead)
+        .multiplyScalar(2.5 + 0.7 * climbs)
+        .add(owner.eye)
+        .sub(point);
+      spot.x += 1.9 * climbs * owner.ahead.z;
+      spot.z -= 1.9 * climbs * owner.ahead.x;
+      spot.y += climbs * (0.12 * Math.sin((time - T.climbs) * 9) - 0.25);
+      // Far enough to come round to whoever has their back to it all.
+      spot.clampLength(0, 7);
       out.addScaledVector(spot, waits * (1 - points));
       out.x += waits * (Math.sin((time - T.silence) * 11) * 0.14 * (1 - points) - 1.7 * points);
       out.y -= waits * (0.9 * points + 0.1);

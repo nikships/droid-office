@@ -75,8 +75,6 @@ export type Hill = {
   reflections(renderer: THREE.WebGLRenderer, cue: Cue, weather: Weather, from: THREE.Vector3): THREE.WebGLRenderTarget;
   dispose(): void;
 };
-/** Where the famous picture is taken from. Acts that become "the wallpaper" end on this pose. */
-export const WALLPAPER = { position: new THREE.Vector3(4, 6.2, 68), target: new THREE.Vector3(6, 9.4, 0), fov: 33 } as const;
 
 /** How far the wave of a touch has run after `age` seconds: a walking pace at first, then as fast as the wind. */
 export const waveReach = (age: number) => 2.2 * age + 7.5 * age * age;
