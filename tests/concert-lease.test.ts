@@ -56,15 +56,19 @@ function stage() {
     dispose: noop,
   };
   const clock = { currentTime: 1 };
-  const build = () =>
+  let freed = false;
+  const build = (breakKit = false) =>
     direct(
       {
         order: [{ id: act.id, from: 1, title: 'Desk', make: () => act, seam: 'cut', lead: 0, tail: 0 }],
         score,
         end: 2,
         shadows: false,
-        throwable: () => ({ group: new THREE.Group(), show: noop, dispose: noop }),
-        kit: async () => ({ dispose: noop }),
+        throwable: () => ({ group: new THREE.Group(), show: noop, dispose: () => void (freed = true) }),
+        kit: async () => {
+          if (breakKit) throw failure;
+          return { dispose: noop };
+        },
       },
       { ...host, renderer, workers: [], remaster } as never,
       clock,
@@ -76,9 +80,16 @@ function stage() {
     assert.deepEqual(scene.children, [lamp, desk]);
     assert.equal(gi.paused, false);
     assert.equal(renderer.shadowMap.enabled, true);
+    assert.ok(freed);
   }
   return { act, set, remaster, build, restored };
 }
+
+test('a kit that fails before the first rehearsal releases the parts built so far', async () => {
+  const { build, restored } = stage();
+  await assert.rejects(build(true), failure);
+  restored();
+});
 
 for (const point of ['rehearsal', 'update', 'draw']) {
   test(`the director gives the office back when ${point} throws after set.begin()`, async () => {

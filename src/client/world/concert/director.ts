@@ -95,11 +95,36 @@ const BLINK = 1 / 60;
 
 /** Builds every place, rehearses the whole show off screen, and then runs it: `step` moves the owner, `draw` shows them where they are. */
 export async function direct<K>(production: Production<K>, given: Given, clock: { currentTime: number }, options: ShowOptions) {
+  const practice = rehearsal(given.renderer, given.office?.scene, options.signal);
+  const parts: { dispose(): void }[] = [];
+  const keep = <T extends { dispose(): void }>(part: T): T => {
+    parts.push(part);
+    return part;
+  };
+  const dispose = () => {
+    while (parts.length) {
+      try {
+        parts.pop()!.dispose();
+      } catch (error) {
+        console.warn('concert: could not release a part', error);
+      }
+    }
+  };
+  try {
+    return await assemble(production, given, clock, options, practice, keep, dispose);
+  } catch (error) {
+    dispose();
+    throw error;
+  } finally {
+    practice.dispose();
+  }
+}
+
+async function assemble<K>(production: Production<K>, given: Given, clock: { currentTime: number }, options: ShowOptions, practice: ReturnType<typeof rehearsal>, keep: <T extends { dispose(): void }>(part: T) => T, dispose: () => void) {
   const { order, end, after = 0 } = production;
   const { cueAt, timeOfBar, timeOfBeat } = production.score;
   const { soft, signal } = options;
   const { renderer, remaster } = given;
-  const practice = rehearsal(renderer, given.office?.scene, signal);
   const settle = () => drained(renderer.getContext() as WebGL2RenderingContext, signal);
   const picture = async (run: () => void) => {
     await practice.warm(run);
@@ -116,8 +141,8 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     // What a place paints while it is built must not pile up on the card, where the office's own frames wait behind it.
     await settle();
   };
-  const post = new Post(remaster);
-  const throwable = production.throwable(soft);
+  const post = keep(new Post(remaster));
+  const throwable = keep(production.throwable(soft));
   const body = new Body(soft);
   const camera = new THREE.PerspectiveCamera(60, 1, 0.05, 4000);
   const beyond = camera.clone();
@@ -128,12 +153,12 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
   let handsOf: THREE.Material | null = null;
   const places: Place<K>[] = [];
   await readyDroid();
-  const kit = await production.kit(host, soft);
+  const kit = keep(await production.kit(host, soft));
   await breathe();
   const squad = new Squad(company(host.workers, production.squad), production.score, soft);
-  const figures = buildFigures(squad.friends, squad.bones, production.squad?.trim ?? '#ee6018');
+  const figures = keep(buildFigures(squad.friends, squad.bones, production.squad?.trim ?? '#ee6018'));
   await breathe();
-  const self = buildSelf(host.shirt ?? '#35c6e6', production.squad?.trim ?? '#ee6018');
+  const self = keep(buildSelf(host.shirt ?? '#35c6e6', production.squad?.trim ?? '#ee6018'));
   // Wherever the friends are drawn, so is the owner.
   figures.group.add(self.group);
   /** When the lights go down, before the recording starts. */
@@ -143,15 +168,6 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
 
   /** `held` is where they wait for the office to reach them, unless they are standing in it. `takes` is how long it all takes, and `lingers` that the last place goes on for as long. */
   let leaving: { from: Place<K>; gone: number; held: THREE.Vector3 | null; takes: number; lingers: boolean } | null = null;
-
-  const dispose = () => {
-    for (const { act } of places) act.dispose();
-    self.dispose();
-    figures.dispose();
-    kit.dispose();
-    throwable.dispose();
-    post.dispose();
-  };
 
   /** The friends keep up with the owner, wherever that is. */
   function gather({ act, owner }: Place<K>, cue: Cue) {
@@ -290,7 +306,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     await production.paints?.(kit);
     for (const slot of slots) {
       building = slot.id;
-      places.push({ slot, act: await slot.make(kit), owner: newOwner(body) });
+      places.push({ slot, act: keep(await slot.make(kit)), owner: newOwner(body) });
       await told();
     }
     // Compile and upload every place before the clock starts. Each is posed all the way through and drawn from where the
@@ -374,10 +390,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     await settle();
   } catch (error) {
     options.onFailure?.(building, rehearsing);
-    dispose();
     throw error;
-  } finally {
-    practice.dispose();
   }
 
   let where: Place<K> | null = null;
