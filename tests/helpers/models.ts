@@ -47,9 +47,14 @@ class ModelWorker {
 
 /** Load the client's own models from `public/` in Node. Call before importing anything that loads one. */
 export function loadModelsFromDisk() {
-  // Vite turns a model imported with ?url into its address. Node needs telling.
+  // Vite turns a file imported with ?url into its address. Node gets one with the file in it.
   registerHooks({
-    resolve: (specifier, context, next) => (specifier.endsWith('?url') ? { url: `data:text/javascript,export default ${encodeURIComponent(JSON.stringify(specifier))}`, format: 'module', shortCircuit: true } : next(specifier, context)),
+    resolve(specifier, context, next) {
+      if (!specifier.endsWith('?url')) return next(specifier, context);
+      const file = new URL(specifier.slice(0, -4), context.parentURL).href;
+      const source = `import { readFileSync } from 'node:fs'; export default 'data:application/octet-stream;base64,' + readFileSync(new URL(${JSON.stringify(file)})).toString('base64');`;
+      return { url: `data:text/javascript,${encodeURIComponent(source)}`, format: 'module', shortCircuit: true };
+    },
   });
   const read = (url: string) => readFileSync(new URL(`.${url}`, PUBLIC));
   THREE.DefaultLoadingManager.setURLModifier((url) => (url.startsWith('/') ? `data:application/octet-stream;base64,${read(url).toString('base64')}` : url));

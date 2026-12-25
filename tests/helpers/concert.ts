@@ -16,7 +16,12 @@ export function idleRenderer() {
     outputColorSpace: THREE.LinearSRGBColorSpace,
     toneMapping: THREE.NoToneMapping,
     shadowMap: { enabled: true },
-    capabilities: { getMaxAnisotropy: () => 8 },
+    capabilities: { getMaxAnisotropy: () => 8, maxTextureSize: 8192 },
+    domElement: { width: 1600, height: 1000 },
+    properties: { get: () => ({}) },
+    state: { bindFramebuffer: nothing },
+    getContext: () => ({ fenceSync: () => null, getParameter: nothing, blitFramebuffer: nothing }),
+    getDrawingBufferSize: (size: THREE.Vector2) => size.set(1600, 1000),
     getRenderTarget: () => target,
     setRenderTarget: (next: THREE.WebGLRenderTarget | null) => {
       target = next;
@@ -28,14 +33,27 @@ export function idleRenderer() {
     getActiveMipmapLevel: () => 0,
     clear: nothing,
     compile: nothing,
+    compileAsync: async () => {},
     render: nothing,
+    renderBufferDirect: nothing,
     initTexture: nothing,
+    copyTextureToTexture: nothing,
   };
 }
 export const workers = ['#e35bd8', '#f2c230', '#4aa8e8', '#7fd05a'].map((color, i) => ({ name: `Worker ${i + 1}`, color }));
+const SIZE = { width: 1600, height: 1000 };
 export const host = {
   renderer: idleRenderer(),
-  remaster: { sizes: () => ({ render: { width: 1600, height: 1000 } }), settings: { msaa: 4 } },
+  remaster: {
+    sizes: () => ({ render: SIZE, output: SIZE }),
+    settings: { msaa: 4, exposure: 1 },
+    gi: { paused: false },
+    resolution: 1,
+    composite: (vertexShader: string, fragmentShader: string, uniforms: Record<string, THREE.IUniform>) => new THREE.ShaderMaterial({ vertexShader, fragmentShader, uniforms }),
+    renderInto: nothing,
+    finish: nothing,
+    concertForeground: nothing,
+  },
   office: null,
   camera: new THREE.PerspectiveCamera(40, 1.6),
   workers,
