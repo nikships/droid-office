@@ -6,7 +6,7 @@ import { look, PALETTE, release, type MakeAct } from '../act';
 import { AT } from '../clockout/times';
 import { MAX_CLEARINGS } from '../colony/air';
 import { heaveAt } from '../colony/heave';
-import { LAKE, landfall, ploughed, STOPPED } from '../colony/voyage';
+import { LAKE, landfall, ploughed, skidOf, STOPPED, STRAIGHT } from '../colony/voyage';
 import { deliver } from '../monuments/assets';
 import { ease } from '../monuments/motion';
 import type { Cue } from '../score';
@@ -102,6 +102,8 @@ export const verse1: MakeAct = async (kit) => {
       at.set(spot.x, at.y, spot.z);
     },
   };
+  /** What the raft left in the field, which depends on who was on it. */
+  let track = ploughed(STOPPED, STRAIGHT);
   const shape = (cue: Cue, owner: Owner) => {
     const street = read(owner, cue.time);
     const clock = street.find('clock');
@@ -113,6 +115,7 @@ export const verse1: MakeAct = async (kit) => {
     scene,
     look: grade,
     spawn(cue) {
+      track = ploughed(STOPPED, STRAIGHT);
       const stop = STOPS.findLast((s) => cue.time >= s.word - 1) ?? STOPS[0];
       const at = world(stop.usual, new THREE.Vector3(0, 0, stop.from));
       if (cue.time > AT.tonight) {
@@ -122,7 +125,11 @@ export const verse1: MakeAct = async (kit) => {
       }
       return { at, yaw: stop.usual.yaw };
     },
-    arrive: (_cue, owner) => landfall(owner),
+    arrive(_cue, owner) {
+      const skid = skidOf(owner);
+      track = ploughed(STOPPED, skid);
+      return landfall(owner, skid);
+    },
     venue(cue, owner) {
       const { street, heave } = shape(cue, owner);
       rubble(street, cue.time, heap);
@@ -226,7 +233,7 @@ export const verse1: MakeAct = async (kit) => {
         heave: heave ?? undefined,
         path: 0,
         lake: LAKE,
-        furrow: ploughed(STOPPED),
+        furrow: track,
         clear: clearings(street.all, time, MAX_CLEARINGS, floorOf(street, time)),
         road: { points: road(street.all, time), half: ROAD },
         shadow: { x: owner.at.x, z: owner.at.z - 14, reach: 44 },
