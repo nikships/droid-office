@@ -117,10 +117,10 @@ const lines = (texts: readonly string[], size: number, paint: (i: number) => rea
 export function buildStadium(quarry: Quarry, audience: (seats: readonly Seated[]) => THREE.Object3D) {
   const group = new THREE.Group();
   const turf = quarry.paint({ baked: false, map: quarry.keepTexture(grass()), roughness: 0.95, envMapIntensity: 0.2 });
-  // It lies a hand's breadth over the paving.
+  // Flat on the paving, and drawn over it: any higher and feet sink into it, and their shadows are under it.
   turf.polygonOffset = true;
   turf.polygonOffsetFactor = turf.polygonOffsetUnits = -2;
-  const pitch = new THREE.Mesh(new THREE.PlaneGeometry(PITCH.half * 2, LONG).rotateX(-PI / 2).translate(0, 0.04, -LONG / 2), turf);
+  const pitch = new THREE.Mesh(new THREE.PlaneGeometry(PITCH.half * 2, LONG).rotateX(-PI / 2).translate(0, 0.008, -LONG / 2), turf);
   pitch.position.z = PITCH.near;
   pitch.receiveShadow = true;
   group.add(pitch);
