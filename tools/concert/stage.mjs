@@ -12,6 +12,7 @@
 //   node tools/concert/stage.mjs play  --act verse1 --t 30                         a URL to walk through it yourself
 //
 // The owner is a bot: --bot follow (default), stand, away, roam, "roam 7", spin, jump, or keys and seconds such as "W@0-2.5,Space@1,Click@2,dance@3".
+// --beside 60,20,30 takes the picture from 60 m to the right of the owner, 20 m up and 30 m on, for a look at how something is done.
 // --yaw and --pitch turn a shot away from where the bot looks, in degrees. --lead is how many seconds it lives through
 // before a shot (4). --lyrics shows the words, --soft is reduced motion.
 // --grip fly, fall, hang, hold, steer or push puts the owner's hands in that grip, whatever the place asks for.
@@ -46,7 +47,7 @@ const server = await createServer({
 });
 await server.listen();
 const query = new URLSearchParams({ show, dpr: String(opts.dpr ?? 1), bot: String(opts.bot ?? 'follow') });
-for (const key of ['act', 't', 'grip', 'scale']) if (opts[key]) query.set(key, String(opts[key]));
+for (const key of ['act', 't', 'grip', 'scale', 'beside']) if (opts[key]) query.set(key, String(opts[key]));
 for (const key of ['soft', 'lyrics']) if (opts[key]) query.set(key, '1');
 const address = `http://127.0.0.1:${server.httpServer.address().port}/?${query}`;
 if (command === 'play') {
