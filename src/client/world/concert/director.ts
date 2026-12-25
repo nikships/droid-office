@@ -344,13 +344,18 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     // The rehearsal was postage-stamp sized. Allocate the real plates now, not on the first beat.
     const { width, height } = remaster.sizes().render;
     const first = cueAt(timeOfBar(slots[0].from), soft);
+    const opening = places[0];
     camera.aspect = host.camera.aspect;
-    appear(places[0], first);
-    body.see(camera);
-    clip(places[0], first, camera);
     for (const plate of [0, 1] as const) {
+      const preview = plate === 0 && opening.act.preview;
+      const cue = preview ? cueAt(preview.time, soft) : first;
+      if (plate === 0 || opening.act.preview) {
+        appear(opening, cue, preview ? { ...opening.act.spawn(cue), yaw: preview.yaw } : undefined);
+        body.see(camera);
+        clip(opening, cue, camera);
+      }
       post.plates[plate].size(width, height);
-      shoot(places[0], first, plate, camera, true);
+      shoot(opening, cue, plate, camera, true);
       await settle();
     }
     post.compose(look(), null, camera, null, 0, 1);

@@ -155,6 +155,8 @@ export type Act = {
   scene: THREE.Scene;
   /** Can be drawn through a narrow, off-centre lens. Not for a scene that samples the full view, such as a mirror. */
   windowed?: boolean;
+  /** A view to warm on one of the two full-size plates if this place opens the show. */
+  preview?: { time: number; yaw: number };
   /** An unbroken box of depth-writing walls, floor and ceiling, while the place has one. */
   enclosure?(cue: Cue): THREE.Box3 | null;
   look: Look;
