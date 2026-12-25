@@ -1,3 +1,4 @@
+import { type Prompt, promptText } from '../world/concert/prompt';
 import { h, openModal } from './dom';
 import { toggle } from './kit';
 
@@ -85,13 +86,16 @@ export function stageHud(programme: Programme, captions: Captions | undefined) {
   let called = '';
   let hinted: HintId | null = null;
   return {
-    update(time: number, where: { title: string; n: number; of: number }, prompting: string | null, hinting: HintId | null) {
+    update(time: number, where: { title: string; n: number; of: number }, prompting: Prompt | null, hinting: HintId | null) {
       captions?.update(time);
-      const text = prompting ?? '';
+      const text = promptText(prompting) ?? '';
       if (text !== asked) {
         asked = text;
         // The last words fade out rather than blinking away.
-        if (text) prompt.replaceChildren(...takeApart(text).map(({ word, control }) => (control ? key(word) : h('span', {}, word))));
+        if (text) {
+          prompt.classList.toggle('above', !!prompting && typeof prompting !== 'string' && !!prompting.above);
+          prompt.replaceChildren(...takeApart(text).map(({ word, control }) => (control ? key(word) : h('span', {}, word))));
+        }
         prompt.classList.toggle('on', !!text);
       }
       // A place without a title goes on being the last one that had one.

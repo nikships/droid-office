@@ -5,6 +5,7 @@ import type { Collider } from '../office';
 import type { Remaster } from '../remaster';
 import type { Sky } from '../sky';
 import type { Owner } from './owner';
+import type { Prompt } from './prompt';
 import type { Cue } from './score';
 import type { Arrival, Gate, Spot as Doorstep } from './seam';
 import type { Venue } from './venue';
@@ -177,7 +178,9 @@ export type Act = {
   /** A click. Return false to let them throw something instead. */
   press?(cue: Cue, owner: Owner): boolean;
   /** A few words on what a key or a click would do right now, or null. Also asked about a moment a little later, to see whether there is time to read them. */
-  prompt?(cue: Cue, owner: Owner): string | null;
+  prompt?(cue: Cue, owner: Owner): Prompt | null;
+  /** Set false where only the place's own prompts belong on screen. */
+  hints?: boolean;
   /**
    * What their hands hold or do. Left out or null, they follow the body: 'free' on foot, 'fly' and 'fall' in the air.
    * Say where the thing is with a `Handle`, and the hands are on it.

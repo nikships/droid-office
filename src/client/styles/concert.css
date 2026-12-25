@@ -13,6 +13,7 @@
 .concert-dot { position: absolute; left: 50%; top: 50%; width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px; border-radius: 50%; background: #fff8ea; box-shadow: 0 0 3px #120d14cc; opacity: .7; }
 /* Over the words and between the hands, below whoever stands in the middle of the view. */
 .concert-prompt { --key-h: 27px; position: absolute; bottom: 30%; left: 50%; display: flex; align-items: center; gap: 7px; max-width: calc(100% - 32px); padding: 6px 18px 6px 8px; transform: translate(-50%, 8px); border-radius: 999px; background: #120d14d1; box-shadow: 0 2px 14px #0000004d; font: 600 clamp(17px, 1.25vw, 26px)/1.4 var(--font-sans); white-space: nowrap; opacity: 0; transition: opacity 180ms ease, transform 180ms ease; }
+.concert-prompt.above { bottom: 76%; }
 .concert-prompt > span:not(.key):first-child { padding-left: 10px; }
 .concert-prompt > .key { min-width: 27px; margin: 0; padding: 0 9px; border-color: #fff8ea; background: #fff8ea; color: #17130f; font-size: 14px; }
 .concert-prompt.on { opacity: 1; transform: translate(-50%, 0); }

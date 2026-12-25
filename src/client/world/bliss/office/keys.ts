@@ -64,11 +64,8 @@ uniform vec4 guest;   // where the guest stands, and its scale. No scale, no gue
 uniform vec4 pane;    // the screen: its z, the bottom, the height, and the horizon of its picture
 uniform vec3 sky, land, backlight, sunColor, sunTo, air;
 uniform vec4 stalk;   // the foot of a blade of grass, and its height
-uniform float left;   // how much of them has not dissolved
+uniform float left;   // how much of them there still is
 varying vec3 vWorld;
-void dissolve() {
-  if (fract(52.9829 * fract(dot(gl_FragCoord.xy, vec2(0.06711, 0.00584)))) >= left) discard;
-}
 float blade() {
   vec2 away = -normalize(sunTo.xz);
   vec2 d = vWorld.xz - stalk.xz;
@@ -125,6 +122,7 @@ export class Keys {
     const caps = new THREE.InstancedMesh(
       geometry,
       new THREE.ShaderMaterial({
+        transparent: true,
         uniforms: this.uniforms,
         vertexShader: /* glsl */ `
           attribute vec3 key;
@@ -153,7 +151,6 @@ export class Keys {
             return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0)) - r;
           }
           void main() {
-            dissolve();
             vec3 n = normalize(vNormalW), v = normalize(cameraPosition - vWorld);
             // A shallow dish, so that the light slides over every key a little differently.
             n = normalize(n + vec3(-vCap.x, 0.0, vCap.z * 0.6) * 3.2 * step(0.9, n.y));
@@ -198,7 +195,7 @@ export class Keys {
               ink = textureGrad(legends, vec2(uv.x, 1.0 - uv.y), slopeX, slopeY).r;
             }
             c += (backlight * 1.1 + air * 0.25 + sunColor * 0.12) * ink;
-            gl_FragColor = vec4(c * dark, 1.0);
+            gl_FragColor = vec4(c * dark, left);
           }`,
       }),
       KEYS.length,
@@ -214,11 +211,14 @@ export class Keys {
     const plate = new THREE.Mesh(
       new THREE.PlaneGeometry(15.15 * PITCH, 6.15 * PITCH).rotateX(-Math.PI / 2).translate(0, DECK, MIDDLE),
       new THREE.ShaderMaterial({
+        transparent: true,
         uniforms: this.uniforms,
         vertexShader: 'varying vec3 vWorld; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vWorld = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-        fragmentShader: `${SHARED}\nvoid main() { dissolve(); gl_FragColor = vec4((vec3(0.01) * air + backlight * 0.42) * mix(1.0, contact(), 0.8), 1.0); }`,
+        fragmentShader: `${SHARED}\nvoid main() { gl_FragColor = vec4((vec3(0.01) * air + backlight * 0.42) * mix(1.0, contact(), 0.8), left); }`,
       }),
     );
+    plate.renderOrder = -9;
+    caps.renderOrder = -8;
     this.group.add(plate, caps);
   }
 

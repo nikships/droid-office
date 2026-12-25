@@ -16,6 +16,7 @@ import { BUTTONS, DOOR, rail, rideAt, S, sideOf, startAt, strokes, SUN, T, THICK
 
 const { clamp, lerp } = THREE.MathUtils;
 const ANSWERS = ['yes', 'also'] as const;
+const CHOICES = ['Yes', 'Also yes'].map((name) => ({ action: 'button', text: `Click to jump on ${name}` }));
 /** Flat paper before anything is painted, and outdoors. */
 const PLAIN = { paper: new THREE.Color('#f4f8fd'), dusk: new THREE.Color('#cadcf4') };
 const OUTDOORS = { paper: new THREE.Color('#fbfaf2'), dusk: new THREE.Color('#d3e6ff') };
@@ -475,9 +476,9 @@ export const help: MakeAct = async ({ host, soft }) => {
     prompt({ time }, owner) {
       if (time > T.on + 0.25 && time < T.out && !owner.deeds.last('hop')) return 'Lean left and right, and hop';
       if (time < ASKS || time > LATEST) return null;
-      // Once they are on their way there is no time left to read about the other one.
-      if (leapt(owner)) return null;
-      return aimed(owner) ? 'Click to jump on Also yes' : 'Click to jump on Yes';
+      // The wire's own throw isn't an answer: they can still change their mind in mid-air.
+      if (leapt(owner) && (!owner.deeds.last('flung') || owner.deeds.last('swap'))) return null;
+      return CHOICES[aimed(owner)];
     },
     grip({ time }, owner) {
       if (flying(owner, time)) return 'fall';
