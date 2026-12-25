@@ -38,8 +38,8 @@ export type ConcertHost = FrontHost & {
   renderWake(): void;
   /** A show started or stopped. */
   changed(id: ConcertId | null, ended?: boolean): void;
-  /** Workers who can't go on without an answer, longest first. */
-  waiting(): readonly { id: string; name: string }[];
+  /** Questions and unread finishes, longest waiting first. */
+  waiting(): readonly { id: string; name: string; status: 'needs_input' | 'done'; waitingSince?: number }[];
   /** Opens the terminal of a worker. The show holds still behind it. */
   answer(id: string): void;
   /** Milliseconds the graphics card took for a whole frame lately, or null while nobody knows. */
@@ -219,7 +219,7 @@ export function createConcert(host: ConcertHost) {
     presses = 0;
     steering = null;
     known.clear();
-    for (const { id } of host.waiting()) known.add(id);
+    for (const { id, status, waitingSince } of host.waiting()) known.set(id, { status, waitingSince });
     clock.currentTime = show.opens;
     show.enter(checked, eyes);
     live = {
@@ -377,16 +377,25 @@ export function createConcert(host: ConcertHost) {
     return audio.paused ? 0 : dt;
   }
 
-  /** Whoever starts to need the owner during the show gets one quiet line. Those already waiting had their chance. */
-  const known = new Set<string>();
+  /** Only new calls get the quiet line. A worker already waiting can finish or ask again between looks. */
+  const known = new Map<string, { status: string; waitingSince?: number }>();
+  function calls() {
+    const waiting = host.waiting();
+    for (const [id, was] of known) if (!waiting.some((w) => w.id === id && w.status === was.status && w.waitingSince === was.waitingSince)) known.delete(id);
+    const fresh = waiting.filter(({ id }) => !known.has(id));
+    const questions = fresh.filter((w) => w.status === 'needs_input');
+    return questions.length ? questions : fresh;
+  }
   let looked = 0;
   function watch(hud: StageHud) {
     const now = performance.now();
     if (now - looked < 500) return;
     looked = now;
-    const waiting = host.waiting();
-    for (const id of known) if (!waiting.some((w) => w.id === id)) known.delete(id);
-    hud.wanted(waiting.filter(({ id }) => !known.has(id)).map(({ name }) => name));
+    const waiting = calls();
+    hud.wanted(
+      waiting.map(({ name }) => name),
+      waiting[0]?.status === 'done',
+    );
   }
 
   const phase = (): ConcertPhase => {
@@ -546,7 +555,7 @@ export function createConcert(host: ConcertHost) {
       if (event.code === 'Escape') pause();
       else if (event.code === 'KeyL' && !event.repeat) live.hud.toggleWords();
       else if (event.code === 'KeyN' && !event.repeat && !live.leaving) {
-        const [next] = host.waiting();
+        const next = calls()[0] ?? host.waiting().find((w) => w.status === 'needs_input');
         if (next) host.answer(next.id);
       } else return false;
       return true;

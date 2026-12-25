@@ -105,9 +105,8 @@ export function stageHud(programme: Programme, captions: Captions | undefined) {
         hint.classList.toggle('on', !!hinting);
       }
     },
-    /** Workers who started to need the owner since the show began. */
-    wanted(names: readonly string[]) {
-      const text = names.length > 1 ? `${names[0]} and ${names.length - 1} more need you` : names.length ? `${names[0]} needs you` : '';
+    wanted(names: readonly string[], done: boolean) {
+      const text = names.length > 1 ? `${names[0]} and ${names.length - 1} more ${done ? 'are done' : 'need you'}` : names.length ? `${names[0]} ${done ? 'is done' : 'needs you'}` : '';
       if (text === called) return;
       called = text;
       // The last words fade out with the line.
