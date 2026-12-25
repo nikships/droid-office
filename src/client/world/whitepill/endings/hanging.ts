@@ -16,6 +16,9 @@ const GIVEN = { x: 0.3, y: 1.46, v: 2.1, radius: 0.36, kind: 9 } as const;
 /** Seconds that one takes to come when they reach for it, and that it stays. */
 const COMES = 0.42;
 const STAYS = 2;
+/** Seconds that a shaken one spins for, and that it takes to settle. */
+const SPINS = 0.9;
+const SETTLES = 1.9;
 /** Metres a second that the light runs out from the ship when all of them come back. */
 export const AGAIN = 270;
 
@@ -100,10 +103,11 @@ export function hangEndings(perches: readonly THREE.Vector3[]) {
   }
 
   /** When they reached for one, and when it lets go of them again: after a while, or when they reach for the next. */
-  function held(i: number, reaches: readonly Deed[]) {
+  function held(i: number, reaches: readonly Deed[], shakes: readonly Deed[]) {
     const n = reaches.findLastIndex(({ what }) => what === String(i));
     if (n < 0) return null;
-    return { deed: reaches[n], until: Math.min(reaches[n].time + COMES + STAYS, reaches[n + 1]?.time ?? Infinity) };
+    const own = shakes.filter(({ what, time }) => what === String(i) && time > reaches[n].time);
+    return { deed: reaches[n], shakes: own, until: Math.min(Math.max(reaches[n].time + COMES, own.at(-1)?.time ?? 0) + STAYS, reaches[n + 1]?.time ?? Infinity) };
   }
 
   return {
@@ -111,10 +115,19 @@ export function hangEndings(perches: readonly THREE.Vector3[]) {
     /** `hand` is where the headliner holds the one that it gives them. */
     pose(time: number, owner: Owner, basket: THREE.Vector3, hand: THREE.Vector3) {
       const reaches = owner.deeds.all('reach');
+      const shaken = owner.deeds.all('shake');
       for (const [i, one] of globes.entries()) {
+        one.stir = 0;
         const given = i === HUNG.length;
         const { radius, kind, late, fate } = given ? { ...GIVEN, late: B.given - B.saw + 0.3, fate: 0.4 } : HUNG[i];
         hangs(i, time, basket, hand, one.at);
+        // It makes way for the first one they pick themselves.
+        const picked = given ? reaches.find(({ what }) => what !== String(i)) : undefined;
+        if (picked) {
+          const k = ramp(time, picked.time, picked.time + 0.5) * (1 - ramp(time, B.gather, B.gather + 0.5));
+          one.at.x += 1.15 * k;
+          one.at.y += 0.35 * k;
+        }
         const shuts = B.gather - 0.12 + 0.25 * fate;
         one.kind = kind;
         one.radius = radius;
@@ -125,9 +138,9 @@ export function hangEndings(perches: readonly THREE.Vector3[]) {
         const flicker = time > goes - 0.35 && time < goes ? 0.7 + 0.8 * Math.max(0, Math.sin(time * 70 + i)) : 1;
         one.lit = ramp(time, given ? B.given - 0.55 : B.start - 1.6, given ? B.given - 0.2 : B.start) * flicker * (1 - ramp(time, goes, goes + 0.09) * (1 - ramp(time, back, back + 0.2)));
         one.yaw = Math.atan2(basket.x - one.at.x, basket.z - one.at.z);
-        const reached = held(i, reaches);
+        const reached = held(i, reaches, shaken);
         if (!reached) continue;
-        const { deed, until } = reached;
+        const { deed, until, shakes } = reached;
         const comes = ramp(time, deed.time, deed.time + COMES);
         const leaves = ramp(time, until, until + 0.5);
         near.copy(owner.eye).addScaledVector(deed.toward, 0.92);
@@ -138,14 +151,31 @@ export function hangEndings(perches: readonly THREE.Vector3[]) {
         one.open = Math.max(one.open * (1 - comes), clamp01((time - deed.time - COMES * 0.55) / 0.45) * (1 - ramp(time, until, until + 0.3)));
         one.lit = Math.max(one.lit, comes) * (1 - ramp(time, until + 0.2, until + 0.5) * (1 - ramp(time, back, back + 0.2)));
         one.yaw = Math.atan2(owner.eye.x - one.at.x, owner.eye.z - one.at.z);
+        for (const { time: when } of shakes) {
+          const since = time - when;
+          const jolt = Math.exp(-since * 6) * Math.min(1, since * 20);
+          one.at.y += 0.07 * jolt * Math.sin(since * 34);
+          one.at.x += 0.05 * jolt * Math.sin(since * 27);
+          one.yaw += Math.PI * 2 * (1 - (1 - clamp01(since / SPINS)) ** 3);
+          one.stir = Math.max(one.stir, ramp(since, 0, 0.09) * (1 - ramp(since, 0.5, SETTLES)));
+        }
       }
+    },
+    /** The one they have in front of them and are looking at, or -1. */
+    inHand(time: number, owner: Owner): number {
+      const last = owner.deeds.last('reach');
+      if (!last) return -1;
+      const i = Number(last.what);
+      const one = held(i, owner.deeds.all('reach'), owner.deeds.all('shake'));
+      if (!one || time < last.time + COMES * 0.7 || time > one.until) return -1;
+      return last.toward.angleTo(owner.ahead) < 0.42 ? i : -1;
     },
     /** The one that somebody means who looks that way, or -1. Needs `pose` to have run. */
     aimed(owner: Owner): number {
       const reaches = owner.deeds.all('reach');
       let [best, least] = [-1, 0.42];
       for (const [i, { at, lit, radius }] of globes.entries()) {
-        if (lit < 0.3 || held(i, reaches)) continue;
+        if (lit < 0.3 || reaches.some(({ what }) => what === String(i))) continue;
         near.subVectors(at, owner.eye);
         const away = near.length();
         const off = near.angleTo(owner.ahead) - Math.atan(radius / Math.max(away, 0.3)) + away * 0.0015;

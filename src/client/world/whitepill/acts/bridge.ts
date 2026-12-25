@@ -221,6 +221,15 @@ export const bridge: MakeAct = async (kit) => {
     venue.solids = time < B.hand ? [...posts, hull] : undefined;
   };
 
+  /** The end of the cord. There are endings to reach for up here, so unless it is pulled it is hung up out of the way. */
+  function cordFor(anchor: Anchor, time: number, owner: Owner, out: THREE.Vector3) {
+    const all = pulls(owner);
+    const asked = pulled(time, all);
+    const free = Math.max(B.start + 0.3, (all.at(-1)?.time ?? 0) + 0.6);
+    cordEnd(anchor, owner.at, asked, out).y += 1.5 * ramp(time, free, free + 0.6) * (1 - asked);
+    return out;
+  }
+
   function paper(cue: Cue, owner: Owner) {
     const { time } = cue;
     const asked = pulled(time, pulls(owner));
@@ -233,7 +242,7 @@ export const bridge: MakeAct = async (kit) => {
     const blown = Math.max(0, time - B.press + 0.1);
     const loose = at.set(-0.7 * gone * gone, 1.5 * gone * gone, 1.1 * gone * gone + 5 * blown * blown);
     const anchor: Anchor = { x: basket.x, z: basket.z, yaw: 0 };
-    own.update(basket.x, basket.z, 0, { ground: basket.y, floor: basket.y, sides: Math.max(0.002, 1 - open), curl: 1, up: 1, burn, cord: cordEnd(anchor, owner.at, asked, cordAt), sung: [1, 1, 1], time, loose });
+    own.update(basket.x, basket.z, 0, { ground: basket.y, floor: basket.y, sides: Math.max(0.002, 1 - open), curl: 1, up: 1, burn, cord: cordFor(anchor, time, owner, cordAt), sung: [1, 1, 1], time, loose });
     flame.position.set(basket.x + loose.x, basket.y + 3.1 + loose.y, basket.z + loose.z);
     flame.intensity = 26 * burn;
     fleet.clear();
@@ -321,12 +330,12 @@ export const bridge: MakeAct = async (kit) => {
         ember: ramp(since, -0.1, 0.3) * (0.2 + 0.8 * Math.exp(-Math.max(0, since) * 1.7)),
         heat: ramp(since, -0.6, 0) * Math.exp(-Math.max(0, since) * 0.8),
         hatch,
-        lamps: 1.7 * ramp(time, B.ships - 0.15, B.ships + 0.5),
+        lamps: 1.7 * ramp(time, B.grown - 0.2, B.out + 0.5) + 1.1 * ramp(time, B.out, B.ships) * (1 - ramp(time, B.burn, B.press)),
         swell: heave,
         time,
       },
       beacon,
-      dawn: 0.5 * ramp(time, B.saw, B.gather) + 0.7 * ramp(time, B.hatch, B.end),
+      dawn: 0.5 * ramp(time, B.saw, B.gather) + 1.5 * ramp(time, B.out, B.ships + 0.5) * (1 - ramp(time, B.press, B.legs)) + 0.7 * ramp(time, B.hatch, B.end),
       late: 1 - ramp(time, B.start + 0.2, B.gather),
       press: pressure(time),
     });
@@ -441,6 +450,14 @@ export const bridge: MakeAct = async (kit) => {
       const { deeds, ahead, eye } = owner;
       const last = deeds.last('reach');
       if (time > B.start - 0.2 && !(last && time - last.time < 0.4)) {
+        hanging.pose(time, owner, floorOf(time, owner, floor), hand);
+        const mine = hanging.inHand(time, owner);
+        if (mine >= 0) {
+          deeds.note('shake', time, eye, ahead, 1, String(mine));
+          host.sound('rustle', 0.9);
+          host.sound('chime', 0.5);
+          return true;
+        }
         const i = hanging.aimed(owner);
         if (i >= 0) {
           deeds.note('reach', time, eye, ahead, 1, String(i));
@@ -454,7 +471,11 @@ export const bridge: MakeAct = async (kit) => {
       host.sound('whoosh', 0.6);
       return true;
     },
-    prompt: ({ time }, { deeds }) => (time > B.saw + 0.3 && time < B.out && !deeds.last('reach') ? 'Click to reach for an ending' : null),
+    prompt({ time }, owner) {
+      if (time < B.saw + 0.3 || time > B.out) return null;
+      if (!owner.deeds.last('reach')) return 'Click to reach for an ending';
+      return !owner.deeds.last('shake') && hanging.inHand(time, owner) >= 0 ? 'Click to shake it' : null;
+    },
     grip({ time }, owner) {
       if (time > B.hand - 0.12) {
         // The hand that is held out to them, for as long as it is.
@@ -471,7 +492,7 @@ export const bridge: MakeAct = async (kit) => {
       const flames = pulls(owner);
       const pull = flames.at(-1);
       if (pull && time - pull.time < 0.6) {
-        const end = cordEnd({ x, z, yaw: 0 }, owner.at, pulled(time, flames), cord.at);
+        const end = cordFor({ x, z, yaw: 0 }, time, owner, cord.at);
         cord.at.set(x + end.x, y + end.y, z + end.z);
         return Object.assign(cord, { yaw: owner.yaw });
       }
@@ -491,8 +512,8 @@ export const bridge: MakeAct = async (kit) => {
           const out = i % 2 ? 1 : -1;
           const yaw = doorYaw(time, owner);
           drawn(time - 0.12 - 0.05 * i, owner, seat.at);
-          // Two of them ahead, where they are seen, and two behind.
-          const [side, back] = [out * (i < 2 ? 1.9 : 1.5) * (1 - ramp(time, B.end - 0.35, B.end)), i < 2 ? -1.5 : 1.2];
+          // Two of them ahead, where they are seen, until there is only room for one in the door, and two behind.
+          const [side, back] = [out * (i < 2 ? 1.9 : 1.5), i < 2 ? mix(-1.5, 1.6, ramp(time, B.end - 0.85, B.end - 0.3)) : 1.2];
           seat.at.add(to.set(Math.cos(yaw) * side + Math.sin(yaw) * back, 0.3 + 0.2 * Math.sin(time * 3 + i), -Math.sin(yaw) * side + Math.cos(yaw) * back));
           return Object.assign(seat, { yaw, size: 1, pose: 'fly' as const, settled: ramp(time, B.hand, B.hand + 0.5) });
         }
