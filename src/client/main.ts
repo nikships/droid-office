@@ -54,6 +54,7 @@ import { mountWallBoards } from './runtime/wall-boards';
 import { DYNAMIC_WARMUP_PROPS, loadOfficeModels } from './runtime/prop-models';
 import { checkIn } from './runtime/cloakroom';
 import { createConcert } from './runtime/concert';
+import { saveGraphics } from './runtime/concert-frames';
 import { createSidearm } from './runtime/sidearm';
 import { createWorkerScene } from './runtime/worker-scene';
 import { createFloorTravel } from './runtime/floor-travel';
@@ -417,6 +418,9 @@ const concert = createConcert({
   wind: (rush, from) => sound.concertWind(rush, from),
   announce: (marquee) => office.jukebox.announce(marquee),
   doorCue: (cue) => sound.doorCue(cue),
+  stopDoors: () => sound.stopDoors(),
+  saveGraphics: () => saveGraphics(renderer, hands, frames.gpuConcert),
+  report: (error, where) => net.capture?.error(error, 'Concert failed', where),
   behindDoors: (ready, beat) => sound.behindDoors(ready, beat),
   keepsake: (id) => (id === 'whitepill' ? leavePill(office.jukebox.group) : leaveGrass(office.bossLaptopAnchor)),
   renderWake,
@@ -552,9 +556,14 @@ const frames = createFrameLoop({
   getSceneMotion,
   timed: () => concert.live,
   fidgeting: () => !modalOpen() && (!!hands.fidgeting || workerScene.fidgeting()),
-  drawFrame,
+  drawFrame: concert.frame(drawFrame),
 });
 const { renderLoop, gpuScene, gpuHands, frameStats, concertFrames } = frames;
+canvas.addEventListener('webglcontextlost', concert.contextLost);
+canvas.addEventListener('webglcontextrestored', () => {
+  for (const timer of [gpuScene, gpuHands, frames.gpuConcert]) timer.reset(true);
+  renderWake();
+});
 frames.applyGraphics();
 const remasterPipeline = createRemasterPipeline({
   renderer,

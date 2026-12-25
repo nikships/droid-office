@@ -1,7 +1,7 @@
 type TimerQueryExt = { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number };
 const MAX_PENDING = 6;
 export class GpuTimer {
-  private readonly ext: TimerQueryExt | null;
+  private ext: TimerQueryExt | null;
   private readonly pending: { query: WebGLQuery; done?: (ms: number) => void }[] = [];
   private readonly free: WebGLQuery[] = [];
   private active: WebGLQuery | null = null;
@@ -12,6 +12,17 @@ export class GpuTimer {
   }
   get supported(): boolean {
     return !!this.ext;
+  }
+  /** Drop even the in-flight frame. Queries and extensions do not survive a lost context. */
+  reset(restored = false) {
+    if (!restored) {
+      this.end();
+      for (const { query } of this.pending) this.gl.deleteQuery(query);
+      for (const query of this.free) this.gl.deleteQuery(query);
+    } else this.ext = this.gl.getExtension('EXT_disjoint_timer_query_webgl2') as TimerQueryExt | null;
+    this.active = null;
+    this.pending.length = this.free.length = 0;
+    this.totalMs = this.timed = 0;
   }
   begin() {
     if (!this.ext || this.active) return;

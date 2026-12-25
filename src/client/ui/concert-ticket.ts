@@ -67,7 +67,6 @@ export function doors({ id, title, art, say }: Programme, friends: readonly stri
     feed.setAttribute('aria-valuenow', String(Math.round(fraction * 100)));
   };
   fill();
-  let open = false;
   return {
     number,
     get ready() {
@@ -81,14 +80,12 @@ export function doors({ id, title, art, say }: Programme, friends: readonly stri
     },
     /** Punched and torn: the door keeps one half, and the owner the other until they are back. */
     punch() {
-      open = true;
       line.textContent = 'Doors are open';
       el.classList.remove('waits');
       el.classList.add('open');
       setTimeout(() => el.remove(), TORN);
     },
-    /** Once it is punched it goes by itself. */
-    remove: () => void (open || el.remove()),
+    remove: () => el.remove(),
   };
 }
 

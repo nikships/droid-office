@@ -638,6 +638,8 @@ export class Body {
     }
     // Somebody put down inside a hill comes up through it, and not in one frame.
     if (this.grounded) this.smooth -= Math.min(1.2 * size, ground - this.pos.y);
+    // Whoever comes down just under an edge is put up on it, and the eyes glide there.
+    else if (!skimming && this.before.y < ground) this.smooth -= Math.min(1.2 * size, ground - this.before.y);
     this.pos.y = ground;
     this.rise = 0;
     this.kicks = 0;
@@ -771,12 +773,15 @@ export class Body {
     const z = bounds.z + (dz / away) * to;
     // Never up against a wall and into it: there they simply stop.
     under(venue, x, z, this.pos.y, this.size, this.foot, Infinity);
-    const up = (this.grounded ? this.foot.y : venue.ground(x, z, this.pos.y)) - this.pos.y;
-    const stopped = up > STEP * this.size;
+    const stopped = (this.grounded ? this.foot.y : venue.ground(x, z, this.pos.y)) - this.pos.y > STEP * this.size;
     this.pos.x = stopped ? this.before.x : x;
     this.pos.z = stopped ? this.before.z : z;
+    if (!this.grounded) return;
+    // Down a stair and back again is up it again, or they would go down it once more every frame, and only the eyes up.
+    if (stopped) under(venue, this.before.x, this.before.z, this.before.y, this.size, this.foot);
+    const up = this.foot.y - this.pos.y;
     // A stair they are led up or down is a stair, not ground that moved under them.
-    if (stopped || !this.grounded || Math.abs(up) <= 0.06 * this.size || up < -STEP * this.size) return;
+    if (Math.abs(up) <= 0.06 * this.size || up < -STEP * this.size) return;
     this.smooth -= up;
     this.pos.y = this.foot.y;
   }
