@@ -417,7 +417,7 @@ const concert = createConcert({
   behindDoors: (ready, beat) => sound.behindDoors(ready, beat),
   keepsake: (id) => (id === 'whitepill' ? leavePill(office.jukebox.group) : leaveGrass(office.bossLaptopAnchor)),
   renderWake,
-  changed: () => void (setConcertScale(concert.live), syncJukebox()),
+  changed: (id, ended) => void (frames.trackConcert(id, ended), setConcertScale(concert.live), syncJukebox()),
   waiting: () => waitingInOrder(store.workers.values()).filter((w) => w.status === 'needs_input'),
   answer: openWorkerTerminal,
   gpuMs: () => frames.gpuMs,

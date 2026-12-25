@@ -12,6 +12,8 @@ Round each physical output dimension times `percent / 100` to the nearest pixel.
 
 For a packed concert drawable, a gap longer than 1.5 display periods between positive Metal `presentedTime` values sends `concertGap` through `onState`. The host forwards just the decoded percent and gap in milliseconds via `presenter:concert-gap` to the preload's `onConcertGap` callback. This feedback can lower the scale of a **future** draw; it never chooses how to read the current surface. Ignore stale sizes, pauses and intervals planned by the user's frame cap. A slow WebGL query alone is not a missed refresh: it can include time queued behind other frames. The controller does not poll or clear the measurement ring.
 
+The client follows a [per-song plan](../../docs/concerts.md#concert-resolution). It corrects the settled scale once per four-second section, not every time a queued frame misses. After a complete play, `droid-office.concert-scale.<id>` remembers the next plan for this output size, pace, render preference, HDR setting, presenter and GPU. This is local performance history, not the graphics setting. The Mac and browser share the same controller but not their performance history.
+
 Keep the packed canvas anchored to the transformed body, outside `#app`'s overflow clip. Only the canvas may extend below the visible area. Even the translucent shadow of a ticket sliding off the bottom can change the alpha code or tint the scene.
 
 ## Input

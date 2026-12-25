@@ -2,11 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ConcertFrames } from '../src/client/runtime/concert-frames.js';
 import { ConcertResolution } from '../src/client/world/concert/resolution.js';
+import { SongScale, songCeilings } from '../src/client/world/concert/song-scale.js';
 
 const interval = 1000 / 120;
 
-test('native pacing holds a sharp picture despite overlapping 25 ms GPU queries, cuts on shown misses and recovers', () => {
+test('native pacing holds despite overlapping queries, cuts once and never probes again in the same passage', () => {
   const frames = new ConcertFrames();
+  frames.start([100, 100]);
   frames.reset(true);
   let at = 0;
   const draw = (paused = false) => {
@@ -25,27 +27,17 @@ test('native pacing holds a sharp picture despite overlapping 25 ms GPU queries,
   assert.equal(draw(), lower);
   for (let i = 0; i < 30; i++) assert.equal(draw(), lower);
   frames.presented(lower, 16.667);
-  let percent = draw();
-  assert.ok(percent < lower);
-  for (let i = 0; i < 20; i++) {
-    frames.presented(percent, 16.667);
-    percent = draw();
-  }
-  assert.equal(percent, 60);
-  for (let i = 0; i < 500; i++) {
-    const next = draw();
-    assert.ok(next >= percent && next <= percent + 1);
-    percent = next;
-  }
-  assert.equal(percent, 100);
+  for (let i = 0; i < 210; i++) assert.equal(draw(), lower);
   draw(true);
-  frames.presented(100, 50);
-  assert.equal(draw(), 100);
+  frames.presented(lower, 50);
+  assert.equal(draw(), lower);
+  assert.equal(frames.finish(false), null);
 });
 
 test('planned presentation intervals under a cap are not missed refreshes', () => {
   for (const fps of [40, 60, 120]) {
     const frames = new ConcertFrames();
+    frames.start([100]);
     frames.reset(true);
     const draw = (at: number) => frames.begin({ cue: { time: at / 1000 }, ahead: null }, 85, false, 1000 / fps, false, at).percent;
     assert.equal(draw(0), 85);
@@ -58,6 +50,7 @@ test('planned presentation intervals under a cap are not missed refreshes', () =
 
 test('browser and fallback use drawn pacing even without GPU queries and ignore gaps across a seek', () => {
   const frames = new ConcertFrames();
+  frames.start([100]);
   const draw = (at: number) => frames.begin({ cue: { time: at / 1000 }, ahead: null }, 75, false, interval, false, at).percent;
   frames.reset(true);
   assert.equal(draw(0), 75);
@@ -69,7 +62,47 @@ test('browser and fallback use drawn pacing even without GPU queries and ignore 
   const lower = draw(1517);
   assert.ok(lower < 75);
   for (let i = 1; i <= 100; i++) draw(1517 + i * interval);
-  assert.equal(frames.percent, 75);
+  assert.equal(frames.percent, lower);
+  assert.equal(frames.finish(true), null);
+});
+
+test('a planned drop precedes the difficult passage; a clean play earns a small rise on the next play only', () => {
+  const plan = new SongScale([100, 60, 80]);
+  let previous = 100;
+  let changes = 0;
+  for (let i = 0; i <= 1200; i++) {
+    const at = i * interval;
+    const percent = plan.draw(i / 120, 100, at);
+    assert.ok(Math.abs(previous - percent) <= 6);
+    changes += Number(previous !== percent);
+    if (i < 390) assert.equal(percent, 100);
+    if (i >= 480 && i < 960) assert.equal(percent, 60);
+    if (i >= 1050) assert.equal(percent, 80);
+    previous = percent;
+  }
+  assert.ok(changes < 13);
+  assert.deepEqual(plan.finish(true), [100, 62, 82]);
+});
+
+test('a miss lowers only the affected passage, which can be carried between sessions', () => {
+  const plan = new SongScale([100, 80]);
+  for (let i = 0; i < 960; i++) {
+    const percent = plan.draw(i / 120, 100, i * interval);
+    if (i === 150) {
+      plan.measured(percent, 25, interval);
+      plan.gap(percent, 16.667, interval);
+    }
+  }
+  assert.deepEqual(plan.finish(true), [98, 82]);
+  const pixels = 3456 * 2168 * 120;
+  const initial = songCeilings('bliss', pixels, null);
+  const saved = [...initial];
+  saved[0] = 98;
+  assert.deepEqual(songCeilings('bliss', pixels, saved), saved);
+  assert.deepEqual(songCeilings('whitepill', pixels, saved), songCeilings('whitepill', pixels, null));
+  saved[0] = 59;
+  assert.deepEqual(songCeilings('bliss', pixels, saved), initial);
+  assert.ok(songCeilings('whitepill', pixels / 4, null).every((p) => p === 100));
 });
 
 test('a pause, seek, resize or changed display pace discards old queries', () => {

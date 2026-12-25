@@ -4,10 +4,13 @@ import { IDLE_AFTER_MS, renderPace, sceneIsMoving, type RenderPace, type SceneMo
 import { RenderLoop } from '../render-loop';
 import type { Sky } from '../world/sky';
 import { $, modalOpen } from '../ui/dom';
+import { readStorage, writeStorage } from '../ui/kit';
+import type { ConcertId } from '../ui/concert';
 import { FrameStats, pacingText } from '../frame-stats';
-import { onConcertGap, presenterStats } from '../native-bridge';
+import { hasNativePresenter, onConcertGap, presenterStats } from '../native-bridge';
 import { GpuTimer } from '../gpu-timer';
 import { ConcertFrames } from './concert-frames';
+import { songCeilings } from '../world/concert/song-scale';
 import { gpuBusy, statsText } from '../graphics';
 import { withToken } from '../token';
 import { WarmupWatch, type WarmupStatus } from '../warmup';
@@ -36,6 +39,23 @@ export function createFrameLoop(host: FrameLoopHost) {
   const gpuConcert = new GpuTimer(renderer.getContext() as WebGL2RenderingContext);
   const frameStats = new FrameStats();
   const concertFrames = new ConcertFrames();
+  let learning: { key: string; mode: string } | null = null;
+  function trackConcert(id: ConcertId | null, ended = false) {
+    const { remaster, rendererSettings } = host.remasterPipeline;
+    const { width, height } = remaster.sizes().output;
+    const rate = Math.min(settings.graphics.fpsCap, Math.round(100 / renderLoop.refreshMs) * 10);
+    const mode = [width, height, rate, settings.graphics.renderScale, rendererSettings.hdr(), hasNativePresenter(), gpuRendererName()].join(':');
+    if (id) {
+      const key = `droid-office.concert-scale.${id}`;
+      const saved = readStorage<{ mode?: string; ceilings?: number[] } | null>(key, null);
+      concertFrames.start(songCeilings(id, width * height * rate, saved?.mode === mode ? saved.ceilings : null));
+      learning = { key, mode };
+    } else {
+      const ceilings = concertFrames.finish(ended);
+      if (ceilings && learning?.mode === mode) writeStorage(learning.key, { mode, ceilings });
+      learning = null;
+    }
+  }
   const PACING_WINDOW_MS = 5000;
   let lastGpuPass: { scene: number | null; hands: number | null; concert?: number | null } | null = null;
   const warmup = new WarmupWatch();
@@ -199,6 +219,7 @@ export function createFrameLoop(host: FrameLoopHost) {
     gpuConcert,
     frameStats,
     concertFrames,
+    trackConcert,
     beginFrame,
     updateWarmup,
     applyGraphics,
