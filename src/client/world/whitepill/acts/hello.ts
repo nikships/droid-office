@@ -46,7 +46,7 @@ export const hello: MakeAct = async (kit) => {
   function wake(owner: Owner, time: number, i: number, loud: number) {
     const { at } = screens.list[i];
     owner.deeds.note('woke', time, at, undefined, 1, String(i));
-    host.sound('chime', loud / (1 + 0.25 * at.distanceTo(owner.eye)));
+    host.sound('greeted', loud, at);
   }
 
   return {
@@ -64,8 +64,7 @@ export const hello: MakeAct = async (kit) => {
       parts.play(cue, owner, dt);
       if (time > SAID.flip + 0.15 && !deeds.last('struck')) {
         deeds.note('struck', time, CLOCK);
-        host.sound('click', 1);
-        host.sound('thud', 0.25);
+        host.sound('flipped', 1);
       }
       if (time < SAID.awake) return;
       woken(owner, screens.list.length, ages);

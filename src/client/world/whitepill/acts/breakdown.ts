@@ -614,11 +614,11 @@ export const breakdown: MakeAct = async (kit) => {
         host.sound('whoosh', 0.8);
       }
       if (now(W.start + 0.05)) host.sound('rustle', 1);
-      for (const fold of FOLDS) if (fold.at > W.flick && now(fold.at)) host.sound('rustle', 0.9);
+      for (const fold of FOLDS) if (fold.at > W.flick && now(fold.at)) host.sound('paper', 0.9);
       if (TICKS.some(now)) host.sound('click', 0.8);
       if (now(W.tips)) host.sound('whoosh', 0.7);
       if (now(W.slam)) {
-        host.sound('thud', 1);
+        host.sound('fortytwo', 1);
         body.shake(0.9);
       }
       for (const [i, hop] of W.hops.entries())
@@ -643,7 +643,7 @@ export const breakdown: MakeAct = async (kit) => {
       if (now(W.slam + 0.12)) host.sound('pop', 0.8);
       if (now(W.number + 0.1)) host.sound('press', 0.8);
       if (now(W.work)) host.sound('whoosh', 1);
-      if (now(W.over)) host.sound('chime', 0.7);
+      if (now(W.over)) host.sound('clockedoff', 1);
     },
     press(cue, { deeds, eye, ahead }) {
       const last = deeds.last('flame');

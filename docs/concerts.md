@@ -25,7 +25,7 @@ Polish means: contact shadows under everything that touches the ground, secondar
 | `act.ts` | The contract of a place (`Act`), its grade (`Look`), and what it is built with (`Host`). |
 | `director.ts` | Builds and rehearses every place, bills them by bar (`Slot`), carries the owner through seams, draws. |
 | `body.ts`, `venue.ts` | The owner's body and the ground, walls, air and gravity it meets. |
-| `heard.ts` | What the owner's own body sounds like. The sounds themselves are in `src/client/sound/concert-sfx.ts`. |
+| `heard.ts` | What the owner's own body sounds like. `src/client/sound/concert-sfx.ts` plays the sounds, and `src/client/sound/concert/` makes them. |
 | `owner.ts` | What a place may know about the owner: where they are, look and go, what they did (`Deeds`) and the way they came (`Trail`). |
 | `seam.ts`, `post.ts` | How one place becomes the next, in the world, by depth. |
 | `squad.ts`, `squad/` | The owner's own workers, who come along: where they are, how they hold themselves, how they are drawn. |
@@ -135,20 +135,24 @@ Their shadow lies on `venue.ground` and on the tops of solids, so the height you
 
 ### Sounds
 
-The song is the music. Over it the owner hears only what they do themselves: short, dry sounds that sit just under the recording, through the office's own volume and mute.
+The song is the music. Over it the owner hears what they do themselves, short and dry and just under the recording, and the few big moments of each place, which may be as loud as the song for as long as a hit lasts. All of it goes through the office's own volume and mute, and stops within a tenth of a second of a pause, a jump in the set list or the way home.
+
+**Every sound is made while the show is built**, in a worker, from the recipes in `src/client/sound/concert/`, so that playing one only starts it. `kinds.ts` says how loud each is against the song, how many of it there are and how close together they may come. `scale.ts` holds the scale of each song: E flat for BLISS, F for WHITEPILL. `everyday.ts` has what both shows share, and `bliss.ts` and `whitepill.ts` the big moments.
 
 **Shoes, jumps, landings, launches, bumps and the wind play by themselves**, from the body. A landing is as loud as it was fast, and the wind rises past 8 of the owner's sizes a second, on foot, in the air or on a ride. Tell the venue what the ground is made of and it sounds like it: `footing` is `floor` (left out), `metal`, `glass`, `sand` (snow and gravel too), `grass`, `water` or `soft` (cloud, cloth, bed). A solid may have its own.
 
-A place adds the rest with `host.sound(kind, strength)`, `strength` from 0 to 1. Call it from `play` and `press`, on the frame it happens, and never from `update`:
+A place adds the rest with `host.sound(kind, strength, at)`, `strength` from 0 to 1. Give it `at`, a point in the place, for whatever is not in the owner's own hands: it is heard from that side, and quieter and duller the further away it is. `venue.muffled` puts something between the owner and all of it, from 0, the open air, to 1, deep water. Call it from `play` and `press`, on the frame it happens, and never from `update`:
 
 | Kind | For |
 | --- | --- |
 | `click`, `press` | A mouse button, a key or switch. A big button that goes down and comes back. |
 | `bounce`, `launch`, `whoosh` | A trampoline or awning. Thrown into the air. Something passing close, or a swing of the arm. |
-| `bump`, `thud` | Walked into something. Something heavy put down. |
-| `pop`, `shatter`, `splash`, `rustle` | A bubble or balloon. Glass, ice, a window. Water. Leaves, paper, cloth. |
-| `chime`, `coin` | Something lit or reached. Something picked up. Both are in tune with both songs, and climb the scale when they follow each other within a second. |
-| `spark`, `squeak` | Electricity, grinding. A rubber duck. |
+| `bump`, `thud`, `stone`, `heavy` | Walked into something. Something heavy put down. A block of stone. The weight under a landing from high up. |
+| `pop`, `shatter`, `splash`, `rustle`, `paper` | A bubble or balloon. Glass, ice, a window. Water. Leaves, cloth. A sheet as big as a sail. |
+| `chime`, `coin`, `drip`, `strum`, `well` | Something lit or reached. Something picked up. A drop. A string. Something done well. All are in tune with the song, and climb its scale when they follow each other within a second. |
+| `spark`, `squeak`, `clap`, `key`, `creak` | Electricity, grinding. A rubber duck. Two gloves that meet. A key as big as a paving stone. Rope over wood. |
+
+A big moment has a kind of its own, in `BLISS` or `WHITEPILL` in `kinds.ts`, and the small sounds step back for it. One that builds up to its hit says how long that takes in `lead`: start it `leadOf(kind)` seconds before the moment.
 
 `step`, `jump` and `land` are there for somebody else's feet. Two of a kind closer than a few hundredths of a second are heard as one, so a hundred things may break at once. Nothing is heard in rehearsal, in the preview tool, or while the song is paused.
 

@@ -45,6 +45,8 @@ export type Venue = {
   solids?: readonly Solid[];
   /** What the ground is made of, where the owner is now. Left out, a hard floor. */
   footing?: Footing;
+  /** How much is between them and whatever makes a sound: 0 the open air, 1 deep water. The song is never muffled. */
+  muffled?: number;
   /** How slippery it is, from 0, dry, to 1, a slide: slow to start and to stop on, and a slope takes them down it. */
   slick?: number;
   /** Share of the speed the ground gives back to whoever lands on it. Solids say it for themselves. */

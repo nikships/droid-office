@@ -264,15 +264,15 @@ export const desktop: MakeAct = async (kit) => {
       const story = tale(cue, owner);
       if (story.undoing) {
         if (once(owner, 'ctrl', time, THROWN[0].at)) {
-          host.sound('press', 1);
+          host.sound('bigkey', 0.85);
           body.shake(0.4);
         }
         if (time > T.z && once(owner, 'z', time, THROWN[1].at)) {
-          host.sound('press', 1);
+          host.sound('bigkey', 1);
           host.sound('launch', 0.8);
           body.shake(0.9);
         }
-        if (time > T.z && once(owner, 'undo', time)) host.sound('whoosh', 1);
+        if (time > T.z && once(owner, 'undo', time)) host.sound('undone', 1);
         body.hold(rewind(owner, time, spot));
         return;
       }
@@ -321,7 +321,7 @@ export const desktop: MakeAct = async (kit) => {
         const last = deeds.log.findLast(({ kind }) => kind === 'trodden');
         if (String(key) !== (last?.what ?? '-1')) {
           deeds.note('trodden', time, at, undefined, 1, String(key));
-          if (key >= 0) host.sound('press', 0.7);
+          if (key >= 0) host.sound('key', 0.8);
         }
         return;
       }
@@ -387,7 +387,7 @@ export const desktop: MakeAct = async (kit) => {
       const fresh = landed && time - landed.time < 0.06 && !(last && last.time > landed.time);
       if (key >= 0 && (key !== on || fresh)) {
         deeds.note('key', time, at, owner.ahead, fresh ? Math.min(2, landed.strength / 6) : 0.6, String(key));
-        host.sound('click', fresh ? 0.9 : 0.5);
+        host.sound('key', fresh ? 1 : 0.6);
         const run = owner.velocity;
         if (CAPS[key].row === 0) {
           // The top row is springs.
