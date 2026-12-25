@@ -190,7 +190,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     throwable.show(inFlight(owner.deeds, cue), cue.time);
     act.scene.add(throwable.group);
     enlist(place, cue, into);
-    post.plates[plate].deep(deep);
+    post.plates[plate].deep(deep || figures.names.children.some((tag) => tag.visible));
     remaster.gi.paused = true;
     shadowMap.enabled = production.shadows ?? shadowed;
     try {
@@ -317,6 +317,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     post.compose(look(), null, null, 0, 1);
     renderer.setRenderTarget(null);
     await renderer.compileAsync(post.scene, post.camera);
+    await renderer.compileAsync(figures.names, camera);
     // Drawing only queues work, and the song must not start with a second of it still ahead of the first frame.
     await settle();
   } catch (error) {
@@ -641,6 +642,8 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       remaster.gi.paused = true;
       try {
         remaster.draw(post.scene, post.camera, percent);
+        remaster.concertForeground(percent);
+        figures.drawNames(renderer, camera, post.plates[home === from ? 0 : 1].color);
       } finally {
         remaster.gi.paused = paused;
       }

@@ -141,18 +141,44 @@ void main() { float d = 1.0 - dot(vAt, vAt); if (d <= 0.0) discard; gl_FragColor
   shadows.renderOrder = 1;
   group.add(droids, shadows);
 
+  const names = new THREE.Scene();
+  const depth = { value: null as THREE.DepthTexture | null };
+  const portion = { value: new THREE.Vector2() };
   const tags = friends.map(({ name }) => {
     const tag = name ? textSprite(name, TAG) : null;
     if (tag) {
       // Stood on its lower edge, so it clears the head from above as well.
       tag.center.set(0.5, 0);
-      group.add(tag);
+      // Names live in native pixels, but a wall in the smaller plate still hides them.
+      tag.material.depthTest = false;
+      tag.material.onBeforeCompile = (shader) => {
+        Object.assign(shader.uniforms, { plateDepth: depth, platePortion: portion });
+        shader.vertexShader = `varying vec2 screenUv;\n${shader.vertexShader}`.replace('#include <logdepthbuf_vertex>', 'screenUv = gl_Position.xy / gl_Position.w * 0.5 + 0.5;');
+        shader.fragmentShader = `varying vec2 screenUv; uniform sampler2D plateDepth; uniform vec2 platePortion;\n${shader.fragmentShader}`.replace(
+          '#include <logdepthbuf_fragment>',
+          'if (gl_FragCoord.z > texture2D(plateDepth, screenUv * platePortion).r) discard;',
+        );
+      };
+      names.add(tag);
     }
     return { tag, wide: tag?.scale.clone() ?? new THREE.Vector3() };
   });
 
   return {
     group,
+    names,
+    drawNames(renderer: THREE.WebGLRenderer, camera: THREE.Camera, plate: THREE.WebGLRenderTarget) {
+      if (!names.children.some((tag) => tag.visible)) return;
+      depth.value = plate.depthTexture;
+      portion.value.set(plate.viewport.z / plate.width, plate.viewport.w / plate.height);
+      const clear = renderer.autoClear;
+      renderer.autoClear = false;
+      try {
+        renderer.render(names, camera);
+      } finally {
+        renderer.autoClear = clear;
+      }
+    },
     /** Puts everything where it was worked out to be. `eye` is in the same metres as the friends. */
     show(figures: readonly Figure[], eye: THREE.Vector3, light: THREE.Color, from: THREE.Vector3, kick: number) {
       uniforms.uLight.value.copy(light);
@@ -180,6 +206,7 @@ void main() { float d = 1.0 - dot(vAt, vAt); if (d <= 0.0) discard; gl_FragColor
       group.removeFromParent();
       whole.dispose();
       quad.dispose();
+      release(names);
       release(group);
     },
   };

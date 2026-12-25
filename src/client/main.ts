@@ -691,8 +691,7 @@ function drawFrame(dt: number, t: number, frame: { at: number; paced: boolean })
   const sceneEnd = performance.now();
   if (!quality && timing) void (gpuScene.end(), gpuHands.begin());
   void (frames.updateWarmup(drawStart, sceneEnd), hud.pointToWaiting(now));
-  if (!concert.live) remaster.drawLabels(scene, camera);
-  else remaster.concertForeground(quality!.percent);
+  if (!quality) remaster.drawLabels(scene, camera);
   void (hands.setLight(stage ? 1 : sky.lightAt(camera.position)), hands.setTint(stage?.hands ?? null, stage?.handsOf), sky.shading(false));
   const autoClear = renderer.autoClear;
   renderer.autoClear = false;
