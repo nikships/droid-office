@@ -3,6 +3,7 @@ import type { Palms } from '../night/palms';
 import type { Move } from '../performer';
 import { ramp } from '../score';
 import { mix } from '../stage/kit';
+import { peakAt } from './chart';
 import { swiftAt } from './current';
 import { F } from './when';
 
@@ -32,6 +33,10 @@ const facing = (yaw: number, pitch: number, out: THREE.Quaternion) => out.setFro
 export type Stance = { chest: THREE.Vector3; turn: THREE.Quaternion };
 type Place = readonly [from: number, takes: number, move: Move, energy: number, at: (time: number, out: Stance, them: THREE.Vector3) => void];
 const way = new THREE.Vector3();
+/** Share of the way that somebody goes that it goes along with them. */
+const GOES = 0.9;
+/** On the curve, which stays where it is whoever flies off. */
+const onPeak = (time: number, over: number, at: THREE.Vector3, them: THREE.Vector3) => at.set(0, peakAt(time) + CHEST * GIANT + over, -318).addScaledVector(them, -GOES);
 const PLACES: readonly Place[] = [
   // Ahead of them with its arms out, flying backwards, so that it is the first thing they see.
   [-1e9, 1, 'reach', 0.9, (time, { chest: at, turn }) => void (at.set(6 * Math.sin(time * 0.5), -14 + 3 * Math.sin(time * 1.1), -172), facing(0, 0.06, turn))],
@@ -69,9 +74,9 @@ const PLACES: readonly Place[] = [
       prone(way.setY(way.y * 0.8), -0.3, turn);
     },
   ],
-  // Round in front again, with thirty thousand of them in its hands.
-  [F.most - 0.1, 1.3, 'conduct', 1, (time, { chest: at, turn }) => void (at.set(0, 6 + 3 * Math.sin(time * 1.1), -196), facing(0, 0.05, turn))],
-  [F.outcome - 0.35, 0.4, 'jump', 1, (time, { chest: at, turn }) => void (at.set(0, 14 + 8 * ramp(time, F.outcome - 0.1, F.outcome + 0.5), -188), facing(0, -0.04, turn))],
+  // Round in front again, on top of the curve, with all of them in its hands.
+  [F.most - 0.6, 1.1, 'conduct', 1, (time, { chest: at, turn }, them) => void (onPeak(time, 0, at, them), facing(0, 0.05, turn))],
+  [F.outcome - 0.35, 0.4, 'jump', 1, (time, { chest: at, turn }, them) => void (onPeak(time, 14 * ramp(time, F.outcome - 0.1, F.outcome + 0.5), at, them), facing(0, -0.04, turn))],
   [F.red - 0.5, 0.8, 'reach', 0.9, (time, { chest: at, turn }) => void (at.set(0, -4 + 3 * Math.sin(time * 1.1), -165), facing(0, 0.05, turn))],
   // To them, wherever they have got to.
   [F.im - 0.35, 1.1, 'offer', 0.7, (time, { chest: at, turn }, them) => void (at.set(6, -26 + 2 * Math.sin(time * 1.1), -92).add(them), facing(-0.08, 0.12, turn))],
@@ -122,7 +127,7 @@ export function leadAt(time: number, palms: Palms, them: THREE.Vector3, under: T
       place.chest.multiplyScalar(GIANT).add(under);
     }
     // It keeps its distance from whoever flies up to it, and goes along with whoever flies away, until it comes to them.
-    if (i < PLACES.length - 2) place.chest.addScaledVector(them, 0.9);
+    if (i < PLACES.length - 2) place.chest.addScaledVector(them, GOES);
   };
   settle(n, is);
   const k = ramp(time, from, from + takes);
