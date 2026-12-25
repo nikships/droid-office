@@ -111,7 +111,7 @@ export const bliss: MakeAct = async ({ host, hill, performer, crowd, ex }) => {
     const found: { at: THREE.Vector3; time: number; strong: number }[] = [];
     if (cue.time >= T.touch2 && cue.time < T.touch2 + WAVE) found.push({ at: (owner.trail.seen(T.touch2, seen)?.at ?? START).clone(), time: T.touch2, strong: 0.8 });
     if (cue.time >= T.plant && cue.time < T.plant + WAVE) found.push({ at: planting.landing(owner).clone(), time: T.plant, strong: 1.2 });
-    for (const time of T.stomps.slice(1)) if (cue.time >= time && cue.time < time + WAVE) found.push({ at: planting.slap(owner, new THREE.Vector3()), time, strong: 1 });
+    for (const time of T.stomps.slice(1)) if (cue.time >= time && cue.time < time + WAVE) found.push({ at: planting.slap(owner, time, new THREE.Vector3()), time, strong: 1 });
     for (const { kind, at, time, strength } of owner.deeds.log)
       if (time > cue.time - WAVE && time <= cue.time && (kind === 'emote' || (kind === 'land' && strength > 9))) found.push({ at, time, strong: kind === 'emote' ? 0.8 : Math.min(1, strength / 18) });
     return found.sort((a, b) => a.time - b.time);
@@ -156,7 +156,7 @@ export const bliss: MakeAct = async ({ host, hill, performer, crowd, ex }) => {
     focus(cue, out, owner) {
       if (cue.time > T.bliss) return home.door(cue, owner, out);
       planting.look(cue, owner);
-      return out.copy(planting.head.center);
+      return planting.focus(cue, owner, out);
     },
     play(cue, owner, dt) {
       lift(cue, owner);
@@ -204,6 +204,7 @@ export const bliss: MakeAct = async ({ host, hill, performer, crowd, ex }) => {
       });
       const last = waves.at(-1);
       const age = last ? cue.time - last.time : WAVE;
+      const room = planting.room(cue.time, owner);
       crowd.update(cue, {
         shape: 'ring',
         present: 1,
@@ -216,12 +217,16 @@ export const bliss: MakeAct = async ({ host, hill, performer, crowd, ex }) => {
         mound,
         crest: last && { at: last.at, radius: waveReach(age), high: last.strong * (1 - age / WAVE) },
         wave: ramp(cue.time, T.bliss, T.place),
+        behold: planting.marvel(cue),
+        // They run aside for a giant, and for what it sets down.
+        lane: room > 0 ? { to: planting.knees, radius: 9 * room, wide: 34 * room } : undefined,
         owner,
         bears: surf.borne(cue, owner),
         fives: 1,
         room: 1.55,
       });
       cards.update(cue, owner);
+      flume.clear(planting.marvel(cue)?.amount ?? 0);
       clover.update(cue, owner);
       pond.update(cue, owner);
       wire.update(cue, owner);
