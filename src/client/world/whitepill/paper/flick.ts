@@ -28,3 +28,12 @@ export function flung(from: THREE.Vector3, to: THREE.Vector3, takes: number, gro
     if (top > least + 20 || Array.from({ length: Math.ceil(STEPS * 0.66) }).every(clears)) return { x, y, z, gravity: pull / GRAVITY };
   }
 }
+
+/** The push that keeps somebody who steers on the way from coming down more than `reach` metres from `to`, with so many seconds left. */
+export function steadied(at: THREE.Vector3, velocity: THREE.Vector3, to: THREE.Vector3, left: number, reach: number) {
+  const more = (1 - Math.exp(-AIR * left)) / AIR;
+  const [x, z] = [at.x + velocity.x * more - to.x, at.z + velocity.z * more - to.z];
+  const off = Math.hypot(x, z);
+  const back = off > reach ? (reach / off - 1) / more : 0;
+  return { x: x * back, z: z * back };
+}

@@ -10,7 +10,7 @@ import { BASKET, buildFleet, buildOwn, risen } from '../paper/balloons';
 import { buildCards } from '../paper/cards';
 import { buildCranes } from '../paper/cranes';
 import { CIPHER, PLAIN } from '../paper/enigma';
-import { flung } from '../paper/flick';
+import { flung, steadied } from '../paper/flick';
 import { CLOUD, lettering, SHIRT, SOCK, STAR } from '../paper/glyphs';
 import { buildGround } from '../paper/ground';
 import { buildLaundry } from '../paper/laundry';
@@ -644,6 +644,10 @@ export const breakdown: MakeAct = async (kit) => {
         body.launch(thrown.x, thrown.y, thrown.z);
         owner.deeds.note('flick', time, body.pos, undefined, thrown.gravity);
         host.sound('whoosh', 0.8);
+      } else if (time > W.flick && time < W.rotor - 0.1 && !body.grounded && owner.deeds.last('flick')) {
+        const { x, z } = from('rotor', owner);
+        const back = steadied(owner.at, owner.velocity, to.set(x, ROTOR.high, z), W.rotor + 0.05 - time, ROTOR.radius - 5);
+        body.shove(back.x, back.z);
       }
       if (now(W.start + 0.05)) host.sound('rustle', 1);
       for (const fold of FOLDS) if (fold.at > W.flick && now(fold.at)) host.sound('paper', 0.9);
