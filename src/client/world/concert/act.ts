@@ -106,6 +106,8 @@ export type Look = {
   split: number;
   /** The light that falls on the owner's own hands, white for the office at noon. */
   hands: THREE.Color;
+  /** What their hands and sleeves are made of here, null for what they always are. Made with the place, and raw, or its first picture has to wait for it to link. */
+  handsOf: THREE.Material | null;
 };
 export const look = (over: Partial<Look> = {}): Look => ({
   exposure: 1,
@@ -118,6 +120,7 @@ export const look = (over: Partial<Look> = {}): Look => ({
   grain: 0.035,
   split: 0,
   hands: new THREE.Color(1, 1, 1),
+  handsOf: null,
   ...over,
 });
 
