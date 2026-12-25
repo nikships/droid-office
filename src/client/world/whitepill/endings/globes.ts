@@ -312,7 +312,7 @@ void main() {
   for (const mesh of meshes) {
     mesh.frustumCulled = false;
     mesh.onBeforeRender = (renderer) => {
-      uniforms.uHeight.value = renderer.getRenderTarget()?.height ?? renderer.domElement.height;
+      uniforms.uHeight.value = renderer.getRenderTarget()?.viewport.w ?? renderer.domElement.height;
     };
   }
   const pools = [all, shell, flurry, light];

@@ -107,7 +107,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     run();
     await settle();
   };
-  const host = { ...given, rehearsing: true, picture, warm: practice.warm };
+  const host = { ...given, rehearsing: true, picture, warm: practice.warm, plateHeight: remaster.sizes().render.height };
   const slots = order.filter((slot) => !options.only || options.only.includes(slot.id));
   const steps = slots.length * 3 + 1;
   let done = 0;
@@ -185,6 +185,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     const live = act.scene === host.office?.scene;
     const paused = remaster.gi.paused;
     production.reset?.(kit);
+    host.plateHeight = post.plates[plate].color.viewport.w;
     act.update(cue, owner);
     throwable.group.scale.setScalar(owner.size);
     throwable.show(inFlight(owner.deeds, cue), cue.time);

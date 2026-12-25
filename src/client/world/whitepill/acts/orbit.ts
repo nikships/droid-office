@@ -67,7 +67,6 @@ export const orbit: MakeAct = async (kit) => {
   const sun = new THREE.Vector3();
   const gaze = new THREE.Vector3();
   const to = new THREE.Vector3();
-  const buffer = new THREE.Vector2();
   const spots = ROUND.map((): Spot => ({ at: new THREE.Vector3(), yaw: 0, settled: 0, pose: 'fly' }));
   let held = -Infinity;
 
@@ -149,7 +148,7 @@ export const orbit: MakeAct = async (kit) => {
       const turned = time * 0.045 + 0.4 * spun(deeds.all('world'), time);
       // It is up over the edge as they come out, and goes down behind the ball as the song stops.
       sunBehind(mix(2.5, 0.88, smooth(clamp((bar - 120.15) / 0.8, 0, 1))), sun);
-      orbit.show(time, turned, sun, 1, host.renderer.getDrawingBufferSize(buffer).y);
+      orbit.show(time, turned, sun, 1, host.plateHeight);
 
       const { group } = performer;
       group.scale.setScalar(BESIDE.size * GROWN);
