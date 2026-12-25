@@ -1,10 +1,11 @@
 import * as THREE from 'three';
+import type { Spot } from '../../concert/act';
 import type { Gate } from '../../concert/seam';
 import { footprint, wrap, type Owner } from '../../concert/owner';
 import type { Solid } from '../../concert/venue';
 import { clamp01, pop } from '../../whitepill/stage/kit';
 import { beatAt, ramp, timeOfBeat, type Cue } from '../score';
-import { buildOffice, DOOR, EAVES, FLOOR, WALLS } from '../toys/office';
+import { buildOffice, DOOR, EAVES, FLOOR, ROOF, WALLS } from '../toys/office';
 import { T } from './way';
 
 const SCALE = 1.15;
@@ -20,11 +21,20 @@ const OPENS = timeOfBeat(beatAt(T.end) - LEAD);
 const CLOSES = timeOfBeat(beatAt(T.end) + TAIL);
 /** When it stops waiting for them and comes. */
 const COMES = OPENS + 0.45;
+/** Seconds the friends take to get to its door. */
+const HOP = 0.8;
 /** Metres in front of them the door is at a moment after that: from right in front of them to right behind. */
 const before = (time: number) => {
   const k = clamp01((time - OPENS) / (CLOSES - OPENS));
   return THREE.MathUtils.lerp(7, -1.5, k * k * (3 - 2 * k));
 };
+/** Where the friends see them in, either side of the door and clear of the window with the jukebox: across from its middle and out from its sill. */
+const USHERS = [
+  [-3.6, 0.9],
+  [1.75, 1.2],
+  [-4.4, 2],
+  [2.9, 2.1],
+] as const;
 /** As their body crosses into the next place. */
 const STEP = before(T.end);
 
@@ -52,20 +62,45 @@ export function buildHome(ground: (x: number, z: number) => number) {
     }
     // Whoever is up in the air has it come up to them, and nobody comes in through the floor or the roof.
     const feet = cue.time < T.end ? owner.at.y : (owner.trail.seen(T.end, seen)?.at.y ?? owner.at.y);
-    door.y = THREE.MathUtils.lerp(ground(door.x, door.z) + SILL, feet, comes);
+    const sill = ground(door.x, door.z) + SILL;
+    door.y = THREE.MathUtils.lerp(sill, feet, comes);
+    // Uphill of them it stays on top of the grass until the last step, or the hill would fill the doorway.
+    door.y += Math.max(0, sill - door.y) * (1 - ramp(cue.time, T.end - 0.45, T.end));
     middle.set(-DOOR.x, 0, -DOOR.z).multiplyScalar(SCALE).applyAxisAngle(UP, yaw).add(door);
   };
-  const floor: Solid = { x: 0, z: 0, top: 0, half: FLOOR.map((v) => v * SCALE) as [number, number], footing: 'floor' };
-  const solids = [...WALLS.map(({ half }): Solid => ({ x: 0, z: 0, top: 0, half: [half[0] * SCALE, half[1] * SCALE], footing: 'floor' })), floor];
+  const block = ([x, z]: readonly number[]): Solid => ({ x: 0, z: 0, top: 0, half: [x * SCALE, z * SCALE], footing: 'floor' });
+  const [floor, walls, roof] = [block(FLOOR), WALLS.map(({ half }) => block(half)), ROOF.map(({ half }) => block(half))];
+  const solids = [...walls, floor, ...roof];
+  const ushers: readonly Spot[] = USHERS.map(() => ({ at: new THREE.Vector3(), yaw: 0, pose: 'stand', settled: 0 }));
   return {
     group,
-    /** Its walls, while it stands still. */
+    /** Out of its way before it sets off, as it would go right through them, and each to one side of its door. */
+    squad(cue: Cue, owner: Owner, along: (Spot | null)[]): (Spot | null)[] {
+      if (cue.time < COMES - HOP - 0.3) return along;
+      place(cue, owner);
+      return along.map((other, i) => {
+        const spot = ushers[i];
+        const settled = ramp(cue.time, COMES - HOP - 0.1 * i, COMES - 0.1 * i);
+        if (settled <= 0) return other;
+        const [x, z] = USHERS[i];
+        spot.at.set(x, 0, z).multiplyScalar(SCALE).applyAxisAngle(UP, yaw).add(door);
+        spot.at.y = Math.max(ground(spot.at.x, spot.at.z), door.y - SILL) + 3.2 * settled * (1 - settled);
+        spot.yaw = Math.atan2(spot.at.x - owner.at.x, spot.at.z - owner.at.z);
+        spot.settled = settled;
+        return spot;
+      });
+    },
+    /** Its walls, and a roof for whoever is thrown on to it, while it stands still. */
     walls(cue: Cue, owner: Owner): readonly Solid[] {
       if (cue.time < T.bliss + 0.6 || cue.time > COMES) return NONE;
       place(cue, owner);
       WALLS.forEach(({ x, z }, i) => {
         spot.set(x, 0, z).multiplyScalar(SCALE).applyAxisAngle(UP, yaw).add(middle);
-        Object.assign(solids[i], { x: spot.x, z: spot.z, yaw, top: middle.y + EAVES * SCALE });
+        Object.assign(walls[i], { x: spot.x, z: spot.z, yaw, top: middle.y + EAVES * SCALE });
+      });
+      ROOF.forEach(({ y, z }, i) => {
+        spot.set(0, y, z).multiplyScalar(SCALE).applyAxisAngle(UP, yaw).add(middle);
+        Object.assign(roof[i], { x: spot.x, z: spot.z, yaw, top: spot.y + 0.05, bottom: spot.y - 0.05 });
       });
       Object.assign(floor, { x: middle.x, z: middle.z, yaw, top: middle.y + 0.05 });
       return solids;
@@ -105,7 +140,7 @@ export function buildHome(ground: (x: number, z: number) => number) {
       group.position.copy(middle);
       group.rotation.y = yaw;
       group.scale.set(SCALE * Math.min(1, 0.4 + pop(up)), SCALE * pop(up), SCALE * Math.min(1, 0.4 + pop(up)));
-      office.update({ door: pop(clamp01((time - T.place + 0.1) / 0.5)), lamp: 1 });
+      office.update({ door: pop(clamp01((time - T.place + 0.1) / 0.5)), lamp: 1, since: time - T.bliss - 0.7, kick: cue.kick, beat: cue.beat });
     },
     dispose: () => office.dispose(),
   };

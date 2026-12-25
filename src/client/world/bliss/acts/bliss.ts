@@ -60,7 +60,8 @@ export const bliss: MakeAct = async ({ host, hill, performer, crowd, ex }) => {
   const pond = buildPond();
   const wire = buildWire(rise);
   await breathe();
-  const flight = buildFlight(rise);
+  const planting = buildPlanting(scene, performer, ex);
+  const flight = buildFlight(rise, planting.head);
   await breathe();
   const volley = buildVolley(rise);
   const surf = buildSurf(ground);
@@ -77,8 +78,6 @@ export const bliss: MakeAct = async ({ host, hill, performer, crowd, ex }) => {
     { to: () => wire.net, high: 6 },
   ]);
   const larks = buildLarks();
-  const planting = buildPlanting(scene, performer, ex);
-  await breathe();
   const home = buildHome(ground);
   const toys = new THREE.Group();
   toys.add(cards.mesh, pond.mesh, flight.group, volley.mesh, landings.mesh, steps.mesh);
@@ -94,6 +93,7 @@ export const bliss: MakeAct = async ({ host, hill, performer, crowd, ex }) => {
     const mound = planting.mound(cue, owner);
     rise.set(mound, cue.time);
     clover.set(cue);
+    planting.look(cue, owner);
     return mound;
   };
 
@@ -111,6 +111,7 @@ export const bliss: MakeAct = async ({ host, hill, performer, crowd, ex }) => {
     const found: { at: THREE.Vector3; time: number; strong: number }[] = [];
     if (cue.time >= T.touch2 && cue.time < T.touch2 + WAVE) found.push({ at: (owner.trail.seen(T.touch2, seen)?.at ?? START).clone(), time: T.touch2, strong: 0.8 });
     if (cue.time >= T.plant && cue.time < T.plant + WAVE) found.push({ at: planting.landing(owner).clone(), time: T.plant, strong: 1.2 });
+    for (const time of T.stomps.slice(1)) if (cue.time >= time && cue.time < time + WAVE) found.push({ at: planting.slap(owner, new THREE.Vector3()), time, strong: 1 });
     for (const { kind, at, time, strength } of owner.deeds.log)
       if (time > cue.time - WAVE && time <= cue.time && (kind === 'emote' || (kind === 'land' && strength > 9))) found.push({ at, time, strong: kind === 'emote' ? 0.8 : Math.min(1, strength / 18) });
     return found.sort((a, b) => a.time - b.time);
@@ -118,7 +119,9 @@ export const bliss: MakeAct = async ({ host, hill, performer, crowd, ex }) => {
   const blooms = (owner: Owner, now: number) => {
     const [big, small]: [Bloom[], Bloom[]] = [[], []];
     for (const { id, kind, at, time, strength } of owner.deeds.log) {
-      if (overWater(at.x, at.z) || clover.thick(at.x, at.z) > 0 || at.y > ground(at.x, at.z) + 0.4) continue;
+      // The hill comes up past whatever they stood on before it.
+      const floor = time > T.plant ? ground(at.x, at.z) : land(at.x, at.z);
+      if (overWater(at.x, at.z) || clover.thick(at.x, at.z) > 0 || at.y > floor + 0.4) continue;
       if (kind === 'emote' || (kind === 'land' && strength > 4)) big.push({ id, at, born: time, radius: kind === 'emote' ? 1.8 : 0.8 + strength * 0.13 });
       else if (kind === 'step' && id % STRIDES === 0) small.push({ id, at, born: time + 0.12, radius: 0.34 });
     }
@@ -150,7 +153,11 @@ export const bliss: MakeAct = async ({ host, hill, performer, crowd, ex }) => {
       return venue;
     },
     wide: (cue) => (cue.time > T.bliss ? 6 : 0),
-    focus: (cue, out, owner) => (cue.time > T.bliss ? home.door(cue, owner, out) : out.set(0, 24, -20)),
+    focus(cue, out, owner) {
+      if (cue.time > T.bliss) return home.door(cue, owner, out);
+      planting.look(cue, owner);
+      return out.copy(planting.head.center);
+    },
     play(cue, owner, dt) {
       lift(cue, owner);
       for (const [x, z, how] of SPRUNG) if (springs(x, z) <= cue.time && springs(x, z) > cue.time - dt) host.sound(how, 0.7);
@@ -168,7 +175,7 @@ export const bliss: MakeAct = async ({ host, hill, performer, crowd, ex }) => {
       if (flume.riding(owner, cue.time) || wire.riding(owner, cue.time) || surf.riding(owner, cue.time)) return { pose: 'sit' };
       return flight.riding(owner, cue.time) >= 0 ? { pose: 'hang' } : null;
     },
-    squad: (cue, owner) => larks.squad(cue, owner, flight.squad(cue, owner) ?? flume.squad(cue, owner)),
+    squad: (cue, owner) => home.squad(cue, owner, larks.squad(cue, owner, flight.squad(cue, owner) ?? flume.squad(cue, owner))),
     doorstep(cue, owner) {
       lift(cue, owner);
       return home.step(cue, owner);
