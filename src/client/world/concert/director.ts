@@ -114,7 +114,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     // What a place paints while it is built must not pile up on the card, where the office's own frames wait behind it.
     await settle();
   };
-  const post = new Post(remaster.settings.msaa);
+  const post = new Post(remaster);
   const throwable = production.throwable(soft);
   const body = new Body(soft);
   const camera = new THREE.PerspectiveCamera(60, 1, 0.05, 4000);
@@ -339,15 +339,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       await settle();
     }
     post.compose(look(), null, null, 0, 1);
-    // Remaster draws the composite into a linear target. Compiling for the screen links a different shader.
-    renderer.setRenderTarget(post.plates[0].color);
-    let composite: ReturnType<typeof renderer.compileAsync>;
-    try {
-      composite = renderer.compileAsync(post.scene, post.camera);
-    } finally {
-      renderer.setRenderTarget(null);
-    }
-    await composite;
+    await renderer.compileAsync(post.scene, post.camera);
     await renderer.compileAsync(figures.names, camera);
     // Drawing only queues work, and the song must not start with a second of it still ahead of the first frame.
     await settle();
@@ -718,15 +710,9 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       if (to) hands.lerp(to.act.look.hands, progress);
       ({ handsOf } = (to && progress > 0.5 ? to : from).act.look);
       post.compose(from.act.look, to?.act.look ?? null, to && joined && { seam: seam!, progress, gate, camera: eyes, next: ahead, scale: joined.scale }, now.time, remaster.settings.exposure, remaster.concert ? 0 : 1 - width / render.width);
-      const paused = remaster.gi.paused;
-      remaster.gi.paused = true;
-      try {
-        remaster.draw(post.scene, post.camera, percent);
-        remaster.concertForeground(percent);
-        figures.drawNames(renderer, camera, post.plates[home === from ? 0 : 1].color);
-      } finally {
-        remaster.gi.paused = paused;
-      }
+      remaster.finish(post, percent);
+      remaster.concertForeground(percent);
+      figures.drawNames(renderer, camera, post.plates[home === from ? 0 : 1].color);
     },
   };
 }
