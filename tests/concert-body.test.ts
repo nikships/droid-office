@@ -676,6 +676,31 @@ test('whoever comes down just under an edge is put up on it, and the eyes glide 
   assert.equal(body.pos.y, 1);
 });
 
+test('ground that shoots up and stops, or slows down, takes the eyes along with the feet', () => {
+  for (const slows of [Infinity, 200, 60, 30])
+    for (const jump of [false, true]) {
+      const body = new Body();
+      const eye = new THREE.Vector3();
+      body.place(new THREE.Vector3(0, 0, 0), 0);
+      // Up to 40 m/s, on at that, and then slower by so many metres a second squared, or still from one frame to the next.
+      let [speed, height] = [0, 0];
+      const lift = (time: number): Venue => {
+        speed = time < 0.6 ? Math.min(40, speed + 130 * DT) : Math.max(0, speed - slows * DT);
+        height += speed * DT;
+        const y = height;
+        return { ground: () => y };
+      };
+      let [feet, was] = [0, body.eye(eye).y];
+      live(body, lift, 2.5, go({ jump }), (time) => {
+        const { y } = body.eye(eye);
+        const [eyes, gone] = [Math.abs(y - was), Math.abs(body.pos.y - feet)];
+        assert.ok(eyes < gone + 0.12, `slows ${slows}, jump ${jump}: eyes ${eyes.toFixed(2)} m and feet ${gone.toFixed(2)} m at ${time.toFixed(2)} s`);
+        assert.ok(gone < 0.3 || eyes > gone - 0.12, `slows ${slows}, jump ${jump}: eyes ${eyes.toFixed(2)} m and feet ${gone.toFixed(2)} m at ${time.toFixed(2)} s`);
+        [feet, was] = [body.pos.y, y];
+      });
+    }
+});
+
 test('the way they came can be walked back, also from the far side of a seam', () => {
   const trail = new Trail();
   for (let i = 0; i <= 120; i++) trail.note({ time: 10 + i / 60, at: new THREE.Vector3(i / 60, 0, 0), yaw: 0, size: 1, grounded: true });
