@@ -10,7 +10,7 @@ import { readStorage, writeStorage } from '../ui/kit';
 import type { Given, Sound } from '../world/concert/act';
 import type { Input } from '../world/concert/body';
 import type { Show } from '../world/concert/director';
-import { air, heard } from '../world/concert/heard';
+import { air, heard, whence } from '../world/concert/heard';
 import { bearing, PARTY } from '../world/concert/owner';
 import type { Footing } from '../world/concert/venue';
 import { canStand, type Checked } from './cloakroom';
@@ -30,7 +30,13 @@ export type ConcertHost = FrontHost & {
   checkIn(): Checked;
   setAudio(audio: HTMLAudioElement | null): void;
   /** Something they do that can be heard over the song. */
-  sound(kind: Sound, strength?: number, footing?: Footing): void;
+  sound(kind: Sound, strength?: number, footing?: Footing, from?: { pan: number; far: number }): void;
+  /** Makes what a show is going to be heard with, while it is being built. */
+  tune(id: ConcertId, signal: AbortSignal): Promise<void>;
+  /** Shuts up everything `sound` started, tails and all. */
+  hush(): void;
+  /** How much is between them and what they hear, 0 to 1. */
+  muffle(much: number): void;
   /** The air going past them, 0 to 1, and which ear is into it. */
   wind(rush: number, from: number): void;
   /** Leaves something of the show in the office. */
@@ -108,7 +114,11 @@ export function createConcert(host: ConcertHost) {
     signal.throwIfAborted();
     mine.beat = timeOfBeat(1) - timeOfBeat(0);
     // Nothing is heard of the rehearsal, whatever a place does in it.
-    const sound: Given['sound'] = (kind, strength) => live && !live.audio.paused && host.sound(kind, strength, live.show.body.footing);
+    const sound: Given['sound'] = (kind, strength, at) => {
+      if (!live || live.leaving || live.audio.paused) return;
+      const { body } = live.show;
+      host.sound(kind, strength, body.footing, at && whence(body, at));
+    };
     const show = await prepareShow({ ...host.stage(), sound }, clock, { soft, signal, onProgress });
     return { show, setList: RUNNING_ORDER.filter(({ title }) => title).map(({ id, title, from }) => ({ id, title, at: Math.max(0, timeOfBar(from)) })) };
   }
@@ -166,7 +176,7 @@ export function createConcert(host: ConcertHost) {
         show = built.show;
         return built;
       });
-      const [{ setList }, blob, captions] = await Promise.all([building, download(programme.recording, signal, ticket.sound), programme.captions?.(soft)]);
+      const [{ setList }, blob, captions] = await Promise.all([building, download(programme.recording, signal, ticket.sound), programme.captions?.(soft), host.tune(programme.id, signal)]);
       url = URL.createObjectURL(blob);
       await new Promise((resolve, reject) => {
         audio.addEventListener('loadedmetadata', resolve, { once: true });
@@ -256,6 +266,7 @@ export function createConcert(host: ConcertHost) {
     if (!body.grounded) stood.y = player.groundBelow(stood.x, stood.z, stood.y + STEP);
     const walked = inOffice(show) && Math.abs(body.size - 1) < 0.1 && canStand(player, stood);
     live.leaving = { ended, volume: audio.volume };
+    host.hush();
     // It is part of the office the show opens on to.
     if (ended) host.keepsake(live.programme.id);
     hud.leave();
@@ -306,6 +317,7 @@ export function createConcert(host: ConcertHost) {
     const here = live;
     // Nothing draws in a hidden tab, so nothing would get round to it.
     here.audio.pause();
+    host.hush();
     if (here.menu || modalOpen()) return;
     here.menu = pauseMenu({
       title: here.programme.title,
@@ -324,6 +336,7 @@ export function createConcert(host: ConcertHost) {
     if (!live || live.leaving) return;
     live.audio.currentTime = live.clock.currentTime = Math.min(time + 0.01, live.audio.duration - 0.1);
     live.show.appear();
+    host.hush();
     host.renderWake();
   }
   /** By its number in the set list. */
@@ -344,7 +357,7 @@ export function createConcert(host: ConcertHost) {
       return dt;
     }
     if (covered !== audio.paused && !audio.ended) {
-      if (covered) audio.pause();
+      if (covered) void (audio.pause(), host.hush());
       else
         void audio.play().then(
           () => void (on.blocked = false),
@@ -501,8 +514,9 @@ export function createConcert(host: ConcertHost) {
       input.pitch = player.lookPitch;
       show.step(went, input, presses);
       presses = 0;
-      if (!went) host.wind(0, 0);
+      if (!went || live.leaving) host.wind(0, 0);
       else {
+        host.muffle(show.here.act.venue(show.cue, show.here.owner).muffled ?? 0);
         const { rush, from } = air(show.body);
         host.wind(rush, from);
         for (const { kind, strength } of heard(show.body)) host.sound(kind, strength, show.body.footing);

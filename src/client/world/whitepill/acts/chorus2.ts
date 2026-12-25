@@ -344,8 +344,7 @@ export const chorus2: MakeAct = async (kit) => {
         deeds.note('fired', time, at);
         walk.walks(time, owner);
         deeds.note('left', time, walk.spot);
-        host.sound('launch', 1);
-        host.sound('thud', 1);
+        host.sound('cannon', 1);
         body.shake(1.4);
       }
       if (time < T.im + 0.19) {
@@ -356,7 +355,7 @@ export const chorus2: MakeAct = async (kit) => {
       }
       if (now(T.im - 0.3)) deeds.note('turned', time, to.set(at.x, fired(owner).foot.y + topOf(soft), at.z), owner.ahead, owner.yaw);
       if (now(T.drop)) host.sound('whoosh', 1);
-      if (LETTERS.some(now)) host.sound('press', 0.45);
+      if (LETTERS.some(now)) host.sound('mown', 1);
       if (now(TURNS)) host.sound('rustle', 1);
       const shell = SHELLS.findIndex(now);
       if (shell >= 0) {

@@ -437,7 +437,7 @@ export const bridge: MakeAct = async (kit) => {
       }
       if (now(B.legs)) host.sound('press', 0.9);
       if (now(B.down)) {
-        host.sound('thud', 1);
+        host.sound('touchdown', 1);
         body.shake(1.1);
       }
       if (TICKING.some((after) => now(B.down + after))) host.sound('click', 0.35);

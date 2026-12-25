@@ -259,8 +259,7 @@ export const finale: MakeAct = async (kit) => {
         const thrown = deeds.all('throw').some(({ thrown }) => thrown && time > thrown.burst && time < thrown.burst + 0.3 && inPill(which, time, owner, whereabouts(thrown, thrown.burst - thrown.at, off)));
         if (!thrown && !inPill(which, time, owner, pos)) continue;
         deeds.note('break', time, pos, ahead, 1, which);
-        host.sound('shatter', 0.8);
-        host.sound('whoosh', 1);
+        host.sound('burst', 1);
         body.shake(0.4);
       }
       const hold = footholdOf(time, owner);
@@ -287,7 +286,7 @@ export const finale: MakeAct = async (kit) => {
       if (!aces.offered(time, owner)) return false;
       const { deeds, eye, ahead, body } = owner;
       deeds.note('five', time, off.copy(eye).addScaledVector(ahead, 0.8), ahead);
-      host.sound('pop', 1);
+      host.sound('clap', 1);
       host.sound('chime', 0.9);
       body.shake(0.3);
       return true;

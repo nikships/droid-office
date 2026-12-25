@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { leadOf } from '../../../sound/concert/kinds';
 import type { Handle, Spot } from '../../concert/act';
 import { droidsReady } from '../../concert/office/droids';
 import { bearing, footprint, type Owner } from '../../concert/owner';
@@ -261,7 +262,7 @@ export const night: MakeAct = async (kit) => {
         host.sound('rustle', 0.7);
       }
       if (passed(SINKS[0])) host.sound('splash', 0.35);
-      if (passed(T.go)) host.sound('whoosh', 1);
+      if (passed(T.go - leadOf('sail'))) host.sound('sail', 1);
       if (time >= T.go) owner.body.hold(swept(time, owner, spot));
     },
     press({ time }, owner) {

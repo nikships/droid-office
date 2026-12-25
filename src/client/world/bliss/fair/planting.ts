@@ -82,7 +82,7 @@ export function buildPlanting(scene: THREE.Scene, performer: Performer, ex: Ex) 
         if (cue.time < time || cue.time > time + 0.3 || owner.deeds.last(kind)) continue;
         owner.deeds.note(kind, cue.time, landing(owner));
         owner.body.shake(strong);
-        host.sound('thud', 0.6 + strong);
+        host.sound('planted', 0.4 + 0.75 * strong);
       }
     },
     update(cue: Cue, owner: Owner) {
