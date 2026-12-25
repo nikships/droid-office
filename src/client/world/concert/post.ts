@@ -82,6 +82,9 @@ uniform float scaleTo;
 uniform vec3 gateAt, gateNormal, gateGlow;
 uniform float gateRadius, gateWidth, gateFill, gateShut, pixel;
 uniform vec2 gateHalf;
+uniform bool ebbs;
+uniform vec3 ebbTo, ebbFirst, ebbLast, ebbHeld;
+uniform float ebbBeat, ebbReach, ebbLeft[9];
 ${grade}
 uniform Grade from, to;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233)) + time) * 43758.5453); }
@@ -96,13 +99,47 @@ vec3 picture(sampler2D t, vec2 uv) {
   vec3 sharp = c + detail * ((2.0*c - l - r) * weight.x + (2.0*c - a - b) * weight.y);
   return clamp(sharp, min(c, min(min(l, r), min(b, a))), max(c, max(max(l, r), max(b, a))));
 }
-vec3 frame(sampler2D t, sampler2D glow, vec2 uv, Grade g) {
+vec3 exposed(sampler2D t, sampler2D glow, vec2 uv, Grade g) {
   vec2 away = (uv - 0.5) * split;
   vec3 c = picture(t, uv);
   if (split > 0.0001) c.rb = vec2(texture2D(t, insidePlate(uv + away, area)).r, texture2D(t, insidePlate(uv - away, area)).b);
-  return develop(c + texture2D(glow, insidePlate(uv, halo)).rgb * g.bloom, g);
+  return c + texture2D(glow, insidePlate(uv, halo)).rgb * g.bloom;
 }
-float metres(sampler2D z, vec2 clip) { return clip.x * clip.y / (clip.y - texture2D(z, insidePlate(vUv, area)).x * (clip.y - clip.x)); }
+vec3 frame(sampler2D t, sampler2D glow, vec2 uv, Grade g) { return develop(exposed(t, glow, uv, g), g); }
+float metres(sampler2D z, vec2 clip, vec2 uv) { return clip.x * clip.y / (clip.y - texture2D(z, insidePlate(uv, area)).x * (clip.y - clip.x)); }
+vec3 rayAt(vec2 uv) { return forward + across * (uv.x * 2.0 - 1.0) + upward * (uv.y * 2.0 - 1.0); }
+vec3 spotAt(vec2 uv) { return rayAt(uv) * metres(zFrom, clipFrom, uv); }
+/** Which way a surface looks, from the nearer of its neighbours on either side, so an edge keeps its own. */
+vec3 facing(vec3 spot) {
+  vec2 px = 2.0 * area.zw / area.xy;
+  vec3 r = spotAt(vUv + vec2(px.x, 0.0)) - spot, l = spot - spotAt(vUv - vec2(px.x, 0.0));
+  vec3 u = spotAt(vUv + vec2(0.0, px.y)) - spot, d = spot - spotAt(vUv - vec2(0.0, px.y));
+  return normalize(cross(dot(r, r) < dot(l, l) ? r : l, dot(u, u) < dot(d, d) ? u : d));
+}
+/** The place being left, with its light on the way out. */
+vec3 leaving() {
+  vec3 c = exposed(tFrom, tBloomFrom, vUv, from);
+  if (!ebbs) return develop(c, from);
+  vec3 spot = spotAt(vUv), way = ebbTo - eye - spot;
+  float off = length(way), beat = ebbBeat + min(off, ebbReach) / ebbReach, wave = floor(beat), behind = (beat - wave) * ebbReach;
+  float square = dot(facing(spot), way / off), full = max(square, 0.0);
+  vec3 light = vec3(ebbLeft[clamp(int(wave) + 9, 0, 8)]) + ebbHeld * full * smoothstep(0.8, 3.0, off) / (1.0 + off / 8.0), line = vec3(0.0);
+  // The night outside goes dark with the far wall, and nothing in here lights it up.
+  if (wave >= -8.0 && wave <= -1.0 && off < ebbReach) {
+    bool last = wave == -1.0;
+    // What it all goes into has a light of its own.
+    vec3 glow = mix(ebbFirst, ebbLast, (wave + 8.0) / 7.0) * (last ? 1.7 : 1.0) * smoothstep(0.8, 3.0, off);
+    light += glow * (0.45 + 0.55 * full) * exp(-behind / 7.0);
+    // The last four are as many lines as there are beats to go.
+    float lines = min(-wave, 4.0);
+    if (wave < -4.0) lines = 1.0;
+    // A line is as wide on a wall it runs along as on one it hits.
+    float width = (last ? 0.2 : 0.13) * sqrt(max(1.0 - square * square, 0.01));
+    for (float i = 0.0; i < lines; i++) line += glow * exp(-abs(behind - 0.3 - i * 2.6) / width) * (1.0 - 0.15 * i);
+  }
+  c = c * light + line * 0.06;
+  return develop(c, from);
+}
 const float FAR = 1e7;
 /**
  * The stretch of this ray that belongs to the next place, and how much edge light the ray itself runs through. The place
@@ -137,11 +174,11 @@ vec3 stretch(vec3 ray, float left, float next) {
   return vec3(0.0, through ? cross_ : FAR, edge);
 }
 vec3 meet() {
-  vec3 ray = forward + across * (vUv.x * 2.0 - 1.0) + upward * (vUv.y * 2.0 - 1.0);
-  float a = metres(zFrom, clipFrom), b = metres(zTo, clipTo) / scaleTo;
+  vec3 ray = rayAt(vUv);
+  float a = metres(zFrom, clipFrom, vUv), b = metres(zTo, clipTo, vUv) / scaleTo;
   vec3 span = stretch(ray, a, b);
   bool there = gateShut < 1.0 && span.y > span.x && a >= span.x && !(a > span.y && b > span.y);
-  vec3 c = there ? frame(tTo, tBloomTo, vUv, to) : frame(tFrom, tBloomFrom, vUv, from);
+  vec3 c = there ? frame(tTo, tBloomTo, vUv, to) : leaving();
   if (seam == 3 && gateShut > 0.0 && span.y > span.x && a > span.x) {
     float deep = clamp((span.y - span.x) * length(ray) / (2.0 * gateRadius), 0.0, 1.0);
     c = mix(c, gateGlow * (0.35 + 1.5 * pow(deep, 6.0)) / outputExposure, gateShut * smoothstep(0.0, 0.8, deep));
@@ -179,9 +216,9 @@ float lip(vec3 p, float soft) {
   return exp(-pow((a - 0.10) / (0.010 + soft), 2.0)) * 0.6 + exp(-pow((a + 0.02) / (0.006 + soft), 2.0)) * 0.4;
 }
 vec3 hull() {
-  vec3 ray = forward + across * (vUv.x * 2.0 - 1.0) + upward * (vUv.y * 2.0 - 1.0);
+  vec3 ray = rayAt(vUv);
   vec3 o = eye - gateAt, d = normalize(ray);
-  float b = metres(zTo, clipTo) / scaleTo;
+  float b = metres(zTo, clipTo, vUv) / scaleTo;
   vec3 next = frame(tTo, tBloomTo, vUv, to);
   // How near the ray comes to the skin, for an edge without steps.
   float along_ = dot(d, gateNormal), s = clamp((dot(o, gateNormal) - dot(o, d) * along_) / max(1.0 - along_ * along_, 1e-5), -gateHalf.x, gateHalf.x);
@@ -198,7 +235,7 @@ vec3 hull() {
   float rim = within ? 0.0 : 1.0 - clamp(-dot(d, n), 0.0, 1.0);
   vec2 bend = within ? vec2(0.0) : vec2(dot(n, normalize(across)), dot(n, normalize(upward))) * -0.035 * clear_ * rim * rim * min(1.0, gateRadius / max(in_, 1e-4));
   vec2 uv = vUv + bend;
-  float a = clipFrom.x * clipFrom.y / (clipFrom.y - texture2D(zFrom, insidePlate(uv, area)).x * (clipFrom.y - clipFrom.x));
+  float a = metres(zFrom, clipFrom, uv);
   vec3 back = o + ray * span.y, m = skin(back);
   // Seen from inside, and through to the far side: the next place again, behind a second wall.
   float edge = 1.0 - clamp(dot(d, m), 0.0, 1.0);
@@ -223,11 +260,11 @@ vec3 hull() {
 void main() {
   vec3 c;
   if (seam == 6) c = hull();
-  else if (seam == 0 || progress <= 0.0) c = frame(tFrom, tBloomFrom, vUv, from);
+  else if (seam == 0 || progress <= 0.0) c = leaving();
   else if (progress >= 1.0) c = frame(tTo, tBloomTo, vUv, to);
   else if (seam > 2) c = meet();
   else {
-    c = mix(frame(tFrom, tBloomFrom, vUv, from), frame(tTo, tBloomTo, vUv, to), smoothstep(0.0, 1.0, progress));
+    c = mix(leaving(), frame(tTo, tBloomTo, vUv, to), smoothstep(0.0, 1.0, progress));
     if (seam == 2) c = mix(c, vec3(1.0, 0.98, 0.94) / outputExposure, pow(sin(progress * 3.14159265), 0.7));
   }
   vec2 q = vUv - 0.5;
@@ -237,8 +274,8 @@ void main() {
 }`;
 
 const SEAMS: Record<Seam, number> = { cut: 0, mix: 1, white: 2, ring: 3, level: 4, door: 5, hull: 6 };
-/** A seam under way: how it looks and whose eyes it is seen through, in the metres of the place being left. */
-export type Meeting = { seam: Seam; progress: number; gate: Gate; camera: THREE.PerspectiveCamera; next: THREE.PerspectiveCamera; scale: number };
+/** A seam under way: how it looks, and the eyes that are in the next place, which is so much bigger. */
+export type Meeting = { seam: Seam; progress: number; gate: Gate; next: THREE.PerspectiveCamera; scale: number };
 const target = () => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false });
 const gradeUniform = () => ({ exposure: 1, film: 1, bloom: 0, tint: new THREE.Color(1, 1, 1), saturation: 1 });
 
@@ -354,6 +391,14 @@ export class Post {
         gateShut: { value: 0 },
         pixel: { value: 0.001 },
         gateHalf: { value: new THREE.Vector2() },
+        ebbs: { value: false },
+        ebbTo: { value: new THREE.Vector3() },
+        ebbFirst: { value: new THREE.Color() },
+        ebbLast: { value: new THREE.Color() },
+        ebbHeld: { value: new THREE.Color() },
+        ebbBeat: { value: 0 },
+        ebbReach: { value: 1 },
+        ebbLeft: { value: new Array(9).fill(1) },
         from: { value: gradeUniform() },
         to: { value: gradeUniform() },
       },
@@ -393,7 +438,8 @@ export class Post {
     renderer.autoClear = autoClear;
   }
 
-  compose(from: Look, to: Look | null, meeting: Meeting | null, time: number, outputExposure: number, expansion = 0) {
+  /** `camera` is whose eyes it all is seen through, in the metres of the place being left. */
+  compose(from: Look, to: Look | null, camera: THREE.PerspectiveCamera, meeting: Meeting | null, time: number, outputExposure: number, expansion = 0) {
     const u = this.finish.uniforms;
     regionOf(u.area.value, this.plates[0].color);
     regionOf(u.halo.value, this.plates[0].chain[0]);
@@ -407,15 +453,26 @@ export class Post {
     u.grain.value = mix('grain');
     u.split.value = mix('split') / 1000;
     u.outputExposure.value = outputExposure;
+    const tall = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    camera.matrixWorld.extractBasis(u.across.value, u.upward.value, u.forward.value);
+    u.across.value.multiplyScalar(tall * camera.aspect);
+    u.upward.value.multiplyScalar(tall);
+    u.forward.value.negate();
+    u.eye.value.setFromMatrixPosition(camera.matrixWorld);
+    u.clipFrom.value.set(camera.near, camera.far);
+    const { ebb } = from;
+    u.ebbs.value = !!ebb;
+    if (ebb) {
+      u.ebbTo.value.copy(ebb.to);
+      u.ebbFirst.value.copy(ebb.glow[0]);
+      u.ebbLast.value.copy(ebb.glow[1]);
+      u.ebbHeld.value.copy(ebb.held);
+      u.ebbBeat.value = ebb.beat;
+      u.ebbReach.value = ebb.reach;
+      u.ebbLeft.value = ebb.left;
+    }
     if (to && meeting) {
-      const { camera, next, gate, scale } = meeting;
-      const tall = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-      camera.matrixWorld.extractBasis(u.across.value, u.upward.value, u.forward.value);
-      u.across.value.multiplyScalar(tall * camera.aspect);
-      u.upward.value.multiplyScalar(tall);
-      u.forward.value.negate();
-      u.eye.value.setFromMatrixPosition(camera.matrixWorld);
-      u.clipFrom.value.set(camera.near, camera.far);
+      const { next, gate, scale } = meeting;
       u.clipTo.value.set(next.near, next.far);
       u.scaleTo.value = scale;
       u.gateAt.value.copy(gate.at);
@@ -438,6 +495,15 @@ export class Post {
       slot.saturation = look.saturation;
       slot.tint.copy(look.tint);
     }
+  }
+
+  /** Draws it once where nobody sees it. */
+  proof(renderer: THREE.WebGLRenderer) {
+    const small = new THREE.WebGLRenderTarget(8, 8, { type: THREE.HalfFloatType, samples: this.plates[0].color.samples });
+    renderer.setRenderTarget(small);
+    renderer.render(this.scene, this.camera);
+    renderer.setRenderTarget(null);
+    small.dispose();
   }
 
   dispose() {

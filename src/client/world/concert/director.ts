@@ -194,7 +194,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     throwable.show(inFlight(owner.deeds, cue), cue.time);
     act.scene.add(throwable.group);
     enlist(place, cue, into);
-    post.plates[plate].deep(deep || figures.names.children.some((tag) => tag.visible));
+    post.plates[plate].deep(deep || !!act.look.ebb || figures.names.children.some((tag) => tag.visible));
     remaster.gi.paused = true;
     shadowMap.enabled = production.shadows ?? shadowed;
     try {
@@ -317,7 +317,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       shoot(places[0], first, plate, camera, true);
       await settle();
     }
-    post.compose(look(), null, null, 0, 1);
+    post.compose(look(), null, camera, null, 0, 1);
     // Remaster draws the composite into a linear target. Compiling for the screen links a different shader.
     renderer.setRenderTarget(post.plates[0].color);
     let composite: ReturnType<typeof renderer.compileAsync>;
@@ -327,6 +327,8 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       renderer.setRenderTarget(null);
     }
     await composite;
+    // The card finishes a shader the first time it draws with it, and this one takes it several frames.
+    post.proof(renderer);
     await renderer.compileAsync(figures.names, camera);
     // Drawing only queues work, and the song must not start with a second of it still ahead of the first frame.
     await settle();
@@ -681,7 +683,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       hands.copy(from.act.look.hands);
       if (to) hands.lerp(to.act.look.hands, progress);
       ({ handsOf } = (to && progress > 0.5 ? to : from).act.look);
-      post.compose(from.act.look, to?.act.look ?? null, to && joined && { seam: seam!, progress, gate, camera: eyes, next: ahead, scale: joined.scale }, now.time, remaster.settings.exposure, remaster.concert ? 0 : 1 - width / render.width);
+      post.compose(from.act.look, to?.act.look ?? null, eyes, to && joined && { seam: seam!, progress, gate, next: ahead, scale: joined.scale }, now.time, remaster.settings.exposure, remaster.concert ? 0 : 1 - width / render.width);
       const paused = remaster.gi.paused;
       remaster.gi.paused = true;
       try {

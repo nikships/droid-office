@@ -93,6 +93,21 @@ export type Host = {
 /** What a show is given to be built with. The rest of `Host` is the director's own. */
 export type Given = Omit<Host, 'rehearsing' | 'picture' | 'warm' | 'plateHeight'>;
 
+/** The light of a place leaving it for one point, in eight waves, a beat apart. */
+export type Ebb = {
+  /** Where the light goes. */
+  to: THREE.Vector3;
+  /** The beat as it is there. Every wave has been further out first, `reach` metres for a whole beat. The last passes on beat -1. */
+  beat: number;
+  reach: number;
+  /** What is left of the light, from before the first wave to after the last. */
+  left: readonly number[];
+  /** What the first wave throws on whatever it passes, and the last. */
+  glow: readonly [THREE.Color, THREE.Color];
+  /** What comes back from where it all went. */
+  held: THREE.Color;
+};
+
 /** How the finished frame is graded. Acts may change it per frame. */
 export type Look = {
   exposure: number;
@@ -111,6 +126,7 @@ export type Look = {
   hands: THREE.Color;
   /** What their hands and sleeves are made of here, null for what they always are. Made with the place, and raw, or its first picture has to wait for it to link. */
   handsOf: THREE.Material | null;
+  ebb: Ebb | null;
 };
 export const look = (over: Partial<Look> = {}): Look => ({
   exposure: 1,
@@ -124,6 +140,7 @@ export const look = (over: Partial<Look> = {}): Look => ({
   split: 0,
   hands: new THREE.Color(1, 1, 1),
   handsOf: null,
+  ebb: null,
   ...over,
 });
 
