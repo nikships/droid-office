@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Owner } from '../../../concert/owner';
+import { breathe } from '../../../concert/turns';
 import { FINISHES, painted, type Model, type PaintBox, type Patch } from '../../abundance/paint';
 import { flurry } from '../../monuments/flurry';
 import { ease } from '../../monuments/motion';
@@ -113,7 +114,7 @@ float quiltAt(vec2 at) {
   return y;
 }`;
 
-function land(): THREE.BufferGeometry {
+async function land(): Promise<THREE.BufferGeometry> {
   // Close together on the bed, further apart on the hills.
   const line: number[] = [];
   for (let x = -BED.half; x <= BED.half + 1e-6; x += 0.45) line.push(x);
@@ -126,7 +127,8 @@ function land(): THREE.BufferGeometry {
   const normal = new Float32Array(n * n * 3);
   const index: number[] = [];
   const v = new THREE.Vector3();
-  for (let j = 0; j < n; j++)
+  for (let j = 0; j < n; j++) {
+    await breathe();
     for (let i = 0; i < n; i++) {
       const o = j * n + i;
       const [x, z] = [BED.x + line[i], BED.z + line[j]];
@@ -138,6 +140,7 @@ function land(): THREE.BufferGeometry {
         .toArray(normal, o * 3);
       if (i < n - 1 && j < n - 1) index.push(o, o + n, o + 1, o + 1, o + n, o + n + 1);
     }
+  }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(position, 3));
   geometry.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
@@ -147,11 +150,12 @@ function land(): THREE.BufferGeometry {
 }
 
 /** Two pillows that are clouds, or the other way round. */
-function pillows(): THREE.BufferGeometry {
+async function pillows(): Promise<THREE.BufferGeometry> {
   const random = seeded(5);
   const parts: THREE.BufferGeometry[] = [];
   for (const side of [-1, 1]) {
     for (let i = 0; i < 26; i++) {
+      await breathe();
       const [u, v] = [random() * 2 - 1, random() * 2 - 1];
       const size = 2.1 + 1.5 * random() * (1 - 0.5 * abs(u));
       const ball = new THREE.IcosahedronGeometry(size, 5);
@@ -175,7 +179,7 @@ function pillows(): THREE.BufferGeometry {
   return all;
 }
 
-export function buildBed(box: PaintBox, castle: Model, colors: readonly (readonly number[])[]) {
+export async function buildBed(box: PaintBox, castle: Model, colors: readonly (readonly number[])[]) {
   const group = new THREE.Group();
   const uniforms = {
     uDown: { value: 0 },
@@ -221,12 +225,13 @@ export function buildBed(box: PaintBox, castle: Model, colors: readonly (readonl
   };
   cloth.customProgramCacheKey = () => 'gift-quilt';
   box.shared.add(cloth);
-  const quiltMesh = new THREE.Mesh(land(), cloth);
+  const quiltMesh = new THREE.Mesh(await land(), cloth);
   quiltMesh.receiveShadow = true;
   quiltMesh.frustumCulled = false;
+  await breathe();
   const head = buildHead(box, castle);
   const puff: Patch = { key: 'gift-pillow', uniforms: uniforms, declare: 'uniform float uDown;', bend: 'transformed.xz *= 1.0 + 0.05 * uDown; transformed.y *= 1.0 - 0.12 * uDown;' };
-  const pillow = new THREE.Mesh(pillows(), box.paint(puff));
+  const pillow = new THREE.Mesh(await pillows(), box.paint(puff));
   pillow.customDepthMaterial = box.depth(puff);
   pillow.position.set(BED.x, BED.top - 0.4, BED.z - BED.half - 3.4);
   // The hem, folded over where the slide comes in.
