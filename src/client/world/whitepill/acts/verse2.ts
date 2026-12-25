@@ -288,6 +288,10 @@ export const verse2: MakeAct = async (kit) => {
       const flop = owner.deeds.last('flop');
       return flop && flop.time > (owner.deeds.last('sink')?.time ?? 0) ? 'fall' : null;
     },
+    self({ time }) {
+      if (time > ON.slide && time < ON.off) return { pose: 'sit', dust: false };
+      return time >= ON.off && time < ON.table ? { dust: false } : null;
+    },
     squad({ time }, owner) {
       if (time < ON.aboard - 0.2) return null;
       if (time < ON.eject) {
