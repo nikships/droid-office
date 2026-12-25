@@ -170,7 +170,16 @@ export const verse2: MakeAct = async (kit) => {
         const near = (one: { x: number; z: number }) => clamp01(9 / (6 + Math.hypot(one.x - at.x, one.z - at.z)));
         for (const tower of built(owner, time).towers) if (now(tower.since + ROOF.lands)) host.sound('stone', 0.7 * near(tower));
         for (const one of knocks(owner, time)) if (now(one.time + ROOF.off)) host.sound('stone', near(one));
-        if (now(ON.crown)) host.sound('chime', 0.9);
+        if (now(RITE.comes + 0.1)) {
+          host.sound('whoosh', 1);
+          body.shake(0.4);
+        }
+        if (now(ON.crown)) {
+          host.sound('heavy', 0.9);
+          host.sound('chime', 0.9);
+          body.shake(0.5);
+        }
+        if (now(RITE.rises)) host.sound('whoosh', 1);
         return;
       }
       if (!deeds.last('aboard')) {
