@@ -36,7 +36,7 @@ float fogged(vec3 world) { return smoothstep(9.0, 40.0, distance(world.xz, camer
 vec3 plastic(vec2 p, vec3 n, vec3 world) {
   vec3 to = normalize(cameraPosition - world), r = reflect(-to, n);
   // Lit like a button and not like a hill: a lamp of its own, a long window in the shine, and light from inside along the foot.
-  float key = clamp(dot(n, normalize(vec3(-0.35, 0.8, 0.5))), 0.0, 1.0), graze = 1.0 - max(dot(n, to), 0.0);
+  float key = clamp(dot(n, normalize(vec3(-0.75, 0.42, 0.40))) * 1.5 - 0.02, 0.0, 1.0), graze = 1.0 - max(dot(n, to), 0.0);
   vec3 c = mix(vec3(0.02, 0.17, 0.01), vec3(0.16, 0.62, 0.03), key * key) * (0.9 + 0.25 * fieldAt(p).g);
   c += vec3(0.30, 0.55, 0.05) * pow(graze, 3.0) * 0.35;
   float pane = smoothstep(0.10, 0.13, r.y) * smoothstep(0.34, 0.30, r.y) * (0.6 + 0.4 * smoothstep(0.03, 0.05, abs(r.y - 0.2)));
@@ -317,10 +317,25 @@ const READS = `${FIELD_GLSL}\n${COLORS_GLSL}`;
 const LAND: Edits = {
   fragment: [
     ['float growthAt(vec2 p) {', `${READS}\n${GLOW}\nfloat growthAt(vec2 p) {`],
-    ['void main() {', `${PAST}\nvoid main() {`],
+    ['void main() {', `${PAST}\nfloat humps(vec2 p) { return 0.7 * texture2D(noiseMap, p * 0.035).g + 0.3 * texture2D(noiseMap, p * 0.11 + 0.4).b; }\nvoid main() {`],
     ['  vec2 p = vWorld.xz;', '  vec2 p = vWorld.xz;\n  float level = levelOf(p);\n  if (level < 5.85) discard;'],
     ['  float growth = growthAt(p);', '  float growth = 1.0;'],
-    ['  gl_FragColor = vec4(throughAir(lit, vWorld), 1.0);', '  lit = mix(plastic(p, n, vWorld), lit, smoothstep(6.0, 7.0, level));\n  gl_FragColor = vec4(throughAir(lit, vWorld) + glowing(p, level), 1.0);'],
+    // No blades yet: nothing to look down between, and the low sun finds every hump in the bare ground.
+    [
+      '  vec3 n = normalize(vUp);',
+      `  vec3 n = normalize(vUp), smoothed = n;
+  float bare = 1.0 - smoothstep(7.0, 8.0, level);
+  if (bare > 0.0) {
+    vec2 e = vec2(0.45, 0.0);
+    float here = humps(p);
+    n = normalize(n - vec3(humps(p + e) - here, 0.0, humps(p + e.yx) - here) * 2.1 * bare * smoothstep(120.0, 20.0, d));
+  }`,
+    ],
+    ['  float far = smoothstep(3.0, 60.0, d);', '  float far = mix(smoothstep(3.0, 60.0, d), 1.0, bare);'],
+    [
+      '  gl_FragColor = vec4(throughAir(lit, vWorld), 1.0);',
+      '  lit = mix(plastic(p, smoothed, vWorld) * mix(0.42, 1.0, sunAt(vShade)), lit, smoothstep(6.0, 7.0, level));\n  gl_FragColor = vec4(throughAir(lit, vWorld) + glowing(p, level), 1.0);',
+    ],
   ],
 };
 const GRASS: Edits = {

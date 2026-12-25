@@ -4,6 +4,7 @@ import { bearing, footprint, type Owner, wrap } from '../../concert/owner';
 import type { Solid, Venue } from '../../concert/venue';
 import { mix } from '../../whitepill/stage/kit';
 import { look, type MakeAct, release } from '../act';
+import { buildClock } from '../desk/clock';
 import { buildHung, SINK } from '../desk/copies';
 import { costar, ELBOW, faceAt, LEAN, PERCH, pulled, struck, taken, THROWN, tread } from '../desk/costar';
 import { buildLitter } from '../desk/litter';
@@ -79,6 +80,7 @@ export const desktop: MakeAct = async (kit) => {
   const grab = buildGrab(kit);
   await breathe();
   const pane = buildPane();
+  const clock = buildClock();
   const keys = [buildKey('Ctrl', 19), buildKey('Z', 13)];
   for (const skin of keys.flatMap(({ skins }) => skins)) inTheShade(skin, shade);
   const scene = new THREE.Scene();
@@ -119,7 +121,7 @@ export const desktop: MakeAct = async (kit) => {
     group.rotation.set(LEAN, Math.PI / 2 + 0.1 - 0.26 * i, 0.05 - 0.09 * i, 'YXZ');
     scene.add(group);
   }
-  scene.add(room.group, night.dome, roof.group, pad, plume, basket.group, litter.group, grab.group, hung.group, pane.group, sun, sun.target, sky, lit, screen, small);
+  scene.add(room.group, night.dome, roof.group, pad, plume, basket.group, litter.group, grab.group, hung.group, pane.group, clock.group, sun, sun.target, sky, lit, screen, small);
   const grade = look({ film: 0, bloom: 0.36, grain: 0.012, vignette: 0.16, saturation: 1.12 });
 
   const [spot, away, eye] = [v(0, 0, 0), v(0, 0, 0), v(0, 0, 0)];
@@ -217,7 +219,9 @@ export const desktop: MakeAct = async (kit) => {
         if (!rider(owner, tale(cue, owner))) return onMouse(now, 0, 0.3, 0.4, out);
         // Out one way and back the other, and to be looked at from it, what is skiing behind and then what is over the
         // headliner's shoulder: both are down the same end of the desk, so nobody has to turn right round after it.
-        return time < TURNS ? out.set(now.at.x + 8, now.at.y + 0.6, now.at.z) : onMouse(now, 0, 0.35, 5, out);
+        if (time < TURNS) return out.set(now.at.x + 8, now.at.y + 0.6, now.at.z);
+        // The only daylight left as the lamp goes out is in the headliner's head.
+        return onMouse(now, 0, 0.35, 5, out).lerp(onMouse(now, 0.1, 1.02, 0.02, spot), ramp(time, T.dark - 0.35, T.dark));
       }
       if (time < T.touch - 1.2) return out.copy(pair);
       padFor(owner, landing);
@@ -619,6 +623,11 @@ export const desktop: MakeAct = async (kit) => {
       group.localToWorld(tail0.set(0.03, 1.02, 0.52));
       group.localToWorld(tail1.set(-0.03, 0.99, 0.36));
       performer.update(him.cue, him.act);
+      if (!undone && t > T.dark && t < T.roof + 0.6) {
+        lit.color.set('#d6ebff');
+        lit.position.copy(performer.globe.center);
+        lit.intensity = 7 * (1 - ramp(t, T.roof + 0.1, T.roof + 0.6));
+      }
       const idle = undone || t < T.wakes;
       if (undone) {
         const left = gait(story.kept, soft);
@@ -783,9 +792,11 @@ export const desktop: MakeAct = async (kit) => {
         const waiting = ramp(t, T.binned, T.binned + 0.3) * 0.35 * (0.5 + 0.5 * Math.sin(told0.beat * Math.PI * 2));
         plastic.emissiveIntensity = deep ? 0.05 + waiting + (since > 0 ? 0.7 * Math.exp(-3 * since) : 0) : 0.03;
       }
+      clock.show(dark, t - T.dark, told0.kick);
       grade.split = 0;
     },
     dispose() {
+      clock.dispose();
       grab.dispose();
       hung.dispose();
       litter.dispose();

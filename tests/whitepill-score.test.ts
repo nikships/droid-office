@@ -80,13 +80,14 @@ test('each lyric line shows as it is sung and is gone before the next one', () =
   assert.equal(onScreen(DURATION), -1);
 });
 
-test('the overlay leaves the two lines the scenery spells out to the scenery', () => {
+test('the overlay leaves the three lines the scenery spells out to the scenery', () => {
   const silent = LYRICS.filter((line) => line.inScene);
   assert.deepEqual(
     silent.map((line) => [line.section, line.text]),
     [
       ['chorus2', "I'm the white pill"],
       ['bridge', 'Of course I still love you'],
+      ['outro', 'Hello, world.'],
     ],
   );
   for (const line of silent) assert.equal(noteFor(line), null);

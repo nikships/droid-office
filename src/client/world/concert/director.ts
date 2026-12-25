@@ -9,7 +9,7 @@ import { bearing, newOwner, watch, type Owner } from './owner';
 import { Post } from './post';
 import { drained, rehearsal } from './rehearsal';
 import { ramp, type Cue, type Score } from './score';
-import { depth, flip, framed, link, lower, newGate, opening, shape, type Arrival, type Link, type Seam } from './seam';
+import { depth, flip, framed, link, lower, newGate, opening, outside, shape, type Arrival, type Link, type Seam } from './seam';
 import { buildSelf } from './self';
 import { company, Squad, type Casting } from './squad';
 import { buildFigures } from './squad/figures';
@@ -46,6 +46,8 @@ export type Production<K> = {
   score: Pick<Score, 'cueAt' | 'timeOfBar' | 'timeOfBeat' | 'beatAt'>;
   /** The bar the recording ends on. */
   end: number;
+  /** Seconds the last place goes on after the recording, when it is the live office and gives the room back by itself. */
+  after?: number;
   /** Some act casts real shadows. Set for all of them, or the first one that does recompiles what the others share. */
   shadows?: boolean;
   /** Whatever the acts share. The director owns it and disposes of it. */
@@ -91,7 +93,7 @@ const BLINK = 1 / 60;
 
 /** Builds every place, rehearses the whole show off screen, and then runs it: `step` moves the owner, `draw` shows them where they are. */
 export async function direct<K>(production: Production<K>, given: Given, clock: { currentTime: number }, options: ShowOptions) {
-  const { order, end } = production;
+  const { order, end, after = 0 } = production;
   const { cueAt, timeOfBar, timeOfBeat } = production.score;
   const { soft, signal } = options;
   const { renderer, remaster } = given;
@@ -135,8 +137,8 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
   const foyer = host.office && lobby(host.office, opens);
   const office: Place<K> | null = foyer && { slot: { id: 'office', title: '', from: 0, make: () => foyer.act, seam: 'cut', lead: 0, tail: 0 }, act: foyer.act, owner: newOwner(body) };
 
-  /** `held` is where they wait for the office to reach them, unless they are standing in it. */
-  let leaving: { from: Place<K>; gone: number; held: THREE.Vector3 | null } | null = null;
+  /** `held` is where they wait for the office to reach them, unless they are standing in it. `takes` is how long it all takes, and `lingers` that the last place goes on for as long. */
+  let leaving: { from: Place<K>; gone: number; held: THREE.Vector3 | null; takes: number; lingers: boolean } | null = null;
 
   const dispose = () => {
     for (const { act } of places) act.dispose();
@@ -151,7 +153,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
   function gather({ act, owner }: Place<K>, cue: Cue) {
     const venue = act.venue(cue, owner);
     // When it ends in the owner's own room, the friends are still where the last place has them until they duck out.
-    const last = leaving && !leaving.held && foyer ? leaving.from : null;
+    const last = leaving && !leaving.held && !leaving.lingers && foyer ? leaving.from : null;
     if (last && last !== office) {
       const { focus, wide, instant } = last.act;
       squad.follow(instant?.(cue) ?? cue, owner, last.act.venue(cue, last.owner), { focus, wide, joins: foyer!.act.joins }, last.act.squad?.(cue, last.owner));
@@ -194,7 +196,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     throwable.show(inFlight(owner.deeds, cue), cue.time);
     act.scene.add(throwable.group);
     enlist(place, cue, into);
-    post.plates[plate].deep(deep || figures.names.children.some((tag) => tag.visible));
+    post.plates[plate].deep(deep || (owner.here && figures.names.children.some((tag) => tag.visible)));
     remaster.gi.paused = true;
     shadowMap.enabled = production.shadows ?? shadowed;
     try {
@@ -259,7 +261,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       const { act, slot } = place;
       const stride = STRIDES[i < places.length ? 0 : 1];
       if (i === places.length) practice.again();
-      const after = order[order.indexOf(slot) + 1];
+      const next = order[order.indexOf(slot) + 1];
       const pose = (time: number) => {
         const cue = cueAt(time, soft);
         appear(place, cue);
@@ -273,16 +275,16 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
         return mix;
       };
       /** Lights can change twice between two poses, and what is lit in between takes other shaders. */
-      const between = async (from: number, mix: string, to: number, next: string): Promise<void> => {
-        if (mix === next || to - from < BLINK) return;
+      const between = async (from: number, mix: string, to: number, other: string): Promise<void> => {
+        if (mix === other || to - from < BLINK) return;
         const middle = (from + to) / 2;
         const found = await practise(middle);
         await between(from, mix, middle, found);
-        await between(middle, found, to, next);
+        await between(middle, found, to, other);
       };
       // It shows through the seams at both ends as well.
       const starts = Math.max(opens, timeOfBar(slot.from) - (timeOfBeat(slot.lead) - timeOfBeat(0)));
-      const ends = after ? timeOfBar(after.from) + timeOfBeat(after.tail) - timeOfBeat(0) : timeOfBar(end);
+      const ends = next ? timeOfBar(next.from) + timeOfBeat(next.tail) - timeOfBeat(0) : timeOfBar(end) + after;
       let last = starts;
       let mix = await practise(starts);
       while (last < ends) {
@@ -401,8 +403,9 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
 
   function cast(cue: Cue): Scene<K> {
     if (leaving && office) {
-      const { from, gone } = leaving;
-      const progress = Math.min(1, gone / HOMEWARD);
+      const { from, gone, takes, lingers } = leaving;
+      if (lingers) return { from, to: null, home: from, progress: 0, seam: 'cut' };
+      const progress = Math.min(1, gone / takes);
       foyer!.lights(progress);
       if (from === office) return { from, to: null, home: office, progress: 0, seam: 'cut' };
       const home = progress < CROSSES ? from : office;
@@ -429,7 +432,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
   const backwards = () => !!leaving && !!scene.to && scene.from === office;
   /** Seconds until the body crosses into a place. */
   function wait(to: Place<K>, cue: Cue) {
-    if (leaving) return HOMEWARD * CROSSES - leaving.gone;
+    if (leaving) return leaving.takes * CROSSES - leaving.gone;
     return (entering ? 0 : timeOfBar(to.slot.from)) - cue.time;
   }
   function join(from: Place<K>, to: Place<K>, cue: Cue): Link {
@@ -512,21 +515,27 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       lag.at.copy(eyes).sub(body.eye(eye));
       lag.left = SETTLES;
     },
-    /** Starts the way back to a spot in the office, or, given none, to where they are because they already stand in it. Keep stepping until `left` is 1. */
-    exit(to: Pose | null) {
-      if (!foyer || leaving) return;
+    /** Starts the way back to a spot in the office, or, given none, to where they are because they already stand in it. `ended` when they heard all of it. Keep stepping until `left` is 1. */
+    exit(to: Pose | null, ended = false) {
+      if (!foyer || (leaving && (!leaving.lingers || ended))) return;
       entering = false;
-      leaving = { from: where ?? scene.home, gone: 0, held: to && body.pos.clone() };
+      const from = where ?? scene.home;
+      const lingers = ended && !to && after > 0 && from.slot === order.at(-1);
+      leaving = { from, gone: 0, held: to && body.pos.clone(), takes: lingers ? after : HOMEWARD, lingers };
       foyer.close(to?.at ?? body.pos, to?.yaw ?? body.yaw, leaving.from === office ? 'here' : to ? 'away' : 'room');
       joined = null;
     },
     /** How much of the way back to the office is behind them. */
     get left() {
-      return leaving ? Math.min(1, leaving.gone / HOMEWARD) : 0;
+      return leaving ? Math.min(1, leaving.gone / leaving.takes) : 0;
+    },
+    /** Whether the last place goes on although the song is over. */
+    get lingers() {
+      return !!leaving?.lingers;
     },
     /** The next stretch of the show with two places in every frame, and the seconds until it starts and ends. */
     get ahead(): { seam: Seam; starts: number; ends: number } | null {
-      if (leaving) return { seam: scene.seam, starts: 0, ends: HOMEWARD - leaving.gone };
+      if (leaving) return { seam: scene.seam, starts: 0, ends: leaving.takes - leaving.gone };
       if (entering && office) return { seam: places[0].act.scene === office.act.scene ? 'mix' : 'ring', starts: -OPENS[0] - now.time, ends: OPENS[1] - now.time };
       for (const { from, seam, lead, tail } of order) {
         const beat = (from - 1) * 4;
@@ -537,6 +546,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     },
     /** Puts the owner where the place on stage starts them, whatever they were doing. */
     appear() {
+      if (leaving?.lingers) leaving = null;
       where = null;
       entering = false;
     },
@@ -601,7 +611,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       watch(owner, body);
       const waits = home === leaving?.from ? leaving.held : null;
       if (waits) body.hold(waits);
-      else if (dt > 0 && !leaving) act.play?.(now, owner, dt);
+      else if (dt > 0 && (!leaving || leaving.lingers)) act.play?.(now, owner, dt);
       const venue = act.venue(now, owner);
       // A track would carry them on, and the office is coming to where they were.
       body.step(dt, { ...input, yaw }, waits ? { ...venue, keep: undefined } : venue);
@@ -679,7 +689,11 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       post.plates[0].crop(renderer, other === 0 && unseen === null ? part : hull);
       post.plates[1].crop(renderer, other === 1 && unseen === null ? part : null);
       shoot(from, now, 0, unseen === 0 ? null : eyes, deep, over(from));
-      if (to) shoot(to, now, 1, unseen === 1 ? null : ahead, deep, over(to));
+      if (to) {
+        // Inside the glass only the first room supplies depth. Leave both resolves on near the skin for shader precision.
+        const inside = hull && outside(gate, eyes.position) < -0.001 * gate.radius;
+        shoot(to, now, 1, unseen === 1 ? null : ahead, deep && !inside, over(to));
+      }
       hands.copy(from.act.look.hands);
       if (to) hands.lerp(to.act.look.hands, progress);
       ({ handsOf } = (to && progress > 0.5 ? to : from).act.look);

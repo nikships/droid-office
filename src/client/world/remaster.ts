@@ -405,8 +405,11 @@ export class Remaster {
     const r = this.renderer;
     const capacity = this.sizes();
     this.ensure(capacity.render);
-    const sceneRT = this.sceneRT!;
     const { render, output } = this.concert && percent !== undefined ? this.sizes(percent / 100) : capacity;
+    const packed = this.concert || this.resolution < 1;
+    const direct = s.sharpen === 0 && (packed || (render.width === this.outputSize.x && render.height === this.outputSize.y));
+    // Only the concert composite supplies a percentage. Its plates already have MSAA, and a direct grade leaves this single-sample target free.
+    const sceneRT = percent !== undefined && direct ? this.graded! : this.sceneRT!;
     sceneRT.viewport.set(0, 0, render.width, render.height);
     const { sun, hemi, ambient } = this.lights;
     const sun0 = sun.intensity;
@@ -445,9 +448,7 @@ export class Remaster {
     }
     void ((g.contrast.value = s.contrast), (g.saturation.value = s.saturation), (g.vibrance.value = s.vibrance), (g.peak.value = this.peak), (g.view.value = VIEW_INDEX[s.debug]));
     const dither = this.hdr.active ? 0 : 1;
-    const packed = this.concert || this.resolution < 1;
     if (packed) r.setViewport(0, 0, render.width / r.getPixelRatio(), render.height / r.getPixelRatio());
-    const direct = s.sharpen === 0 && (packed || (render.width === this.outputSize.x && render.height === this.outputSize.y));
     if (!direct) this.graded!.viewport.copy(sceneRT.viewport);
     void ((g.dither.value = direct ? dither : 0), this.blit(this.grade, direct ? null : this.graded));
     if (direct) return;
