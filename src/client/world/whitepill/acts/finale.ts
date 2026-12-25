@@ -24,6 +24,7 @@ import { coins } from '../stage/coins';
 import { flock as wings } from '../stage/flock';
 import { clamp01, mix, reflected } from '../stage/kit';
 
+const FIVE = { text: 'Click for a high five', above: true };
 /** Metres from the middle of the current that nobody minds, and how hard it draws them back in past that. */
 const EASY = 62;
 const DRAWS = 0.55;
@@ -379,7 +380,7 @@ export const finale: MakeAct = async (kit) => {
       return true;
     },
     prompt(cue, owner) {
-      if (aces.offered(cue.time, owner)) return 'Click for a high five';
+      if (aces.offered(cue.time, owner)) return FIVE;
       if (cue.time > HELD || owner.deeds.all('kick').length > 1) return null;
       return stoodOn(owner, cue.time) ? 'Space to kick off' : null;
     },

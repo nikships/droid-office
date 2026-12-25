@@ -13,6 +13,7 @@ export const LEADS = [4, 1, 1, 1, 1, 2.5] as const;
 /** The ground in front of a pill they may come to rest on, clear of whatever stands about it, and from how far a hand reaches it, in their own sizes. */
 const LANDS = { aside: [-0.42, 0.42], back: [0.85, 1.8] } as const;
 const REACH = 2.2;
+const SPIN = { text: 'Click to spin it', above: true };
 
 /**
  * One place of the ending: how big they are there at rest, the pill they stand in front of, and how far up the pill
@@ -180,7 +181,7 @@ export class Ways {
         host.sound('whoosh', 0.35);
         return true;
       },
-      prompt: (cue, owner) => (reaches(cue, owner) && !owner.deeds.last('flick') ? 'Click to spin it' : null),
+      prompt: (cue, owner) => (reaches(cue, owner) && !owner.deeds.last('flick') ? SPIN : null),
       self: ({ bar }) => (behind(bar) === n ? null : AWAY),
       squad: () => 'away',
     };

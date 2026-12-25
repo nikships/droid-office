@@ -54,6 +54,8 @@ const TERMINAL = 38;
 const SLIP = 13;
 /** Sizes a second. Ground that sinks no faster than this takes the feet down with it, and faster than this it is gone. */
 const GIVES = 28;
+/** How soon a fall is forgotten, in metres a second squared. */
+const SETTLES = 60;
 /** How far under the last ground a body counts as fallen out of the world. */
 const LOST = 24;
 /** The most the ground can come up in one frame and still be ground, in owner sizes. */
@@ -156,6 +158,8 @@ export class Body {
   /** Metres the ground under them has come up this frame, and as much of that as it did the frame before as well. */
   private rose = 0;
   private heaved = 0;
+  /** Metres a second they were on their way down a moment ago. */
+  private sinks = 0;
   private knock = 0;
   private clock = 0;
   private bank = 0;
@@ -185,7 +189,7 @@ export class Body {
     this.yaw = yaw;
     this.size = size;
     this.rise = this.air = this.smooth = this.bob = this.knock = this.lift = this.grip = 0;
-    this.sliding = this.kicks = this.steep = this.climb = this.heavy = this.turn = 0;
+    this.sliding = this.kicks = this.steep = this.climb = this.heavy = this.turn = this.rose = this.heaved = this.sinks = 0;
     this.asked = this.rolled = this.wall.ago = Infinity;
     this.leapt = this.slipped = false;
     this.facing = yaw;
@@ -218,6 +222,8 @@ export class Body {
     for (const speed of [this.legs, this.floor, this.left, this.push, this.glide, this.velocity, this.carried]) speed.applyAxisAngle(UP, turn).multiplyScalar(scale);
     this.rise *= scale;
     this.climb *= scale;
+    this.rose *= scale;
+    this.sinks *= scale;
     this.smooth *= scale;
     this.size *= scale;
     this.under = Number.NaN;
@@ -447,6 +453,7 @@ export class Body {
     under(venue, this.pos.x, this.pos.z, this.pos.y, size, this.foot, HEAVE);
     const here = this.foot.y;
     const rose = Number.isFinite(here) && Number.isFinite(this.under) ? here - this.under : 0;
+    this.sinks = Math.max(0, -this.velocity.y, this.sinks - SETTLES * size * dt);
     this.heaved = Math.max(0, Math.min(rose, this.rose));
     this.rose = rose;
     if (this.grounded && Number.isFinite(here) && Number.isFinite(this.under)) {
@@ -461,7 +468,9 @@ export class Body {
         this.pos.y = here;
         this.carried.y += here - this.under;
       } else if (speed < 0 && (!this.on?.moves || this.on === this.foot.on) && this.under - here <= Math.max(STEP, GIVES * dt) * size && this.pos.y - here <= (Math.max(STEP, GIVES * dt) + 0.05) * size) {
-        // Ground that gives way takes the eyes down with it. Only stairs are smoothed.
+        // Ground that gives way takes the eyes down with it. If it is gone from one frame to the next it was a stair, and they glide.
+        const gone = this.under - here - this.sinks * dt;
+        if (gone > 0.06 * size) this.smooth += gone;
         this.pos.y += here - this.under;
         this.carried.y += here - this.under;
         this.lift = 0;
@@ -737,7 +746,7 @@ export class Body {
   private float(dt: number, speed: THREE.Vector3, venue: Venue) {
     const { drift } = venue;
     const { size } = this;
-    this.heaved = this.rose = 0;
+    this.heaved = this.rose = this.sinks = 0;
     this.rise = speed.y;
     this.push.set(speed.x, 0, speed.z);
     this.pos.addScaledVector(speed, dt);

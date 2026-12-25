@@ -7,6 +7,7 @@ import { memories, type Outing, Tally } from '../src/client/runtime/concert-tall
 import { type HintId, sayStep, takeApart } from '../src/client/ui/concert.js';
 import type { Cue } from '../src/client/world/concert/score.js';
 import { CROSSES, lobby } from '../src/client/world/concert/lobby.js';
+import { samePrompt } from '../src/client/world/concert/prompt.js';
 import { newGate } from '../src/client/world/concert/seam.js';
 import { Body } from '../src/client/world/concert/body.js';
 import { newOwner, watch } from '../src/client/world/concert/owner.js';
@@ -200,6 +201,42 @@ test('a prompt is up long enough to be read, or not at all', () => {
   assert.equal(prompts.step('Space to climb', always, always, FRAME), 'Space to climb', 'they did it');
   assert.equal(prompts.step('Space to climb', never, always, FRAME), 'Space to climb', 'the place still asks for it');
   assert.equal(prompts.step(null, always, never, FRAME), null, 'it had been answered');
+});
+
+test('a change of target updates the words immediately without restarting the reading time', () => {
+  const prompts = new Prompts();
+  const yes = { action: 'jump', text: 'Click to jump on Yes' };
+  const also = { action: 'jump', text: 'Click to jump on Also yes' };
+  const never = () => false;
+  assert.equal(
+    prompts.step(yes, () => samePrompt(yes, also), never, 0),
+    yes,
+  );
+  assert.equal(prompts.step(also, never, never, 0.05), also);
+  assert.equal(prompts.step(yes, never, never, 0.05), yes);
+  assert.equal(prompts.step(null, never, never, READ - 0.11), yes);
+  assert.equal(prompts.step(null, never, never, 0.02), null);
+});
+
+test('pressing something else does not dismiss a prompt that is still being read', () => {
+  const prompts = new Prompts();
+  const still = { ahead: 0, right: 0, run: false, jump: false, down: false, yaw: 0, pitch: 0 };
+  const shake = 'Click to shake it';
+  prompts.step(
+    shake,
+    () => true,
+    () => false,
+    0,
+  );
+  assert.equal(
+    prompts.step(
+      null,
+      () => false,
+      (shown) => answers(shown, still, samePrompt(shown, 'Click to reach for an ending')),
+      0.1,
+    ),
+    shake,
+  );
 });
 
 test('a prompt is answered by the keys it names, and one without any by whatever they do', () => {
