@@ -20,6 +20,9 @@ const FURTHEST = 1.02;
 const IDLE = 0.07;
 /** The feet of somebody sitting on it are this far under the seat. */
 const SOLES = 0.5;
+/** They hold them up this much, to have their knees over the edge of it, and kick this much higher as it goes forward. */
+const HELD = 0.25;
+const KICK = 0.3;
 
 const NET = { x: -14, z: 43.5, radius: 2.9, top: 0.52 } as const;
 /** Each time they come down on it again they go up for this many beats. */
@@ -103,6 +106,8 @@ export function buildWire(rise: Rise) {
     /** The middle of the net, to be thrown on to. */
     net: target,
     riding,
+    /** Where their legs are, for `self`. */
+    seat: (cue: Cue, owner: Owner, out: THREE.Vector3) => out.copy(owner.at).setY(owner.at.y + HELD - KICK * Math.sin(angle(owner, cue))),
     play(cue: Cue, owner: Owner, host: Host): boolean {
       const { body, deeds, at, size } = owner;
       // The net: every landing is thrown back so that the next one is on a beat.

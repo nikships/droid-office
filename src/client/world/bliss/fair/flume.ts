@@ -17,6 +17,8 @@ const FASTEST = 18;
 /** How far under the pipe's middle somebody sits, and their feet under that. */
 const SEAT = RADIUS * 0.95;
 const SOLES = 0.42;
+/** And their feet this far ahead of them, on the glass. */
+const AHEAD = 0.5;
 const UP = new THREE.Vector3(0, 1, 0);
 
 /** The pipes, sawn open: from the top of the cards down the face of the hill, twice across it, and off a lip over the pond. */
@@ -109,6 +111,12 @@ export function buildFlume(rise: Rise) {
     },
     line,
     riding,
+    /** Where their legs lie, for `self`. */
+    seat(cue: Cue, owner: Owner, out: THREE.Vector3): THREE.Vector3 {
+      const { along, fast } = riding(owner, cue.time)!;
+      const { y } = sits(Math.min(along + AHEAD, line.length), fast, out);
+      return out.copy(owner.at).setY(y + SOLES);
+    },
     /** Nobody has to look at the headliner through sweets. */
     clear: slide.clear,
     /** Call every frame from `play`. */

@@ -70,6 +70,7 @@ export const bliss: MakeAct = async ({ host, hill, performer, crowd, ex }) => {
   const landings = buildFlowers(12, 90, land);
   const steps = buildFlowers(40, 7, land);
   const perch = new THREE.Vector3(PERCH.x + 0.3, PERCH.y, PERCH.z);
+  const seat = new THREE.Vector3();
   const water = on(15, 52);
   const aimed = new THREE.Vector3();
   /** Where something that stands on the grass is by now. */
@@ -190,7 +191,9 @@ export const bliss: MakeAct = async ({ host, hill, performer, crowd, ex }) => {
     prompt: (cue, owner) => flight.prompt(cue, owner) ?? wire.prompt(cue, owner) ?? hops.prompt(cue, owner) ?? surf.prompt(cue, owner),
     grip: (cue, owner) => flight.grip(cue, owner) ?? wire.grip(cue, owner) ?? volley.grip(cue, owner),
     self(cue, owner) {
-      if (flume.riding(owner, cue.time) || wire.riding(owner, cue.time) || surf.riding(owner, cue.time)) return { pose: 'sit' };
+      if (flume.riding(owner, cue.time)) return { pose: 'sit', seat: flume.seat(cue, owner, seat) };
+      if (wire.riding(owner, cue.time)) return { pose: 'sit', seat: wire.seat(cue, owner, seat) };
+      if (surf.riding(owner, cue.time)) return { pose: 'sit' };
       return flight.riding(owner, cue.time) >= 0 ? { pose: 'hang' } : null;
     },
     squad: (cue, owner) => home.squad(cue, owner, larks.squad(cue, owner, flight.squad(cue, owner) ?? flume.squad(cue, owner))),

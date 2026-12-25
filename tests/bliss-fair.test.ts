@@ -25,7 +25,7 @@ const { buildPerformer } = await import('../src/client/world/bliss/performer.js'
 
 const RATE = 60;
 type Way = readonly [x: number, z: number];
-type Frame = { time: number; at: THREE.Vector3; grounded: boolean; face: number; inside: boolean };
+type Frame = { time: number; at: THREE.Vector3; seat: THREE.Vector3 | null; grounded: boolean; face: number; inside: boolean };
 
 async function festival() {
   const hill = await buildHill(false);
@@ -53,7 +53,8 @@ async function festival() {
       if (press?.(time, owner)) act.press?.(cueAt(time), owner);
       const { x, y, z } = owner.at;
       const inside = clear(act.venue(cueAt(time), owner), x, z, y, HEIGHT, 0.9).touched;
-      frames.push({ time, at: owner.at.clone(), grounded: owner.grounded, face: act.focus(cueAt(time), spot, owner).distanceTo(owner.eye), inside });
+      const seat = act.self?.(cueAt(time), owner)?.seat?.clone() ?? null;
+      frames.push({ time, at: owner.at.clone(), seat, grounded: owner.grounded, face: act.focus(cueAt(time), spot, owner).distanceTo(owner.eye), inside });
     }
     const did = (kind: string) => owner.deeds.all(kind).map(({ time }) => time);
     const { at } = act.doorstep!(cueAt(from + seconds), owner);
@@ -189,6 +190,11 @@ test('the BLISS swing takes people as they walk on to it, and letting go lands t
   const [off] = did('swing-off');
   assert.equal(did('swing').length, 1);
   assert.ok(did('net')[0] - off < 1.6, 'straight on to it');
+  const lifted = (forwards: boolean) => {
+    const out = frames.flatMap(({ at, seat }) => (seat && (forwards ? at.z < 56 : at.z > 60) ? [seat.y - at.y] : []));
+    return out.reduce((sum, up) => sum + up, 0) / out.length;
+  };
+  assert.ok(lifted(true) > lifted(false) + 0.3, `feet ${lifted(true).toFixed(2)} m up in front, ${lifted(false).toFixed(2)} m at the back`);
   const last = frames.at(-1)!.at;
   assert.ok(Math.hypot(last.x + 14, last.z - 43.5) < 1, 'and they stay on it');
 });
@@ -209,6 +215,9 @@ test('the BLISS card stairs can be run up without a jump, and the slide at the t
   assert.ok(did('flume')[0] < T.touch2, 'in time for the way down');
   assert.equal(did('flume-off').length, 1);
   assert.ok(did('ripple').length, 'they come off it over the water');
+  // They are held with their soles under the glass, and their feet lie on it.
+  const legs = frames.filter(({ time, seat }) => seat && time > did('flume')[0] + 0.3);
+  assert.ok(legs.length > 60 && legs.every(({ at, seat }) => seat!.y > at.y + 0.05), 'their legs stay on top of the slide');
   // Never thrown about on the way: no frame moves them further than the slide is fast.
   for (let i = 1; i < frames.length; i++) assert.ok(frames[i].at.distanceTo(frames[i - 1].at) < 0.6, `${frames[i].time.toFixed(2)} s`);
 });
