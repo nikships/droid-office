@@ -676,6 +676,41 @@ test('whoever comes down just under an edge is put up on it, and the eyes glide 
   assert.equal(body.pos.y, 1);
 });
 
+test('a step that is gone from one frame to the next is a stair down for the eyes, also beside a lower one', () => {
+  for (const dt of [1 / 60, 1 / 120])
+    for (let edge = -0.6; edge <= 0.6; edge += 0.05) {
+      const body = new Body();
+      const eye = new THREE.Vector3();
+      body.place(new THREE.Vector3(0, 0.41, 0), 0);
+      let was = body.eye(eye).y;
+      for (let time = 0; time < 1.5; time += dt) {
+        const there = time < 0.5;
+        body.step(dt, go({ ahead: 1 }), { ground: (_, z) => (there ? 0.41 : z < edge - 1.5 ? 0.28 : 0) });
+        const { y } = body.eye(eye);
+        assert.ok(Math.abs(y - was) < 7.5 * dt, `edge ${edge.toFixed(2)}: ${(y - was).toFixed(2)} m in a frame at ${time.toFixed(2)} s`);
+        was = y;
+      }
+      assert.ok(Math.abs(was - body.pos.y - 1.4) < 0.12, `edge ${edge.toFixed(2)}: eyes ${(was - body.pos.y).toFixed(2)} m over the feet`);
+    }
+});
+
+test('ground that sinks takes the eyes down with it', () => {
+  for (const dt of [1 / 30, 1 / 60, 1 / 120]) {
+    const body = new Body();
+    const eye = new THREE.Vector3();
+    body.place(new THREE.Vector3(0, 0, 0), 0);
+    const over = body.eye(eye).y;
+    let [speed, height] = [0, 0];
+    for (let time = 0; time < 1; time += dt) {
+      speed = Math.min(12, speed + 40 * dt);
+      height -= speed * dt;
+      const y = height;
+      body.step(dt, go(), { ground: () => y });
+      assert.ok(Math.abs(body.eye(eye).y - y - over) < 0.05, `${(body.eye(eye).y - y - over).toFixed(2)} m behind at ${time.toFixed(2)} s, ${dt}`);
+    }
+  }
+});
+
 test('ground that shoots up and stops, or slows down, takes the eyes along with the feet', () => {
   for (const slows of [Infinity, 200, 60, 30])
     for (const jump of [false, true]) {
