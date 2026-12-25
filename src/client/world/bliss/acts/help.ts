@@ -38,6 +38,9 @@ const FAR = { away: 3.6, high: 1.2 } as const;
 const SINKS = 0.24;
 /** Seconds of the dive on to a button. */
 const DIVE = 0.8;
+/** Seconds of a jump from one button to the other. Any later before the press than `LATEST` and it would be a blur. */
+const ACROSS = 0.5;
+const LATEST = T.press - 0.42;
 /** When the walls stand up, and when they are down again. */
 const STANDS = [0, 0.07, 0.03, 0.05] as const;
 const FLAT = timeOfBar(19.25);
@@ -80,12 +83,10 @@ const stoodAt = (time: number, out: THREE.Vector3) => {
 };
 const room = (time: number) => SWAY * (1 - 0.72 * ramp(time, T.over, T.out - 0.25) * (1 - ramp(time, T.out + 0.05, T.out + 0.3))) * (1 - 0.8 * ramp(time, T.climbs - 0.35, T.climbs + 0.1));
 const hopped = (age: number) => (age < 0 || age > HOP.long ? 0 : HOP.high * Math.sin((Math.PI * age) / HOP.long));
-/** Down hard, held against the stop, and let back up with a bounce. It stays a little down. */
+/** It gives under them and stays a little down. Any spring in it would have them in the air when it goes all the way in. */
 const pushed = (age: number) => {
   if (age < 0) return 0;
-  if (age < 0.1) return 0.75 * THREE.MathUtils.smoothstep(age, 0, 0.1);
-  const x = (age - 0.1) / 0.22;
-  return 0.14 + 0.61 * Math.exp(-2.6 * x) * Math.cos(4.4 * x);
+  return age < 0.1 ? 0.36 * THREE.MathUtils.smoothstep(age, 0, 0.1) : 0.26 + 0.1 * Math.exp(-6 * (age - 0.1));
 };
 const surface = (time: number, at: number, soft: boolean) => {
   const x = Math.max(0, time - at) / 0.4;
@@ -161,7 +162,6 @@ export const help: MakeAct = async ({ host, soft }) => {
   const walls = buildRoom(page);
   const pads = buildPads(page);
   await breathe();
-  await breathe();
   const litter = buildLitter(page);
   await breathe();
   const plates = buildPlates(page);
@@ -217,7 +217,7 @@ export const help: MakeAct = async ({ host, soft }) => {
     const since = Math.max(0, time - T.press);
     // It takes whoever is on it along, so it never goes faster than somebody falls.
     const gone = soft ? 0 : Math.max(0, time - T.press - SINKS * 0.8);
-    return { up, down: Math.max(down, final), lit: Math.max(lit, final * (0.7 + 7 * since * since)) * (soft ? 0.55 : 1), fallen: 3 * gone + 9 * gone * gone };
+    return { up, down: Math.max(down, final), lit: Math.max(lit, final * (0.7 + Math.min(0.5, 7 * since * since))) * (soft ? 0.55 : 1), fallen: 3 * gone + 9 * gone * gone };
   };
   /** How far they have pulled the line out of its way, from where they stand on it. */
   const pulled = (owner: Owner, time: number, out: THREE.Vector3) => {
@@ -379,6 +379,12 @@ export const help: MakeAct = async ({ host, soft }) => {
         body.hold(spot);
         return;
       }
+      const going = leapt(owner);
+      const other = going ? 1 - which(going) : 0;
+      if (going && time < LATEST && body.wish.hop && body.wish.way.x * (sideOf(other) - at.x) > 0.3) {
+        leap(owner, other, time, ACROSS);
+        host.sound('jump', 1);
+      }
       const dive = flying(owner, time);
       if (dive) {
         flight(dive, time - dt, point);
@@ -390,6 +396,8 @@ export const help: MakeAct = async ({ host, soft }) => {
         body.hold(spot);
         return;
       }
+      // Down on the button and nowhere else: at the speed of the jump they would be off its far side, or left in the air as it sinks.
+      if (going && now(landsAt(going))) body.launch(0, -14, 0);
       if (time < T.would || time > T.press) return;
       const over = [0, 1].find((i) => Math.abs(at.x - solids[i].x) < solids[i].half[0] + 0.3 && Math.abs(at.z - BUTTONS.z) < solids[i].half[1] + 0.3);
       if (over === undefined || !owner.grounded || at.y < 1) return;
@@ -401,11 +409,6 @@ export const help: MakeAct = async ({ host, soft }) => {
         host.sound('thud', 0.6);
         body.shake(0.5);
       }
-      const other = 1 - over;
-      if (body.wish.hop && body.wish.way.x * (sideOf(other) - at.x) > 0.3 && time < T.press - 0.25) {
-        leap(owner, other, time, 0.5);
-        host.sound('jump', 1);
-      }
     },
     press({ time }, owner) {
       if (time < T.would + 0.05 || time > T.press) return time > T.press;
@@ -416,8 +419,9 @@ export const help: MakeAct = async ({ host, soft }) => {
         return true;
       }
       const on = leapt(owner);
-      if (on && time > landsAt(on) && to !== which(on) && time < T.press - 0.25) {
-        leap(owner, to, time, 0.5);
+      // On the button or still in the air: they can change their mind either way.
+      if (on && to !== which(on) && time < LATEST) {
+        leap(owner, to, time, ACROSS);
         host.sound('jump', 1);
       }
       return true;
