@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { EYE_HEIGHT } from '../src/client/player.js';
 import { Body } from '../src/client/world/concert/body.js';
 import { newOwner } from '../src/client/world/concert/owner.js';
-import { link, outside, type Link } from '../src/client/world/concert/seam.js';
+import { depth, link, newGate, outside, type Link } from '../src/client/world/concert/seam.js';
 import { before, grow, grown, HULL, passed, type Room, share, span, type Stand, WALLS, wayOut } from '../src/client/world/whitepill/pill/nesting.js';
 
 // Vite turns a model imported with ?url into its address. Node needs telling.
@@ -121,4 +121,36 @@ test('they stand still between one wall and the next', () => {
     assert.equal(grown(rest + 0.01, wall + 1), 1);
   }
   assert.equal(passed(WALLS[0] - 1), 0);
+});
+
+test('what is cut away in front of the glass is never the glass', () => {
+  const camera = new THREE.PerspectiveCamera(62, 1.6);
+  const at = new THREE.Vector3(3, 1, -2);
+  const skin = new THREE.Vector3();
+  const seen = new THREE.Vector3();
+  let nearer = 0;
+  for (let i = 0; i < 300; i++) {
+    const normal = new THREE.Vector3(Math.cos(i), 0, Math.sin(i));
+    const hull = { ...newGate(), at, normal, radius: 6, half: new THREE.Vector2(6.5, 0) };
+    const away = 14 + (i % 50) * 3;
+    camera.position
+      .set(Math.sin(i * 1.3), 0.1 + 0.5 * Math.abs(Math.sin(i * 0.7)), Math.cos(i * 1.3))
+      .multiplyScalar(away)
+      .add(at);
+    camera.lookAt(at.x + 9 * Math.sin(i * 2.1), at.y, at.z + 9 * Math.cos(i * 2.1));
+    camera.updateMatrixWorld(true);
+    const cut = depth(hull, camera);
+    if (cut > 0.45 * outside(hull, camera.position) + 1e-6) nearer++;
+    for (let n = 0; n < 200; n++) {
+      skin.setFromSphericalCoords(hull.radius, Math.acos(1 - (2 * (n + 0.5)) / 200), n * 2.4);
+      skin
+        .addScaledVector(normal, Math.sign(skin.dot(normal)) * hull.half.x)
+        .add(at)
+        .applyMatrix4(camera.matrixWorldInverse);
+      const { x, y } = seen.copy(skin).applyMatrix4(camera.projectionMatrix);
+      if (skin.z > 0 || Math.max(Math.abs(x), Math.abs(y)) > 1) continue;
+      assert.ok(-skin.z > cut - 1e-6, `the glass begins ${-skin.z} m ahead and the picture ${cut} m`);
+    }
+  }
+  assert.ok(nearer > 250, 'whoever looks at the hull has the view begin at its front');
 });

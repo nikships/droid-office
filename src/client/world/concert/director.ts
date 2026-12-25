@@ -1,16 +1,15 @@
 import * as THREE from 'three';
 import type { EmoteId } from '../../../shared/emotes';
 import type { HandsOn } from '../hand-grips';
-import { look, type Act, type Grip, type FilmedAct, type Given, type Host, type MakeAct } from './act';
+import { look, type Act, type Grip, type Given, type Host, type MakeAct } from './act';
 import { Body, STILL, type Input } from './body';
-import { adapt } from './filmed';
 import { CROSSES, lobby } from './lobby';
 import { readyDroid } from './crowd/droid';
 import { bearing, newOwner, watch, type Owner } from './owner';
 import { Post } from './post';
 import { drained, rehearsal } from './rehearsal';
 import { ramp, type Cue, type Score } from './score';
-import { flip, framed, link, newGate, outside, shape, type Arrival, type Link, type Seam } from './seam';
+import { depth, flip, framed, link, newGate, shape, type Arrival, type Link, type Seam } from './seam';
 import { buildSelf } from './self';
 import { company, Squad, type Casting } from './squad';
 import { buildFigures } from './squad/figures';
@@ -64,8 +63,6 @@ type Place<K> = {
   slot: Slot<K>;
   act: Act;
   owner: Owner;
-  /** Still has its film camera, which carries the owner whatever the place around them is. */
-  film?: boolean;
 };
 /** The place on stage, or the two either side of a seam, and which of them has the owner's body. */
 type Scene<K> = { from: Place<K>; to: Place<K> | null; home: Place<K>; progress: number; seam: Seam };
@@ -73,8 +70,6 @@ type Scene<K> = { from: Place<K>; to: Place<K> | null; home: Place<K>; progress:
 export type Pose = { at: THREE.Vector3; yaw: number };
 
 const UP = new THREE.Vector3(0, 1, 0);
-/** A film camera has no legs. */
-const AWAY = { pose: 'away' } as const;
 const SWINGS = { pose: 'hang' } as const;
 /** Two throws closer than this take turns between the hands. */
 const QUICK = 0.5;
@@ -153,7 +148,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
   };
 
   /** The friends keep up with the owner, wherever that is. */
-  function gather({ act, owner, film }: Place<K>, cue: Cue) {
+  function gather({ act, owner }: Place<K>, cue: Cue) {
     const venue = act.venue(cue, owner);
     // When it ends in the owner's own room, the friends are still where the last place has them until they duck out.
     const last = leaving && !leaving.held && foyer ? leaving.from : null;
@@ -162,7 +157,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       squad.follow(instant?.(cue) ?? cue, owner, last.act.venue(cue, last.owner), { focus, wide, joins: foyer!.act.joins }, last.act.squad?.(cue, last.owner));
     } else squad.follow(act.instant?.(cue) ?? cue, owner, venue, act, act.squad?.(cue, owner));
     const held = act.grip?.(cue, owner);
-    self.follow(cue, owner, venue, film ? AWAY : (act.self?.(cue, owner) ?? ((typeof held === 'object' ? held?.grip : held) === 'hang' ? SWINGS : null)));
+    self.follow(cue, owner, venue, act.self?.(cue, owner) ?? ((typeof held === 'object' ? held?.grip : held) === 'hang' ? SWINGS : null));
     for (const place of [...places, office]) if (place) place.owner.friends = place.owner === owner ? squad.friends : [];
   }
   /** They were worked out where the body is. `into` takes them to a place that is only seen through a seam. */
@@ -250,8 +245,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     });
     await production.paints?.(kit);
     for (const slot of slots) {
-      const made = (await slot.make(kit)) as Act | FilmedAct;
-      places.push({ slot, act: adapt(made), owner: newOwner(body), film: 'camera' in made });
+      places.push({ slot, act: await slot.make(kit), owner: newOwner(body) });
       await told();
     }
     // Compile and upload every place before the clock starts. Each is posed all the way through and drawn from where the
@@ -323,8 +317,15 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       await settle();
     }
     post.compose(look(), null, null, 0, 1);
-    renderer.setRenderTarget(null);
-    await renderer.compileAsync(post.scene, post.camera);
+    // Remaster draws the composite into a linear target. Compiling for the screen links a different shader.
+    renderer.setRenderTarget(post.plates[0].color);
+    let composite: ReturnType<typeof renderer.compileAsync>;
+    try {
+      composite = renderer.compileAsync(post.scene, post.camera);
+    } finally {
+      renderer.setRenderTarget(null);
+    }
+    await composite;
     // Drawing only queues work, and the song must not start with a second of it still ahead of the first frame.
     await settle();
   } catch (error) {
@@ -434,8 +435,10 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     // Until the two are joined it has never seen the owner, so it gets them as if they had just appeared.
     const here = { at: body.pos.clone(), yaw: body.yaw };
     // Somebody already standing in the room it is set in stays right there.
-    const stays = leaving ? !leaving.held : entering && !to.film && to.act.scene === from.act.scene;
+    const stays = leaving ? !leaving.held : entering && to.act.scene === from.act.scene;
     const arrival: Arrival = stays ? { ...here, from: here } : { ...(to.act.arrive?.(cue, from.owner) ?? to.act.spawn(cue)), ...(leaving && { from: here }) };
+    const step = leaving ? undefined : from.act.doorstep?.(cue, from.owner);
+    if (step) arrival.from = { at: step.at.clone(), yaw: step.yaw };
     const ends = leaving ? undefined : from.act.leaves?.(cue, from.owner);
     if (ends) arrival.from ??= { at: ends.clone(), yaw: body.yaw };
     const walking = (from.act.venue(cue, from.owner).mode ?? 'walk') === 'walk';
@@ -544,6 +547,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       } else if (home !== where) {
         const fits = home === office || where === office || (order.indexOf(home.slot) === order.indexOf(where.slot) + 1 && now.time - before < 2);
         if (fits) {
+          if (!leaving && where.act.doorstep) joined = null;
           joined ??= join(where, home, now);
           const { to: over, turn, scale } = backwards() ? flip(joined, joined.began) : joined;
           body.shift(over, turn, scale);
@@ -563,7 +567,11 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
         watch(from === home ? from.owner : to.owner, body);
         // Dropped into the middle of a seam, the place already left has to be joined on backwards.
         if (!joined && home === to && !backwards()) scene = { from: to, to: null, home: to, progress: 0, seam: 'cut' };
-        else joined ??= backwards() && home === to ? join(to, from, now) : join(from, to, now);
+        else {
+          // The next place is behind a door that is on its way to them, and comes with it.
+          if (home === from && !leaving && from.act.doorstep) joined = null;
+          joined ??= backwards() && home === to ? join(to, from, now) : join(from, to, now);
+        }
       }
       for (const place of places) place.owner.here = place === home;
       if (office) office.owner.here = office === home;
@@ -630,7 +638,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       const hull = seam === 'hull' && joined ? framed(gate, eyes, part) : null;
       if (hull) {
         // Nothing this side of the glass belongs to the place in it.
-        eyes.near = Math.max(eyes.near, 0.45 * outside(gate, eye.setFromMatrixPosition(eyes.matrixWorld)));
+        eyes.near = Math.max(eyes.near, depth(gate, eyes) - 0.01 * gate.radius);
         eyes.updateProjectionMatrix();
       }
       post.plates[0].crop(renderer, hull);

@@ -56,7 +56,7 @@ function aloft({ steps }: Owner['trail'], i: number) {
 }
 
 /** `flat` takes a point of the place to where it would be if the crowd stood on a level floor at height 0. */
-export function regard(out: Regard, cue: Cue, owner: Owner | undefined, flat: (at: THREE.Vector3) => THREE.Vector3, soft = false): Regard {
+export function regard(out: Regard, cue: Cue, owner: Owner | undefined, flat: (at: THREE.Vector3) => THREE.Vector3, soft = false, { bears = 0, room = 1 }: { bears?: number; room?: number } = {}): Regard {
   const { me, way, pals, hops, landings, emoted, gaze, round } = out;
   me.set(0, 0, 0, 0);
   round.set(0, 1, 0);
@@ -123,7 +123,8 @@ export function regard(out: Regard, cue: Cue, owner: Owner | undefined, flat: (a
   for (; l < LANDINGS; l++) landings[l].set(0, 0, 1e3, 0);
 
   flat(spot.copy(owner.at));
-  me.set(spot.x, spot.y, spot.z, down * (0.46 + 0.46 * size + reach * Math.max(1.5 * circle, 1.3 * crater)));
+  // Somebody on their hands counts as somebody flying over: they reach up, and stay underneath.
+  me.set(spot.x, THREE.MathUtils.lerp(spot.y, 3.4 * reach, bears), spot.z, down * (1 - 0.9 * bears) * room * (0.46 + 0.46 * size + reach * Math.max(1.5 * circle, 1.3 * crater)));
   round.set(circle * down, reach, 1 - ramp(above / reach, 6, 15));
 
   const said = deeds.last('emote');

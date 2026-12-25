@@ -17,6 +17,8 @@ import { F } from '../flight/when';
 import { measure } from '../night/palms';
 import { SAID } from '../pill/rooms';
 import { ramp, type Cue } from '../score';
+import { coins } from '../stage/coins';
+import { flock as wings } from '../stage/flock';
 import { clamp01, mix, reflected } from '../stage/kit';
 
 /** Metres from the middle of the current that nobody minds, and how hard it draws them back in past that. */
@@ -44,8 +46,13 @@ export const finale: MakeAct = async (kit) => {
   const aces = buildAces(treasures.assets, host.workers);
   await breathe();
   const air = buildAir(colony);
+  await breathe();
+  // The pairs that found each other, off on their own.
+  const socks = wings(['#ff5a36', '#ffd23a', '#23b5e8', '#ff62a8', '#8ce65a', '#ffe9c4', '#7a5cff'], 34, 4.4);
+  const income = coins(520, { inner: 7, outer: 46, rise: 88, size: 1.05 });
+  await breathe();
   const glimpse = await buildGlimpse(kit);
-  scene.add(flock.mesh, chart.mesh, rings.mesh, treasures.group, aces.group, air.group, glimpse.mesh);
+  scene.add(flock.mesh, chart.mesh, rings.mesh, treasures.group, aces.group, air.group, socks.mesh, income.mesh, glimpse.mesh);
   const singer = performer.group;
   const grade = look({ bloom: 0.55, bloomThreshold: 1, vignette: 0.3 });
 
@@ -151,6 +158,12 @@ export const finale: MakeAct = async (kit) => {
       bright: mix(0.06, 1, day),
       here: 1,
     });
+    const flown = ramp(time, F.socks - 0.1, F.socks + 1.6);
+    socks.mesh.visible = flown > 0 && time < F.low;
+    socks.mesh.position.copy(them);
+    if (socks.mesh.visible) socks.update(cue, mix(-95, -34, flown) + 130 * ramp(time, F.tips, F.low), mix(12, 33, flown));
+    income.update(time, PAID, PAID + 1.6);
+    income.mesh.position.set(0, Math.max(low, -26), -24);
     air.update(cue, owner, low, landAt(time, owner.at.x, owner.at.z));
     glimpse.update(time, owner);
     scene.environmentIntensity = mix(0.05, 0.95, day);
@@ -229,6 +242,10 @@ export const finale: MakeAct = async (kit) => {
         host.sound('splash', 0.5);
         host.sound('whoosh', 0.7);
         body.shake(0.15);
+      }
+      if (time > PAID + 0.2 && time < PAID + 3.4 && time - (deeds.last('coin')?.time ?? -9) > 0.17) {
+        deeds.note('coin', time, pos);
+        host.sound('coin', 0.35);
       }
       for (const when of air.banks) if (time > when - 0.12 && time - dt <= when - 0.12) host.sound('whoosh', 1);
       const skims = air.skims(pos, landAt(time, pos.x, pos.z));
@@ -351,6 +368,8 @@ export const finale: MakeAct = async (kit) => {
   };
 };
 const LENS = 68;
+/** Income leaves the wheat, and keeps going up. */
+const PAID = F.income - 0.15;
 const NOWHERE = () => -Infinity;
 /** Up onto something it is a quick step and not a jolt. */
 const floor = (top: number) => (_x: number, _z: number, y: number) => Math.min(top, y + 0.14);
