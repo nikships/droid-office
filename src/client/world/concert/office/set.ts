@@ -37,6 +37,8 @@ export type OfficeSet = {
   scene: THREE.Scene;
   /** The office group: rooms, furniture, street. */
   room: THREE.Object3D;
+  /** The garage and the street under it. None of it shows while every window is covered, and it is a third of what there is to draw: hide it through the lease. */
+  street: readonly THREE.Object3D[];
   lease: Lease;
   sun: THREE.DirectionalLight;
   hemi: THREE.HemisphereLight;
@@ -106,6 +108,9 @@ function findDesks(room: THREE.Object3D): DeskSpot[] {
   });
 }
 
+/** All of the ground but the way out to it, which is in the wall. */
+const findStreet = (room: THREE.Object3D) => room.getObjectByName('parked-cars')?.parent?.children.filter((part) => !part.getObjectByName('exit-door-hardware')) ?? [];
+
 function findBoss(room: THREE.Object3D): THREE.Object3D {
   const taken = new Set(findDesks(room).map((d) => d.laptop));
   let found: THREE.Object3D | undefined;
@@ -166,6 +171,7 @@ async function openSet(kit: Borrower): Promise<OfficeSet> {
     venue: officeVenue(colliders),
     desks: findDesks(parts.room),
     boss: findBoss(parts.room),
+    street: findStreet(parts.room),
     begin() {
       lease.restore();
       lease.set(u.skyOn, 'value', 1);
