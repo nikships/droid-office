@@ -8,6 +8,7 @@ import { look, type MakeAct } from '../act';
 import { type Cue, ramp, timeOfBar } from '../score';
 import { buildInk, PLUCKS } from '../wire/ink';
 import { buildPads, COLOURS, type Press, topOf } from '../wire/pads';
+import { buildLitter } from '../wire/litter';
 import { BLOTS, buildPage } from '../wire/page';
 import { buildPlates, dip, goes } from '../wire/plates';
 import { buildRoom } from '../wire/room';
@@ -24,6 +25,17 @@ const INKS = ['#ff4f86', '#ffc400', '#3f6bff', '#18b8a8', '#a04be8', '#7ccf2a'].
 const SWAY = 2.3;
 const STRAY = 2.9;
 const HOP = { long: 0.5, high: 1.5 } as const;
+/** Where friends wait while the line has a look at them, to the right and behind. */
+const BEHIND = [
+  [1.5, 1.5],
+  [-1.6, 1.4],
+  [2.9, 2.2],
+  [-3, 2.1],
+] as const;
+/** Whoever is further than this from the line when they come in, or higher, is brought down to it. */
+const FAR = { away: 3.6, high: 1.2 } as const;
+/** Seconds the button takes to go all the way in. */
+const SINKS = 0.24;
 /** Seconds of the dive on to a button. */
 const DIVE = 0.8;
 /** When the walls stand up, and when they are down again. */
@@ -31,13 +43,14 @@ const STANDS = [0, 0.07, 0.03, 0.05] as const;
 const FLAT = timeOfBar(19.25);
 /** The end of the line butts the door open on "go". */
 const OPENS = T.out - 0.42;
-/** Strums on the beats the drums leave out. */
+/** How far they can wander before the line has picked them up. */
 const WALKS = { radius: 7 } as const;
 
 const spot = new THREE.Vector3();
 const way = new THREE.Vector3();
 const across = new THREE.Vector3();
 const point = new THREE.Vector3();
+const lit = new THREE.Color();
 
 /** The way to the right of whoever rides it, level. Where the line goes straight up it keeps to the side they face. */
 const rightOf = (along: number, out: THREE.Vector3) => {
@@ -108,14 +121,27 @@ export const help: MakeAct = async ({ host, soft }) => {
   const walls = buildRoom(page);
   const pads = buildPads(page);
   await breathe();
+  await breathe();
+  const litter = buildLitter(page);
+  await breathe();
   const plates = buildPlates(page);
-  scene.add(page.group, ink.line, ink.mirrored, walls.group, walls.mirrored, pads.group, plates.mesh);
+  scene.add(page.group, litter.group, ink.line, ink.mirrored, walls.group, walls.mirrored, pads.group, plates.mesh);
   const grade = look({ bloom: 0.34, bloomThreshold: 1.25, vignette: 0.12, saturation: 1.1, exposure: 1.12 });
   const venue: Venue = { ground: () => 0, lens: 68, near: 0.05 };
   const solids = ANSWERS.map((_, i) => ({ x: sideOf(i), z: BUTTONS.z, half: [BUTTONS.width / 2 - 0.2, BUTTONS.long / 2 - 0.2] as const, top: 0 }));
   const standing = lie(soft);
   const inks = INKS.length;
 
+  /** Down on to the line, from wherever they were thrown in and as fast as they were going. */
+  const landing = ({ at, time: from, toward, strength }: Deed, time: number, out: THREE.Vector3) => {
+    const long = T.on - from;
+    const k = clamp((time - from) / long, 0, 1);
+    const [k2, k3] = [k * k, k * k * k];
+    stoodAt(T.on, out).multiplyScalar(3 * k2 - 2 * k3);
+    out.addScaledVector(at, 1 - 3 * k2 + 2 * k3).addScaledVector(toward, strength * long * (k3 - 2 * k2 + k));
+    out.y = Math.max(0, out.y - 3 * long * (k3 - k2));
+    return out;
+  };
   /** On the line, and not on the way off it. */
   const riding = (owner: Owner, time: number) => time >= T.on && time < T.press && !leapt(owner);
   const flying = (owner: Owner, time: number) => {
@@ -147,9 +173,11 @@ export const help: MakeAct = async ({ host, soft }) => {
     }
     const up = surface(time, i ? T.you : T.would, soft);
     if (i !== chosen(owner)) return { up, down, lit: lit * 0.4, fallen: soft ? 0 : 9 * Math.max(0, time - goes(BUTTONS.apart, T.breaks)) ** 2 };
-    const final = THREE.MathUtils.smoothstep(time, T.press - 0.01, T.press + 0.1);
+    const final = THREE.MathUtils.smoothstep(time, T.press - 0.02, T.press + SINKS);
     const since = Math.max(0, time - T.press);
-    return { up, down: Math.max(down, final), lit: Math.max(lit, final * (0.9 + 9 * since * since)) * (soft ? 0.55 : 1), fallen: soft ? 0 : 9 * Math.max(0, time - T.breaks - 0.06) ** 2 };
+    // It takes whoever is on it along, so it never goes faster than somebody falls.
+    const gone = soft ? 0 : Math.max(0, time - T.press - SINKS * 0.8);
+    return { up, down: Math.max(down, final), lit: Math.max(lit, final * (0.7 + 7 * since * since)) * (soft ? 0.55 : 1), fallen: 3 * gone + 9 * gone * gone };
   };
   /** How far they have pulled the line out of its way, from where they stand on it. */
   const pulled = (owner: Owner, time: number, out: THREE.Vector3) => {
@@ -177,10 +205,14 @@ export const help: MakeAct = async ({ host, soft }) => {
     // Hanging beside them at the top it turns to look, and gets impatient on the words.
     const waits = ramp(time, T.top, T.silence) * (1 - ramp(time, T.press, T.press + 0.2));
     if (waits > 0) {
+      // It looks them in the eye, wherever they look, and gets out of the way when there is something to see.
+      const points = ramp(time, T.would - 0.05, T.would + 0.22);
       rail.at(rail.length, point);
-      spot.copy(owner.eye).sub(point).clampLength(0, 2.6);
-      out.addScaledVector(spot, waits * (1 - ramp(time, T.leaps, T.leaps + 0.2)));
-      for (const word of [T.would, T.you, T.like]) out.y -= 0.5 * waits * Math.exp(-Math.max(0, time - word) * 9) * (time > word ? 1 : 0);
+      spot.copy(owner.ahead).multiplyScalar(2.5).add(owner.eye).sub(point).clampLength(0, 1.6);
+      out.addScaledVector(spot, waits * (1 - points));
+      out.x += waits * (Math.sin((time - T.silence) * 11) * 0.14 * (1 - points) - 1.7 * points);
+      out.y -= waits * (0.9 * points + 0.1);
+      for (const word of [T.would, T.you, T.like]) if (time > word) out.y -= 0.45 * waits * Math.sin(Math.min(Math.PI, (time - word) * 18));
     }
     return out;
   };
@@ -205,26 +237,26 @@ export const help: MakeAct = async ({ host, soft }) => {
     },
     wide: ({ time }) => (time < T.scoops ? 3 : time < T.climbs + 0.3 ? 9 : BUTTONS.apart + BUTTONS.width),
     squad({ time }, owner) {
-      const on = ramp(time, T.on - 0.1, T.on + 0.25);
-      if (on <= 0) return null;
       if (time < T.climbs - 0.1) {
-        // In a row behind them on the same line, however it bends.
-        const settled = on * (1 - ramp(time, T.climbs - 0.35, T.climbs - 0.1));
-        return [0, 1, 2, 3].map((i): Spot => {
+        // Behind them from the first moment, and then in a row on the same line, however it bends.
+        const came = owner.deeds.last('came')?.at ?? spot.set(0, 0, 0);
+        const on = ramp(time, T.on - 0.15, T.on + 0.2);
+        const settled = ramp(time, T.sees - 0.3, T.sees) * (1 - ramp(time, T.climbs - 0.35, T.climbs - 0.1));
+        return BEHIND.map(([x, z], i): Spot => {
           const along = rideAt(time) - (1.7 + i * 1.45);
           const at = rail.at(along, new THREE.Vector3());
           rail.way(along, way);
           at.y += THICK.rail;
-          return { at, yaw: Math.atan2(-way.x, -way.z), settled };
+          return { at: at.lerp(point.set(came.x + x, 0, came.z + z), 1 - on), yaw: Math.atan2(-way.x, -way.z) * on, settled };
         });
       }
       const falls = (at: THREE.Vector3) => (soft ? 0 : Math.max(0, time - goes(Math.hypot(at.x - sideOf(chosen(owner)), at.z - BUTTONS.z), T.breaks)));
       const settled = ramp(time, T.climbs + 0.1, T.climbs + 0.6) * (1 - ramp(time, T.breaks + 0.1, T.breaks + 0.45));
       return [
-        [11.5, -75],
-        [-11.5, -75],
-        [13.4, -79],
-        [-13.4, -79],
+        [16.4, -78],
+        [-16.4, -78],
+        [17.6, -83],
+        [-17.6, -83],
       ].map(([x, z]): Spot => {
         const at = new THREE.Vector3(x, 0, z);
         at.y = -9 * falls(at) ** 2;
@@ -245,7 +277,7 @@ export const help: MakeAct = async ({ host, soft }) => {
       venue.edge = 'fall';
       venue.bounds = time < T.on ? { x: 0, z: 0, radius: WALKS.radius } : { x: 0, z: BUTTONS.z + 14, radius: 60 };
       venue.solids = undefined;
-      if (time > T.would + 0.1 && time < T.breaks + 0.05) {
+      if (time > T.would + 0.1 && (!soft || time < T.breaks + 0.05)) {
         for (const [i, solid] of solids.entries()) solid.top = Math.max(0, topOf(pressed(owner, i, time)));
         venue.solids = solids;
       }
@@ -283,6 +315,11 @@ export const help: MakeAct = async ({ host, soft }) => {
       }
       if (now(T.breaks + 0.06) && !soft) host.sound('shatter', 1);
 
+      if (time < T.on) {
+        const came = deeds.last('came') ?? deeds.note('came', time, at, spot.copy(owner.velocity).normalize(), owner.velocity.length());
+        if (came.at.y > FAR.high || Math.hypot(came.at.x, came.at.z) > FAR.away) body.hold(landing(came, time, spot));
+        return;
+      }
       if (riding(owner, time)) {
         if (!deeds.last('board')) {
           deeds.note('board', time, at);
@@ -370,7 +407,8 @@ export const help: MakeAct = async ({ host, soft }) => {
     },
     /** On the button, going down with it. */
     leaves(_, owner) {
-      return target(chosen(owner), new THREE.Vector3()).setY(soft ? BUTTONS.high - BUTTONS.travel : 0.6);
+      const to = chosen(owner);
+      return target(to, new THREE.Vector3()).setY(topOf(pressed(owner, to, timeOfBar(21))));
     },
     gate(_, owner, progress, gate) {
       // It waits deep under the page until the button goes in, comes up from under that button, and is overhead a beat later.
@@ -395,7 +433,7 @@ export const help: MakeAct = async ({ host, soft }) => {
 
       const tip = tipAt(time);
       const start = startAt(time);
-      const { uTips, uCurious, uRider, uPlucks, uForce } = ink.uniforms;
+      const { uTips, uCurious, uRider, uPlucks, uForce, uGone } = ink.uniforms;
       list.forEach(({ from, to, on }, i) => {
         const end = uTips.value[i];
         if (!i) return void end.set(tip, start, 0);
@@ -415,8 +453,15 @@ export const help: MakeAct = async ({ host, soft }) => {
       if (flung) sink -= 0.9 * Math.exp((flung.time - time) * 5) * Math.cos((time - flung.time) * 30);
       spot.y -= soft ? 0 : sink;
       uRider.value.set(spot.x, spot.y, spot.z, along);
+      uGone.value.set(sideOf(chosen(owner)), BUTTONS.z, soft ? -1 : time - T.breaks);
 
-      const plucks = [{ time: T.on, at: rail.at(S.on, point).clone(), strength: 0.7 }, ...deeds.log.filter(({ kind }) => kind === 'strum' || kind === 'flung')].filter(({ time: at }) => time >= at && time - at < 1.6).slice(-PLUCKS);
+      const plucks = [
+        { time: T.on, at: rail.at(S.on, point).clone(), strength: 0.7 },
+        ...deeds.log.filter(({ kind }) => kind === 'strum' || kind === 'flung'),
+        { time: T.press, at: target(chosen(owner), new THREE.Vector3()).setY(0), strength: 2.6 },
+      ]
+        .filter(({ time: at }) => time >= at && time - at < 1.6)
+        .slice(-PLUCKS);
       uPlucks.value.forEach((pluck, i) => {
         const one = plucks[i];
         uForce.value[i] = one && !soft ? one.strength : 0;
@@ -426,7 +471,8 @@ export const help: MakeAct = async ({ host, soft }) => {
       const up = standing(time);
       const x = Math.max(0, time - OPENS);
       const open = soft ? 1.9 * ramp(x, 0, 0.5) : 2 * (1 - Math.exp(-6.5 * x) * Math.cos(5 * x));
-      walls.update(up, open);
+      walls.update(up, open, time);
+      litter.update(time, spot.set(0, 0, owner.at.z * 0.8 - 8));
       uniforms.uRoom.value.set(ramp(up[0], 0.3, 0.95), ramp(open, 0, 1.3));
 
       uniforms.uPaper.value.copy(PLAIN.paper).lerp(OUTDOORS.paper, outside);
@@ -435,7 +481,7 @@ export const help: MakeAct = async ({ host, soft }) => {
       uniforms.uSunny.value.setRGB(0.95, 0.74, 0.4).multiplyScalar(shines * lerp(0.7, 0.42, ramp(time, T.out, T.top)));
       uniforms.uSky.value = 0.09 * shines + 0.95 * ramp(time, T.out - 0.05, T.top - 0.2);
       uniforms.uRidge.value = 0.6 * shines + 2.9 * ramp(time, T.out - 0.05, T.top - 0.1);
-      uniforms.uWash.value.set(0, DOOR.z - 6, 14 * shines + 210 * ramp(time, T.out - 0.1, T.top + 0.1) ** 1.6, shines);
+      uniforms.uWash.value.set(0, DOOR.z - 6, 5 * shines + 7 * ramp(time, OPENS, T.out) + 208 * ramp(time, T.out - 0.1, T.top + 0.1) ** 1.6, shines);
       // The light swings round from over their heads to where the sun is, and its shadows with it.
       const turn = ramp(time, T.door, T.out + 0.25);
       const day = ramp(time, T.out, T.press);
@@ -481,7 +527,7 @@ export const help: MakeAct = async ({ host, soft }) => {
               bright: Math.min(1.4, creep * 5) + burst * 3,
               knocked: since,
               gone: time - T.breaks,
-              glow: spot2.set(glow),
+              glow: lit.set(glow),
             }
           : null,
       );
@@ -494,10 +540,10 @@ export const help: MakeAct = async ({ host, soft }) => {
       pads.dispose();
       plates.dispose();
       walls.dispose();
+      litter.dispose();
       ink.dispose();
       page.dispose();
       scene.clear();
     },
   };
 };
-const spot2 = new THREE.Color();
