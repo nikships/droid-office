@@ -74,7 +74,7 @@ export const makeBuffers = (ctx: BaseAudioContext): Buffers => ({
   brown: loopable(ctx, 6, brownNoise()),
   white: sample(ctx, 5, () => Math.random() * 2 - 1),
 });
-function sample(ctx: BaseAudioContext, seconds: number, next: (t: number) => number, peak?: number): AudioBuffer {
+export function sample(ctx: BaseAudioContext, seconds: number, next: (t: number) => number, peak?: number): AudioBuffer {
   const [sr, b] = [ctx.sampleRate, ctx.createBuffer(1, Math.ceil(ctx.sampleRate * seconds), ctx.sampleRate)];
   const d = b.getChannelData(0);
   for (let i = 0; i < d.length; i++) d[i] = next(i / sr);

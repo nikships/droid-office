@@ -5,12 +5,12 @@ import { h } from './dom';
 import { plural } from './kit';
 import { posterBack, posterFront } from './svg/whitepill';
 
-// One line per step of the build, in running order. The second pass compiles each act.
+// The kit first, then the places in running order.
 const BUILDING = [
   'Pairing Skynet’s socks',
+  'Setting the doomsday clock to a minute to five',
   'Unrolling the farmland, all the way round',
   'Ironing the leather jacket',
-  'Setting the doomsday clock to a minute to five',
   'Waking the headliner',
   'Fitting a sky inside a pill',
   'Delivering castle bricks',
@@ -34,6 +34,8 @@ export function whitepill(): Programme {
     art: { el, fill: (fraction) => void (filling.style.transform = `translateX(${(fraction - 1) * 100}%)`) },
     say: sayStep(BUILDING, REHEARSING),
     throws: 'a pill',
+    threw: (n) => (n === 1 ? 'You threw one pill. Nobody swallowed it.' : `You threw ${n} pills. Nobody swallowed one.`),
+    card: (title, n, of) => h('div.wp-card', {}, h('i.wp-card-pill'), h('span.wp-card-title', {}, title), h('span.wp-card-dose', {}, `${n} of ${of}`)),
     // The word timings are only wanted once a show starts.
     captions: async (soft) => (await import('./whitepill-lyrics')).whitepillLyrics(soft),
   };

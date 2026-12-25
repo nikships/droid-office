@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CEILING_GLYPH, FLOOR, JUKEBOX, LOFT } from '../../../../shared/layout';
 import type { Spot as Place } from '../../concert/act';
+import { DARK } from '../../concert/lobby';
 import { flare, Outside, Shafts } from '../../concert/office/light';
 import { borrowSet, type Lamp, type Spot } from '../../concert/office/set';
 import { type Gaze, gazeAt, Shift } from '../../concert/office/shift';
@@ -433,10 +434,12 @@ export const wake: MakeAct = async (kit) => {
     if (rows === 0) set.light(spots.slice(0, n), lamps);
 
     grade.bloom = mix(0.5, 0.42, dawn);
-    grade.exposure = 1 + (soft ? 0 : Math.exp(-Math.abs(lands) * 14) * 0.12);
+    // The house lights were already down for the count, and what the breakers take is the last of them.
+    grade.film = rows === 0 ? 0 : 1;
+    grade.exposure = rows === 0 ? 1 + (soft ? 0 : Math.exp(-Math.abs(lands) * 14) * 0.12) : DARK;
     grade.split = soft || lands < 0 ? 0 : 5 * Math.exp(-9 * lands);
     grade.tint.setRGB(1, mix(1, 0.94, dawn), mix(1, 0.86, dawn));
-    if (rows !== 0) grade.hands.setRGB(1, 1, 1);
+    if (rows !== 0) grade.hands.setScalar(0.55 * DARK);
     else
       grade.hands
         .setRGB(0.1, 0.11, 0.16)
