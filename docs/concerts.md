@@ -199,7 +199,7 @@ No second of a show flashes a quarter of the picture more than three times.
 
 Outside a ring the near picture still gets light at every surface. The far picture and its depth are only needed on rays going towards the centre. Keep that entire half-space, not just the sphere: the luminous edge can still be hidden by something on the far side.
 
-When a `level` turns like a page exactly about the eye, a ray can only see the page it points into. Keep the owner's whole page for the names over friends and draw only the visible part of the other, with room for bloom.
+When a `level` turns like a page exactly about the eye, a ray can only see the page it points into. Draw only the visible part of each, with room for bloom. As with any opening, keep the owner's whole picture if a name over a friend is in view: it can need depth even beyond the fold.
 
 ### Time
 
