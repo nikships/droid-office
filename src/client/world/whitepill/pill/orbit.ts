@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { EYE_HEIGHT } from '../../../player';
+import type { Deed, Owner } from '../../concert/owner';
 import { seeded } from '../stage/kit';
 import { PILL } from './nesting';
 
@@ -70,24 +71,37 @@ export class Orbit {
   private readonly turn = { value: new THREE.Matrix3() };
   private readonly time = { value: 0 };
   private readonly pixel = { value: 1 };
-  private readonly power = { value: 1 };
+  private readonly touch = { value: new THREE.Vector4(0, 1, 0, -1) };
+  private readonly flash = { value: 0 };
   private readonly light = new THREE.DirectionalLight('#fff1dc', 2.4);
   private readonly spin = new THREE.Matrix4();
+  private readonly offices: THREE.InstancedMesh;
+  private readonly homes: THREE.Matrix4[] = [];
+  /** Those that are not where they belong. */
+  private readonly astray = new Set<number>();
+  private readonly touchedAt = new THREE.Vector3(0, 1, 0);
+  private readonly at = new THREE.Vector3();
+  private readonly way = new THREE.Vector3();
+  private readonly roll = new THREE.Matrix4();
+  private readonly moved = new THREE.Matrix4();
+  private readonly euler = new THREE.Euler();
 
   constructor(clouds: THREE.Texture, pill: THREE.Vector3) {
-    const { sun, turn, time, pixel, power } = this;
+    const { sun, turn, time, pixel, touch, flash } = this;
     const tClouds = { value: clouds };
     HOME.copy(pill);
     const earth = new THREE.Mesh(
       new THREE.SphereGeometry(EARTH.radius, 160, 96),
       new THREE.ShaderMaterial({
-        uniforms: { tClouds, sun, turn, time },
+        uniforms: { tClouds, sun, turn, time, touch },
         vertexShader: vertex,
         fragmentShader: /* glsl */ `
           varying vec3 vN, vAt;
           uniform vec3 sun;
           uniform mat3 turn;
           uniform float time;
+          /** Where a hand touched it, and the seconds since. */
+          uniform vec4 touch;
           ${noise}
           void main() {
             vec3 n = normalize(vN), v = normalize(cameraPosition - vAt), q = turn * n;
@@ -110,10 +124,14 @@ export class Orbit {
             vec3 dusk = mix(vec3(1.0, 0.34, 0.10), vec3(1.0, 0.97, 0.92), smoothstep(-0.04, 0.34, day));
             float shine = pow(max(dot(reflect(-v, n), sun), 0.0), 42.0) * (1.0 - land) * (1.0 - cover);
             vec3 c = mix(ground, vec3(0.90, 0.92, 0.95) * (0.62 + 0.38 * b.g), cover) * dusk * lit * 1.75 + vec3(1.0, 0.86, 0.66) * shine * lit * 1.3;
+            // Every light it goes past comes on, all the way round from where they touched it.
+            float gone = acos(clamp(dot(n, touch.xyz), -1.0, 1.0)) - touch.w * 1.9;
+            float wave = touch.w < 0.0 ? 0.0 : (exp(-gone * gone * 90.0) + 0.45 * smoothstep(0.0, -0.1, gone) * exp(gone * 1.6)) * exp(-touch.w * 0.75);
             // Where it is night they have left the lights on.
             float towns = smoothstep(0.50, 0.70, rough) * smoothstep(0.46, 0.62, fine) * land * (1.0 - cold);
             float street = smoothstep(0.50, 0.86, round3(q, 3.1, 0.7).a), lamps = smoothstep(0.52, 0.74, round3(q, 19.0, 0.33).a);
             c += vec3(1.0, 0.55, 0.20) * towns * (0.05 + street * street * (0.8 + 4.2 * lamps)) * (1.0 - 0.75 * cover) * smoothstep(0.02, -0.16, day) * 1.6;
+            c += wave * (vec3(1.0, 0.72, 0.38) * towns * (0.35 + 5.0 * street) + vec3(0.10, 0.26, 0.50) * (0.25 + 0.9 * cover + 0.5 * shelf * (1.0 - land)));
             c += vec3(0.010, 0.018, 0.045) * (0.6 + cover * 1.6);
             // Air: thick at the edge, blue by day and copper where the sun comes through it.
             float rim = pow(1.0 - max(dot(n, v), 0.0), 3.2), through = max(dot(-v, sun), 0.0);
@@ -126,7 +144,7 @@ export class Orbit {
     const air = new THREE.Mesh(
       new THREE.SphereGeometry(EARTH.radius * 1.045, 128, 64),
       new THREE.ShaderMaterial({
-        uniforms: { sun, power },
+        uniforms: { sun },
         side: THREE.BackSide,
         transparent: true,
         depthWrite: false,
@@ -135,7 +153,6 @@ export class Orbit {
         fragmentShader: /* glsl */ `
           varying vec3 vN, vAt;
           uniform vec3 sun;
-          uniform float power;
           void main() {
             vec3 v = normalize(vAt - cameraPosition), to = vec3(${EARTH.at
               .toArray()
@@ -148,7 +165,7 @@ export class Orbit {
             float thin = exp(-high * 9.0) + 0.28 * exp(-high * 3.2) * (1.0 - high);
             vec3 c = mix(vec3(0.12, 0.38, 1.0), vec3(1.0, 0.45, 0.14), clamp(pow(through, 14.0) * 1.2, 0.0, 1.0));
             c = mix(c, vec3(1.0, 0.86, 0.66), pow(through, 90.0) * exp(-high * 6.0));
-            gl_FragColor = vec4(c * thin * (smoothstep(-0.35, 0.35, day) * 0.9 + pow(through, 10.0) * 1.4 + pow(through, 120.0) * 7.0) * power, 1.0);
+            gl_FragColor = vec4(c * thin * (smoothstep(-0.35, 0.35, day) * 0.9 + pow(through, 10.0) * 1.4 + pow(through, 120.0) * 7.0), 1.0);
           }`,
       }),
     );
@@ -177,14 +194,13 @@ export class Orbit {
     const sky = new THREE.Mesh(
       new THREE.SphereGeometry(5000, 48, 24),
       new THREE.ShaderMaterial({
-        uniforms: { tClouds, sun, power },
+        uniforms: { tClouds, sun },
         side: THREE.BackSide,
         depthWrite: false,
         vertexShader: vertex,
         fragmentShader: /* glsl */ `
           varying vec3 vN, vAt;
           uniform vec3 sun;
-          uniform float power;
           ${noise}
           float hash(vec3 p) { p = fract(p * vec3(0.1031, 0.11369, 0.13787)); p += dot(p, p.yzx + 19.19); return fract((p.x + p.y) * p.z); }
           void main() {
@@ -200,14 +216,15 @@ export class Orbit {
               c += mix(vec3(1.0, 0.82, 0.62), vec3(0.68, 0.82, 1.0), hash(cell + 1.0)) * smoothstep(0.21, 0.0, away) * (pick - rare) / (1.0 - rare) * (k == 0 ? 1.5 : 3.4);
             }
             float to = max(dot(d, sun), 0.0);
-            c += vec3(1.0, 0.90, 0.74) * (smoothstep(0.99962, 0.99978, to) * 40.0 + pow(to, 2600.0) * 9.0 + pow(to, 260.0) * 0.8 + pow(to, 22.0) * 0.10) * power;
+            c += vec3(1.0, 0.90, 0.74) * (smoothstep(0.99962, 0.99978, to) * 40.0 + pow(to, 2600.0) * 9.0 + pow(to, 260.0) * 0.8 + pow(to, 22.0) * 0.10);
             gl_FragColor = vec4(c, 1.0);
           }`,
       }),
     );
     sky.renderOrder = -1;
     this.light.target.position.copy(EARTH.at);
-    this.group.add(sky, earth, moon, air, this.near(sun), this.far(sun, time, pixel), this.light, this.light.target, new THREE.HemisphereLight('#5a78c8', '#1a1430', 0.55));
+    this.offices = this.near(sun);
+    this.group.add(sky, earth, moon, air, this.offices, this.far({ sun, time, pixel, flash }), this.light, this.light.target, new THREE.HemisphereLight('#5a78c8', '#1a1430', 0.55));
     this.group.traverse((node) => void (node.frustumCulled = false));
   }
 
@@ -258,13 +275,65 @@ export class Orbit {
       const off = at.distanceTo(HOME);
       if (off < 1.5 || (off < 24 && at.clone().sub(HOME).normalize().dot(away) > 0.72)) continue;
       turn.setFromEuler(new THREE.Euler((random() - 0.5) * 0.5, random() * Math.PI, (random() - 0.5) * 0.5));
-      mesh.setMatrixAt(i++, matrix.compose(at, turn, one));
+      this.homes.push(matrix.compose(at, turn, one).clone());
+      mesh.setMatrixAt(i++, matrix);
     }
     for (const [i, [x, y, z, size, yaw]] of WORLDS.entries()) {
       turn.setFromEuler(new THREE.Euler(0.25 * Math.sin(i * 2.1), yaw, 0.3 * Math.cos(i * 1.7)));
       mesh.setMatrixAt(N.near + i, matrix.compose(at.set(x, y, z), turn, one.setScalar(size)));
     }
     return mesh;
+  }
+
+  /** The office within reach that is closest to where they look, or -1. */
+  aimed({ eye, ahead, size }: Pick<Owner, 'eye' | 'ahead' | 'size'>): number {
+    let [found, least] = [-1, 0.42];
+    for (const [i, home] of this.homes.entries()) {
+      const to = this.way.setFromMatrixPosition(home).sub(eye);
+      const away = to.length() / size;
+      if (away > 7) continue;
+      const off = to.angleTo(ahead) + 0.03 * away;
+      if (off < least) [found, least] = [i, off];
+    }
+    return found;
+  }
+  office = (i: number, out: THREE.Vector3) => out.setFromMatrixPosition(this.homes[i]);
+
+  /** The office they hit goes off tumbling, and the blow runs on through the rest and parts them. */
+  private bat(batted: readonly Deed[], time: number) {
+    const { offices, homes, astray, way, at, roll, moved } = this;
+    if (!astray.size && !batted.length) return;
+    for (const i of astray) offices.setMatrixAt(i, homes[i]);
+    astray.clear();
+    for (const { time: since, what, toward, strength } of batted) {
+      const hit = Number(what);
+      this.office(hit, at);
+      for (const [i, home] of homes.entries()) {
+        if (astray.has(i)) continue;
+        const off = way.setFromMatrixPosition(home).sub(at);
+        const along = off.dot(toward);
+        if (along < -strength || along > 9 * strength) continue;
+        off.addScaledVector(toward, -along);
+        const wide = 1.9 * strength + 0.45 * Math.max(0, along);
+        const near = i === hit ? 1 : 1 - (off.length() / wide) ** 2;
+        const age = time - since - Math.max(0, along) / (14 * strength);
+        if (near <= 0 || age <= 0) continue;
+        const gone = strength * near * (1 - Math.exp(-4.5 * age)) * (i === hit ? 5 : 2.8);
+        off
+          .divideScalar(wide)
+          .addScaledVector(toward, i === hit ? 1 : 0.35)
+          .normalize()
+          .multiplyScalar(gone);
+        const over = (gone / strength) * (i % 2 ? 2.6 : -2.1);
+        moved.copy(home).multiply(roll.makeRotationFromEuler(this.euler.set(over, 0.6 * over, 0.3 * over)));
+        moved.elements[12] += off.x;
+        moved.elements[13] += off.y;
+        moved.elements[14] += off.z;
+        offices.setMatrixAt(i, moved);
+        astray.add(i);
+      }
+    }
+    offices.instanceMatrix.needsUpdate = true;
   }
 
   /** A place on the ring: how far along it from theirs, how far to the side, and how high. */
@@ -288,7 +357,7 @@ export class Orbit {
   }
 
   /** And everybody else's after that: one spark each, all the way round. */
-  private far(sun: { value: THREE.Vector3 }, time: { value: number }, pixel: { value: number }) {
+  private far(uniforms: Record<'sun' | 'time' | 'pixel' | 'flash', THREE.IUniform>) {
     const random = seeded(121);
     const lane = this.lane();
     const round = HOME.distanceTo(EARTH.at) * Math.PI;
@@ -301,12 +370,12 @@ export class Orbit {
     return new THREE.Points(
       new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(spots, 3)),
       new THREE.ShaderMaterial({
-        uniforms: { sun, time, pixel },
+        uniforms,
         transparent: true,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
         vertexShader: /* glsl */ `
-          uniform float time, pixel;
+          uniform float time, pixel, flash;
           uniform vec3 sun;
           varying vec3 vTone;
           void main() {
@@ -321,7 +390,7 @@ export class Orbit {
               .join(', ')}));
             float day = smoothstep(-0.35, 0.3, dot(out_, sun));
             float glint = pow(0.5 + 0.5 * sin(time * (1.2 + dice * 2.0) + dice * 60.0), 12.0);
-            vTone = (mix(vec3(1.0, 0.55, 0.22), vec3(1.0, 0.97, 0.90), day) * (0.30 + 0.55 * day) + vec3(1.0, 0.95, 0.85) * glint * 1.6) * smoothstep(3.0, 14.0, -view.z);
+            vTone = (mix(vec3(1.0, 0.55, 0.22), vec3(1.0, 0.97, 0.90), day) * (0.30 + 0.55 * day) + vec3(1.0, 0.95, 0.85) * (glint * 1.6 + flash * (0.5 + 2.5 * dice))) * smoothstep(3.0, 14.0, -view.z);
           }`,
         fragmentShader: /* glsl */ `
           varying vec3 vTone;
@@ -333,12 +402,19 @@ export class Orbit {
     );
   }
 
-  /** `turned` is how far the Earth has gone round, `height` how many pixels there are up and down. */
-  show(time: number, turned: number, sun: THREE.Vector3, power: number, height: number) {
+  /**
+   * `turned` is how far the Earth has gone round, `touched` where a hand was on it last and how many seconds ago,
+   * `batted` the offices they have hit,
+   * `flash` how brightly the whole ring answers, and `height` how many pixels there are up and down.
+   */
+  show(time: number, { turned, sun, touched, flash, height, batted }: { turned: number; sun: THREE.Vector3; touched: { at: THREE.Vector3; ago: number } | null; flash: number; height: number; batted: readonly Deed[] }) {
+    this.bat(batted, time);
     this.time.value = time;
     this.sun.value.copy(sun);
-    this.power.value = power;
+    this.flash.value = flash;
     this.pixel.value = 2 / height;
+    const { x, y, z } = touched ? this.touchedAt.subVectors(touched.at, EARTH.at).normalize() : this.touchedAt;
+    this.touch.value.set(x, y, z, touched ? touched.ago : -1);
     this.turn.value.setFromMatrix4(this.spin.makeRotationAxis(AXIS, -turned));
     this.light.position.copy(EARTH.at).addScaledVector(sun, 400);
   }

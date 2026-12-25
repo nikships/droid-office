@@ -63,8 +63,8 @@ export type Room = {
   floor: { x: number; z: number; half: readonly [x: number, z: number] };
   /** For a place that is a pill already: its middle, and the yaw of somebody who looks down the length of it. */
   shell?: { at: THREE.Vector3; yaw: number };
-  /** For a place whose pill hangs in it already, to be seen: the middle of the hull, the way somebody looks at it, and its shape in sizes. */
-  hull?: { at: THREE.Vector3; yaw: number; radius: number; half: number };
+  /** For a place whose pill hangs in it already, to be seen: the middle of the hull, the way somebody looks at it, its shape in sizes, and how many times that it comes in from. */
+  hull?: { at: THREE.Vector3; yaw: number; radius: number; half: number; far: number };
 };
 /** Where the pill is in a room, and the way somebody faces who has come to rest in front of it. */
 export type Stand = {
@@ -151,11 +151,14 @@ export function share(room: Room, { at: middle, along, from }: Pick<Wall, 'at' |
 /** Moves the feet of somebody who grows from one size to another about a point that stays where it is. */
 export const grow = (feet: THREE.Vector3, about: THREE.Vector3, times: number) => feet.sub(about).multiplyScalar(times).add(about);
 
-/** How far the hull has come in from the horizon by a bar, as a multiple of its size. It is there before they start to grow, or as they do. */
-export function closing(bar: number, wall: number, lead: number): number {
+/** How far the hull has come in from the horizon by a bar, as a multiple of its size. It is there before they start to grow, or as they do. From beyond the stars it takes its time over the sky, which goes from the top and the bottom towards the middle, and then it is there. */
+export function closing(bar: number, wall: number, lead: number, far = 2.6): number {
   const from = WALLS[wall] - lead / 4;
   const k = THREE.MathUtils.clamp((bar - from) / (Math.max(span(wall)[0], from + 0.12) - from), 0, 1);
-  return 1 + 2.6 * (1 - k) ** 2.2;
+  if (far < 10) return 1 + far * (1 - k) ** 2.2;
+  return 1 + far * (k < SKY ? 1 - (0.18 * k) / SKY : 0.82 * (1 - (k - SKY) / (1 - SKY)) ** 5);
 }
 
+/** The share of its way in that the glass spends on the sky. */
+const SKY = 0.42;
 const UP = new THREE.Vector3(0, 1, 0);

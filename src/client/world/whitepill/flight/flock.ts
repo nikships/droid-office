@@ -166,7 +166,8 @@ vec3 shell(vec4 d, out vec3 up, out vec3 front, out float arms) {
 vec3 fly(int form, vec4 d, out vec3 up, out vec3 front, out float arms, out float half1) {
   half1 = 0.0;
   if (form == 0) return ribbons(d, up, front, arms);
-  if (form == 1) return squadrons(d, up, front, arms);
+  // Some of them go round everybody the whole time, for whoever looks the other way.
+  if (form == 1 || (form < 4 && fract(d.x * 91.7) < 0.17)) return squadrons(d, up, front, arms);
   if (form == 2) return curve(d, up, front, arms);
   if (form == 3) return pills(d, up, front, arms, half1);
   return shell(d, up, front, arms);
