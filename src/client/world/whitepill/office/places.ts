@@ -15,6 +15,8 @@ const stairs = { minX: STAIRS.fromX, maxX: STAIRS.toX, minZ: STAIRS.minZ, maxZ: 
 
 /** The slab reaches under the old walls. Neither the street nor the loft goes with it when it leaves. */
 export const SILL = 0.3;
+/** The solid the jukebox is, among the office's own. */
+export const isJukebox = ({ x, z }: { x: number; z: number }) => Math.hypot(x - JUKEBOX.x, z - JUKEBOX.z) < 0.3;
 export const onDeck = (x: number, z: number) => inside(x, z, FLOOR, SILL);
 export const onBoard = ({ x, z, top }: Solid) => top > 0.05 && top < 2.9 && inside(x, z, FLOOR, 0) && !(x > LOFT.minX - 6 && z > LOFT.minZ);
 
