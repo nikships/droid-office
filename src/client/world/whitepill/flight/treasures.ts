@@ -245,7 +245,8 @@ export async function buildTreasures({ renderer, workers }: Host) {
       if (age < 0) continue;
       const hard = deed.strength;
       if (deed.kind === 'perch') {
-        at.y -= hard * 0.12 * Math.sin(5 * age) * Math.exp(-2.2 * age);
+        // It gives under them little by little. What comes up fast from below would throw them and brake them at once.
+        at.y -= hard * 0.12 * ramp(age, 0, 0.25) * Math.sin(5 * age) * Math.exp(-2.2 * age);
         continue;
       }
       // Away from their boots, and it takes its time coming back.
