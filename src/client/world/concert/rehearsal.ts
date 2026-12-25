@@ -57,10 +57,10 @@ function mixOf(scene: THREE.Scene, lights: readonly THREE.Light[], shadows: bool
 /** The same for its shadows. Three draws those before it has counted the lights of a frame, so by the count of the frame before, and without the fog. */
 const shadeOf = (lights: readonly THREE.Light[]): Mix => ({ key: `shade${names(lights)}`, lit: lit(EMPTY, [CASTER, ...lights]) });
 
-/** Whatever changes how the card is set up for a draw, once its shader is there. */
-const setup = (job: Job) => {
+/** Metal needs separate pipelines for the same shader in a mirror and on a multisampled plate. */
+const setup = (job: Job, target: THREE.WebGLRenderTarget | null) => {
   const { transparent, blending, depthTest, depthWrite, colorWrite } = job.material;
-  return [shader(job), job.geometry.id, transparent, blending, depthTest, depthWrite, colorWrite].join();
+  return [shader(job), job.geometry.id, transparent, blending, depthTest, depthWrite, colorWrite, target?.samples, target?.texture.type, target?.depthBuffer].join();
 };
 /** Everything that decides which shader a draw takes, for one object in one material. */
 const shader = ({ object, mix, version, look: { side, envMap, map, alphaMap, alphaTest, displacementMap } }: Job) =>
@@ -160,14 +160,6 @@ export function rehearsal(renderer: THREE.WebGLRenderer, around?: THREE.Scene, s
    */
   function hooked(run: () => void, may: (job: Job) => boolean, sparing = false, bared?: Map<THREE.Object3D, Set<string>>, first?: () => void): string {
     const { render, renderBufferDirect } = renderer;
-    const { drawElements, drawArrays, drawElementsInstanced, drawArraysInstanced } = gl;
-    if (sparing)
-      Object.assign(gl, {
-        drawElements: (mode, count, type, offset) => drawElements.call(gl, mode, Math.min(3, count), type, offset),
-        drawArrays: (mode, first, count) => drawArrays.call(gl, mode, first, Math.min(3, count)),
-        drawElementsInstanced: (mode, count, type, offset, many) => drawElementsInstanced.call(gl, mode, Math.min(3, count), type, offset, Math.min(1, many)),
-        drawArraysInstanced: (mode, first, count, many) => drawArraysInstanced.call(gl, mode, first, Math.min(3, count), Math.min(1, many)),
-      } satisfies Partial<WebGL2RenderingContext>);
     const nest: { scene: THREE.Object3D; mix: Mix; shade: Mix }[] = [];
     const mixes = new Set<string>();
     renderer.render = (scene, camera) => {
@@ -209,7 +201,24 @@ export function rehearsal(renderer: THREE.WebGLRenderer, around?: THREE.Scene, s
       };
       if (!scene) known(inside.scene).jobs.set(`${object.id} ${material.id} ${shader({ ...job, mix: inside.mix })}`, job);
       if (!may(job)) return;
-      renderBufferDirect.call(renderer, camera, scene, geometry, material, object, group);
+      if (sparing) {
+        // Three links an empty batch but skips its draw. Give even the crowd's empty tiers one real triangle.
+        const { start, count } = geometry.drawRange;
+        const mesh = object instanceof THREE.InstancedMesh && object.instanceMatrix.count ? object : null;
+        const batch = geometry instanceof THREE.InstancedBufferGeometry ? geometry : null;
+        const copies = mesh?.count;
+        const instances = batch?.instanceCount;
+        geometry.setDrawRange(group?.start ?? 0, 3);
+        if (mesh) mesh.count = 1;
+        if (batch) batch.instanceCount = 1;
+        try {
+          renderBufferDirect.call(renderer, camera, scene, geometry, material, object, group);
+        } finally {
+          geometry.setDrawRange(start, count);
+          if (mesh) mesh.count = copies!;
+          if (batch) batch.instanceCount = instances!;
+        }
+      } else renderBufferDirect.call(renderer, camera, scene, geometry, material, object, group);
       if (first) {
         const { currentProgram } = renderer.properties.get(material) as { currentProgram?: Program };
         if (currentProgram && !used.has(currentProgram)) {
@@ -223,7 +232,6 @@ export function rehearsal(renderer: THREE.WebGLRenderer, around?: THREE.Scene, s
     } finally {
       renderer.render = render;
       renderer.renderBufferDirect = renderBufferDirect;
-      if (sparing) Object.assign(gl, { drawElements, drawArrays, drawElementsInstanced, drawArraysInstanced });
     }
     return [...mixes].join();
   }
@@ -342,7 +350,7 @@ export function rehearsal(renderer: THREE.WebGLRenderer, around?: THREE.Scene, s
           run,
           (job) => {
             const { scene, material } = job;
-            const how = setup(job);
+            const how = setup(job, renderer.getRenderTarget());
             const fresh = pictures(material).length > 0;
             if (!fresh && has(practised, job, how)) return false;
             const linkable = !fresh && has(linked, job, shader(job));
