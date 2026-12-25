@@ -251,6 +251,7 @@ export const yellowstone: MakeAct = async ({ host, performer, soft }) => {
       handle.yaw = back ? owner.yaw : 0;
       return handle;
     },
+    self: ({ time }, owner) => (sitting(time, owner) === 'no' ? null : { pose: 'sit', dust: false }),
     // Whoever turns round finds them there, in the light of the same picture.
     squad: () => friends,
     update(cue, owner) {

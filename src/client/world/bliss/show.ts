@@ -42,7 +42,7 @@ export const RUNNING_ORDER: readonly Slot<Kit>[] = [
   { id: 'city', title: 'Lights out', from: 53, make: city, seam: 'cut', lead: 0, tail: 0 },
   { id: 'yellowstone', title: 'I can’t touch grass', from: 61, make: yellowstone, seam: 'mix', lead: 2, tail: 2 },
   { id: 'render', title: 'You can', from: 69, make: render, seam: 'cut', lead: 0, tail: 0 },
-  { id: 'bliss', title: 'Bliss is a real place', from: 79, make: bliss, seam: 'white', lead: 0.5, tail: 0.5 },
+  { id: 'bliss', title: 'Bliss is a real place', from: 79, make: bliss, seam: 'cut', lead: 0, tail: 0 },
   { id: 'shutdown', title: 'Now safe to turn off', from: 93, make: shutdown, seam: 'mix', lead: 4, tail: 2 },
 ];
 const PRODUCTION: Production<Kit> = {
