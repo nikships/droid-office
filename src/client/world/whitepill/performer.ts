@@ -1,13 +1,14 @@
 import * as THREE from 'three';
-import type { Dance, Move } from '../concert/performer/moves';
+import type { Dance } from '../concert/performer/moves';
 import { ease } from '../concert/performer/pose';
 import { blinkAt, EYE_AT } from './performer/face';
 import { buildMaterials } from './performer/materials';
-import { poseAt } from './performer/moves';
+import { poseAt, type Move } from './performer/moves';
 import { loadRig } from './performer/rig';
 import { envelope, sung, type Cue } from './score';
 
-export { STRIDE, type Move } from '../concert/performer/moves';
+export { STRIDE } from '../concert/performer/moves';
+export type { Move } from './performer/moves';
 
 export type Performance = {
   move: Move;
@@ -23,7 +24,7 @@ export type Performance = {
   /** Holds the white pill between finger and thumb. */
   pill?: boolean;
   /** A move laid over the dance, for something the owner set off. */
-  over?: Dance['over'];
+  over?: Dance<Move>['over'];
   /** How much of the daylight on it there is, 1 for all of it. The lights in its face and its seams are its own. */
   lit?: number;
 };
@@ -65,7 +66,7 @@ export async function buildPerformer(soft: boolean): Promise<Performer> {
     pill,
     eye: (out) => eyeAt(eyes.look.value, out),
     update(cue, { move, was, blend = 1, energy = 0.6, sing = true, gaze, pill: holding = false, over, lit = 1 }) {
-      const dance: Dance = { move, was, blend, energy, soft: soft || cue.soft, pinch: holding, over };
+      const dance: Dance<Move> = { move, was, blend, energy, soft: soft || cue.soft, pinch: holding, over };
       const pose = poseAt(cue.time, dance);
       const ago = (links: number) => rig.carriage(poseAt(cue.time - TRAIL * links, dance));
       const push = cue.driving && !dance.soft ? energy : 0.25 * energy;

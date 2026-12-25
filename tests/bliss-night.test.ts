@@ -48,6 +48,7 @@ test('whoever has come near the bed is taken the last steps, no faster than a ru
   leaves.velocity.set(0, 0, 3);
   assert.equal(draws(T.sleeps, leaves), false, 'nor anybody on their way out');
   const comes = somebody(-0.5, 7.5);
+  comes.velocity.set(-0.8, 0, -3);
   assert.equal(draws(T.macrohard, comes), false, 'the headliner has not looked round yet');
   assert.equal(draws(T.sleeps, comes), true);
   comes.deeds.note('drawn', T.sleeps, comes.at);
