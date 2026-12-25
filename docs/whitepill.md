@@ -41,25 +41,12 @@ The rules of a place, and the engine, are in [concerts.md](concerts.md). Bars co
 | `hello` | 111–115 | find the light. | Blackout. The **live office** at 2:14 a.m., your own size. One flip clock. Terminals light as you pass, and each types `Hello, world.` to you. The jukebox glows. |
 | `nested` | 115–123 | **grow.** Walk out through one wall after another. | You are in the office, which is in a pill, which is in your office, which is in a pill. A wall a bar: each time you step out you are ten times the size and what you left is at your feet. The colony on a desk, the Earth like a ball, dawn over it. Then you reach out, take the last pill off the sky, and are standing at your own jukebox in your own room, with it sitting there in front of you. |
 
-## Acts as they were filmed
-
-The story, the pictures and the words each place grew out of. Delete a row when its place is done.
-
-Times are in the recording. Bars count from 1 (`score.ts`).
-
-| Act | Time | Lyric | What happens |
-| --- | --- | --- | --- |
-| `bridge` | 2:51.5–3:08.5 | I saw fourteen million endings … Of course I still love you | Quiet and huge. 14,000,605 stars are endings; one tree. A booster lands on a drone ship whose deck carries the line. |
-| `finale` | 3:08.5–3:31.4 | the hook, everything | Weightless down the axis of the colony with everything the show has built adrift around the camera, the headliner the size of the sky, and the bell curve lifting it on "outcome". Then the colony itself turns out to be the white pill in its hand. |
-| `hello` | 3:31.4–3:39 | Two-fourteen. I'm awake. Hello, world. | Blackout. The **live office** at 2:14 a.m., one flip clock, every terminal types `Hello, world.` |
-| `nested` | 3:39–3:54.8 | (instrumental) | The camera backs out of pill inside pill, a wall per bar, out past the Earth at bar 121. One white pill over the dawn, which is the one on the jukebox. |
-
 ## Rules for an act
 
 1. An act is a `MakeAct` in `src/client/world/whitepill/acts/`. The director (`show.ts`) owns the order, wipes, bloom and film grade.
-2. `update(cue)` is a **pure function of `cue`**. The owner can seek anywhere, so no accumulated velocity, no `Math.random()` per frame, no `dt`. Simulate in closed form or in a shader from `cue.time`; seed randomness at build time.
+2. `update(cue, owner)` is a **pure function of the cue and the owner**. The owner can seek anywhere, so no accumulated velocity, no `Math.random()` per frame, no `dt`. Simulate in closed form or in a shader from `cue.time`; seed randomness at build time.
 3. Time visuals with `sung('line start', 'word', occurrence)`, `timeOfBar`, `cue.kick`, `cue.clap` and `cue.voice`, never with typed-in seconds.
-4. Cameras move with intent and land on bar lines: pushes, cranes, reveals, one idea per shot. Frame for 16:10 and stay readable at 4:3 and 21:9; use `lens()`.
+4. The owner controls the camera. Place each reveal in the world and land it on the bar line. Keep it readable at 16:10, 4:3 and 21:9.
 5. `cue.soft` is reduced motion: hold the camera, drop flashes, spins and shake, keep the story. Even in the full show nothing flashes the whole frame more than three times a second.
 6. The performance budget is in [concerts.md](concerts.md#rules). Instance everything repeated.
 7. Build everything up front and release it in `dispose()`. Nothing may be created or compiled during playback.
