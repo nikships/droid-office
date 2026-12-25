@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { footprint, lately, type Owner } from '../../concert/owner';
 import { look, release, type MakeAct } from '../act';
+import { feet } from '../hill/feet';
 import { heightAt } from '../hill/shape';
 import { breathe } from '../../concert/turns';
 import { buildAlive } from '../render/alive';
@@ -39,6 +40,7 @@ export const render: MakeAct = async ({ host, performer, crowd, hill }) => {
   const [ground, grass, heaven] = hill.group.children;
 
   const near = new THREE.Vector3();
+  const gust = new THREE.Vector3();
   const toSun = new THREE.Vector3();
   const seen = footprint();
   const { light } = country;
@@ -87,6 +89,9 @@ export const render: MakeAct = async ({ host, performer, crowd, hill }) => {
       wind: 0.9,
       clouds: 0.62,
       shadow: detail.level >= 5 ? { at: owner.at, reach: 38 } : undefined,
+      feet: detail.level >= 7 ? feet(cue, owner, heightAt) : undefined,
+      // The wall of light drives a wind before it.
+      kick: detail.level >= 7 && !layer ? { from: gust.set(detail.from.x, 0, detail.from.y), beats: (time - LAST) / (timeOfBeat(1) - timeOfBeat(0)), strength: 1 } : undefined,
     });
     light.glowColor.value.multiplyScalar(lit);
     light.sunColor.value.multiplyScalar(0.62 + 0.38 * lit);
@@ -218,6 +223,11 @@ export const render: MakeAct = async ({ host, performer, crowd, hill }) => {
     play({ time }, owner) {
       // Everything stops, their own feet and whatever jump they were in the middle of.
       if (time >= STOP) owner.body.hold(owner.trail.seen(STOP, stopped)?.at ?? owner.at);
+      // The first real step on real grass.
+      if (time > LAST + 0.15 && time < STOP && owner.grounded && !owner.deeds.last('grass')) {
+        owner.deeds.note('grass', time, owner.at);
+        host.sound('rustle');
+      }
       const taken = time > DOUBLINGS[0] && time < LIGHT ? lightAt(owner) : -1;
       if (taken < 0) return;
       owner.deeds.note('light', time, owner.at, owner.ahead, 1, `${taken}`);
