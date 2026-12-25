@@ -8,7 +8,9 @@ import { chorus1 } from './acts/chorus1';
 import { chorus2 } from './acts/chorus2';
 import { finale } from './acts/finale';
 import { hello } from './acts/hello';
+import { home } from './acts/home';
 import { again, dawning, morning, valley } from './acts/nested';
+import { orbit } from './acts/orbit';
 import { pill } from './acts/pill';
 import { timeline } from './acts/timeline';
 import { unfold } from './acts/unfold';
@@ -43,6 +45,8 @@ export const RUNNING_ORDER: readonly Slot<Kit>[] = [
   { id: 'dawning', title: '', from: 116, make: dawning, seam: 'hull', lead: 1, tail: 3 },
   { id: 'valley', title: '', from: 117, make: valley, seam: 'hull', lead: 1, tail: 3 },
   { id: 'morning', title: '', from: 118, make: morning, seam: 'hull', lead: 1, tail: 3 },
+  { id: 'orbit', title: '', from: 119, make: orbit, seam: 'hull', lead: 1, tail: 3 },
+  { id: 'home', title: '', from: 122.25, make: home, seam: 'hull', lead: 2.5, tail: 3 },
 ];
 
 const PRODUCTION: Production<Kit> = {

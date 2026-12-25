@@ -5,7 +5,7 @@ import { ramp } from './score';
 import { officeVenue, type Venue } from './venue';
 
 /** The hands' own light, which the office turns down indoors. */
-const shade = (level: number) => 0.25 + 0.75 * level;
+export const shade = (level: number) => 0.25 + 0.75 * level;
 /** What is left of the picture's light with the house lights all the way down. */
 export const DARK = 0.26;
 /** How far down they still are for somebody who comes home. */

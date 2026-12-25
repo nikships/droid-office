@@ -296,7 +296,11 @@ export class Squad {
         venue.keep?.(at);
       };
       settle();
-      if (this.slip(friend)) settle();
+      if (this.slip(friend)) {
+        settle();
+        // Beside the end of a wall there may now be room to step back.
+        if (this.stepBack(friend, side, 1, venue)) settle();
+      }
       rest();
       const off = () => aloft < 0.5 && Math.abs(floor - level) > 1.2 * size;
       if (off()) {
