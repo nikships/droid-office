@@ -217,6 +217,14 @@ export function seated(time: number, owner: Owner, out: THREE.Vector3): THREE.Ve
   }
   return out;
 }
+/** The same without the lean, for as much of them as stays on the cushion. */
+export function perched(time: number, owner: Owner, out: THREE.Vector3): THREE.Vector3 {
+  seated(time, owner, out);
+  const rose = owner.deeds.last('rise');
+  const up = rose && rose.id > owner.deeds.last('sit')!.id;
+  const lean = up ? reach(rose.time, owner) * (1 - smootherstep(time, rose.time, rose.time + UP)) : reach(time, owner);
+  return out.add({ x: -ASIDE * lean, y: 0.05 * lean, z: LEAN * lean });
+}
 /** Down for long enough that a step means getting up again. */
 export const settled = (time: number, owner: Owner) => sitting(time, owner) === 'down' && time > landed(owner.deeds.last('sit')!) + 0.2;
 

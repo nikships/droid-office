@@ -170,6 +170,7 @@ export function buildSteam(shared: Shared, glass: THREE.IUniform<THREE.Vector4>)
       varying vec2 vUv;
       varying vec3 vTint;
       varying float vThick, vSeed;
+      varying vec2 vOff;
       uniform vec4 glass;
       uniform float amount;
       ${PICTURE}
@@ -180,7 +181,9 @@ export function buildSteam(shared: Shared, glass: THREE.IUniform<THREE.Vector4>)
         float size = 0.7 + 1.9 * age + 0.5 * seed.w;
         vec4 view = viewMatrix * vec4(p, 1.0);
         vThick = amount * smoothstep(0.0, 0.18, age) * smoothstep(1.0, 0.45, age) * smoothstep(0.35, 1.3, -view.z);
-        view.xy += position.xy * size * vec2(1.5, 0.8);
+        vec2 wide = position.xy * size * vec2(1.5, 0.8);
+        view.xy += wide;
+        vOff = (vec4(wide, 0.0, 0.0) * viewMatrix).xz + p.xz - cameraPosition.xz;
         vUv = uv;
         vSeed = seed.x + seed.w;
         vTint = picture(vec2(x / glass.x + 0.5, clamp((0.7 - glass.z) / glass.y + 0.5, 0.05, 0.95)), 7.0) * vThick * 0.20;
@@ -190,10 +193,12 @@ export function buildSteam(shared: Shared, glass: THREE.IUniform<THREE.Vector4>)
       varying vec2 vUv;
       varying vec3 vTint;
       varying float vSeed;
+      varying vec2 vOff;
       uniform sampler2D grain;
       uniform float clock;
       void main() {
-        float body = smoothstep(0.5, 0.0, length(vUv - 0.5));
+        // Round the legs of whoever looks down it is gone, or it would cut straight through them.
+        float body = smoothstep(0.5, 0.0, length(vUv - 0.5)) * sqrt(smoothstep(0.6, 1.1, length(vOff)));
         if (body <= 0.0) discard;
         float curl = texture2D(grain, vUv * 0.45 + vSeed + vec2(0.0, -clock * 0.03)).r;
         gl_FragColor = vec4(vTint * body * body * smoothstep(0.32, 0.8, curl) * 1.3, 1.0);

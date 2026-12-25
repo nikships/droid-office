@@ -29,6 +29,7 @@ import {
   meets,
   MONITOR,
   PATS,
+  perched,
   reach,
   reaching,
   SEAT,
@@ -140,6 +141,7 @@ export const yellowstone: MakeAct = async ({ host, performer, soft }) => {
   const plain = look();
   const pane: Frame = { wide: 0, high: 0, y: 0, z: 0 };
   const spot = new THREE.Vector3();
+  const seat = new THREE.Vector3();
   const dip = new THREE.Vector3();
   const hand = new THREE.Vector3();
   const gaze = new THREE.Vector3();
@@ -278,7 +280,7 @@ export const yellowstone: MakeAct = async ({ host, performer, soft }) => {
       handle.yaw = back ? owner.yaw : 0;
       return handle;
     },
-    self: ({ time }, owner) => (sitting(time, owner) === 'no' ? null : { pose: 'sit', dust: false }),
+    self: ({ time }, owner) => (sitting(time, owner) === 'no' ? null : { pose: owner.at.y < -0.005 ? 'sit' : 'free', seat: perched(time, owner, seat), dust: false }),
     // Whoever turns round finds them there, in the light of the same picture.
     squad: () => friends,
     update(cue, owner) {
