@@ -140,6 +140,8 @@ class Core : public std::enable_shared_from_this<Core> {
   id<MTLRenderPipelineState> pipeline;
   SpatialScaler spatial;
   unsigned invalidRun = 0;
+  NSUInteger packedWidth = 0, packedHeight = 0;
+  double awaitingCanvasUntil = 0;
   float blend = 0;
   DOPresenterView *view;
   CAMetalLayer *layer;
@@ -284,13 +286,26 @@ class Core : public std::enable_shared_from_this<Core> {
     id<MTLTexture> scene = tex;
     float layout[4] = {0, 0, 0, 1};
     unsigned percent = f.percent;
-    if (!f.concert) invalidRun = 0;
+    if (!f.concert) {
+      packedWidth = packedHeight = invalidRun = 0;
+      blend = 0;
+    }
     if (f.percent == 100 && !f.concert) spatial.reset();
     else if (tex && drawable) {
-      if (f.concert) percent = concertPercent(f, tex);
+      if (f.concert) {
+        // Chromium can paint the resized DOM repeatedly before the HDR canvas has its first frame.
+        if (packedWidth != tex.width || packedHeight != tex.height) {
+          packedWidth = tex.width;
+          packedHeight = tex.height;
+          awaitingCanvasUntil = now + 0.5;
+          invalidRun = 0;
+        }
+        percent = concertPercent(f, tex);
+        if (percent) awaitingCanvasUntil = 0;
+      }
       if (!percent) {
         // A single damaged marker must leave the last good drawable on screen, not stretch a stale rectangle.
-        if (++invalidRun == 8) emitState(@{@"type" : @"scalerFailed", @"percent" : @(f.percent), @"concert" : @YES});
+        if (now >= awaitingCanvasUntil && ++invalidRun == 8) emitState(@{@"type" : @"scalerFailed", @"percent" : @(f.percent), @"concert" : @YES});
         {
           std::lock_guard<std::mutex> g(lock);
           counters.badMarkers++;
