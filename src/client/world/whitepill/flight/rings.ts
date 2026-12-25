@@ -54,19 +54,19 @@ void main() {
   vec2 cell = vec2((fract(a * bulbs) - 0.5) * 6.2831853 / bulbs, r - 1.055);
   float lamp = smoothstep(0.02 + px, 0.012, length(cell)) * smoothstep(0.03, 0.012, px);
   float chase = 0.45 + 0.55 * step(0.5, fract(floor(a * bulbs) / 4.0 - floor(uBeat * 2.0) * 0.5));
-  float film = smoothstep(0.55, 1.0, r) * step(r, 1.0) * 0.16;
+  float film = smoothstep(0.88, 1.0, r) * step(r, 1.0) * 0.14;
   vec3 gold = vec3(1.0, 0.62, 0.16), coral = vec3(1.0, 0.09, 0.03), blue = vec3(0.05, 0.36, 1.0);
   vec3 tint = vState.z < 0.5 ? mix(coral, gold, vState.z * 2.0) : mix(gold, blue, vState.z * 2.0 - 1.0);
   float lit = 1.15 + 0.9 * uKick + 5.0 * vState.y;
   vec3 c = mix(tint, vec3(1.0, 0.86, 0.55), 0.35 * tube * vState.z) * lit * (tube + lamp * chase * 1.5) + tint * film * (1.0 + 6.0 * vState.y);
-  float alpha = max(max(tube, lamp * chase), film) * vState.x * smoothstep(1.5, 6.0, vFar);
+  float alpha = max(max(tube, lamp * chase), film) * vState.x * smoothstep(7.0, 24.0, vFar);
   if (alpha < 0.004) discard;
   gl_FragColor = vec4(c / max(max(tube, lamp * chase), max(film, 0.01)), alpha);
 }`;
 
 /** A ring of light for every beat, opened on the kick down the way they are going, and everybody goes through it on the beat it is for. */
 export function buildRings() {
-  const geometry = new THREE.RingGeometry(0.5, 1.12, 160, 1);
+  const geometry = new THREE.RingGeometry(0.88, 1.12, 160, 1);
   const states = new THREE.InstancedBufferAttribute(new Float32Array(COUNT * 4), 4);
   geometry.setAttribute('aState', states);
   const uniforms = { uBeat: { value: 0 }, uKick: { value: 0 } };

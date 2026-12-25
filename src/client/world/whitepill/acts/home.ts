@@ -4,6 +4,7 @@ import { flare } from '../../concert/office/light';
 import type { Lamp } from '../../concert/office/set';
 import { footprint, type Owner, wrap } from '../../concert/owner';
 import { look, type MakeAct, release, unculled } from '../act';
+import { Chase } from '../pill/chase';
 import { Crew } from '../pill/crew';
 import { carryPill, hangs, HOME, openHome, shelf, T } from '../pill/home';
 import { NAME } from '../pill/keepsake';
@@ -39,7 +40,13 @@ export const home: MakeAct = async (kit) => {
   const to = new THREE.Vector3();
   const thrown = new THREE.Color();
 
-  const pose = ({ time }: Pick<Cue, 'time'>, { deeds }: Owner) => carryPill(pill, time, stand, deeds.last('called'), deeds.last('nudge'), laid);
+  const chase = new Chase();
+  const pose = ({ time }: Pick<Cue, 'time'>, owner: Owner) => {
+    const { deeds } = owner;
+    const called = deeds.last('called');
+    chase.follow(Math.min(time, T.leaves), owner, called);
+    return carryPill(pill, time, stand, called, chase, deeds.last('nudge'), laid);
+  };
   const turning = ({ yaw, trail }: Owner, time: number) => {
     const before = trail.when(time - 0.12, step);
     return before ? Math.abs(wrap(yaw - before.yaw)) / 0.12 : 0;
@@ -50,7 +57,13 @@ export const home: MakeAct = async (kit) => {
     scene: set.scene,
     look: grade,
     // Not all the way to the jukebox: whoever came over is still in front of them.
-    focus: ({ time }, out, { deeds }) => (hangs(Math.min(time, T.leaves), stand, deeds.last('called'), out), out),
+    focus({ time }, out, owner) {
+      const until = Math.min(time, T.leaves);
+      const called = owner.deeds.last('called');
+      chase.follow(until, owner, called);
+      hangs(until, stand, called, chase, out);
+      return out;
+    },
     play(cue, owner, dt) {
       parts.play(cue, owner, dt);
       const { time } = cue;
@@ -123,6 +136,7 @@ export const home: MakeAct = async (kit) => {
           leave: T.back,
           over: T.over,
           cheer: struck?.time ?? -99,
+          chase,
           pill: pill.position,
           drawn: ramp(time, T.leaves, T.leaves + 0.25) * (1 - ramp(time, T.lands + 0.15, T.lands + 0.5)),
         });

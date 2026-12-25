@@ -41,6 +41,21 @@ test('a wall stops them at any speed and any size, and they slide along it', () 
   }
 });
 
+test('the edge of a place never leads somebody in the air into a wall, where they would come out on top of it', () => {
+  for (const size of [0.1, 1, 12]) {
+    const step: Venue = { ground: (x) => (x >= 0 ? 2.6 * size : 0), size, bounds: { x: 40 * size, z: 0, radius: 39.5 * size } };
+    const body = new Body();
+    body.place(new THREE.Vector3(-0.8 * size, 0, 0), 0, size);
+    body.launch(0, 6 * size, 0);
+    let was = body.pos.y;
+    live(body, step, 2, go(), () => {
+      assert.ok(body.pos.y - was < 0.15 * size, `size ${size} was put ${(body.pos.y - was) / size} up in a frame`);
+      was = body.pos.y;
+    });
+    assert.ok(body.grounded && body.pos.x < 0 && body.pos.y === 0, `size ${size} ended at ${body.pos.toArray()}`);
+  }
+});
+
 const SIZES = [0.02, 1, 50];
 /** Lives a script and says how high the feet got, in the owner's sizes. */
 function leap(body: Body, venue: Venue, seconds: number, act: (time: number) => Partial<Input>) {

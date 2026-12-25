@@ -1,4 +1,4 @@
-import type { Recipe } from './everyday';
+import { type Recipe, slab } from './everyday';
 import type { BLISS } from './kinds';
 import { BODIES } from './take';
 
@@ -9,7 +9,7 @@ export const bliss: Record<keyof typeof BLISS, Recipe> = {
     const t = take(3.2);
     t.tone({ f: note(-10), to: note(-5), len: 2.6, over: 1.5, env: [0, 0, 0.5, 0.8, 1.5, 1, 2.6, 0], gain: 0.9 });
     for (const [k, step] of [0, 3, 5, 7].entries()) t.tone({ at: 0.18 * k, f: note(step), len: 2.4, env: [0, 0, 0.7, 0.2, 1.3, 0.16, 2.4, 0], vibrato: [4.6, 0.003], pan: k % 2 ? 0.5 : -0.5 });
-    t.hiss({ len: 2.6, band: [120, 500], to: [400, 2600], env: [0, 0, 0.9, 0.7, 1.4, 1, 2.6, 0], gain: 0.5, wide: 1 });
+    t.hiss({ len: 2.6, band: [120, 500], to: [260, 1300], env: [0, 0, 0.9, 0.7, 1.4, 1, 2.6, 0], gain: 0.4, wide: 1 });
     return t.room({ seconds: 2, wet: 0.16, dull: 0.5 });
   },
   /** A key as big as a van goes down, meets the desk, and comes back up. */
@@ -42,16 +42,16 @@ export const bliss: Record<keyof typeof BLISS, Recipe> = {
   /** A page as wide as a street comes apart from one end to the other. */
   torn({ take }) {
     const t = take(1.8);
-    t.hiss({ len: 0.9, band: [500, 3200], to: [900, 6500], env: [0, 0, 0.02, 1, 0.5, 0.6, 0.88, 0], gain: 0.5, wide: 0.6, pan: [-0.8, 0.8] });
-    t.scatter(60, { over: 0.85, early: 0.9 }, (at, k) => t.hiss({ at, len: 0.02, band: [700, 5200], env: [0, 1, 0.018, 0], gain: t.between(0.3, 1), pan: -0.8 + 1.6 * k }));
+    t.hiss({ len: 0.9, band: [260, 1100], to: [420, 1900], env: [0, 0, 0.02, 1, 0.5, 0.6, 0.88, 0], gain: 0.6, wide: 0.6, pan: [-0.8, 0.8] });
+    t.scatter(60, { over: 0.85, early: 0.9 }, (at, k) => t.hiss({ at, len: 0.02, band: [380, 1900], env: [0, 1, 0.018, 0], gain: t.between(0.3, 0.9), pan: -0.8 + 1.6 * k }));
     t.tone({ f: 140, to: 46, len: 0.6, over: 0.2, gain: 1 });
-    return t.scatter(9, { at: 0.8, over: 0.8 }, (at, k) => t.hiss({ at, len: 0.12, band: [400, 2400], env: [0, 0, 0.04, 1, 0.11, 0], gain: 0.22 * (1 - k), pan: t.between(-0.9, 0.9), wide: 1 }));
+    return t.scatter(9, { at: 0.8, over: 0.8 }, (at, k) => t.hiss({ at, len: 0.12, band: [260, 1100], env: [0, 0, 0.04, 1, 0.11, 0], gain: 0.22 * (1 - k), pan: t.between(-0.9, 0.9), wide: 1 }));
   },
   /** The floor goes. The stomach first, then the air. */
   falls({ take }) {
     const t = take(3);
     t.tone({ f: 170, to: 42, len: 1.3, over: 1.1, env: [0, 0, 0.03, 1, 0.8, 0.5, 1.3, 0], gain: 1 });
-    return t.hiss({ len: 2.9, band: [90, 500], to: [420, 3000], bend: 1.4, env: [0, 0, 0.25, 0.3, 1.6, 1, 2.9, 0], gain: 0.9, wide: 1 });
+    return t.hiss({ len: 2.9, band: [90, 500], to: [260, 1300], bend: 1.4, env: [0, 0, 0.25, 0.3, 1.6, 1, 2.9, 0], gain: 0.9, wide: 1 });
   },
   /** Caught by something the size of a house, with nothing in it but air. */
   cushion({ take }) {
@@ -92,18 +92,20 @@ export const bliss: Record<keyof typeof BLISS, Recipe> = {
   bow({ take, note }) {
     const t = take(1.8);
     let at = 0;
-    while (at < 0.42) void (t.strike({ at, f: 240 + 420 * at, body: BODIES.wood, ring: 0.6, gain: 0.3 + 0.8 * at, hard: 0.6 }), (at += 0.03 - 0.045 * at));
-    t.tone({ at: 0.44, f: 160, to: 64, len: 0.4, over: 0.09, gain: 1.2 });
+    while (at < 0.42) void (t.hiss({ at, len: 0.016, band: [300, 1500], env: [0, 0, 0.002, 1, 0.015, 0], gain: (0.2 + at) * t.between(0.5, 1) }), (at += (0.03 - 0.045 * at) * t.between(0.8, 1.2)));
+    // Silk, all the way along it.
+    t.hiss({ len: 0.46, band: [240, 900], to: [500, 2300], env: [0, 0, 0.42, 1, 0.45, 0], gain: 0.6, wide: 0.5 });
+    slab(t, { at: 0.44, f: 62, gain: 0.9 });
     for (const [k, step] of [0, 3, 5].entries()) t.pluck({ at: 0.44 + 0.012 * k, f: note(step), len: 1.2, bright: 0.6, gain: 0.5, pan: 0.4 * (k - 1) });
     return t.room({ seconds: 1, wet: 0.12 });
   },
   /** Rubber, ink, and the desk under both. */
   stamp({ take }) {
     const t = take(0.9);
-    t.tone({ f: 170, to: 58, len: 0.35, over: 0.07, gain: 1.4 });
-    t.strike({ f: 120, body: BODIES.wood, ring: 2.4, gain: 1, hard: 0.45 });
-    t.hiss({ len: 0.05, band: [260, 2200], env: [0, 1, 0.045, 0], gain: 0.7 });
-    return t.hiss({ at: 0.13, len: 0.09, band: [500, 2400], env: [0, 0, 0.05, 1, 0.085, 0], gain: 0.2 }).push(1.5);
+    slab(t, { f: 58, gain: 1.2 });
+    t.strike({ f: 104, body: BODIES.wood, ring: 3.4, gain: 1, hard: 0.5, loose: 0.03 });
+    // The rubber lets go of the ink.
+    return t.hiss({ at: 0.15, len: 0.13, band: [300, 900], to: [600, 2200], env: [0, 0, 0.09, 1, 0.125, 0], gain: 0.35 }).push(1.5);
   },
   /** Everything they said yes to goes off under them. */
   blastoff({ take, note }) {
@@ -116,19 +118,21 @@ export const bliss: Record<keyof typeof BLISS, Recipe> = {
   /** Every coin in the machine. */
   jackpot({ take, note }) {
     const t = take(3);
-    for (const [k, step] of [5, 7, 8, 10].entries()) t.strike({ at: 0.07 * k, f: note(step), body: BODIES.bar, ring: 1.1, gain: 0.55, loose: 0, pan: 0.3 * (k % 2 ? 1 : -1) });
-    t.scatter(46, { at: 0.2, over: 2.2, early: 1.2 }, (at, k) => {
-      t.strike({ at, f: note(10 + Math.floor(t.random() * 6)), body: BODIES.bar, ring: 0.16, hard: 0.9, gain: 0.2 * (1 - 0.7 * k), pan: t.between(-0.9, 0.9) });
+    for (const [k, step] of [2, 3, 5, 7].entries()) t.strike({ at: 0.07 * k, f: note(step), body: BODIES.bar, ring: 1, gain: 0.4, loose: 0, pan: 0.3 * (k % 2 ? 1 : -1) });
+    // Out of the hopper, into the tray, and over the edge of it.
+    t.scatter(90, { at: 0.12, over: 2.3, early: 1.2 }, (at, k) => {
+      t.strike({ at, f: t.between(3700, 5400), body: BODIES.coin, ring: t.between(0.05, 0.22), hard: 1, loose: 0.03, gain: t.between(0.08, 0.3) * (1 - 0.75 * k), pan: t.between(-0.9, 0.9) });
+      t.hiss({ at, len: 0.014, band: [240, 1000], env: [0, 1, 0.012, 0], gain: t.between(0.1, 0.4) * (1 - 0.75 * k), pan: t.between(-0.5, 0.5) });
     });
-    return t.room({ seconds: 1, wet: 0.1 });
+    return t.room({ seconds: 1, wet: 0.08 });
   },
   /** The blanket fills, and the bed goes with it. */
   sail({ take, note }) {
     const t = take(2.8);
     t.hiss({ len: 0.5, band: [90, 900], env: [0, 0, 0.16, 1, 0.24, 0.7, 0.5, 0], gain: 1.1, wide: 0.7 });
     t.tone({ at: 0.16, f: 110, to: 48, len: 0.6, over: 0.2, gain: 1.1 });
-    t.hiss({ at: 0.2, len: 2.5, band: [150, 700], to: [380, 2200], env: [0, 0, 0.6, 1, 2.5, 0], gain: 0.55, wide: 1 });
-    for (const step of [0, 5, 7]) t.tone({ at: 0.3, f: note(step), len: 2.2, env: [0, 0, 0.8, 0.12, 2.2, 0], vibrato: [5, 0.003] });
+    t.hiss({ at: 0.2, len: 2.5, band: [150, 700], to: [240, 1100], env: [0, 0, 0.3, 1, 0.9, 0.35, 2.5, 0], gain: 0.32, wide: 1 });
+    for (const step of [0, 5, 7]) t.tone({ at: 0.3, f: note(step), len: 2.2, env: [0, 0, 0.5, 0.05, 2.2, 0], vibrato: [5, 0.003] });
     return t;
   },
   /** Over the top of the hill. */
@@ -141,9 +145,9 @@ export const bliss: Record<keyof typeof BLISS, Recipe> = {
   /** Along the top of the sea at full speed, with a wall of spray either side. */
   skimmed({ take }) {
     const t = take(2.4);
-    t.hiss({ len: 0.08, band: [240, 4200], env: [0, 1, 0.075, 0], gain: 1.2 });
+    t.hiss({ len: 0.08, band: [200, 2000], env: [0, 1, 0.075, 0], gain: 1.1 });
     t.tone({ f: 150, to: 44, len: 0.6, over: 0.14, gain: 1.2 });
-    for (const side of [-1, 1]) t.hiss({ at: 0.02, len: 2.2, band: [300, 4600], to: [200, 1300], env: [0, 0, 0.08, 1, 0.6, 0.6, 2.2, 0], gain: 0.5, wide: 0.6, pan: [0.4 * side, side] });
+    for (const side of [-1, 1]) t.hiss({ at: 0.02, len: 2.2, band: [220, 1500], to: [160, 700], env: [0, 0, 0.08, 1, 0.6, 0.6, 2.2, 0], gain: 0.5, wide: 0.6, pan: [0.4 * side, side] });
     return t
       .scatter(24, { at: 0.5, over: 1.7 }, (at, k) => {
         const f = t.between(420, 1100);
@@ -151,31 +155,37 @@ export const bliss: Record<keyof typeof BLISS, Recipe> = {
       })
       .push(1.2);
   },
-  /** One note into the dark water, and what comes back. */
+  /** A finger on a drop that hangs in the air, and what the drops round it say to that. */
   ping({ take, note }) {
-    const t = take(3);
-    for (const [at, gain, pan] of [
-      [0, 1, 0],
-      [0.7, 0.3, -0.6],
-      [1.3, 0.12, 0.7],
-    ] as const)
-      t.tone({ at, f: note(5), len: 1.3, gain, pan });
-    return t.room({ seconds: 2.6, wet: 0.2, dull: 0.7 });
+    const t = take(2.4);
+    for (const [at, step, gain, pan] of [
+      [0, 5, 1, 0],
+      [0.13, 8, 0.4, -0.6],
+      [0.24, 7, 0.28, 0.7],
+      [0.42, 10, 0.14, -0.3],
+    ] as const) {
+      const f = note(step);
+      t.tone({ at, f: f * 0.7, to: f, len: 0.5, over: 0.03, gain, pan });
+      t.strike({ at, f, body: BODIES.glass, ring: 0.7, hard: 0.3, loose: 0, gain: 0.35 * gain, pan });
+    }
+    return t.room({ seconds: 1.8, wet: 0.18, dull: 0.4 });
   },
-  /** A city comes up through the sea. */
+  /** Somebody as tall as the towers stands up out of the canal. */
   surfaces({ take }) {
     const t = take(3.4);
-    t.tone({ f: 44, to: 66, len: 2.4, env: [0, 0, 0.05, 1, 1.2, 0.7, 2.4, 0], vibrato: [7, 0.03], gain: 1.3 });
-    t.hiss({ len: 3.3, band: [60, 900], to: [220, 2600], env: [0, 0, 0.03, 1, 0.8, 0.7, 3.3, 0], gain: 1, wide: 1 });
-    return t.scatter(40, { at: 0.5, over: 2.6 }, (at, k) => t.hiss({ at, len: 0.05, band: [600, 3600], env: [0, 0, 0.01, 1, 0.045, 0], gain: 0.3 * (1 - k), pan: t.between(-1, 1) })).push(1.4);
+    t.tone({ f: 44, to: 66, len: 2.4, env: [0, 0, 0.05, 1, 0.5, 0.4, 2.4, 0], vibrato: [7, 0.03], gain: 1.3 });
+    t.hiss({ len: 3.3, band: [60, 900], to: [140, 1200], env: [0, 0, 0.03, 1, 0.4, 0.4, 3.3, 0], gain: 1, wide: 1 });
+    return t.scatter(40, { at: 0.5, over: 2.6 }, (at, k) => t.hiss({ at, len: 0.05, band: [400, 1700], env: [0, 0, 0.01, 1, 0.045, 0], gain: 0.2 * (1 - k), pan: t.between(-1, 1) })).push(1.4);
   },
-  /** A hand as big as a square, flat on the water beside them. */
+  /** A hand as big as a square, flat on the bridge beside them. */
   slap({ take }) {
     const t = take(3);
-    t.hiss({ len: 0.09, band: [180, 4200], env: [0, 1, 0.02, 0.6, 0.085, 0], gain: 1.4 });
-    t.tone({ f: 170, to: 33, len: 1.2, over: 0.2, gain: 1.6 });
-    t.hiss({ at: 0.04, len: 2.6, band: [200, 3800], to: [150, 900], env: [0, 0, 0.12, 0.9, 0.6, 0.5, 2.6, 0], gain: 0.7, wide: 1 });
-    return t.push(1.6).room({ seconds: 1.6, wet: 0.12, dull: 0.6 });
+    slab(t, { f: 46, gain: 1.5 });
+    t.strike({ f: 74, body: BODIES.stone, ring: 6, gain: 0.8, hard: 0.5, loose: 0.05 });
+    // The whole street jumps, and everything on it comes down again.
+    t.hiss({ at: 0.03, len: 2.4, band: [50, 900], to: [40, 260], bend: 0.6, env: [0, 0, 0.03, 1, 0.4, 0.45, 2.4, 0], gain: 1.1, dark: true, wide: 1 });
+    t.scatter(30, { at: 0.2, over: 1.3, early: 1.3 }, (at, k) => t.strike({ at, f: t.between(260, 950), body: k < 0.5 ? BODIES.stone : BODIES.wood, ring: 0.6, gain: 0.2 * (1 - 0.8 * k), pan: t.between(-1, 1), hard: 0.8, loose: 0.1 }));
+    return t.push(1.6).room({ seconds: 1.8, wet: 0.14, dull: 0.6, size: 1.3 });
   },
   /** A finger through the skin of the spring, in the quietest place of the show. */
   touched({ take, note }) {
@@ -200,10 +210,19 @@ export const bliss: Record<keyof typeof BLISS, Recipe> = {
     return t.room({ seconds: 2.4, wet: 0.2, dull: 0.4 });
   },
   /** The fans run down, and there is a hill. */
-  rundown({ take }) {
-    const t = take(2.2);
-    t.tone({ f: 230, to: 34, len: 2, over: 1.9, wave: 'triangle', env: [0, 0, 0.02, 0.8, 1.4, 0.4, 2, 0], gain: 0.8 });
-    return t.hiss({ len: 2.1, band: [260, 1900], to: [60, 200], env: [0, 0, 0.02, 0.8, 2.1, 0], gain: 0.6, wide: 0.8 });
+  rundown({ take, note }) {
+    const t = take(2.4);
+    // The motor and its first overtones, going down together.
+    for (const [ratio, gain] of [
+      [1, 0.5],
+      [2, 0.3],
+      [3.02, 0.18],
+    ] as const)
+      t.tone({ f: note(-5) * ratio, to: 30 * ratio, len: 2.2, over: 2.1, wave: 'triangle', env: [0, 0, 0.12, 0.8, 1.2, 0.5, 2.2, 0], gain });
+    t.hiss({ len: 2.2, band: [200, 1300], to: [70, 260], env: [0, 0, 0.12, 1, 2.2, 0], gain: 0.7, wide: 0.8 });
+    // Every blade of the fan, further and further apart.
+    for (let at = 0.05; at < 2.2; at += 0.022 + 0.05 * at ** 1.8) t.hiss({ at, len: 0.05, band: [220, 1150 - 340 * at], env: [0, 0, 0.018, 1, 0.048, 0], gain: 0.4 * Math.min(1, at * 6) * (1 - at / 2.4), pan: 0.2 });
+    return t;
   },
   /** The headliner's shoe comes down on grass, and the hill gives a little. */
   planted({ take }) {

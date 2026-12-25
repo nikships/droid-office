@@ -117,7 +117,7 @@ export class Cargo {
 
     blown(time - LEAVES.card, gone);
     card.group.visible = time < LEAVES.card + AWAY;
-    card.show(time - HUNT.dropped, rest.spot, this.day, 0, false, leaning(rest.tip, time));
+    card.show(time - HUNT.dropped, rest.spot, this.day, 0, null, leaning(rest.tip, time));
     card.group.position.add(gone);
     const spin = Math.max(0, time - LEAVES.card);
     card.group.rotation.z = 0.5 * spin * spin;

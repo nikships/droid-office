@@ -397,7 +397,7 @@ export const wake: MakeAct = async (kit) => {
         const under = Math.abs((x - spot.x) * Math.sin(spot.yaw) + (z - spot.z) * Math.cos(spot.yaw)) < 0.25 && Math.hypot(x - spot.x, z - spot.z) < CARD.width / 2 ? ramp(lands, -0.02, 0.03) : 0;
         socks.place(i, x, y + hop * (1 - under), z, way, stride || 0.5, fold, 1.3, tumble - lean * 0.5, under);
       }
-    card.show(lands, spot, light.setRGB(1, 0.93, 0.84).multiplyScalar(mix(0.9, 1.15, ramp(cashAt, 0, 0.5))), bellAt(bellFor(owner, t), spot.x, spot.z), t < T.open, leaning(tip, t));
+    card.show(lands, spot, light.setRGB(1, 0.93, 0.84).multiplyScalar(mix(0.9, 1.15, ramp(cashAt, 0, 0.5))), bellAt(bellFor(owner, t), spot.x, spot.z), t < T.open ? owner.eye : null, leaning(tip, t));
 
     const gold = ramp(t, T.open, T.bar9);
     money.group.visible = cashAt > 0;
@@ -523,6 +523,8 @@ export const wake: MakeAct = async (kit) => {
         seat.at.set(spot.x, 0, spot.z);
         seat.yaw = Math.atan2(-ux, -uz);
         // They make room for an owner who comes to hide in the same place.
+        // Nobody who hides has their name over them, least of all in front of what they hide from.
+        seat.named = 1 - Math.min(1, settled * 4);
         seat.settled = settled * ramp(Math.hypot(owner.at.x - spot.x, owner.at.z - spot.z), 1.6, 3.2);
       }
       return behind;
@@ -552,7 +554,7 @@ export const wake: MakeAct = async (kit) => {
         const [ox, oz] = away > 1.5 ? [(at.x - spot.x) / away, (at.z - spot.z) / away] : [Math.sin(spot.yaw), Math.cos(spot.yaw)];
         if (body.grounded) body.launch(ox * throws, 3.4, oz * throws);
         body.shake(1);
-        host.sound('thud', 1);
+        host.sound('dropped', 1);
       }
       const tip = tipFor(owner);
       if (!tip && time > T.dropped + 0.55 && time < T.drops - 0.2) {
@@ -566,7 +568,7 @@ export const wake: MakeAct = async (kit) => {
         deeds.note('slam', time, to, undefined, 9);
         if (body.grounded) body.launch(0, 1.9, 0);
         body.shake(0.7);
-        host.sound('dropped', 1);
+        host.sound('dropped', 0.7);
       }
       if (time >= T.free && !deeds.last('free')) {
         deeds.note('free', time, at);

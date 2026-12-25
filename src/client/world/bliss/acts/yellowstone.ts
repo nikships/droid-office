@@ -34,6 +34,7 @@ import {
   SEAT,
   seated,
   settled,
+  SHELL,
   shuffled,
   sits,
   sitting,
@@ -65,6 +66,7 @@ export const yellowstone: MakeAct = async ({ host, performer, soft }) => {
   const { uniforms } = spring;
   const glass = { value: new THREE.Vector4(MONITOR.wide, MONITOR.wide * 0.75, MONITOR.y, MONITOR.z) };
   const room = buildRoom(uniforms, glass);
+  const walls = new THREE.Box3(new THREE.Vector3(SHELL.left, 0, SHELL.front), new THREE.Vector3(SHELL.right, SHELL.top, SHELL.back));
   const picture = buildPicture(uniforms, glass);
   const steam = buildSteam(uniforms, glass);
   const breath = buildBreath(grain);
@@ -181,6 +183,7 @@ export const yellowstone: MakeAct = async ({ host, performer, soft }) => {
     look: grade,
     spawn: ({ time }) => ({ at: time < T.name ? DOOR.clone() : new THREE.Vector3(0.5, 0, 2.4), yaw: 0 }),
     arrive: () => ({ at: DOOR.clone() }),
+    enclosure: ({ time }) => (time < T.lit ? walls : null),
     venue({ time }, owner) {
       its.x = shuffled(since(time, owner)).x;
       front.z = lerp(MONITOR.z + 0.12, SPRING.z + 0.02, grown(time)) - 5;
@@ -198,7 +201,7 @@ export const yellowstone: MakeAct = async ({ host, performer, soft }) => {
       if (time >= STAR.leaves && time - dt < STAR.leaves) host.sound('whoosh', 0.7);
       if (time >= T.lit && time - dt < T.lit) {
         host.sound('spark', 1);
-        host.sound('touched', 1);
+        host.sound('chime', 0.6);
       }
       if (hears(time, owner)) deeds.note('heard', time, owner.at);
       if (sits(time, owner, !deeds.last('sit') && Boolean(deeds.last('wants')))) {

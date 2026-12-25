@@ -13,6 +13,8 @@ export type Figure = {
   floor: number;
   /** Top of the head. */
   crown: number;
+  /** How much of their name shows. */
+  named: number;
 };
 
 const TAG = { bg: 'rgba(10, 10, 10, .75)', color: '#ffffff', size: 30, border: 'rgba(0, 0, 0, 0)', weight: 500 } as const;
@@ -184,7 +186,7 @@ void main() { float d = 1.0 - dot(vAt, vAt); if (d <= 0.0) discard; gl_FragColor
       uniforms.uLight.value.copy(light);
       uniforms.uFrom.value.copy(from).transformDirection(group.matrix);
       uniforms.uKick.value = kick;
-      figures.forEach(({ friend, floor, crown }, i) => {
+      figures.forEach(({ friend, floor, crown, named }, i) => {
         const { at, size, present, solid } = friend;
         uniforms.uSolid.value[i] = solid;
         const up = (at.y - floor) / size;
@@ -197,7 +199,7 @@ void main() { float d = 1.0 - dot(vAt, vAt); if (d <= 0.0) discard; gl_FragColor
         tag.position.set(at.x, crown + (0.03 + 0.12 * (1 - ramp(far, 1.8, 4.5))) * size, at.z);
         // A little smaller on the glass with every step away, and fainter: a name is for whoever is close.
         tag.scale.copy(wide).multiplyScalar(size * Math.min(0.62, 0.3 + far / 12));
-        const shown = ramp(far, GONE, READ) * (1 - 0.5 * ramp(far, 4, 9)) * present * solid;
+        const shown = ramp(far, GONE, READ) * (1 - 0.5 * ramp(far, 4, 9)) * present * solid * named;
         tag.material.opacity = shown;
         tag.visible = shown > 0.01;
       });

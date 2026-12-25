@@ -48,6 +48,9 @@ const THROWN_KEY = 0.17;
 /** Seconds the calm way off the monitor takes. */
 const GLIDES = 1.15;
 
+/** Seconds it takes to read what the desk asks for, and a little over. */
+const READ = 1.25;
+
 /** Where the friends of somebody who stands still are, round from where that owner looks. */
 const FLANKS = [1.05, -1.05, 1.75, -1.75];
 
@@ -432,10 +435,14 @@ export const desktop: MakeAct = async (kit) => {
     prompt(cue, owner) {
       const { time } = cue;
       headFor(owner);
-      if (rider(owner, tale(cue, owner))) return time < T.leaps - 0.3 ? 'Space to jump off' : null;
+      const mounted = rider(owner, tale(cue, owner));
+      if (mounted) return mounted.time < T.leaps - 0.3 - READ && time < T.leaps - 0.3 ? 'Space to jump off' : null;
       if (time < RIDEABLE[0] || time > T.leaps) return null;
-      onMouse(gait(time, cue.soft), 0, 0.3, 0, spot);
-      return spot.distanceTo(owner.at) < 16 ? 'Click to rope the mouse' : null;
+      // Whoever gets off it or comes near it later than this has no time left to read about it.
+      const late = T.leaps - READ;
+      if ((owner.deeds.last('dismount')?.time ?? 0) > late) return null;
+      const near = (when: number) => onMouse(gait(when, cue.soft), 0, 0.3, 0, spot).distanceTo(was(owner, when, away)) < 16;
+      return near(time) && (time < late || near(late)) ? 'Click to rope the mouse' : null;
     },
     grip(cue, owner) {
       const { time } = cue;

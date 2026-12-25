@@ -35,13 +35,8 @@ export function walls(set: OfficeSet): THREE.Object3D[] {
   return found;
 }
 
-/** The outside of the room: printed paper, a ribbon across the middle both ways, and corrugated card where it was cut. */
-const PAPER = /* glsl */ `
-  uniform sampler2D map;
-  uniform vec3 light, sun;
-  uniform vec2 size;
-  varying vec2 vUv;
-  varying vec3 vN, vW, vP;
+/** `paper(p)`: what the room is wrapped in, with a ribbon across the middle both ways, `p` metres from where they cross. */
+export const PRINT = /* glsl */ `
   float disc(vec2 p, float r) { float d = length(p) - r; return 1.0 - smoothstep(-0.02, 0.02, d); }
   vec3 paper(vec2 p) {
     vec2 cell = p / 1.7;
@@ -64,7 +59,16 @@ const PAPER = /* glsl */ `
     vec3 satin = mix(vec3(0.93, 0.56, 0.1), vec3(1.0, 0.72, 0.25), 0.5 + 0.5 * cos((r.x < r.y ? p.x : p.y) * 5.0)) * weave;
     satin *= 1.0 - 0.3 * smoothstep(-0.12, -0.08, near);
     return mix(satin, c, smoothstep(-0.01, 0.01, near));
-  }
+  }`;
+
+/** The outside of the room, and corrugated card where it was cut. */
+const PAPER = /* glsl */ `
+  uniform sampler2D map;
+  uniform vec3 light, sun;
+  uniform vec2 size;
+  varying vec2 vUv;
+  varying vec3 vN, vW, vP;
+  ${PRINT}
   void main() {
     vec3 n = normalize(vW) * (gl_FrontFacing ? 1.0 : -1.0);
     vec3 day = vec3(0.42, 0.4, 0.46) + vec3(0.95, 0.76, 0.5) * max(dot(n, sun), 0.0);

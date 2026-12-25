@@ -5,6 +5,7 @@ import { type Deed, wrap } from '../../concert/owner';
 import type { Kit } from '../act';
 import { DURATION, ramp, timeOfBar } from '../score';
 import { mix } from '../stage/kit';
+import type { Chase } from './chase';
 import { busiest, type Table } from './crew';
 import { waysOf } from './growing';
 import { LAST, layOn, whitePill } from './keepsake';
@@ -65,6 +66,8 @@ export function shelf(set: OfficeSet) {
 }
 
 const ARMS = 1.15;
+/** Metres it keeps behind whoever walks off. */
+const FOLLOWS = 1.3;
 const HIGH = EYE_HEIGHT - 0.27;
 /** How much higher or lower it hangs for whoever looks at the ceiling or at their feet. */
 const lift = (up: number) => ARMS * (Math.max(0, up + 0.1) + Math.min(0, up + 0.35));
@@ -75,8 +78,11 @@ const UP = new THREE.Vector3(0, 1, 0);
 const X = new THREE.Vector3(1, 0, 0);
 const from = new THREE.Vector3();
 
-/** Where the pill hangs before it goes: over the way they came, and then in front of whoever turned away from it. Returns the way somebody faces who has it in front of them. */
-export function hangs(time: number, stand: Stand, called: Deed | undefined, out: THREE.Vector3): number {
+/**
+ * Where the pill hangs before it goes: over the way they came, and then in front of whoever turned away from it, or right
+ * behind whoever walks off. Returns the way somebody faces who has it in front of them.
+ */
+export function hangs(time: number, stand: Stand, called: Deed | undefined, chase: Chase, out: THREE.Vector3): number {
   out.copy(stand.pill);
   const sinks = ramp(time, T.white - 0.05, T.white + 0.75);
   if (!called) {
@@ -89,13 +95,14 @@ export function hangs(time: number, stand: Stand, called: Deed | undefined, out:
   const round = yaw + wrap(was - yaw) * (1 - goes);
   const far = mix(Math.hypot(out.x - called.at.x, out.z - called.at.z), ARMS * Math.hypot(called.toward.x, called.toward.z), goes);
   out.set(called.at.x - Math.sin(round) * far, mix(stand.pill.y, HIGH, sinks) + lift(called.toward.y) * goes, called.at.z - Math.cos(round) * far);
+  chase.on(out, ramp(time, called.time, called.time + 2.2) * chase.further(FOLLOWS), 0);
   return stand.yaw + wrap(yaw - stand.yaw) * goes;
 }
 
 /** The last pill on its way through the office. Returns how much of its flight is behind it. */
-export function carryPill(pill: THREE.Object3D, time: number, stand: Stand, called: Deed | undefined, struck: Deed | undefined, laid: { position: THREE.Vector3; quaternion: THREE.Quaternion }): number {
+export function carryPill(pill: THREE.Object3D, time: number, stand: Stand, called: Deed | undefined, chase: Chase, struck: Deed | undefined, laid: { position: THREE.Vector3; quaternion: THREE.Quaternion }): number {
   const { position, quaternion } = pill;
-  const yaw = hangs(time, stand, called, position);
+  const yaw = hangs(time, stand, called, chase, position);
   position.y += 0.014 * Math.sin(time * 2.1);
   // It lies across their view.
   ALONG.setFromAxisAngle(UP, yaw).multiply(spin.setFromAxisAngle(axis.set(0, 0, 1), Math.PI / 2));
