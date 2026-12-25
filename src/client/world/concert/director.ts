@@ -9,7 +9,7 @@ import { bearing, newOwner, watch, type Owner } from './owner';
 import { Post } from './post';
 import { drained, rehearsal } from './rehearsal';
 import { ramp, type Cue, type Score } from './score';
-import { flip, framed, link, newGate, outside, shape, type Arrival, type Link, type Seam } from './seam';
+import { depth, flip, framed, link, newGate, shape, type Arrival, type Link, type Seam } from './seam';
 import { buildSelf } from './self';
 import { company, Squad, type Casting } from './squad';
 import { buildFigures } from './squad/figures';
@@ -638,7 +638,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       const hull = seam === 'hull' && joined ? framed(gate, eyes, part) : null;
       if (hull) {
         // Nothing this side of the glass belongs to the place in it.
-        eyes.near = Math.max(eyes.near, 0.45 * outside(gate, eye.setFromMatrixPosition(eyes.matrixWorld)));
+        eyes.near = Math.max(eyes.near, depth(gate, eyes) - 0.01 * gate.radius);
         eyes.updateProjectionMatrix();
       }
       post.plates[0].crop(renderer, hull);
