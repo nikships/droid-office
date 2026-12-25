@@ -18,13 +18,24 @@ import { buildFolk } from '../street/folk';
 import { lightAt } from '../street/light';
 import { buildParadise } from '../street/paradise';
 import { clearings, FENCE, FINAL_WHISTLE, goalFor, LEVEL, local, paved, ROAD, road, Rubble, stop as stopFor, STOPS, survey, turned, world, type Frame } from '../street/plan';
-import { BALL, boot, CLOCK_Z, DIGIT, flight, KEEP, LANDINGS, lift, nearest, read, ride, rubble, sideline, STAIR, touch, treads, wave, type Street } from '../street/shape';
+import { COMES, LAST, STRUCK } from '../street/row';
+import { BALL, boot, CLOCK_Z, DIGIT, flight, KEEP, LANDINGS, lift, nearest, read, ride, rubble, sideline, STAIR, touch, treads, waits, wave, type Street } from '../street/shape';
 import { buildStart } from '../street/race';
 import { buildStair } from '../street/stair';
 import { buildTallies } from '../street/tallies';
 import { barAt, BERTHS, buildTurn } from '../street/turn';
 import { ON } from '../street/times';
 import { breathe } from '../../concert/turns';
+
+/** Metres from which a hand still sets the first domino off. */
+const ASKS = 4.5;
+/** Where friends stand while the last domino comes down, from the middle of its foot. */
+const ASIDE = [
+  [LAST.width / 2 + 1.5, 6.6],
+  [-LAST.width / 2 - 1.3, 6],
+  [LAST.width / 2 + 2.6, 9.4],
+  [-LAST.width / 2 - 2.4, 8.4],
+] as const;
 
 export const verse1: MakeAct = async (kit) => {
   const scene = new THREE.Scene();
@@ -90,6 +101,14 @@ export const verse1: MakeAct = async (kit) => {
           return { x: cx, z: cz, radius: 13 * ease(time, AT.absolutely, 0.6) * (1 - ease(time, AT.tonight + 0.6, 1.5)) };
         })
       : [];
+  /** And off whatever the last domino comes down on. */
+  const wallOf = (street: Street, time: number) => {
+    const years = street.find('dominoes');
+    if (!years || time < COMES - 0.3 || time > years.folds + 0.5) return [];
+    const { last } = street.dominoes()!;
+    const { x, z } = world(years, world(last, spot.set(0, 0, LAST.height / 2)));
+    return [{ x, z, radius: 7.6 * ease(time, COMES - 0.3, 0.6) }];
+  };
   const venue: Venue = {
     ground: (x, z) => land.ground!(x, z),
     solids: heap.solids,
@@ -153,9 +172,15 @@ export const verse1: MakeAct = async (kit) => {
       const street = read(owner, time);
       if (street.cup && street.kick && time > street.kick.time && time < ON.eighty - 0.8) return flight(street.cup, street.kick, time, out);
       const stop = street.all.at(-1) ?? { ...STOPS[0].usual, name: STOPS[0].name };
-      const height = { race: 5, zero: 7, years: 5, paradise: 4, cup: 5, dominoes: 3, clock: 14 }[stop.name];
+      if (stop.name === 'dominoes') {
+        // The middle of the loop until the last one stands up in front of them.
+        const { x, z } = street.dominoes()!.last;
+        const k = ease(time, COMES - 0.1, 0.4);
+        return world(stop, out.set(mix(1, x, k), mix(2, 6, k), mix(-17, z, k)));
+      }
+      const height = { race: 5, zero: 7, years: 5, paradise: 4, cup: 5, clock: 14 }[stop.name];
       if (time > AT.tonight && street.stage) return out.set(street.stage.x, 8, street.stage.z);
-      return world(stop, out.set(0, height, stop.name === 'clock' ? CLOCK_Z : stop.name === 'dominoes' ? -40 : stop.name === 'years' ? -7 : 0).setX(stop.name === 'zero' ? DIGIT.x : 0));
+      return world(stop, out.set(0, height, stop.name === 'clock' ? CLOCK_Z : stop.name === 'years' ? -7 : 0).setX(stop.name === 'zero' ? DIGIT.x : 0));
     },
     wide(cue, owner) {
       const last = read(owner, cue.time).all.at(-1);
@@ -180,11 +205,15 @@ export const verse1: MakeAct = async (kit) => {
         boot(owner, street, time, kit.host.sound);
         return true;
       }
-      const i = time > ON.years && time < ON.last && !deeds.last('topple') ? nearest(street, at, 1.8) : -1;
+      const i = waits(street, time) ? nearest(street, at, time, ASKS) : -1;
       if (i < 0) return false;
       deeds.note('topple', time, at, owner.ahead, 1, String(i));
       kit.host.sound('click', 1);
       return true;
+    },
+    prompt: ({ time }, owner) => {
+      const street = read(owner, time);
+      return waits(street, time) && nearest(street, owner.at, time, ASKS) >= 0 ? 'Click to tip the first year over' : null;
     },
     grip(cue, owner) {
       if (cue.time < AT.tonight - 0.25 || owner.deeds.last('let go')) return null;
@@ -202,6 +231,18 @@ export const verse1: MakeAct = async (kit) => {
         for (const [i, [tread, x]] of LANDINGS.entries()) {
           world(stair, spots[i].at.set(x, tops[tread], STAIR.front - (tread + 0.5) * STAIR.run));
           Object.assign(spots[i], { yaw: stair.yaw + Math.PI, settled: climb, pose: 'stand' });
+        }
+        return spots;
+      }
+      // They see the last domino coming, and get out from under it to either side.
+      const years = street.find('dominoes');
+      const dives = years ? ease(time, COMES + 0.1, 0.55) * (1 - ease(time, AT.world - 0.2, 0.7)) : 0;
+      if (years && dives > 0) {
+        const { last } = street.dominoes()!;
+        for (const [i, [x, z]] of ASIDE.entries()) {
+          world(last, spots[i].at.set(x, 0, z));
+          world(years, spots[i].at);
+          Object.assign(spots[i], { yaw: years.yaw + last.yaw + (x < 0 ? -1 : 1) * (time < STRUCK ? 0.5 : 1.3), settled: dives, pose: 'stand' });
         }
         return spots;
       }
@@ -234,7 +275,7 @@ export const verse1: MakeAct = async (kit) => {
         path: 0,
         lake: LAKE,
         furrow: track,
-        clear: clearings(street.all, time, MAX_CLEARINGS, floorOf(street, time)),
+        clear: clearings(street.all, time, MAX_CLEARINGS, [...floorOf(street, time), ...wallOf(street, time)]),
         road: { points: road(street.all, time), half: ROAD },
         shadow: { x: owner.at.x, z: owner.at.z - 14, reach: 44 },
       });
