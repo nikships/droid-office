@@ -16,7 +16,7 @@ const NOISE = /* glsl */ `
 float hash2(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float noise2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash2(i), hash2(i + vec2(1, 0)), f.x), mix(hash2(i + vec2(0, 1)), hash2(i + vec2(1, 1)), f.x), f.y); }`;
 const HAZE = /* glsl */ `
-vec3 hazed(vec3 c, float far) { return mix(c, uAir * 0.95 + vec3(0.16, 0.07, 0.04), 0.7 * (1.0 - exp(-max(0.0, far - 60.0) / 420.0))); }`;
+vec3 hazed(vec3 c, float far) { return mix(c, uAir * 0.95 + vec3(0.16, 0.07, 0.04) * min(1.0, uAir.r * 8.4), 0.7 * (1.0 - exp(-max(0.0, far - 60.0) / 420.0))); }`;
 
 /** Paving, and streets with the evening's traffic in them. */
 function streets(uniforms: Record<string, THREE.IUniform>, park: number) {
@@ -33,7 +33,7 @@ function streets(uniforms: Record<string, THREE.IUniform>, park: number) {
       fragmentShader: /* glsl */ `
 varying vec3 vAt;
 uniform vec3 uAir, uHigh;
-uniform float uTime;
+uniform float uTime, uLit;
 ${GLOBE_GLSL}
 ${NOISE}
 ${HAZE}
@@ -56,9 +56,9 @@ vec3 street(float x, float z, float id, float px) {
     float front = exp(-pow(max(abs(abs(q.x) - 0.6) - 0.0, 0.0) / wide, 2.0) - pow((q.y + 2.0) / (wide * 1.3), 2.0));
     float back = exp(-pow((abs(q.x) - 0.6) / wide, 2.0) - pow((q.y - 2.0) / (wide * 1.3), 2.0));
     float gain = min(1.0, 0.35 / wide);
-    c += vec3(1.0, 0.86, 0.6) * front * 5.0 * gain + vec3(1.0, 0.08, 0.05) * back * 3.4 * gain;
+    c += (vec3(1.0, 0.86, 0.6) * front * 5.0 * gain + vec3(1.0, 0.08, 0.05) * back * 3.4 * gain) * uLit;
     // What the headlamps throw on the road.
-    c += vec3(1.0, 0.82, 0.55) * 0.5 * exp(-abs(q.x) * 0.9) * smoothstep(-13.0, -2.4, q.y) * step(q.y, -2.0);
+    c += uLit * vec3(1.0, 0.82, 0.55) * 0.5 * exp(-abs(q.x) * 0.9) * smoothstep(-13.0, -2.4, q.y) * step(q.y, -2.0);
   }
   return c;
 }
@@ -251,7 +251,7 @@ export function buildCanal(sky: { tDusk: THREE.IUniform }, soft: boolean, park =
     uTime: { value: 0 },
     /** How much of what the water shows is really there. At 0 the place isn't drawn a second time. */
     uMirror: { value: 1 },
-    /** Without the mirror: how much is left of the dusk, and of the light in the windows. */
+    /** How much is left of the dusk, for the water without its mirror, and of the lights in the windows and on the cars. */
     uDusk: { value: 1 },
     uLit: { value: 1 },
     ...globeUniforms(),
