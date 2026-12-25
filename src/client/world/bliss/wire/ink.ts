@@ -244,4 +244,3 @@ void main() {
     },
   };
 }
-export type Ink = ReturnType<typeof buildInk>;
