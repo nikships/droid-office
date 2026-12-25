@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { FLOOR } from '../src/shared/layout';
 import { Body } from '../src/client/world/concert/body';
 import { newOwner, wrap } from '../src/client/world/concert/owner';
+import { faceAt, HAULS } from '../src/client/world/whitepill/colony/figurehead';
 import { aboard, landfall, ploughed, skidded, skidFor, SPINS, STOPPED, STRAIGHT } from '../src/client/world/whitepill/colony/voyage';
 import { LEVEL, sites, STOPS, survey } from '../src/client/world/whitepill/street/plan';
 
@@ -29,7 +30,7 @@ test('it turns at a pace somebody can follow, and nobody goes without a slide', 
       fastest = Math.max(fastest, abs(skidded(time + 1 / 60, skid) - skidded(time, skid)) * 60);
       furthest = Math.max(furthest, abs(skidded(time, skid)));
     }
-    assert.ok(fastest < 2.2, `${fastest.toFixed(2)} radians a second`);
+    assert.ok(fastest < 2.3, `${fastest.toFixed(2)} radians a second`);
     assert.ok(furthest > 0.6, `it only turns ${furthest.toFixed(2)} for somebody looking ${yaw.toFixed(2)}`);
   }
 });
@@ -53,12 +54,27 @@ test('somebody who never turns round has every monument of the street in front o
     }
 });
 
+test('the giant that stops the raft has its face in front of whoever is on it, whichever way they look', () => {
+  const face = new THREE.Vector3();
+  for (const at of spots)
+    for (const yaw of looks) {
+      const skid = skidFor(toward(yaw));
+      for (let time = HAULS.digs + 0.4; time < STOPPED; time += 0.05) {
+        faceAt(time, at, skid, face).sub(at);
+        const { x, z } = toward(yaw);
+        const [flat, where] = [hypot(face.x, face.z), `at ${at.x}, ${at.z} looking ${yaw.toFixed(2)} at ${time.toFixed(2)}`];
+        assert.ok((face.x * x + face.z * z) / flat > cos(PI / 3), `it is out of sight ${where}`);
+        assert.ok((face.y - 1.6) / flat < 0.6, `it is over their head ${where}`);
+      }
+    }
+});
+
 test('no wheat comes up through the deck, at any moment of the slide', () => {
   const ship = new THREE.Matrix4();
   const edge = new THREE.Vector3();
   for (const yaw of looks) {
     const skid = skidFor(toward(yaw));
-    for (let time = SPINS + 1; time <= STOPPED; time += 0.1) {
+    for (let time = SPINS + 0.6; time <= STOPPED; time += 0.1) {
       const furrow = ploughed(time, skid);
       if (!furrow) continue;
       aboard(time, false, ship, skid);

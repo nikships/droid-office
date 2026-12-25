@@ -9,7 +9,7 @@ import { bearing, newOwner, watch, type Owner } from './owner';
 import { Post } from './post';
 import { drained, rehearsal } from './rehearsal';
 import { ramp, type Cue, type Score } from './score';
-import { depth, flip, framed, link, lower, newGate, opening, shape, type Arrival, type Link, type Seam } from './seam';
+import { depth, flip, framed, link, lower, newGate, opening, outside, shape, type Arrival, type Link, type Seam } from './seam';
 import { buildSelf } from './self';
 import { company, Squad, type Casting } from './squad';
 import { buildFigures } from './squad/figures';
@@ -196,7 +196,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     throwable.show(inFlight(owner.deeds, cue), cue.time);
     act.scene.add(throwable.group);
     enlist(place, cue, into);
-    post.plates[plate].deep(deep || figures.names.children.some((tag) => tag.visible));
+    post.plates[plate].deep(deep || (owner.here && figures.names.children.some((tag) => tag.visible)));
     remaster.gi.paused = true;
     shadowMap.enabled = production.shadows ?? shadowed;
     try {
@@ -689,7 +689,11 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       post.plates[0].crop(renderer, other === 0 && unseen === null ? part : hull);
       post.plates[1].crop(renderer, other === 1 && unseen === null ? part : null);
       shoot(from, now, 0, unseen === 0 ? null : eyes, deep, over(from));
-      if (to) shoot(to, now, 1, unseen === 1 ? null : ahead, deep, over(to));
+      if (to) {
+        // Inside the glass only the first room supplies depth. Leave both resolves on near the skin for shader precision.
+        const inside = hull && outside(gate, eyes.position) < -0.001 * gate.radius;
+        shoot(to, now, 1, unseen === 1 ? null : ahead, deep && !inside, over(to));
+      }
       hands.copy(from.act.look.hands);
       if (to) hands.lerp(to.act.look.hands, progress);
       ({ handsOf } = (to && progress > 0.5 ? to : from).act.look);
