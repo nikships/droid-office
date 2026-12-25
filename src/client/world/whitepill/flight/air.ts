@@ -98,7 +98,7 @@ varying vec2 vAt;
 varying float vShow, vFar, vPetal;
 ${fog}
 void main() {
-  float a = vShow * (vPetal > 0.5 ? smoothstep(1.0, 0.8, length(vAt * vec2(1.0 + 0.4 * vAt.y, 1.0))) : (1.0 - vAt.x * vAt.x) * (1.0 - pow(abs(vAt.y), 3.0)));
+  float a = vShow * (vPetal > 0.5 ? smoothstep(1.0, 0.8, length(vAt * vec2(1.0 + 0.4 * vAt.y, 1.0))) : max(0.0, 1.0 - vAt.x * vAt.x) * max(0.0, 1.0 - pow(abs(vAt.y), 3.0)));
   if (a < 0.02) discard;
   gl_FragColor = vec4(aired(vTone * (1.1 + 0.5 * uKick), vFar), min(1.0, a * 1.4));
 }`,
@@ -146,7 +146,7 @@ varying float vRim, vFar;
 ${fog}
 void main() {
   float n = texture2D(noise, vec2(vUv.x * 2.0 + vUv.y * 0.6, vUv.y)).r * 0.6 + texture2D(noise, vec2(vUv.x * 5.0 + vUv.y, vUv.y * 1.7)).g * 0.4;
-  float a = smoothstep(0.36, 0.66, n) * (0.16 + 0.75 * vRim * vRim) * uHere * smoothstep(2.0, 9.0, vFar);
+  float a = smoothstep(0.36, 0.66, n) * (0.13 + 0.62 * vRim * vRim) * (1.0 - smoothstep(0.7, 1.0, vRim)) * uHere * smoothstep(2.0, 9.0, vFar);
   gl_FragColor = vec4(aired(vec3(1.0, 0.82, 0.5) * (1.05 + 0.4 * uKick), vFar), a);
 }`,
     }),
