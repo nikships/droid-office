@@ -326,6 +326,11 @@ export class Body {
       venue.keep(this.pos);
       if (!this.held) this.stop(x - this.pos.x, z - this.pos.z);
     }
+    // The fence and a place's own boundary can push them across a stair. Measure lift at the same spot next frame.
+    if (this.mode === 'walk' && !this.held) {
+      under(venue, this.pos.x, this.pos.z, this.pos.y, size, this.foot, HEAVE);
+      this.under = this.foot.y;
+    }
     if (this.pos.y < this.safe.y - LOST * size && venue.ground(this.pos.x, this.pos.z, this.pos.y) === -Infinity && this.mode === 'walk') this.rescue();
     if (!this.grounded) this.on = null;
     else this.footing = this.on?.footing ?? venue.footing ?? 'floor';
@@ -488,9 +493,6 @@ export class Body {
       if (this.grounded && this.pos.y > ground + 0.02 * size) this.leave('edge');
     }
     this.land(ground, venue);
-    // The ground under where it now stands, so next frame's lift is the ground's own and not the slope's.
-    under(venue, this.pos.x, this.pos.z, this.pos.y, size, this.foot, HEAVE);
-    this.under = this.foot.y;
     const pace = this.legs.length() / size;
     const walking = this.moving && this.grounded && this.sliding < 0.5 && pace > 0.5;
     const was = Math.floor(this.stride / Math.PI);
@@ -763,7 +765,7 @@ export class Body {
     // A stair they are led up or down is a stair, not ground that moved under them.
     if (stopped || Math.abs(up) <= 0.06 * this.size || up < -STEP * this.size) return;
     this.smooth -= up;
-    this.pos.y = this.under = this.foot.y;
+    this.pos.y = this.foot.y;
   }
 
   private sway(dt: number, input: Input, venue: Venue) {
