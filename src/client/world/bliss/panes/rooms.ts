@@ -62,7 +62,7 @@ function paintTitles(titles: readonly string[]) {
 }
 
 /** The same walk into the room as the shader's `inside`, once per texel, for the layers made here. */
-function flatten(data: Uint8Array, room: number) {
+async function flatten(data: Uint8Array, room: number) {
   const mine = ROOMS[room] === 'mine';
   const depth = DEPTHS[room];
   const deep = mine ? depth * 6 : depth;
@@ -72,7 +72,8 @@ function flatten(data: Uint8Array, room: number) {
     return (((room * LAYERS + face) * TILE + y) * TILE + x) * 4;
   };
   const dim = (z: number) => (mine ? Math.exp((-z * 0.34) / 2.2) : 1);
-  for (let y = 0; y < TILE; y++)
+  for (let y = 0; y < TILE; y++) {
+    if (y % 16 === 0) await breathe();
     for (let x = 0; x < TILE; x++) {
       const [u, v] = [(x + 0.5) / TILE, 1 - (y + 0.5) / TILE];
       const [dx, dy] = [(u - 0.5) / 2.4, (v - 0.5) / 2.4];
@@ -98,6 +99,7 @@ function flatten(data: Uint8Array, room: number) {
         for (let k = 0; k < 4; k++) data[into + k] = data[near + k] + data[behind + k] * left;
       }
     }
+  }
 }
 
 async function load() {
@@ -106,18 +108,20 @@ async function load() {
   await image.decode();
   const canvas = document.createElement('canvas');
   canvas.width = TILE;
-  canvas.height = TILE * LAYERS;
+  canvas.height = TILE;
   const c = canvas.getContext('2d', { willReadFrequently: true })!;
   const texels = new Uint8Array(TILE * TILE * 4 * LAYERS * ROOMS.length);
   for (const room of ROOMS.keys()) {
-    c.clearRect(0, 0, canvas.width, canvas.height);
-    for (let face = 0; face < FACES; face++) c.drawImage(image, face * TILE, room * TILE, TILE, TILE, 0, face * TILE, TILE, TILE);
-    const { data } = c.getImageData(0, 0, canvas.width, canvas.height);
-    // Premultiplied, so that the smaller mips of a cut-out have no dark edge.
-    for (let i = 0; i < data.length; i += 4) for (let k = 0; k < 3; k++) data[i + k] = (data[i + k] * data[i + 3]) / 255;
-    texels.set(data, room * data.length);
-    await breathe();
-    flatten(texels, room);
+    for (let face = 0; face < FACES; face++) {
+      c.clearRect(0, 0, TILE, TILE);
+      c.drawImage(image, face * TILE, room * TILE, TILE, TILE, 0, 0, TILE, TILE);
+      const { data } = c.getImageData(0, 0, TILE, TILE);
+      // Premultiplied, so that the smaller mips of a cut-out have no dark edge.
+      for (let i = 0; i < data.length; i += 4) for (let k = 0; k < 3; k++) data[i + k] = (data[i + k] * data[i + 3]) / 255;
+      texels.set(data, (room * LAYERS + face) * data.length);
+      await breathe();
+    }
+    await flatten(texels, room);
     await breathe();
   }
   const rooms = new THREE.DataArrayTexture(texels, TILE, TILE, LAYERS * ROOMS.length);
