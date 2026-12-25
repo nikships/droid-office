@@ -46,6 +46,8 @@ const STEP = 1 / 60;
 
 /** Seconds a friend may be close up in the view, while the owner turns round or walks up to them. */
 const IN_THE_WAY = 0.35;
+/** Owner sizes a second that come and go within one frame before it counts as a jump. */
+const SPIKE = 20;
 
 type Stats = { calls: number; triangles: number; textures: number; geometries: number; programs: number | undefined };
 declare global {
@@ -67,11 +69,25 @@ declare global {
       bench(from: number, to: number, frames?: number): Promise<object>;
       /** Lets every kind of owner loose between two times and lists what went wrong. */
       check(from: number, to: number, roamers?: number): Promise<{ bot: string; time: number; what: string }[]>;
+      /** Draws every frame between two times, and lists the shaders that were only linked then. Each is a dropped frame. */
+      links(from: number, to: number): Promise<{ time: number; place: string; what: string }[]>;
       show?: Show;
     };
   }
 }
-window.stage = { ready: false, duration: 0, bot: () => undefined, seek: () => undefined, play: () => undefined, draw: () => undefined, where: () => ({}), stats: () => ({}), bench: async () => ({}), check: async () => [] };
+window.stage = {
+  ready: false,
+  duration: 0,
+  bot: () => undefined,
+  seek: () => undefined,
+  play: () => undefined,
+  draw: () => undefined,
+  where: () => ({}),
+  stats: () => ({}),
+  bench: async () => ({}),
+  check: async () => [],
+  links: async () => [],
+};
 
 (async () => {
   const { prepareShow, DURATION, RUNNING_ORDER, timeOfBar } = await load();
@@ -224,6 +240,42 @@ window.stage = { ready: false, duration: 0, bot: () => undefined, seek: () => un
       times.sort((a, b) => a - b);
       return { median: times[frames >> 1], p95: times[Math.floor(frames * 0.95)], max: times[frames - 1], calls, triangles, slow: slow.sort((a, b) => b[1] - a[1]).slice(0, 12) };
     },
+    async links(from: number, to: number) {
+      const found: { time: number; place: string; what: string }[] = [];
+      const { linkProgram } = gl;
+      const { renderBufferDirect } = renderer;
+      let what = '';
+      renderer.renderBufferDirect = (camera, scene, geometry, material, object, group) => {
+        const path: string[] = [];
+        for (let at: THREE.Object3D | null = object; at; at = at.parent) path.push(at.name || at.type);
+        what = `${material.type}${scene ? '' : ' (shadow)'} on ${path.join(' < ')}`;
+        renderBufferDirect.call(renderer, camera, scene, geometry, material, object, group);
+      };
+      gl.linkProgram = (program) => {
+        found.push({ time: +clock.currentTime.toFixed(2), place: show.here.slot.id, what });
+        linkProgram.call(gl, program);
+      };
+      try {
+        seek(from, 0);
+        for (let n = 0; clock.currentTime < to - 1e-3; n++) {
+          play(Math.min(to, clock.currentTime + STEP));
+          draw();
+          if (n % 10 === 0) await new Promise((resolve) => setTimeout(resolve, 0));
+        }
+        // From the set list the owner can go anywhere from anywhere.
+        for (const slot of [...RUNNING_ORDER].reverse()) {
+          const time = timeOfBar(slot.from) + 0.5;
+          if (time < from || time > to) continue;
+          seek(time, 0);
+          for (let n = 0; n < 5; n++) void (play(clock.currentTime + STEP), draw());
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        }
+      } finally {
+        gl.linkProgram = linkProgram;
+        renderer.renderBufferDirect = renderBufferDirect;
+      }
+      return found;
+    },
     async check(from: number, to: number, roamers = 6) {
       const found: { bot: string; time: number; what: string }[] = [];
       const eye = new THREE.Vector3();
@@ -253,14 +305,25 @@ window.stage = { ready: false, duration: 0, bot: () => undefined, seek: () => un
           body.eye(was);
           let { rescues, cuts } = body;
           let blocked = 0;
+          /** The last two speeds, while they were in the same place and on no ride that cut to them. */
+          const pace = [new THREE.Vector3(), new THREE.Vector3()];
+          let steady = 0;
           for (let n = 0; clock.currentTime < to - 1e-3; n++) {
             play(Math.min(to, clock.currentTime + STEP));
             const { act, owner } = show.here;
             body.eye(eye);
             if (![...eye.toArray(), ...body.velocity.toArray(), body.yaw].every(Number.isFinite)) say(`${act.id}: the owner is nowhere`);
             if (body.rescues > rescues) say(`${act.id}: fell out of the world near ${owner.at.toArray().map((v) => v.toFixed(1))}`);
+            const rescued = rescues;
             rescues = body.rescues;
             if (n > 0 && body.cuts > cuts) say(`${act.id}: cut ${eye.distanceTo(was).toFixed()} m away onto its ride`);
+            steady = n > 0 && show.here === place && body.cuts === cuts && body.rescues === rescued ? steady + 1 : 0;
+            // There and gone again in one frame is no launch: something put them somewhere else.
+            const [first, second] = pace;
+            if (steady > 2 && Math.min(second.distanceTo(first), second.distanceTo(body.velocity)) > SPIKE * body.size && first.distanceTo(body.velocity) < 0.6 * second.distanceTo(first))
+              say(`${act.id}: jumped ${(second.distanceTo(first) * STEP).toFixed(2)} m aside in a frame, near ${owner.at.toArray().map((v) => v.toFixed(1))}`);
+            first.copy(second);
+            second.copy(body.velocity);
             cuts = body.cuts;
             // A seek puts them down by a ride, and the first frame puts them on it.
             if (n > 0 && show.here === place && eye.distanceTo(was) > body.velocity.length() * STEP * 1.6 + 0.12 * body.size) say(`${act.id}: the view jumped ${eye.distanceTo(was).toFixed(2)} m in a frame`);

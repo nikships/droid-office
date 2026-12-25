@@ -104,8 +104,17 @@ function bake(root: THREE.Object3D, skin: THREE.Material, eyes: ReadonlySet<THRE
   return { paint: merge(found.paint), skin: merge(found.skin), eyes: merge(found.eyes) };
 }
 
+type Statue = { body: Buckets; head: Buckets; neck: THREE.Matrix4 };
+const copied = ({ paint, skin, eyes }: Buckets): Buckets => ({ paint: paint.clone(), skin: skin.clone(), eyes: eyes.clone() });
+/** Several places want the same pose, and it takes a while to freeze. Nobody draws these: they get copies. */
+const frozen = new WeakMap<Pose, Statue>();
+function sculpt(pose: Pose): Statue {
+  const known = frozen.get(pose) ?? freeze(pose);
+  if (getWorkerModel()) frozen.set(pose, known);
+  return { body: copied(known.body), head: copied(known.head), neck: known.neck.clone() };
+}
 /** One droid, frozen in a pose, as a body and a head that can still turn. */
-function sculpt(pose: Pose) {
+function freeze(pose: Pose): Statue {
   const rig = Object.fromEntries(JOINTS.map((name) => [name, new THREE.Group()])) as Rig;
   const skin = toonUnique('#ffffff', 'ceramic');
   const parts = { ...rig, skin, ...buildProceduralWorkerRig(rig, skin, '#ffffff') };

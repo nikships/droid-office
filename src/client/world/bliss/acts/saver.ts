@@ -24,6 +24,7 @@ import { ENTRY } from '../pinball/library';
 import { STEP_IN } from '../pinball/ride';
 import { BEAT, buildWay, TURNS } from '../saver/way';
 import { barAt, ramp, timeOfBar, timeOfBeat, type Cue } from '../score';
+import { breathe } from '../../concert/turns';
 
 const START = 29;
 const FIRST = (START - 1) * 4;
@@ -52,7 +53,7 @@ const HEARD: Partial<Record<string, readonly [Sound, number]>> = {
   tight: ['chime', 1],
 };
 
-export const saver: MakeAct = (kit) => {
+export const saver: MakeAct = async (kit) => {
   const { soft, host, hill } = kit;
   const scene = new THREE.Scene();
   const air = atmosphere(MORNING, soft);
@@ -68,15 +69,18 @@ export const saver: MakeAct = (kit) => {
     else shift.copy(meadow);
   };
 
+  await breathe();
   const sound = soundtrack(START - 1, START + 9);
   const floor = deck(air, way, sound);
   const steps = stairs(air, way, host.workers);
   const path = ride(way, floor, steps, shift, (x, z) => hill.heightAt(x + shift.x, z + shift.z) - shift.y);
+  await breathe();
   const star = hero(way, floor, steps);
 
   const near = new THREE.Vector3();
   const flown = Array.from({ length: 90 }, (_, i) => ({ beat: i * 0.1, at: way.at(i * 0.1, new THREE.Vector3()) }));
   const lead = star.pipe.points.slice(1).flatMap((p, i) => [0.25, 0.5, 0.75, 1].map((k) => star.pipe.points[i].clone().lerp(p, k)));
+  await breathe();
   const pipes = pipework(
     [
       star.pipe,
@@ -97,16 +101,23 @@ export const saver: MakeAct = (kit) => {
     ],
     air,
   );
+  await breathe();
   const cap = lift(way, air);
   const flume = tunnel(way, air);
+  await breathe();
   const city = meters(air, sound, host.workers, way);
+  await breathe();
   const cards = cascade(air, host.workers, way);
   const light = ribbons(air, cards.plan, way);
+  await breathe();
   const satin = track(way, air);
+  await breathe();
   const dealers = giants(air, host.workers, way);
+  await breathe();
   const paper = confetti(air, way);
   const wings = flock(air, way);
   scene.add(cap.mesh, pipes.group, floor.group, city.group, cards.group, steps.group, light.group, satin.mesh, dealers.group, paper.mesh, wings.mesh, sky.mesh, flume.group);
+  await breathe();
   const env = reflections(host.renderer, { sky: '#1f63dc', horizon: '#a9d8ff', ground: '#2f6fe0', key: '#ffffff' });
   scene.environment = env.texture;
   const key = new THREE.DirectionalLight('#fff1d6', 2.2);

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Handle, Spot } from '../../concert/act';
 import { bearing, footprint, type Deeds, type Owner } from '../../concert/owner';
+import { breathe } from '../../concert/turns';
 import type { Solid, Venue } from '../../concert/venue';
 import { look, release, type MakeAct } from '../act';
 import { buildEndings, DECK, HATCH, LEG } from '../endings';
@@ -51,13 +52,17 @@ export const bridge: MakeAct = async (kit) => {
   tree.stand(TREE.x, TREE.y, TREE.z, TREE.size);
   const hanging = hangEndings(tree.perches);
   const letters = await lettering();
+  await breathe();
   const light = paperLight();
   light.uniforms.uDusk.value = 2;
   const flat = new THREE.DataTexture(new Float32Array(1), 1, 1, THREE.RedFormat, THREE.FloatType);
   flat.needsUpdate = true;
   const shared = { ...light.uniforms, tFibre: { value: washi() }, tGlyph: { value: letters.texture } };
+  await breathe();
   const own = buildOwn(shared, flat, { value: new THREE.Vector3() });
+  await breathe();
   const fleet = buildFleet(shared);
+  await breathe();
   const env = reflections(host.renderer, { sky: '#1a2a55', horizon: '#6a3a34', ground: '#06080f', key: '#ffcf9a', strength: 0.9 });
   scene.environment = env.texture;
   const moon = new THREE.DirectionalLight('#8fb0ff', 0.6);

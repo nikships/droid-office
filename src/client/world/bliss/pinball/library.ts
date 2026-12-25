@@ -4,6 +4,7 @@ import { bevelled } from '../saver/meters';
 import { holed, instanced, material, solid, type Atmosphere } from '../saver/gloss';
 import { at, forge, lathe, TICK } from './forge';
 import { DOOR, LAUNCH, opened } from './path';
+import { breathe } from '../../concert/turns';
 
 /** A round reading room, in metres, with the desk in the middle. */
 export const ROOM = { radius: 9, floor: 4.6, floors: 5, bays: 16, eye: 3 } as const;
@@ -98,7 +99,7 @@ const HOLE = /* glsl */ `#ifdef HOLED
 #endif
 `;
 
-export function library(air: Atmosphere) {
+export async function library(air: Atmosphere) {
   const random = seeded(37);
   const uniforms = { uBeat: { value: 0 }, uDay: { value: 1 }, uLamp: { value: 1 }, uPage: { value: 0 }, uOpen: { value: 0 }, uSunk: { value: 0 }, uStamp: { value: new THREE.Vector3() }, uKick: { value: 0 } };
   const sinking = (from: THREE.ShaderMaterial) => {
@@ -200,6 +201,7 @@ ${HOLE}  vec3 v = normalize(cameraPosition - vP);
     ),
   );
 
+  await breathe();
   const build = forge();
   const PAINT = '#0d3350';
   const TRIM = '#1a4a6e';
@@ -227,6 +229,7 @@ ${HOLE}  vec3 v = normalize(cameraPosition - vP);
       build.add(bevelled(0.36, H - 0.1, 0.3, 0.03), at(Math.sin(a) * (R - 0.02), y + H / 2, Math.cos(a) * (R - 0.02), [0, a, 0]), TRIM);
       build.add(bevelled(0.46, 0.16, 0.4, 0.03), at(Math.sin(a) * (R - 0.04), y + H - 0.12, Math.cos(a) * (R - 0.04), [0, a, 0]), BRASS, 1);
     }
+    await breathe();
     if (!floor) continue;
     build.add(
       lathe(
@@ -278,6 +281,7 @@ ${HOLE}  vec3 v = normalize(cameraPosition - vP);
   // The back of the shelves, the drum the windows are in, and the dome.
   build.add(new THREE.CylinderGeometry(R + 0.36, R + 0.36, TOP, 96, 1, true), at(0, TOP / 2, 0), '#0a2b48');
 
+  await breathe();
   const globes = new Float32Array(bays * floors * 3);
   const arm = new THREE.CylinderGeometry(0.018, 0.026, 0.46, 8).rotateX(Math.PI / 2);
   const collar = lathe(

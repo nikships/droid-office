@@ -106,16 +106,19 @@ async function load() {
   await image.decode();
   const canvas = document.createElement('canvas');
   canvas.width = TILE;
-  canvas.height = TILE * LAYERS * ROOMS.length;
+  canvas.height = TILE * LAYERS;
   const c = canvas.getContext('2d', { willReadFrequently: true })!;
-  for (let layer = 0; layer < FACES * ROOMS.length; layer++) c.drawImage(image, (layer % FACES) * TILE, Math.floor(layer / FACES) * TILE, TILE, TILE, 0, (layer + Math.floor(layer / FACES) * (LAYERS - FACES)) * TILE, TILE, TILE);
-  const { data } = c.getImageData(0, 0, canvas.width, canvas.height);
-  // Premultiplied, so that the smaller mips of a cut-out have no dark edge.
-  for (let i = 0; i < data.length; i += 4) for (let k = 0; k < 3; k++) data[i + k] = (data[i + k] * data[i + 3]) / 255;
-  const texels = new Uint8Array(data.buffer);
+  const texels = new Uint8Array(TILE * TILE * 4 * LAYERS * ROOMS.length);
   for (const room of ROOMS.keys()) {
+    c.clearRect(0, 0, canvas.width, canvas.height);
+    for (let face = 0; face < FACES; face++) c.drawImage(image, face * TILE, room * TILE, TILE, TILE, 0, face * TILE, TILE, TILE);
+    const { data } = c.getImageData(0, 0, canvas.width, canvas.height);
+    // Premultiplied, so that the smaller mips of a cut-out have no dark edge.
+    for (let i = 0; i < data.length; i += 4) for (let k = 0; k < 3; k++) data[i + k] = (data[i + k] * data[i + 3]) / 255;
+    texels.set(data, room * data.length);
     await breathe();
     flatten(texels, room);
+    await breathe();
   }
   const rooms = new THREE.DataArrayTexture(texels, TILE, TILE, LAYERS * ROOMS.length);
   rooms.format = THREE.RGBAFormat;

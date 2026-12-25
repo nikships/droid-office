@@ -44,6 +44,7 @@ Polish means: contact shadows under everything that touches the ground, secondar
 - `play(cue, owner, dt)`: once a frame before the body moves, only while the owner is here. This is where a place carries them (`body.hold` every frame of a ride, with `body.wish` for what the owner asks of it: `ahead`, `right`, `run`, `jump`, and `way`, where their legs would go in the place's own axes), throws them (`body.launch`), shoves or shakes them, notes what they set off (`owner.deeds.note('lit', …)`) and makes sounds (`host.sound`).
 - `press(cue, owner)`: a click. Return false and they throw something instead. `prompt(cue, owner)`: three to five words, only when it is true right now.
 - `grip(cue, owner)`: what their hands do, when it is not what the body says. See [Hands](#hands).
+- `self(cue, owner)`: what they see of themselves when they look down, when it is not what the body does. See [The owner's own body](#the-owners-own-body).
 - `squad(cue, owner)`: only when the owner's friends can't find their own way. See below.
 - `update(cue, owner)`: pose everything. **A pure function of the cue and the owner**: `cue.time`, `owner.at`, `owner.deeds`, `owner.trail`. No velocity kept between frames, no `Math.random()`, no `dt`. The owner can seek anywhere, two places are drawn at once in a seam, and rehearsal calls it before they ever arrive. Derive an effect from a deed and the clock: `since(deed, cue)`.
 - `gate(cue, owner, progress, gate)`: reshapes the seam out of this place.
@@ -119,6 +120,17 @@ Return the name alone and the hands go to a good place in front of the eyes, whi
 
 `look.hands` is the light on them, from the side of `focus`. Set it to what the place is lit with, or they look pasted on.
 
+### The owner's own body
+
+Whoever looks down sees their own legs, boots and the hem of their jumper, in every place and through every seam. They walk in time with the footsteps, each foot on its own stair, tuck up on a jump, spread out in a fall, trail behind in flight, slide on their heels and stand on whatever carries them. Their shadow falls away from `focus`, moves its legs, slides off as they jump and stops where the ground does. A landing throws up dust and a ring, more of it the harder it is, in the colour of the `footing`. All of it is lit by `look.hands`.
+
+`self(cue, owner)` says otherwise, `null` for as usual:
+
+- `pose: 'sit'` puts their feet out in front, for a seat. `'hang'` lets them swing, and is what they do by themselves when `grip` is `'hang'`. `'away'` hides all of it, for a cockpit that has a body of its own or a camera that is nobody's.
+- `dust: false` where the ground answers a landing by itself.
+
+Their shadow lies on `venue.ground` and on the tops of solids, so the height you give has to be the height you draw, to a centimetre.
+
 ### Sounds
 
 The song is the music. Over it the owner hears only what they do themselves: short, dry sounds that sit just under the recording, through the office's own volume and mute.
@@ -145,7 +157,7 @@ Up to four of the owner's real workers come along, by colour and name (strangers
 They run at the owner's shoulders, a different moment late each, and gather round when the owner stops. **Nobody is within 2.5 of the owner's sizes and 25° of where the owner looks**, on foot, in the air or just arrived, and nobody fades to manage it while there is room: they stand further off, find room further round the owner in a tight place, and back away or slip aside when the owner turns to them close up. Only with an edge or a wall behind them and no room to either side does the owner see through them until there is some. Nobody stands between the owner and `focus` either: each friend keeps to their own side of it, 26° or more from the line to it (up to 38° where `wide` says it is big). Put `focus` on what matters right now, or they will stand in front of it. They jump when the owner jumps, cheer when they are launched, feel a landing in their knees, copy an emote, wave when they are looked at, point at `focus` now and then and dance while the drums are in. Where there is no room beside the owner (a wall, a ledge, a bridge) they follow in single file in the owner's own steps, and whoever has nowhere to stand waits out of sight. While the owner flies, falls or rides they fly in formation.
 
 - `owner.friends` says where they are right now, for a place that wants to answer them too: a tile that lights under them, a crowd that makes room.
-- Return spots from `squad(cue, owner)` to seat them on a ride or stand them on a stage: `{ at, yaw, size, pose, settled }` each, in order, `null` for whoever still runs along. Ramp `settled` from 0 to 1 and they climb in by themselves, round the view and not through it. Whoever sits, hangs, holds on or clings stays exactly where you say, so **keep those seats out of the owner's view yourself**; whoever stands or flies still backs out of it. `check` says who is in the way for longer than a third of a second. `pose` is `stand`, `sit`, `hang`, `hold`, `cling` or `fly`; whoever clings has both hands on `at` and streams out behind it like a flag. Return `'away'` while nobody can come.
+- Return spots from `squad(cue, owner)` to seat them on a ride or stand them on a stage: `{ at, yaw, size, pose, settled }` each, in order, `null` for whoever still runs along. Ramp `settled` from 0 to 1 and they climb in by themselves, round the view and not through it. Whoever sits, hangs, holds on or clings stays exactly where you say, so **keep those seats out of the owner's view yourself**; whoever stands or flies still backs out of it. `check` says who is in the way for longer than a third of a second. `pose` is `stand`, `sit` (on something), `floor` (cross-legged on the ground, and seen through when the owner is right in front of them), `hang`, `hold`, `cling` or `fly`; whoever clings has both hands on `at` and streams out behind it like a flag. Return `'away'` while nobody can come.
 - An owner who is thrown at a friend, or has them against a wall, is quicker than anyone can step aside. Within 2.5 m in the middle of the view a friend is seen through, more the nearer they are (`friend.solid`), and is all there again as soon as there is room. A seat is the exception: whoever sits, hangs, holds on or clings is always solid.
 - Indoors they stay on the owner's side of any box solid longer than 3.6 m, so give a room its walls as long boxes and not as rows of short ones. Furniture up to 1.25 m high is hopped over, not walked round. Both limits grow and shrink with the owner.
 - A fence (`bounds`) tighter than 3.8 m holds only the owner. If friends must stay in as well, say so with solids, ground or `keep`.
@@ -184,18 +196,28 @@ Places set in it go through `concert/office/`: `set.ts` borrows the room and its
 
 ## Rules
 
-1. Build everything up front. Nothing is created, compiled or uploaded during playback.
+1. Build everything up front. Nothing is created, compiled or uploaded during playback. `links` has to say 0.
 2. The budget is 120 fps on the owner's M5 Pro MacBook Pro at its full 3456×2234 (`bench --size 1728x1117 --dpr 2`), with nothing else running: from the worst spot and direction the owner can find, a median under 6 ms and 95% of frames under 8.3 ms. A `ring`, `level` or `door` seam draws two places in one frame and has the same budget. Design a place to meet it at native resolution; MetalFX scaling (`desktop/presenter.md`) is there to keep its worst moments smooth. There is no limit on triangles or draw calls. Pixels cost more than geometry here: with 1.4 million triangles on screen, about two thirds of the frame went on filling the picture. When a place is slow, `bench` it at `--dpr 0.1` as well. If that is fast, cut overdraw, see-through layers and heavy materials. If it is still slow, cut geometry, draw calls or work in JavaScript.
 3. Shared parts (headliner, crowd, hill, colony) are posed inside `update`, never once in `make`; `reset` clears them between places. Look at a place with its neighbours loaded before calling it done.
 4. Words appear in the world only when they are an object there. Lyrics are the HUD's.
 5. Everything is original. No logos, products, artwork or real people.
+
+## Building around a working office
+
+The owner goes on working while a show is built, so nothing may hold the page for longer than a frame.
+
+- `make` is async. Put `await breathe()` (`turns.ts`) between the parts of a builder, and between the rows of a big loop: it gives the office a frame if a slice has gone by, and costs nothing if not. A loop that somebody may also need at once is a generator: `inTurns(work)` or `atOnce(work)`. Something slow that a place only finds out it needs while it is drawn goes through `soon(work)`.
+- Never pause between `set.begin()` and `set.end()`. The office would draw the changed room.
+- Paint a picture that is kept with `await host.picture(run)`. It links the shaders in the background, paints, and waits for the card. `run` is called twice, so it puts back what it moved. `host.warm(run)` only links.
+- `rehearsal.ts` then draws every place before the song starts, all the way through and twice, one triangle of each thing. It finds changes of light by itself, however short, and shows whatever is hidden once in each light, so a place does not have to help. What it cannot find is something made, or given another shader, only when the owner does something: make it in `make` and hide it.
 
 ## Previewing
 
 `node tools/concert/stage.mjs` walks a made-up owner through a show without an office. The header of that file lists the commands. The ones that matter:
 
 - `sheet` to see a walk through the place, `round` to see every way the owner can look, `clip` for an MP4 with the song.
-- `check` sets thirteen kinds of owner loose, from one who stands still to six who run about at random (`--roamers 40` for more: run it on your own place alone, from the second it starts, or they all come in the same way), and fails when anyone falls out, is teleported, moves absurdly or makes the place throw an error. Run it over every second of a place and the seams either side.
+- `check` sets thirteen kinds of owner loose, from one who stands still to six who run about at random (`--roamers 40` for more: run it on your own place alone, from the second it starts, or they all come in the same way), and fails when anyone falls out, is teleported, moves absurdly or makes the place throw an error. It checks the whole show by default. Use `--from` and `--to` to check just one place and the seams either side.
+- `links` draws every frame, then jumps to every place, and lists each shader that was only linked then. Each is a dropped frame.
 - `bench` for frame time, draw calls and triangles.
 - `play` prints a URL to walk through it yourself.
 - `--show yard` is a place no show has: plain ground with one of everything the engine offers, to try it out and to copy from (`tools/concert/yard.ts`). Its acts are `yard`, `rides` (one of each, a bar apart), `tiny` and `giant` (the yard at 0.02 and 50 times the size) and `crush`, the middle of a crowd.

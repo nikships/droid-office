@@ -1,29 +1,28 @@
 import * as THREE from 'three';
 import type { Spot } from '../../concert/act';
-import { wrap, type Owner } from '../../concert/owner';
+import type { Owner } from '../../concert/owner';
 import type { Venue } from '../../concert/venue';
 import { PaintBox } from '../abundance/paint';
 import { look, PALETTE, release, type MakeAct } from '../act';
-import { BED, BOUNCY, bounceAt, caught, CONTACT, GRAVITY, ground, keep, mattress, PUMP, sinks, slid, slide, SLIDE, SPEEDS, WINDOW, type Bounce, thrownOut } from '../gifts/bed/shape';
+import { BED, BOUNCY, bounceAt, caught, CONTACT, ground, keep, mattress, PUMP, sinks, slid, slide, SLIDE, WINDOW, type Bounce, thrownOut } from '../gifts/bed/shape';
 import { buildBed } from '../gifts/bed/build';
 import { buildCastle } from '../gifts/castle/build';
 import { buildRide } from '../gifts/ride/build';
 import { buildSchool } from '../gifts/school/build';
+import { buildStand } from '../gifts/stand/build';
+import { deskAt, flown, furniture, jolt, knobAt, lampAt, NOWHERE, onStand, PERCHES, SPOT, STAND, strayed, THROUGH, thrownFrom } from '../gifts/stand/shape';
 import { buildPeople } from '../gifts/people';
 import { built, CASTLE, floorAt, knocks, masonry, paving, risen, ROOF, TOP } from '../gifts/castle/shape';
 import { beside, boarded, carAt, frame, kerb, roadAt, ROAD, travel } from '../gifts/ride/shape';
 import { CAR } from '../gifts/ride/car';
-import { CLOCK, ON } from '../gifts/times';
+import { BEAT, CALLED, CLOCK, ON } from '../gifts/times';
 import { ease } from '../monuments/motion';
 import type { Cue } from '../score';
 import { clamp01, mix } from '../stage/kit';
 
-const { sin, max, min, exp, sqrt } = Math;
+const { sin, max, min, exp } = Math;
 const UP = new THREE.Vector3(0, 1, 0);
 const clampTo = (x: number, most: number) => max(-most, min(most, x));
-
-/** Metres from the owner to the table with the clock. */
-const FROM_CLOCK = 4.1;
 
 export const verse2: MakeAct = async (kit) => {
   const { colony, host, soft } = kit;
@@ -39,8 +38,9 @@ export const verse2: MakeAct = async (kit) => {
   const castle = buildCastle(box, props, coats, soft);
   const ride = await buildRide(box, coats, soft);
   const school = await buildSchool(box, props, coats);
-  const bedroom = await buildBed(box, props, coats);
-  scene.add(people.group, castle.group, ride.group, school.group, bedroom.group);
+  const bedroom = buildBed(box, props, coats);
+  const stand = await buildStand(box);
+  scene.add(people.group, castle.group, ride.group, school.group, bedroom.group, stand.group);
 
   const inside = (time: number) => time < ON.aboard;
   const riding = (time: number) => time >= ON.aboard && time < ON.eject;
@@ -49,22 +49,18 @@ export const verse2: MakeAct = async (kit) => {
   const bounce: Bounce = { high: 0, air: 0, down: 0, n: 0 };
   const seats: Spot[] = Array.from({ length: 4 }, () => ({ at: new THREE.Vector3(), yaw: 0 }));
 
-  /** The clock comes up in front of them, and round to wherever they turn. */
-  const clock = { at: new THREE.Vector3(), yaw: 0 };
-  const clockFor = (time: number, { deeds, at }: Owner) => {
-    if (time < CLOCK) return null;
-    const turns = deeds.all('clock');
-    const [last, before] = [turns.at(-1), turns.at(-2)];
-    const yaw = last?.strength ?? 0;
-    const old = before?.strength ?? yaw;
-    const round = ease(time, last?.time ?? 0, 0.8);
-    clock.yaw = old + wrap(yaw - old) * round;
-    // Near their eye line, and most of the way to where they look if that is up or down.
-    const tilt = mix((before ?? last)?.toward.y ?? 0, last?.toward.y ?? 0, round);
-    const down = THREE.MathUtils.clamp(0.8 * Math.asin(clampTo(tilt, 1)), -1.05, 0.3);
-    const away = FROM_CLOCK * Math.cos(down);
-    clock.at.set(at.x - sin(clock.yaw) * away, at.y - 0.5 + FROM_CLOCK * sin(down), at.z - Math.cos(clock.yaw) * away);
-    return clock;
+  /** Where the friends ride: two in front of the car and two behind it, in cars of their own. */
+  const guard = (i: number, time: number, owner: Owner, out: THREE.Vector3) => {
+    roadAt(travel(time) + (i < 2 ? 2.4 : -3), boarded(owner) ?? kerb(owner), road);
+    return out
+      .copy(road.at)
+      .addScaledVector(road.right, (i % 2 ? 1 : -1) * (i < 2 ? 3.6 : 3))
+      .addScaledVector(road.up, 0.24);
+  };
+  /** Whether the lamp is on and its cord is by their hand. */
+  const within = (time: number, owner: Owner) => {
+    const desk = time > ON.table + 0.1 ? deskAt(owner, time) : null;
+    return desk !== null && lampAt(owner, time).lit && knobAt(desk, spot).distanceTo(owner.eye) < 2.3;
   };
 
   const base: Venue = { ground: () => 0, near: 0.08 };
@@ -81,6 +77,7 @@ export const verse2: MakeAct = async (kit) => {
       if (inside(time)) return { at: new THREE.Vector3(0, risen(time, soft), 0), yaw: 0 };
       if (riding(time)) return { at: roadAt(travel(time), { x: 0, z: 0 }, road).at.clone().addScaledVector(road.up, CAR.floor), yaw: Math.atan2(-road.ahead.x, -road.ahead.z) };
       if (time < ON.off) return { at: slide.at(slid(time), new THREE.Vector3()), yaw: 0 };
+      if (time > ON.throws[3]) return { at: time < ON.table ? flown(NOWHERE, SPOT, time, new THREE.Vector3()) : SPOT.clone(), yaw: 0 };
       return { at: new THREE.Vector3(BED.x, BED.top + 0.25 + bounceAt(time, 0, 1, bounce).high, BED.z + 12), yaw: 0 };
     },
     // They come flying, and may still turn down after the two places are joined. This far up, nobody comes out under the grass.
@@ -91,7 +88,7 @@ export const verse2: MakeAct = async (kit) => {
       if (inside(time)) {
         const floor = floorAt(owner, time, soft);
         base.ground = (x, z) => paving(floor, x, z);
-        base.solids = masonry(built(owner, time), risen(time, soft), time, time > ON.drive ? clearOfRoad(owner) : null);
+        base.solids = masonry(built(owner, time), risen(time, soft), time, time > CALLED ? clearOfRoad(owner) : null);
         base.bounds = { x: 0, z: 0, radius: CASTLE.radius - 1.4 };
         base.footing = time > ON.courses[0] ? 'floor' : 'grass';
         base.gravity = mix(0.22, 1, ease(time, ON.start, 0.8));
@@ -103,6 +100,15 @@ export const verse2: MakeAct = async (kit) => {
         return base;
       }
       const bed = mattress(owner, time);
+      if (time >= ON.throws[3]) {
+        base.ground = (x, z, y) => (onStand(x, z) && y > STAND.top - 1 ? STAND.top : ground(bed, x, z, y));
+        base.footing = 'floor';
+        const desk = deskAt(owner, time);
+        if (time < ON.table || !desk) return base;
+        base.bounds = { x: STAND.x, z: STAND.z, radius: 6.7 };
+        base.solids = furniture(desk);
+        return base;
+      }
       base.ground = (x, z, y) => ground(bed, x, z, y);
       base.keep = time > ON.throws[0] - CONTACT ? keep : undefined;
       base.edge = 'fall';
@@ -111,8 +117,7 @@ export const verse2: MakeAct = async (kit) => {
       base.footing = over ? 'soft' : 'floor';
       const held = caught(owner, time);
       base.jump = held || !over ? 0 : 1;
-      if (time > ON.throws[3] && over && !held && owner.velocity.y < 1.2) base.gravity = 0.06;
-      else if (over && sinks(owner).length) base.gravity = owner.deeds.last('sink')?.what === 'pump' ? BOUNCY * PUMP : BOUNCY;
+      if (over && sinks(owner).length) base.gravity = owner.deeds.last('sink')?.what === 'pump' ? BOUNCY * PUMP : BOUNCY;
       return base;
     },
     focus({ time }, out, owner) {
@@ -122,9 +127,10 @@ export const verse2: MakeAct = async (kit) => {
         roadAt(min(ROAD.length + 4, travel(time) + 26), boarded(owner) ?? { x: 0, z: 0 }, road);
         return out.copy(road.at).setY(road.at.y + 2);
       }
-      const table = clockFor(time, owner);
+      const desk = deskAt(owner, time);
       // The face of whoever clocks in for them.
-      if (table) return out.copy(table.at).setY(table.at.y + 1.6);
+      if (desk) return out.copy(desk.at).setY(desk.at.y + 1.45);
+      if (time > ON.throws[3]) return out.copy(SPOT).setY(SPOT.y + 3);
       if (time < ON.throws[0]) return out.set(BED.x, BED.top + 7, BED.z - BED.half);
       return out.set(BED.x, BED.top + 4, BED.z - 24);
     },
@@ -208,9 +214,43 @@ export const verse2: MakeAct = async (kit) => {
         return;
       }
       if (time < ON.off) return;
-      const facing = deeds.last('clock');
-      if (time > CLOCK && time < ON.cord && (!facing || (time - facing.time > 0.8 && (Math.abs(wrap(owner.yaw - facing.strength)) > 0.55 || Math.abs(owner.ahead.y - facing.toward.y) > 0.3))))
-        deeds.note('clock', time, at, owner.ahead, owner.yaw);
+      if (time >= ON.throws[3]) {
+        if (now(ON.throws[3])) {
+          deeds.note('away', time, at);
+          flown(at, SPOT, time + 0.02, spot)
+            .sub(flown(at, SPOT, time, from))
+            .divideScalar(0.02);
+          body.launch(spot.x, min(spot.y, 40), spot.z);
+          host.sound('bounce', 1);
+          return;
+        }
+        if (time > CLOCK && time < ON.cord && strayed(owner, time)) deeds.note('clock', time, at, owner.ahead, owner.yaw);
+        if (now(THROUGH)) host.sound('rustle', 1);
+        if (time < ON.table) {
+          const start = thrownFrom(owner);
+          // As far to one side as they steer, and back in time for the hole in the lampshade.
+          flown(start, SPOT, time - dt, from);
+          flown(start, SPOT, time, spot);
+          const free = 3 * (1 - ease(time, THROUGH - 0.7, 0.5));
+          const soon = 1 - exp(-4 * dt);
+          const [x, z] = [mix(clampTo(at.x - from.x, 3), body.wish.way.x * free, soon), mix(clampTo(at.z - from.z, 3), body.wish.way.z * free, soon)];
+          body.hold(spot.set(spot.x + x, spot.y, spot.z + z));
+          return;
+        }
+        const down = body.cues.find(({ kind }) => kind === 'land');
+        if (down) {
+          deeds.note('stamp', time, at, owner.ahead, down.strength);
+          host.sound('thud', clamp01(down.strength / 16));
+          body.shake(down.strength / 34);
+        }
+        if (now(ON.punch)) {
+          host.sound('click', 1);
+          host.sound('chime', 0.7);
+        }
+        const { claps } = lampAt(owner, time);
+        if (claps !== null && (now(claps) || (claps === ON.cord && now(claps - BEAT / 2)))) host.sound('click', 1);
+        return;
+      }
       const sink = caught(owner, time);
       const landed = body.cues.find(({ kind }) => kind === 'land');
       if (landed && !sink) {
@@ -224,64 +264,75 @@ export const verse2: MakeAct = async (kit) => {
       const kick = sinks(owner).at(-1)?.kick;
       if (kick && now(kick.time)) {
         body.launch(velocity.x, kick.speed, velocity.z);
-      } else if (now(ON.throws[3]) && velocity.y < SPEEDS[3]) {
-        // The last one is for everybody, wherever they are.
-        const left = max(3, 23 - (at.y - BED.top));
-        body.launch(velocity.x, sqrt(2 * GRAVITY * left), velocity.z);
       }
     },
     press({ time }, owner) {
-      if (time < ON.off || owner.grounded) return false;
+      if (within(time, owner)) {
+        owner.deeds.note('cord', time, owner.at);
+        host.sound('click', 1);
+        return true;
+      }
+      if (time < ON.off || time >= ON.throws[3] || owner.grounded) return false;
       owner.deeds.note('flop', time, owner.at, owner.ahead);
       return true;
     },
+    prompt: ({ time }, owner) => (!owner.deeds.last('cord') && within(time, owner) ? 'Click to pull the cord' : null),
     grip({ time }, owner) {
       if (riding(time) && time > ON.aboard + 0.2) {
         const car = carAt(owner, time, TOP);
         return { grip: 'hold', at: spot.copy(owner.at).addScaledVector(car.up, 1.02).addScaledVector(car.ahead, 0.45), yaw: Math.atan2(-car.ahead.x, -car.ahead.z), apart: 0.5 };
       }
+      const pull = owner.deeds.last('cord');
+      const desk = pull && time - pull.time < 0.4 ? deskAt(owner, time) : null;
+      if (desk) return { grip: 'hold', at: knobAt(desk, spot), yaw: owner.yaw, hand: 'right', works: true };
       const flop = owner.deeds.last('flop');
       return flop && flop.time > (owner.deeds.last('sink')?.time ?? 0) ? 'fall' : null;
     },
+    self({ time }) {
+      if (time > ON.slide && time < ON.off) return { pose: 'sit', dust: false };
+      return time >= ON.off && time < ON.table ? { dust: false } : null;
+    },
     squad({ time }, owner) {
       if (time < ON.aboard - 0.2) return null;
-      if (time < ON.eject + 0.3) {
-        const start = boarded(owner) ?? kerb(owner);
-        return seats.map((seat, i) => {
-          const side = i % 2 ? 1 : -1;
-          roadAt(travel(time) + (i < 2 ? 2.4 : -3), start, road);
-          seat.at
-            .copy(road.at)
-            .addScaledVector(road.right, side * (i < 2 ? 3.6 : 3))
-            .addScaledVector(road.up, 0.24);
-          seat.yaw = Math.atan2(-road.ahead.x, -road.ahead.z);
-          seat.pose = 'sit';
-          seat.settled = ease(time, ON.aboard - 0.2, 0.7) * (1 - ease(time, ON.eject, 0.3));
-          return seat;
-        });
+      if (time < ON.eject) {
+        for (const [i, seat] of seats.entries()) {
+          guard(i, time, owner, seat.at);
+          Object.assign(seat, { yaw: Math.atan2(-road.ahead.x, -road.ahead.z), pose: 'sit', settled: ease(time, ON.aboard - 0.2, 0.7) });
+        }
+        return seats;
       }
-      if (time < ON.off + 0.2) {
-        // Down after the owner, one behind the other.
-        const along = slide.nearest(owner.at, true);
+      if (time >= ON.throws[3]) {
+        const start = thrownFrom(owner);
         return seats.map((seat, i) => {
-          slide.at(max(0, along - 2.8 * (i + 1)), seat.at);
-          slide.way(max(0, along - 2.8 * (i + 1)), spot);
-          seat.yaw = Math.atan2(-spot.x, -spot.z);
-          seat.pose = 'sit';
+          const { at, sits } = PERCHES[i];
+          from.set(start.x + (i % 2 ? 1 : -1) * (4 + i * 0.4), start.y, start.z - 3.4 + i * 1.6);
+          flown(from, at, time, seat.at, 0.07 * i);
+          const down = time > ON.table + 0.07 * i;
+          seat.at.y += down ? 0.5 * jolt(owner, time, 0.09) : 0;
+          seat.yaw = Math.atan2(at.x - SPOT.x, at.z - SPOT.z);
+          seat.pose = down && sits ? 'sit' : 'stand';
           seat.settled = 1;
           return seat;
         });
       }
       const bed = mattress(owner, time);
       return seats.map((seat, i) => {
+        // The owner's way out of the car and down the slide, one after the other, and then beside them on the bed.
+        const theirs = time - 0.24 * (i + 1);
+        const over = ease(theirs, ON.off, 0.5);
         const side = i % 2 ? 1 : -1;
         seat.at.set(owner.at.x + side * (4 + i * 0.4), 0, owner.at.z - 3.4 + i * 1.6);
         keep(seat.at);
         bounceAt(time, 0.03 * i, 0.9 - 0.06 * i, bounce);
         seat.at.y = ground(bed, seat.at.x, seat.at.z, 0) + bounce.high;
         seat.yaw = 0;
-        seat.pose = 'stand';
         seat.settled = 1;
+        seat.pose = over < 0.5 ? 'sit' : 'stand';
+        if (over < 1) {
+          if (theirs < ON.slide) thrownOut(guard(i, ON.eject, owner, from), theirs, spot);
+          else slide.at(slid(theirs), spot);
+          seat.at.lerpVectors(spot, onward.copy(seat.at), over);
+        }
         return seat;
       });
     },
@@ -305,15 +356,17 @@ export const verse2: MakeAct = async (kit) => {
       castle.show(cue, owner, people);
       ride.show(cue, owner, risen(time, soft), people);
       school.show(cue, owner, people);
-      bedroom.show(cue, owner, people, soft, clockFor(time, owner));
+      bedroom.show(cue, owner, people);
+      stand.show(cue, owner);
       people.end();
-      grade.exposure = mix(0.9, 0.045, ease(time, ON.cord, 0.1));
-      grade.hands.setScalar(mix(1, 0.2, ease(time, ON.cord, 0.1)));
+      const dark = ease(time, lampAt(owner, time).gone, 0.1);
+      grade.exposure = mix(0.9, 0.045, dark);
+      grade.hands.setScalar(mix(1, 0.2, dark));
     },
     dispose() {
       colony.group.removeFromParent();
       ride.dispose();
-      bedroom.dispose();
+      stand.dispose();
       release(scene);
       box.dispose();
     },

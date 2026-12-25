@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { atOnce } from '../../concert/turns';
 
 /** The number of endings the song counts, and how many of them are drawn. */
 export const ENDINGS = 14_000_605;
@@ -155,9 +156,10 @@ void main() {
 }`;
 
 /** A tree whose leaves are endings. Its trunk stands at the origin on the water. */
-export function makeTree(leavesPerTip = LEAVES) {
+export function* treeInTurns(leavesPerTip = LEAVES) {
   const random = seeded(SEED);
   const branches = grow(random);
+  yield;
   const longest = Math.max(...branches.map((b) => b.end)) + 26;
   const tips = branches.filter((b) => b.level === LEVELS);
   // The ending the act opens on hangs in the front of the crown, a little above the middle.
@@ -173,6 +175,7 @@ export function makeTree(leavesPerTip = LEAVES) {
   let n = 0;
   const p = new THREE.Vector3();
   for (const [index, tip] of tips.entries()) {
+    if (index % 32 === 0) yield;
     let leaf = 0;
     for (let t = 0; t < TWIGS; t++) {
       const at = tip.points[1 + (t % BENDS)];
@@ -206,6 +209,7 @@ export function makeTree(leavesPerTip = LEAVES) {
   leaves.setAttribute('position', new THREE.BufferAttribute(places, 3));
   leaves.setAttribute('fate', new THREE.BufferAttribute(fates, 1));
 
+  yield;
   // Limbs are ribbons that face the camera; `along` is the direction they run.
   const strips: { a: THREE.Vector3; b: THREE.Vector3; wa: number; wb: number; ga: number; gb: number; path: number }[] = [];
   for (const branch of branches)
@@ -219,6 +223,7 @@ export function makeTree(leavesPerTip = LEAVES) {
     for (let k = 0; k < 2; k++) strips.push({ a: twig.points[k], b: twig.points[k + 1], wa: 0.16 - k * 0.07, wb: 0.09 - k * 0.07, ga: (twig.start + k * 12) / longest, gb: (twig.start + k * 12 + 12) / longest, path: 0 });
   const last = chosen.points[BENDS];
   strips.push({ a: last, b: hero.clone().add(new THREE.Vector3(0, 0.32, -0.1)), wa: 0.5, wb: 0.02, ga: chosen.end / longest, gb: 1, path: 1 });
+  yield;
   const ends = new Float32Array(strips.length * 8);
   const nature = new Float32Array(strips.length * 3);
   strips.forEach((s, i) => {
@@ -349,3 +354,4 @@ void main() {
     },
   };
 }
+export const makeTree = (leavesPerTip?: number) => atOnce(treeInTurns(leavesPerTip));

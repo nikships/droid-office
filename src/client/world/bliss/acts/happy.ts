@@ -22,6 +22,7 @@ import { buildRiders, RIDERS } from '../swing/riders';
 import { buildRopes, type Hung, SEAT } from '../swing/ropes';
 import { buildTries } from '../swing/tries';
 import { pointedAt, touching } from '../wire/stand';
+import { breathe } from '../../concert/turns';
 
 const FRIENDS = 4;
 const OWN = RIDERS + FRIENDS;
@@ -54,10 +55,13 @@ const DUSK_HANDS = new THREE.Color(0.86, 0.66, 0.72);
 export const happy: MakeAct = async (kit) => {
   const { host, performer, soft } = kit;
   const scene = new THREE.Scene();
+  await host.warm(() => buildDusk(host.renderer).dispose());
   const dusk = buildDusk(host.renderer);
   const arc = buildArc(soft);
   const bank = await buildBank();
+  await breathe();
   const canopy = buildCanopy(bank.texture, ANCHOR.y, ANCHOR.z - 8);
+  await breathe();
   const face = buildFace(bank.texture);
   const canal = buildCanal(dusk.sky, soft);
   const town = {
@@ -71,14 +75,18 @@ export const happy: MakeAct = async (kit) => {
     uHigh: { value: AIR.high },
     uWake: { value: 0 },
   };
+  await breathe();
   const skyline = buildSkyline(town);
+  await breathe();
   const quarry = openQuarry(host.renderer);
   const people = new Troupe(RIDERS, await costume(), quarry);
   const colors = [...host.workers.map(({ color }) => unorange(color)).filter(colourful), ...STRANGERS];
   const riders = buildRiders(people, arc, colors, soft);
+  await breathe();
   const ropes = buildRopes(LEADER + 1, dusk.sky);
+  await breathe();
   const drops = buildDrops(dusk.sky, arc, soft);
-  const tries = buildTries(dusk.sky);
+  const tries = await buildTries(dusk.sky);
   canal.unmirrored([drops.mesh, tries.line, canopy]);
   const above = new THREE.HemisphereLight('#a7a4f2', '#ffa06a', 2.7);
   // What the owner sees of anybody is the side away from the sun.

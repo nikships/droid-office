@@ -24,16 +24,18 @@ export type Assets = {
 export async function deliver(renderer: THREE.WebGLRenderer, wanted: readonly Model[] = MODELS): Promise<Assets> {
   const draco = new DRACOLoader().setDecoderPath('/props/draco/');
   const loader = new GLTFLoader().setDRACOLoader(draco);
-  const images = new THREE.TextureLoader();
+  // A plain image is decoded as it is uploaded, and the page stands still for that. These are decoded before.
+  const images = new THREE.ImageBitmapLoader().setOptions({ imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
   const quarry = openQuarry(renderer);
   const [models, prints, droid] = await Promise.all([
     Promise.all(wanted.map(async (name) => [name, (await loader.loadAsync(`/whitepill/monuments-${name}.glb`)).scene] as const)),
     Promise.all(
       PRINTS.map(async (name) => {
-        const texture = await images.loadAsync(`/whitepill/monuments-${name}.webp`);
+        const texture = new THREE.Texture(await images.loadAsync(`/whitepill/monuments-${name}.webp`));
+        texture.flipY = false;
+        texture.needsUpdate = true;
         texture.colorSpace = THREE.SRGBColorSpace;
         texture.anisotropy = 8;
-        renderer.initTexture(texture);
         return [name, texture] as const;
       }),
     ),
@@ -78,7 +80,10 @@ export async function deliver(renderer: THREE.WebGLRenderer, wanted: readonly Mo
         scene.traverse((node) => {
           if (node instanceof THREE.Mesh) node.geometry.dispose();
         });
-      for (const texture of Object.values(printed)) texture.dispose();
+      for (const texture of Object.values(printed)) {
+        texture.dispose();
+        (texture.image as ImageBitmap).close();
+      }
       droid.dispose();
       quarry.dispose();
     },

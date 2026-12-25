@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { seeded } from '../../concert/crowd/seating';
+import { GLOBE_GLSL } from './globe';
 import { KERB, lawnAt } from './plan';
 
 /** Two rings of lamps, evenly spaced, so a shader can find the nearest without a loop. */
@@ -71,6 +72,7 @@ function floor(uniforms: Uniforms): THREE.Mesh {
 varying vec3 vAt;
 uniform vec3 uAir, uHigh;
 uniform float uTown, uDusk, uStars, uKick, uTime;
+${GLOBE_GLSL}
 ${LAMPLIGHT}
 ${LAWN}
 void main() {
@@ -89,7 +91,8 @@ void main() {
     float joint = smoothstep(0.5 - 0.02 - 0.012 * far * 0.1, 0.5, max(slab1.x, slab1.y)) * fine;
     c = mix(vec3(0.15, 0.16, 0.19), vec3(0.19, 0.185, 0.19), hash2(floor(vAt.xz / 1.6))) * (1.0 - 0.6 * joint);
   }
-  c *= light;
+  c *= light + dayOn(vAt, vec3(0.0, 1.0, 0.0));
+  if (away > ${KERB.toFixed(1)}) c += wetAt(vAt, (vAt - cameraPosition) / far, (vec2(noise2(vAt.xz * 1.7), noise2(vAt.xz * 1.9 + 9.0)) - 0.5) * 0.1) * 0.5;
   c = mix(c, uAir * 0.8, 0.7 * (1.0 - exp(-max(0.0, far - 60.0) / 420.0)));
   gl_FragColor = vec4(c, 1.0);
 }`,
@@ -117,6 +120,7 @@ attribute vec4 aAt;
 uniform float uTime, uKick, uStars, uTown;
 uniform vec3 uMiddle, uAir, uHigh;
 varying vec3 vC;
+${GLOBE_GLSL}
 ${LAMPLIGHT}
 ${LAWN}
 void main() {
@@ -132,7 +136,7 @@ void main() {
   float c1 = cos(turn), s1 = sin(turn);
   v.xz = vec2(c1 * v.x + s1 * v.z, -s1 * v.x + c1 * v.z);
   vec3 world = vec3(p.x, lawnAt(p), p.y) + v;
-  vec3 light = uHigh * 1.1 + uAir * 0.35 + WARM * (lampAt(p) * 2.2 * (0.9 + 0.35 * uKick)) + vec3(0.1, 0.14, 0.2) * uStars;
+  vec3 light = uHigh * 1.1 + uAir * 0.35 + WARM * (lampAt(p) * 2.2 * (0.9 + 0.35 * uKick)) + vec3(0.1, 0.14, 0.2) * uStars + dayOn(world, vec3(0.0, 1.0, 0.0));
   vC = mix(vec3(0.028, 0.09, 0.016), mix(vec3(0.13, 0.33, 0.05), vec3(0.24, 0.36, 0.08), aAt.w), y) * light * 1.35;
   gl_Position = tall < 0.004 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(world, 1.0);
 }`,

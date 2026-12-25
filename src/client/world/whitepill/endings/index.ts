@@ -3,12 +3,13 @@ import { buildGlobes } from './globes';
 import { makeSea } from './sea';
 import { type LandingPose, makeLanding } from './ship';
 import { makeSpray } from './spray';
-import { makeTree, type TreePose } from './tree';
+import { treeInTurns, type TreePose } from './tree';
+import { breathe, inTurns } from '../../concert/turns';
 
 export type { Globe } from './globes';
 export { DECK, HATCH, LEG, type LandingPose, NAME } from './ship';
 export { makeKeepsakes } from './keepsakes';
-export { ENDINGS, makeTree, type TreePose } from './tree';
+export { ENDINGS, treeInTurns, type TreePose } from './tree';
 
 /** One light that stays a light at any distance: the ending that does not go out. */
 function makeBeacon() {
@@ -46,9 +47,12 @@ export type EndingsPose = { tree: TreePose; landing: LandingPose; beacon: { at: 
 
 /** The sea of endings: the tree, the ship that waits under it at 0, 0, and the balls of glass. Add `group` to a scene. */
 export async function buildEndings() {
-  const tree = makeTree();
+  const tree = await inTurns(treeInTurns());
+  await breathe();
   const landing = await makeLanding();
+  await breathe();
   const globes = await buildGlobes();
+  await breathe();
   const spray = makeSpray();
   /** What is not worth drawing twice. */
   const dry: THREE.Object3D[] = [spray.mesh];

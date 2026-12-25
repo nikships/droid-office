@@ -36,6 +36,17 @@ export type Handle = {
   hand?: 'left' | 'right';
 };
 
+/**
+ * What there is of the owner when they look down. Left out, their legs do what the body does: walk, tuck up on a jump,
+ * trail behind in flight, stand on whatever carries them.
+ */
+export type Self = {
+  /** 'sit' has their feet out in front, 'hang' has them swinging, and 'away' is for wherever there is something else to see. */
+  pose?: 'free' | 'sit' | 'hang' | 'away';
+  /** False where the ground answers a landing in its own way, and no dust should fly. */
+  dust?: boolean;
+};
+
 /** A place kept for one of the owner's friends: a seat on a ride, a spot on a stage. */
 export type Spot = {
   at: THREE.Vector3;
@@ -46,10 +57,10 @@ export type Spot = {
   /** 0 still running along with the owner, 1 there. Ramp it, and they get in and out by themselves. 1 unless given. */
   settled?: number;
   /**
-   * 'stand' dances, 'hang' has both hands on something overhead, 'hold' on something in front. 'cling' has them on
+   * 'stand' dances, 'sit' is on something with their feet off the ground, 'floor' cross-legged on the ground, 'hang' has both hands on something overhead, 'hold' on something in front. 'cling' has them on
    * whatever is at `at`, with the rest streaming out behind like a flag.
    */
-  pose?: 'stand' | 'sit' | 'hang' | 'hold' | 'cling' | 'fly';
+  pose?: 'stand' | 'sit' | 'floor' | 'hang' | 'hold' | 'cling' | 'fly';
   /** For 'cling': how far their feet are thrown up above level, in radians. */
   tip?: number;
 };
@@ -62,13 +73,22 @@ export type Host = {
   /** The owner's camera, for its aspect ratio. */
   camera: THREE.PerspectiveCamera;
   workers: readonly { name: string; color: string }[];
+  /** The colour of the owner's own jumper, for what they see of it. */
+  shirt?: string;
   /** Plays a sound for something the owner just did. Call it from `play` and `press` only: `update` also runs in rehearsal. */
   sound(kind: Sound, strength?: number): void;
   /** Set while the show is rehearsed and a draw may leave things out. A picture painted once and kept has to be painted again after it. */
   readonly rehearsing?: boolean;
-  /** Draws a picture while a place is built, without holding up the office for its shaders. `run` is called until all of it is there, so it has to draw the same thing every time and put back what it moved. */
-  picture?(run: () => void): Promise<void>;
+  /**
+   * Paints a picture while a place is built, without holding up the office for its shaders or for the card. `run` is
+   * called twice, the first time with nothing drawn, so it has to do the same thing both times and put back what it moved.
+   */
+  picture(run: () => void): Promise<void>;
+  /** Only links the shaders of a picture, by painting it with nothing drawn: `await host.warm(() => paint(renderer).dispose())`. For one that is painted later on, or can be painted only once. */
+  warm(run: () => void): Promise<void>;
 };
+/** What a show is given to be built with. The rest of `Host` is the director's own. */
+export type Given = Omit<Host, 'rehearsing' | 'picture' | 'warm'>;
 
 /** How the finished frame is graded. Acts may change it per frame. */
 export type Look = {
@@ -130,6 +150,8 @@ export type Act = {
    * Say where the thing is with a `Handle`, and the hands are on it.
    */
   grip?(cue: Cue, owner: Owner): Grip | Handle | null;
+  /** What they see of themselves when they look down. */
+  self?(cue: Cue, owner: Owner): Self | null;
   /**
    * Where the owner's friends are, when running along with them won't do: a spot each, in their order, null for whoever
    * still runs along, or 'away' while nobody can come. Left out, they find their own way on the ground of `venue`.

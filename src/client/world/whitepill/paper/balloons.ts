@@ -105,7 +105,15 @@ vec3 woven(vec3 p, float part, vec3 one, vec3 two, out float dent) {
   dent = 1.0;
   if (part > 5.5) return mix(one, two, step(0.5, fract(p.y * 21.0)));
   if (part > 3.5) return vec3(0.2, 0.085, 0.04);
-  if (part > 2.5) return vec3(0.42, 0.24, 0.1);
+  if (part > 2.5) {
+    // A compass on the floor, printed, with its long point the way they are going.
+    float a = atan(p.x, -p.z) / 6.2831853 * 8.0, r = length(p.xz), nib = abs(fract(a + 0.5) - 0.5) * 2.0;
+    float tip = mod(floor(a + 0.5), 2.0) < 0.5 ? 1.12 : 0.72, w = 0.012;
+    vec3 c = mix(vec3(0.5, 0.36, 0.2), vec3(0.05, 0.09, 0.2), edge(0.05 - abs(r - 1.24), w));
+    c = mix(c, fract(a + 0.5) < 0.5 ? one : vec3(0.09, 0.17, 0.36), edge(mix(tip, 0.2, sqrt(nib)) - r, w));
+    dent = 0.86 + 0.14 * step(0.03, fract(p.x * 2.5));
+    return c;
+  }
   if (part > 1.5) { dent = 0.8 + 0.2 * step(0.18, fract((p.x + p.z + p.y) * 5.0)); return one; }
   vec2 q = vec2(abs(abs(p.x) - ${BASKET.half.toFixed(2)}) < 0.06 ? p.z : p.x, p.y) / vec2(0.2, 0.13);
   vec2 cell = floor(q), f = fract(q) - 0.5;
@@ -323,12 +331,14 @@ void main() {
   const basketGeometry = mergeGeometries(parts);
   for (const part of parts) part.dispose();
   const shut = { value: 0 };
+  const rigged = { value: 1 };
+  const off = { value: new THREE.Vector3() };
   const basket = new THREE.Mesh(
     basketGeometry,
     new THREE.ShaderMaterial({
-      uniforms: { ...own, uShut: shut },
+      uniforms: { ...own, uShut: shut, uRig: rigged, uLoose: off },
       vertexShader: /* glsl */ `
-uniform float uShut; uniform vec3 uCord;
+uniform float uShut, uRig; uniform vec3 uCord, uLoose;
 attribute float part, hinge;
 varying vec3 vWorld, vFlat, vPlace; varying float vPart;
 void main() {
@@ -349,7 +359,8 @@ void main() {
   } else if (part > 3.5) {
     if (part > 5.5) p += uCord;
     else if (part > 4.5) p = mix(uCord + vec3(0.0, 0.06, 0.0), vec3(0.12, 2.82, -0.12), p.y) + vec3(p.x, 0.0, p.z);
-    p.y = mix(-0.4, p.y, smoothstep(0.7, 1.0, uShut));
+    // The burner and its lines are let down over their heads, and never through them.
+    p = uRig > 0.0 ? p + vec3(0.0, 12.0 * (1.0 - uRig), 0.0) + uLoose : vec3(0.0);
   }
   vec4 world = modelMatrix * vec4(p, 1.0);
   vWorld = world.xyz; vFlat = mat3(modelMatrix) * n; vPlace = position; vPart = part;
@@ -357,6 +368,7 @@ void main() {
 }`,
       fragmentShader: /* glsl */ `
 ${paperChunk}
+${silkChunk}
 ${wovenChunk}
 uniform float uBurn;
 varying vec3 vWorld, vFlat, vPlace; varying float vPart;
@@ -408,7 +420,7 @@ void main() {
   return {
     group,
     caster,
-    /** `ground` is where the sheet lies, `floor` the bottom of the basket. `curl` closes it over them, `up` makes an envelope of it, and `loose` is how far that has got from its basket. */
+    /** `ground` is where the sheet lies, `floor` the bottom of the basket. `curl` closes it over them, `up` makes an envelope of it, and `loose` is how far that has got from its basket, with the burner under it, once somebody has let it go. */
     update(
       x: number,
       z: number,
@@ -421,10 +433,11 @@ void main() {
         up,
         burn,
         cord,
+        rig = 1,
         sung,
         time,
         loose,
-      }: { ground: number; floor: number; sides: number; curl: number; up: number; burn: number; cord: THREE.Vector3; sung: readonly number[]; time: number; loose?: THREE.Vector3 },
+      }: { ground: number; floor: number; sides: number; curl: number; up: number; burn: number; cord: THREE.Vector3; rig?: number; sung: readonly number[]; time: number; loose?: THREE.Vector3 },
     ) {
       group.visible = caster.visible = sides > 0;
       own.uAt.value.set(x + (loose?.x ?? 0), ground + (floor - ground) * up + (loose?.y ?? 0), z + (loose?.z ?? 0), yaw);
@@ -436,9 +449,12 @@ void main() {
       own.uTime.value = time;
       mesh.visible = caster.visible = curl > 0;
       shut.value = sides;
+      rigged.value = rig;
+      if (loose) off.value.copy(loose);
       basket.position.set(x, floor, z);
       basket.rotation.y = yaw;
       flame.position.set(x, floor + 3.05, z);
+      if (loose) flame.position.add(loose);
       flame.visible = burn > 0.01;
     },
   };
