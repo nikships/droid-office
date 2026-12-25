@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { atOnce, inTurns } from '../../concert/turns';
 import { footprint, type Owner } from '../../concert/owner';
 import { beatAt, ramp } from '../score';
 import { clamp01, mix, seeded } from '../stage/kit';
@@ -185,6 +186,23 @@ export const foldAt = (time: number) => {
 /** Starts at once and comes to rest no harder than a body falls, so whoever is on it is lifted and not thrown. */
 const settle = (x: number) => (x < 0.12 ? (x * x) / 0.12 : 1 - (1 - x) ** 2 / 0.88);
 
+function* bake() {
+  const baked = {} as Record<FormName, Float32Array>;
+  for (const name of NAMES) {
+    const heights = new Float32Array(SIDE * SIDE);
+    for (let j = 0; j < SIDE; j++) {
+      if (j % 16 === 0) yield;
+      for (let i = 0; i < SIDE; i++) {
+        const [u, v] = [i * CELL - HALF, j * CELL - HALF];
+        const edge = 1 - smooth(Math.max(Math.abs(u), Math.abs(v)), HALF - 14, HALF - 1);
+        heights[j * SIDE + i] = FORMS[name](u, v) * edge;
+      }
+    }
+    baked[name] = heights;
+  }
+  return baked;
+}
+
 /** The one sheet of paper. What is drawn and what is walked on are the same numbers. */
 export class Page {
   /** Height and how far this fold has got at each point, for the shader. */
@@ -194,28 +212,19 @@ export class Page {
   /** Which fold is under way, or done. */
   index = 0;
   private readonly data = new Float32Array(SIDE * SIDE * 2);
-  private readonly baked: Record<FormName, Float32Array>;
   private readonly out = new Float32Array(SIDE * SIDE);
   private readonly print = footprint();
   private readonly point = new THREE.Vector3();
   private readonly thrown: Anchor = { x: 0, z: 0, yaw: 0 };
   private posed = '';
 
-  constructor() {
+  static async build() {
+    return new Page(await inTurns(bake()));
+  }
+
+  constructor(private readonly baked = atOnce(bake())) {
     this.texture = new THREE.DataTexture(this.data, SIDE, SIDE, THREE.RGFormat, THREE.FloatType);
     this.texture.magFilter = this.texture.minFilter = THREE.LinearFilter;
-    this.baked = Object.fromEntries(
-      NAMES.map((name) => {
-        const heights = new Float32Array(SIDE * SIDE);
-        for (let j = 0; j < SIDE; j++)
-          for (let i = 0; i < SIDE; i++) {
-            const [u, v] = [i * CELL - HALF, j * CELL - HALF];
-            const edge = 1 - smooth(Math.max(Math.abs(u), Math.abs(v)), HALF - 14, HALF - 1);
-            heights[j * SIDE + i] = FORMS[name](u, v) * edge;
-          }
-        return [name, heights];
-      }),
-    ) as Record<FormName, Float32Array>;
     for (let j = 0; j < SIDE; j++) for (let i = 0; i < SIDE; i++) this.out[j * SIDE + i] = Math.hypot(i * CELL - HALF, j * CELL - HALF);
   }
 
