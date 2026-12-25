@@ -122,7 +122,8 @@ void main() {
       uniforms: { ...shared, noise: { value: air.noiseMap.value } },
       transparent: true,
       depthWrite: false,
-      side: THREE.DoubleSide,
+      // One side of it is enough, and this one is there for whoever is inside as well.
+      side: THREE.BackSide,
       vertexShader: /* glsl */ `
 uniform float uTime, uBase;
 varying vec2 vUv;
@@ -149,7 +150,7 @@ varying float vRim, vFar;
 ${fog}
 void main() {
   float n = texture2D(noise, vec2(vUv.x * 2.0 + vUv.y * 0.6, vUv.y)).r * 0.6 + texture2D(noise, vec2(vUv.x * 5.0 + vUv.y, vUv.y * 1.7)).g * 0.4;
-  float a = smoothstep(0.36, 0.66, n) * (0.13 + 0.62 * vRim * vRim) * (1.0 - smoothstep(0.7, 1.0, vRim)) * uHere * smoothstep(2.0, 9.0, vFar);
+  float a = smoothstep(0.36, 0.66, n) * (0.1 + 0.4 * vRim * vRim) * (1.0 - smoothstep(0.7, 1.0, vRim)) * uHere * smoothstep(2.0, 9.0, vFar);
   gl_FragColor = vec4(aired(vec3(1.0, 0.82, 0.5) * (1.05 + 0.4 * uKick), vFar), a);
 }`,
     }),
