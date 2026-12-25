@@ -11,7 +11,7 @@ import { buildWorks } from './works';
 export const HOME = new THREE.Vector3(0, 0, -10);
 const FLIP = { at: AT.right - 0.05, length: 0.75 };
 /** Early enough to be out of the way of whoever goes under it on a balloon. */
-const LIFT = AT.tonight - 0.12;
+const LIFT = AT.tonight - 0.55;
 const GRAVITY = 42;
 
 /** The clock's own hour: a minute a beat up to 11:59, round to nine, then a whole shift in one breath. */

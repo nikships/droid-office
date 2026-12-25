@@ -7,13 +7,18 @@ import { PALETTE } from '../act';
 import { ramp, type Cue } from '../score';
 import { buildKites, flown, flyers, type Kite } from '../toys/kites';
 import type { Rise } from './rise';
-import { land, on, PERCH, T } from './way';
+import { land, on, PERCH, STAGE, START, T } from './way';
 
 /** Hands on a bar hang this high over the ground while it waits: a jump away. */
 const WAITS = 2.3;
 /** Seconds after a kite is let go until it is back. */
 const BACK = 4.5;
 const BOB = 0.05;
+/** From the feet to the hands of a friend who hangs from something. */
+const HANDS = 1.72;
+/** Metres of its line on which a kite can be caught. */
+const CAUGHT = 4;
+const probe = new THREE.Vector3();
 
 type Turn = readonly [x: number, y: number, z: number];
 /** From where a bar waits, up over everything, to somewhere worth letting go. */
@@ -50,8 +55,8 @@ const FLIGHTS: readonly (readonly Turn[])[] = [
   ],
   // Close along the hill, and back to the net.
   [
-    [1, 0, 50],
-    [-2, 6, 42],
+    [-7, 0, 52],
+    [-7, 6, 43],
     [-10, 14, 30],
     [-9, 20, 15],
     [4, 23, 5],
@@ -64,31 +69,62 @@ const FLIGHTS: readonly (readonly Turn[])[] = [
   ],
 ];
 
-/** A line in the air over ground that comes up: whoever hangs from it goes up as well. */
+/** Radians to either side of the headliner, seen from where the owner starts, in which the small ones would hang in front of it. */
+const CLEAR = 0.21;
+const ahead = Math.atan2(STAGE.x - START.x, START.z - STAGE.z);
+const hides = ({ x, z }: THREE.Vector3) => Math.abs(Math.atan2(x - START.x, START.z - z) - ahead) < CLEAR;
+
+/** A line in the air over ground that comes up, so that whoever hangs from it goes up as well, and round the face of a headliner who leans into its way. */
 class Lofted extends Line {
+  private readonly next = new THREE.Vector3();
   constructor(
     points: readonly THREE.Vector3[],
     private readonly rise: Rise,
+    private readonly face: THREE.Sphere,
   ) {
     super(points);
   }
   override at(along: number, out: THREE.Vector3) {
     super.at(along, out);
     out.y += this.rise.at(out.x, out.z);
-    return out;
+    const { center, radius } = this.face;
+    // Not where they wait to be caught.
+    const clear = radius * ramp(along, CAUGHT, CAUGHT + 14);
+    const away = out.distanceTo(center);
+    return away < clear * 3
+      ? out
+          .sub(center)
+          .multiplyScalar(Math.hypot(1, (clear / Math.max(0.1, away)) ** 2) ** 0.5)
+          .add(center)
+      : out;
+  }
+  override way(along: number, out: THREE.Vector3) {
+    if (!this.face.radius) return super.way(along, out);
+    return this.at(Math.min(along, this.length - 0.6) + 0.6, out)
+      .sub(this.at(Math.min(along, this.length - 0.6), this.next))
+      .normalize();
+  }
+  /** They are only ever caught where they wait, and how high that is changes with the ground. */
+  override nearest({ x, z }: THREE.Vector3): number {
+    let [best, least] = [0, Infinity];
+    for (let along = 0; along <= CAUGHT; along += 0.2) {
+      const away = Math.hypot(super.at(along, probe).x - x, probe.z - z);
+      if (away < least) [best, least] = [along, away];
+    }
+    return best;
   }
 }
 
 /** Every window the show has shut, thrown open again on a string. Three of them are big enough to be carried off by. */
-export function buildFlight(rise: Rise) {
+export function buildFlight(rise: Rise, face: THREE.Sphere) {
   const rails = FLIGHTS.map((turns, i): Rail => {
     const [[x, , z], ...rest] = turns;
-    return { kind: `kite-${i}`, how: 'zip', way: 1, speed: 13, reach: 1, line: new Lofted([on(x, z, WAITS), ...rest.map((at) => new THREE.Vector3(...at))], rise) };
+    return { kind: `kite-${i}`, how: 'zip', way: 1, speed: 13, reach: 1, line: new Lofted([on(x, z, WAITS), ...rest.map((at) => new THREE.Vector3(...at))], rise, face) };
   });
   const big = rails.map(({ line }, i): Kite => ({ hand: line.at(0, new THREE.Vector3()), line: 8.5, lift: 0.95, bearing: -Math.PI / 2, scale: 3.1, color: [PALETTE.luna, PALETTE.start, '#d8456b'][i] }));
   const small = flyers(120, new THREE.Vector3(3, 0, 20), 46, land)
     .map((kite) => ({ ...kite, bearing: -1.2 + kite.bearing * 0.7, scale: kite.scale * 1.35 }))
-    .filter(({ hand: { x, z } }) => Math.hypot(x - 3, z - 48) > 22 && z > -20)
+    .filter((kite, i) => Math.hypot(kite.hand.x - 3, kite.hand.z - 48) > 22 && kite.hand.z > -20 && !hides(kite.hand) && !hides(flown(kite, i, 0, 0, 1, probe).add(kite.hand)))
     .slice(0, 30);
   const flock = [...big, ...small];
   const kites = buildKites(flock, false);
@@ -132,6 +168,8 @@ export function buildFlight(rise: Rise) {
     return out;
   };
   const spots: (Spot | null)[] = [];
+  /** Where the first of the small ones is tied down. */
+  const own = flock[rails.length].hand.clone();
   const matrix = new THREE.Matrix4();
   const turn = new THREE.Quaternion();
   const size = new THREE.Vector3(1, 1, 1);
@@ -195,7 +233,11 @@ export function buildFlight(rise: Rise) {
       });
       return spots;
     },
-    update(cue: Cue, owner: Owner) {
+    /** `flier` is a friend with a small kite of their own. */
+    update(cue: Cue, owner: Owner, flier: Spot | null) {
+      const lent = flock[rails.length];
+      lent.hand.copy(own);
+      if (flier) lent.hand.lerp(tip.copy(flier.at).setY(flier.at.y + HANDS - rise.at(flier.at.x, flier.at.z)), flier.settled ?? 1);
       rails.forEach((_, i) => {
         handAt(i, cue, owner, bar);
         course(i);

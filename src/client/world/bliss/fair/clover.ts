@@ -73,6 +73,11 @@ export function buildClover(rise: Rise, to: readonly { to: (cue: Cue) => THREE.V
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.95, 0.72), 0.92 * smoothstep(0.10, 0.045, abs(mark)));
           float vein = abs(fract(a * 5.2 - r * 0.9) - 0.5);
           diffuseColor.rgb *= 1.0 + 0.16 * smoothstep(0.44, 0.5, vein) * smoothstep(0.1, 0.5, r);
+          // Between those, for whoever stands on it, finer ones that branch off them and the cells they feed.
+          float near = 1.0 - smoothstep(3.0, 9.0, length(vViewPosition));
+          float fine = abs(fract(r * 15.0 + 1.6 * abs(fract(a * 5.2 - r * 0.9) - 0.5)) - 0.5);
+          float cells = sin(vLeaf.x * 61.0 + 2.0 * sin(vLeaf.y * 23.0)) * sin(vLeaf.y * 57.0 + 2.0 * sin(vLeaf.x * 19.0));
+          diffuseColor.rgb *= 1.0 + near * (0.13 * smoothstep(0.4, 0.5, fine) * smoothstep(0.1, 0.4, r) + 0.07 * cells);
           diffuseColor.rgb *= mix(1.0, 0.62, smoothstep(0.06, 0.0, abs(vLeaf.x)) * (1.0 - r));
         }`,
           },

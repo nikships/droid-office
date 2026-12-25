@@ -9,7 +9,7 @@ import { bearing, newOwner, watch, type Owner } from './owner';
 import { Post } from './post';
 import { drained, rehearsal } from './rehearsal';
 import { ramp, type Cue, type Score } from './score';
-import { depth, flip, framed, link, newGate, opening, shape, type Arrival, type Link, type Seam } from './seam';
+import { depth, flip, framed, link, lower, newGate, opening, shape, type Arrival, type Link, type Seam } from './seam';
 import { buildSelf } from './self';
 import { company, Squad, type Casting } from './squad';
 import { buildFigures } from './squad/figures';
@@ -439,10 +439,13 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
     const arrival: Arrival = stays ? { ...here, from: here } : { ...(to.act.arrive?.(cue, from.owner) ?? to.act.spawn(cue)), ...(leaving && { from: here }) };
     const step = leaving ? undefined : from.act.doorstep?.(cue, from.owner);
     if (step) arrival.from = { at: step.at.clone(), yaw: step.yaw };
+    const fixed = !!arrival.from || body.riding;
     const ends = leaving ? undefined : from.act.leaves?.(cue, from.owner);
     if (ends) arrival.from ??= { at: ends.clone(), yaw: body.yaw };
     const walking = (from.act.venue(cue, from.owner).mode ?? 'walk') === 'walk';
-    const laid = link(from.owner, arrival, to.act.focus(cue, spot, to.owner), sizeIn(to, cue), walking ? body.safe.y : body.pos.y, Math.max(0, wait(to, cue)));
+    const destination = to.act.venue(cue, to.owner);
+    const laid = link(from.owner, arrival, to.act.focus(cue, spot, to.owner), destination.size ?? 1, walking ? body.safe.y : body.pos.y, Math.max(0, wait(to, cue)));
+    if (!fixed && walking && (destination.mode ?? 'walk') === 'walk') laid.floor = arrival.at.y;
     return !backwards() ? laid : flip(laid, { at: arrival.at, yaw: arrival.yaw ?? body.yaw, size: sizeIn(to, cue) });
   }
   function see(through: THREE.PerspectiveCamera) {
@@ -549,6 +552,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
         if (fits) {
           if (!leaving && where.act.doorstep) joined = null;
           joined ??= join(where, home, now);
+          lower(joined, body.pos.y);
           const { to: over, turn, scale } = backwards() ? flip(joined, joined.began) : joined;
           body.shift(over, turn, scale);
           // Nobody is thrown across the office by whatever they were riding.
@@ -604,7 +608,10 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       if (dt > 0) listen(owner, before);
       winding = winding.filter(({ at }) => now.time < at);
       handsOn(home, now);
-      if (scene.to) mirror(scene.from === home ? scene.to : scene.from);
+      if (scene.to) {
+        if (joined && scene.from === home) lower(joined, body.pos.y);
+        mirror(scene.from === home ? scene.to : scene.from);
+      }
     },
     draw() {
       const { from, to, home, progress } = scene;
