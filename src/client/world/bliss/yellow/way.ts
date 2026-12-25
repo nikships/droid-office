@@ -169,9 +169,14 @@ export function reaching(owner: Owner) {
 }
 /** 0 with the hand at their side, 1 with it in as far as it goes. */
 export function reach(time: number, owner: Owner) {
-  const { into, back } = reaching(owner);
-  if (!into) return 0;
-  return smootherstep(time, into.time, into.time + 0.5) * (back ? 1 - smootherstep(time, back.time, back.time + 0.6) : 1);
+  // Each time from wherever the last one had got to: somebody who clicks twice changes their mind half way.
+  let much = 0;
+  const turns = owner.deeds.log.filter(({ kind }) => kind === 'reach' || kind === 'back');
+  for (const [i, { kind, time: from }] of turns.entries()) {
+    const until = Math.min(time, turns[i + 1]?.time ?? Infinity);
+    much = kind === 'reach' ? lerp(much, 1, smootherstep(until, from, from + 0.5)) : lerp(much, 0, smootherstep(until, from, from + 0.6));
+  }
+  return much;
 }
 /** It goes in by itself, to be through the glass on "can", for somebody who hasn't tried, and comes out before the picture comes for them. */
 export const invited = (time: number, owner: Owner) => time > T.can - 0.3 && time < T.can + 0.5 && settled(time, owner) && !reaching(owner).into;

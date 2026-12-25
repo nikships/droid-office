@@ -31,6 +31,21 @@ const PAGE = { wide: 0.46, tall: 0.6 } as const;
 const PLACED = /* glsl */ `attribute vec4 aPaint; varying vec3 vN, vP, vAt; varying vec4 vPaint;
 void main() { vec4 p = modelMatrix * vec4(position, 1.0); vP = p.xyz; vAt = position; vN = normalize(mat3(modelMatrix) * normal); vPaint = aPaint; gl_Position = projectionMatrix * viewMatrix * p; }`;
 
+/** A page of code, `q` down and across it, with a tick on it by `mark`. */
+export const PAPER = /* glsl */ `
+${TICK}
+float roll(float x) { return fract(sin(x * 91.7) * 4371.3); }
+vec3 sheet(vec2 q, float seed, float mark) {
+  float row = floor(q.y * 20.0), line = fract(q.y * 20.0), k = row + seed * 37.0;
+  float indent = 0.09 + 0.07 * floor(roll(k) * 4.0), ends = indent + 0.15 + (0.8 - indent) * roll(k + 7.0);
+  float ink = step(indent, q.x) * step(q.x, ends) * step(0.14, fract(q.x * 8.0 + roll(k + 3.0))) * step(0.3, line) * step(line, 0.64) * step(1.0, row) * step(row, 18.0);
+  vec3 tint = roll(k + 11.0) > 0.6 ? vec3(0.05, 0.25, 0.8) : roll(k + 13.0) > 0.7 ? vec3(0.6, 0.1, 0.4) : vec3(0.1, 0.13, 0.22);
+  vec3 c = mix(vec3(0.93, 0.95, 0.97), tint, ink * 0.9);
+  vec2 p = (q - 0.5) * vec2(${PAGE.wide}, ${PAGE.tall}) / 0.2;
+  float d = min(tick(p * 1.1), abs(max(abs(p.x), abs(p.y)) - 0.56) - 0.035);
+  return mix(c, vec3(0.03, 0.55, 0.04), smoothstep(0.02, -0.02, d) * mark);
+}`;
+
 /** A stamp, a metre across the foot. */
 function seal() {
   const build = forge();
@@ -117,19 +132,6 @@ void main() {
     ...uniforms,
     uMark: mark,
   });
-  const PAPER = /* glsl */ `
-${TICK}
-float roll(float x) { return fract(sin(x * 91.7) * 4371.3); }
-vec3 sheet(vec2 q, float seed, float mark) {
-  float row = floor(q.y * 20.0), line = fract(q.y * 20.0), k = row + seed * 37.0;
-  float indent = 0.09 + 0.07 * floor(roll(k) * 4.0), ends = indent + 0.15 + (0.8 - indent) * roll(k + 7.0);
-  float ink = step(indent, q.x) * step(q.x, ends) * step(0.14, fract(q.x * 8.0 + roll(k + 3.0))) * step(0.3, line) * step(line, 0.64) * step(1.0, row) * step(row, 18.0);
-  vec3 tint = roll(k + 11.0) > 0.6 ? vec3(0.05, 0.25, 0.8) : roll(k + 13.0) > 0.7 ? vec3(0.6, 0.1, 0.4) : vec3(0.1, 0.13, 0.22);
-  vec3 c = mix(vec3(0.93, 0.95, 0.97), tint, ink * 0.9);
-  vec2 p = (q - 0.5) * vec2(${PAGE.wide}, ${PAGE.tall}) / 0.2;
-  float d = min(tick(p * 1.1), abs(max(abs(p.x), abs(p.y)) - 0.56) - 0.035);
-  return mix(c, vec3(0.03, 0.55, 0.04), smoothstep(0.02, -0.02, d) * mark);
-}`;
   const leaves = Array.from({ length: FLYING + 1 }, (_, i) => {
     const mark = { value: 0 };
     const seed = { value: i };
