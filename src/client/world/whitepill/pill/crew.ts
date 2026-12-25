@@ -153,6 +153,10 @@ const waving: Pose = (rig) => {
 };
 const LENT = ['#ee6018', '#2f7fd0', '#f0b429', '#3aa676'];
 const part = (body: THREE.Object3D, name: string) => body.children.find((child) => child.name === name);
+/** How far below its root a seated body is, how much of a hop is left of it up close, and where the name goes. */
+const SITS = 0.436;
+const CALM = 0.3;
+const NAMED = 1.27;
 const isWorker = (body: THREE.Object3D) => !!part(body, 'worker-head') && !!part(body, 'worker-arm');
 
 /** Whoever is at a desk as the show comes home. They turn round, and the nearest come over on their chairs. An office with nobody in it borrows four. */
@@ -199,6 +203,8 @@ export class Crew {
     }
     const { rides } = this.plan;
     const takes = all(rides);
+    // Nothing has weighed much for a while: they float up to whoever looks at the ceiling.
+    const high = called ? Math.min(1.4, CLOSE[0] * Math.max(0, called.toward.y - 0.05)) : 0;
     // They go the way they came, only quicker.
     const back = over - 0.3;
     const ago = called ? Math.min(time - called.time, ((back - time) * takes) / (back - leave)) : -1;
@@ -227,6 +233,7 @@ export class Crew {
       const round = wrap(Math.atan2(owner.eye.x - at.x, owner.eye.z - at.z) - (def.rotY + Math.PI));
       const twirl = nth % 3 === 1 ? Math.PI * 2 * ramp(k, 0.08, 0.96) : 0;
       const yaw = round * turns + twirl;
+      at.y = high * ramp(k, 0.45, 1) * (1 + 0.05 * Math.sin(time * 1.7 + n * 1.9));
       by.makeTranslation(at)
         .multiply(turned.makeRotationY(yaw))
         .multiply(turned.makeTranslation(-stood.x, 0, -stood.z));
@@ -234,7 +241,7 @@ export class Crew {
       const shows = (from: number, till: number) => ramp(time, from, from + 0.25) * (1 - ramp(time, till - 0.35, till));
       const up = turns * Math.max(shows(seen + 0.35 + 0.1 * n, called ? called.time + 0.35 : NEVER), shows(pulls - 0.2, pulls + 1.9), shows(cheer + 0.02 * Math.max(0, nth), cheer + 1.3), shows(leave - 0.95 + 0.07 * n, leave + 0.3));
       this.gaze.copy(owner.eye).lerp(pill, drawn);
-      if (real.length) this.greet(desk, by, turns, up, time - seen + n);
+      if (real.length) this.greet(desk, by, turns, k, up, time - seen + n, ramp(time, over - 0.6, over));
       else {
         const body = by.multiply(desk.seat.matrixWorld);
         const ducks = 1 - ramp(time, over - 0.5 + 0.06 * n, over - 0.2 + 0.06 * n);
@@ -247,22 +254,33 @@ export class Crew {
     if (this.moved) syncTaskChairs();
   }
   /** The empty chairs of a borrowed crew, too, roll along under them. */
-  private roll(i: number, { x, z }: THREE.Vector3, yaw: number) {
+  private roll(i: number, { x, y, z }: THREE.Vector3, yaw: number) {
     const chair = this.chairs[i];
     if (!chair) return;
     const { lease, desks } = this.set;
     const { def } = desks[i];
     const [dx, dz, sin, cos] = [x - def.x, z - def.z, Math.sin(def.rotY), Math.cos(def.rotY)];
     lease.set(chair.position, 'x', dx * cos - dz * sin);
+    lease.set(chair.position, 'y', chair.position.y + y);
     lease.set(chair.position, 'z', dx * sin + dz * cos);
     lease.set(chair.rotation, 'y', chair.rotation.y + yaw);
     this.moved = true;
   }
-  private greet(desk: DeskSpot, by: THREE.Matrix4, turns: number, up: number, ago: number) {
+  private greet(desk: DeskSpot, by: THREE.Matrix4, turns: number, k: number, up: number, ago: number, own: number) {
     const { lease } = this.set;
     const { angle } = this;
     lease.carry(desk.seat, by);
     for (const body of this.workers(desk)) {
+      // What they are working on can wait. Their name is a small plate over their head when they are this near.
+      const [name, ...cards] = body.parent!.children.filter((child) => child instanceof THREE.Sprite).sort((a, b) => a.position.y - b.position.y);
+      for (const { material } of cards) lease.set(material, 'opacity', material.opacity * own);
+      if (name) {
+        lease.set(name.material, 'opacity', mix(name.material.opacity, 0.85, k));
+        lease.copy(name.scale, this.at.copy(name.scale).multiplyScalar(mix(1, 0.32, k)));
+        lease.set(name.position, 'y', mix(name.position.y, NAMED + (body.position.y + SITS) * CALM, k));
+      }
+      // Whoever has finished hops with joy, and not over the others' heads.
+      lease.set(body.position, 'y', mix(body.position.y, (body.position.y + SITS) * CALM - SITS, turns));
       const head = part(body, 'worker-head')!.rotation;
       const upper = part(body, 'worker-arm')!;
       const arm = upper.rotation;

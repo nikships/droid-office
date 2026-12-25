@@ -66,6 +66,8 @@ export function shelf(set: OfficeSet) {
 
 const ARMS = 1.15;
 const HIGH = EYE_HEIGHT - 0.27;
+/** How much higher or lower it hangs for whoever looks at the ceiling or at their feet. */
+const lift = (up: number) => ARMS * (Math.max(0, up + 0.1) + Math.min(0, up + 0.35));
 const ALONG = new THREE.Quaternion();
 const spin = new THREE.Quaternion();
 const axis = new THREE.Vector3();
@@ -85,8 +87,8 @@ export function hangs(time: number, stand: Stand, called: Deed | undefined, out:
   const goes = ramp(time, called.time, called.time + 1.5);
   const was = Math.atan2(called.at.x - out.x, called.at.z - out.z);
   const round = yaw + wrap(was - yaw) * (1 - goes);
-  const far = mix(Math.hypot(out.x - called.at.x, out.z - called.at.z), ARMS, goes);
-  out.set(called.at.x - Math.sin(round) * far, mix(stand.pill.y, HIGH, sinks), called.at.z - Math.cos(round) * far);
+  const far = mix(Math.hypot(out.x - called.at.x, out.z - called.at.z), ARMS * Math.hypot(called.toward.x, called.toward.z), goes);
+  out.set(called.at.x - Math.sin(round) * far, mix(stand.pill.y, HIGH, sinks) + lift(called.toward.y) * goes, called.at.z - Math.cos(round) * far);
   return stand.yaw + wrap(yaw - stand.yaw) * goes;
 }
 
