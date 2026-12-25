@@ -38,9 +38,10 @@ const FAR = { away: 3.6, high: 1.2 } as const;
 const SINKS = 0.24;
 /** Seconds of the dive on to a button. */
 const DIVE = 0.8;
-/** Seconds of a jump from one button to the other. Any later before the press than `LATEST` and it would be a blur. */
+/** Seconds of a jump from one button to the other. */
 const ACROSS = 0.5;
-const LATEST = T.press - 0.42;
+/** The last moment to change sides. Two beats before the bar the way out opens, and it is measured from the button they are bound for. */
+const LATEST = timeOfBar(20.5) - 0.02;
 /** When the walls stand up, and when they are down again. */
 const STANDS = [0, 0.07, 0.03, 0.05] as const;
 const FLAT = timeOfBar(19.25);
@@ -206,13 +207,15 @@ export const help: MakeAct = async ({ host, soft }) => {
     const lasts = time + long > T.press - 0.3 ? Math.max(0.2, T.press - time) : long;
     return owner.deeds.note('leap', time, owner.at, new THREE.Vector3(), 0, `${ANSWERS[to]} ${lasts.toFixed(4)}`);
   };
+  /** How far they have leaned out of the jump they are in. */
+  const leans = { jump: 0, by: new THREE.Vector3() };
   /** From one button to the other, or from the way to one to the way to the other. */
   const swap = (owner: Owner, time: number, dt: number) => {
     const old = leapt(owner)!;
     const to = 1 - which(old);
     if (time >= landsAt(old)) return void leap(owner, to, time, ACROSS);
     const speed = flight(old, time, new THREE.Vector3()).sub(flight(old, time - dt, point));
-    const at = owner.at.clone().add(speed);
+    const at = flight(old, time, new THREE.Vector3()).add(leans.by);
     speed.divideScalar(dt);
     const next = leap(owner, to, time, ACROSS);
     next.at.copy(at);
@@ -417,12 +420,13 @@ export const help: MakeAct = async ({ host, soft }) => {
       }
       const dive = flying(owner, time);
       if (dive) {
-        flight(dive, time - dt, point);
-        flight(dive, time, spot);
+        if (leans.jump !== dive.id) {
+          leans.jump = dive.id;
+          leans.by.set(0, 0, 0);
+        }
         // They can still lean out of it, as far as the button goes.
-        const first = time - dt <= dive.time;
-        spot.x += first ? 0 : clamp(at.x - point.x + body.wish.way.x * 7 * dt, -STRAY, STRAY);
-        spot.z += first ? 0 : clamp(at.z - point.z + body.wish.way.z * 7 * dt, -STRAY, STRAY);
+        leans.by.addScaledVector(body.wish.way, 7 * dt).clampLength(0, STRAY);
+        flight(dive, time, spot).add(leans.by);
         body.hold(spot);
         return;
       }
