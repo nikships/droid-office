@@ -54,8 +54,9 @@ export const hello: MakeAct = async (kit) => {
     id: 'hello',
     scene: set.scene,
     look: rooms.looks[0],
-    // Left to look wherever they were looking, with the one light in the room right there.
-    arrive: () => ({ at: before(DESK) }),
+    // Left to look wherever they were looking, with the one light in the room right there. They may be falling from
+    // whatever they last stood on, and it is their feet that belong on this floor.
+    arrive: (_, { at, yaw }) => ({ at: before(DESK), from: { at: at.clone(), yaw } }),
     focus: (_, out) => out.set(CLOCK.x, CLOCK.y + 0.13, CLOCK.z),
     play(cue, owner, dt) {
       const { time } = cue;

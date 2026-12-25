@@ -121,6 +121,14 @@ export function outside({ at, normal, half, radius }: Pick<Gate, 'at' | 'normal'
   const reach = THREE.MathUtils.clamp(corner.subVectors(point, at).dot(normal), -half.x, half.x);
   return corner.addScaledVector(normal, -reach).length() - radius;
 }
+/** How deep into the view of a camera the hull begins. Whatever is nearer than this is in front of the glass. */
+export function depth(gate: Gate, camera: THREE.PerspectiveCamera): number {
+  const { at, normal, half, radius } = gate;
+  camera.getWorldDirection(along);
+  const ahead = side.subVectors(at, corner.setFromMatrixPosition(camera.matrixWorld)).dot(along);
+  // The first holds wherever they look. The second is further off when the hull is before them.
+  return Math.max(0.45 * outside(gate, side.setFromMatrixPosition(camera.matrixWorld)), ahead - Math.abs(normal.dot(along)) * half.x - radius);
+}
 /** The part of the picture the hull can be in, as left, bottom, right and top from 0 to 1. All of it for an eye inside. */
 export function framed(gate: Gate, camera: THREE.PerspectiveCamera, out: THREE.Vector4): THREE.Vector4 {
   out.set(0, 0, 1, 1);
