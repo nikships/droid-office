@@ -412,7 +412,7 @@ export function createConcert(host: ConcertHost) {
       show.see(camera);
       camera.updateProjectionMatrix();
     },
-    draw: () => live?.show.draw(),
+    draw: (percent?: number) => live?.show.draw(percent),
     /** Whether a key was the show's to answer. Emotes stay the office's. */
     key(event: KeyboardEvent): boolean {
       if (!live) return false;

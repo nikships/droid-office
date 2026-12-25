@@ -7,6 +7,7 @@ import { $, modalOpen } from '../ui/dom';
 import { FrameStats, pacingText } from '../frame-stats';
 import { presenterStats } from '../native-bridge';
 import { GpuTimer } from '../gpu-timer';
+import { ConcertFrames } from './concert-frames';
 import { gpuBusy, statsText } from '../graphics';
 import { withToken } from '../token';
 import { WarmupWatch, type WarmupStatus } from '../warmup';
@@ -32,9 +33,11 @@ export function createFrameLoop(host: FrameLoopHost) {
   let fpsSince = performance.now();
   const gpuScene = new GpuTimer(renderer.getContext() as WebGL2RenderingContext);
   const gpuHands = new GpuTimer(renderer.getContext() as WebGL2RenderingContext);
+  const gpuConcert = new GpuTimer(renderer.getContext() as WebGL2RenderingContext);
   const frameStats = new FrameStats();
+  const concertFrames = new ConcertFrames();
   const PACING_WINDOW_MS = 5000;
-  let lastGpuPass: { scene: number | null; hands: number | null } | null = null;
+  let lastGpuPass: { scene: number | null; hands: number | null; concert?: number | null } | null = null;
   const warmup = new WarmupWatch();
   const warmupEl = $('warmup');
   let warmupKey = '';
@@ -105,14 +108,13 @@ export function createFrameLoop(host: FrameLoopHost) {
     void (framesDrawn++, fpsFrames++);
     const fpsNow = performance.now();
     if (fpsNow - fpsSince >= 500) {
-      const { remaster, resolution } = host.remasterPipeline;
+      const { remaster } = host.remasterPipeline;
+      const resolution = concertFrames.percent === null ? remaster.resolution : concertFrames.percent / 100;
       const windowMs = fpsNow - fpsSince;
       const fps = (fpsFrames * 1000) / windowMs;
-      const timed = settings.graphics.stats || host.timed();
-      const gpuPass = timed ? { scene: gpuScene.take(), hands: gpuHands.take() } : null;
-      lastGpuPass = gpuPass;
-      const gpuMs = gpuPass?.scene == null || gpuPass.hands == null ? null : gpuPass.scene + gpuPass.hands;
-      const { render, output } = remaster.sizes();
+      lastGpuPass = host.timed() ? { scene: null, hands: null, concert: gpuConcert.take() } : settings.graphics.stats ? { scene: gpuScene.take(), hands: gpuHands.take() } : null;
+      const gpuMs = totalGpu();
+      const { render, output } = remaster.sizes(resolution);
       if (settings.graphics.stats)
         fpsEl.textContent = statsText({
           fps,
@@ -175,7 +177,7 @@ export function createFrameLoop(host: FrameLoopHost) {
   function reportStats(reset: boolean) {
     const { remaster } = host.remasterPipeline;
     if (reset) frameStats.reset();
-    const { render, output } = remaster.sizes();
+    const { render, output } = remaster.sizes(concertFrames.percent === null ? remaster.resolution : concertFrames.percent / 100);
     return {
       ...frameStats.report({ fpsCap: settings.graphics.fpsCap, refreshMs: renderLoop.refreshMs, gpu: lastGpuPass ?? undefined }),
       renderer: remaster.describe(),
@@ -186,11 +188,16 @@ export function createFrameLoop(host: FrameLoopHost) {
       rawMouse: player.rawMouse,
     };
   }
+  function totalGpu() {
+    return lastGpuPass?.concert ?? (lastGpuPass?.scene == null || lastGpuPass.hands == null ? null : lastGpuPass.scene + lastGpuPass.hands);
+  }
   return {
     renderLoop,
     gpuScene,
     gpuHands,
+    gpuConcert,
     frameStats,
+    concertFrames,
     beginFrame,
     updateWarmup,
     applyGraphics,
@@ -202,7 +209,7 @@ export function createFrameLoop(host: FrameLoopHost) {
     mountWakeListeners,
     /** What the last frames cost the graphics card, hands included. */
     get gpuMs(): number | null {
-      return lastGpuPass?.scene == null || lastGpuPass.hands == null ? null : lastGpuPass.scene + lastGpuPass.hands;
+      return totalGpu();
     },
     frames: () => framesDrawn,
     presenterStats: (reset: boolean, samples: boolean) => presenterStats(reset, 1000 / Math.min(settings.graphics.fpsCap, 1000 / renderLoop.refreshMs), samples),

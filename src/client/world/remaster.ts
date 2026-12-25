@@ -346,7 +346,7 @@ export class Remaster {
   sizes(resolution = this.resolution): { render: { width: number; height: number }; output: { width: number; height: number } } {
     this.renderer.getDrawingBufferSize(this.outputSize);
     const outW = this.outputSize.x;
-    const outH = resolution === 1 ? this.outputSize.y : Math.round(this.viewportHeight * this.renderer.getPixelRatio());
+    const outH = this.resolution === 1 ? this.outputSize.y : Math.round(this.viewportHeight * this.renderer.getPixelRatio());
     const percent = Math.round(resolution * 100);
     const limit = this.renderer.capabilities.maxTextureSize;
     const out = this.sizesOut;

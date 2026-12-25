@@ -13,7 +13,7 @@ export type FrameReport = {
   missed: number;
   repeated: number;
   cpu: Record<FramePass | 'total', Spread>;
-  gpu: { scene: number | null; hands: number | null };
+  gpu: { scene: number | null; hands: number | null; concert?: number | null };
 };
 export type FrameWindow = Pick<FrameReport, 'frames' | 'frameTime' | 'missed'>;
 const KEEP = 7200;

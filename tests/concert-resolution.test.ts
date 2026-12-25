@@ -1,8 +1,30 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { ConcertFrames } from '../src/client/runtime/concert-frames.js';
 import { ConcertResolution } from '../src/client/world/concert/resolution.js';
 
 const interval = 1000 / 120;
+
+test('a pause, seek, resize or changed display pace discards old queries', () => {
+  const frames = new ConcertFrames();
+  const begin = (time: number, paused = false, ms = interval) => frames.begin({ cue: { time }, ahead: null }, 100, paused, ms, true);
+  const first = begin(0);
+  first.measured?.(8);
+  const next = begin(0.01);
+  assert.ok(next.percent < 100);
+  assert.equal(begin(0.02, true).measured, undefined);
+  next.measured?.(14);
+  const resumed = begin(0.02);
+  assert.equal(resumed.percent, next.percent);
+  const jumped = begin(12);
+  resumed.measured?.(14);
+  assert.equal(begin(12).percent, resumed.percent);
+  begin(12.01, false, 16);
+  jumped.measured?.(14);
+  assert.equal(begin(12.02, false, 16).percent, resumed.percent);
+  frames.reset();
+  assert.equal(begin(12.03).percent, 100);
+});
 
 test('a slow frame cuts immediately, but its neighbours still in flight cannot cut twice', () => {
   const scale = new ConcertResolution(85);
