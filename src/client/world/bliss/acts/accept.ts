@@ -180,10 +180,10 @@ export const accept: MakeAct = async (kit) => {
         const settled = ramp(beat, 0.3, 1.5);
         // The first two feed the reader, faster and faster.
         const feeds = beat > 1 && beat < STAMPED.all;
-        return owner.friends.map((_, i): Spot => {
+        return owner.friends.map((friend, i): Spot => {
           const [x, z] = WATCHING[i % WATCHING.length];
           const at = new THREE.Vector3(x, 0, z);
-          return { at, yaw: bearing(at, to.set(0, 0, beat < STAMPED.all ? -1.4 : -6)), settled, pose: feeds && i < LANDS.length && at.distanceTo(owner.at) > NEAR ? 'hold' : 'stand' };
+          return { at, yaw: bearing(at, to.set(0, 0, beat < STAMPED.all ? -1.4 : -6)), settled, pose: feeds && i < LANDS.length && Math.min(at.distanceTo(owner.at), friend.at.distanceTo(owner.at)) > NEAR ? 'hold' : 'stand' };
         });
       }
       if (!packed(beat)) return 'away';
