@@ -1,245 +1,322 @@
 import * as THREE from 'three';
-import { lens, look, release, type MakeAct } from '../act';
+import { leadOf } from '../../../sound/concert/kinds';
+import type { Spot } from '../../concert/act';
+import { bearing, footprint, lately, type Owner } from '../../concert/owner';
+import { look, release, type MakeAct } from '../act';
+import { feet } from '../hill/feet';
 import { heightAt } from '../hill/shape';
-import { unfinished } from '../render/hero';
-import { buildLand, matter, type Made } from '../render/land';
-import { buildLine } from '../render/line';
-import { facing, pace, runningAt, STOP } from '../render/pace';
-import { buildScreen } from '../render/screen';
-import { beatAt, ramp, timeOfBeat, type Cue } from '../score';
+import { breathe } from '../../concert/turns';
+import { buildAlive } from '../render/alive';
+import { unfinishedArms } from '../render/arms';
+import { buildCountry } from '../render/country';
+import { BROW, Course, type Detail, DOUBLINGS, floorAt, FOLD, FOOT, leadingAt, LIFT, LIGHT, lightAt, newDetail, spread, STOP } from '../render/course';
+import { buildField } from '../render/field';
+import { buildFold } from '../render/fold';
+import { ITSELF, unfinished } from '../render/hero';
+import { awayAt, DARK, LAYERS, lightAt as lightLeft, moments } from '../render/recede';
+import { buildSun } from '../render/sun';
+import type { Touch } from '../performer';
+import { cueAt, ramp, timeOfBeat, type Cue } from '../score';
 
-const FROM = 69;
-
-type Stage = {
-  /** Beats into the act. */
-  at: number;
-  rows?: number;
-  colors?: number;
-  made: Made;
-  bands: number;
-  /** Grid the clouds are snapped to. Below 0 there are none. */
-  cloud: number;
-  /** Grid the bodies are snapped to. */
-  body: number;
-  flat: number;
-  shaded: number;
-  /** How hard the world jumps when it arrives. */
-  jolt: number;
-};
-// Everything doubles, and lands on a beat.
-const STAGES: readonly Stage[] = [
-  { at: -9, rows: 1, colors: 1, made: 'facets', bands: 1, cloud: -1, body: 0.1, flat: 1, shaded: 0, jolt: 0 },
-  { at: 1, rows: 2, colors: 4, made: 'facets', bands: 1, cloud: -1, body: 0.1, flat: 1, shaded: 0, jolt: 0 },
-  { at: 2, rows: 4, colors: 4, made: 'facets', bands: 1, cloud: -1, body: 0.1, flat: 1, shaded: 0, jolt: 0 },
-  { at: 3, rows: 8, colors: 4, made: 'facets', bands: 1, cloud: -1, body: 0.1, flat: 1, shaded: 0, jolt: 0 },
-  { at: 4, rows: 16, colors: 4, made: 'smallFacets', bands: 1, cloud: 0, body: 0.1, flat: 1, shaded: 0, jolt: 0 },
-  { at: 6, rows: 32, colors: 4, made: 'smallFacets', bands: 1, cloud: 0, body: 0.05, flat: 1, shaded: 0, jolt: 0 },
-  { at: 8, rows: 64, colors: 16, made: 'smallFacets', bands: 64, cloud: 0, body: 0, flat: 0, shaded: 1, jolt: 0 },
-  { at: 10, rows: 128, colors: 16, made: 'form', bands: 64, cloud: 0, body: 0, flat: 0, shaded: 1, jolt: 0 },
-  { at: 12, made: 'blocks', bands: 5, cloud: 34, body: 0.115, flat: 1, shaded: 1, jolt: 1.7 },
-  { at: 14, made: 'smallBlocks', bands: 9, cloud: 18, body: 0.08, flat: 1, shaded: 1, jolt: 0.9 },
-  { at: 16, made: 'facets', bands: 14, cloud: 12, body: 0.055, flat: 1, shaded: 1, jolt: 1.4 },
-  { at: 18, made: 'smallFacets', bands: 24, cloud: 6, body: 0.03, flat: 1, shaded: 1, jolt: 0.8 },
-  { at: 20, made: 'form', bands: 64, cloud: 0, body: 0, flat: 0, shaded: 1, jolt: 1 },
-  { at: 24, made: 'lawn', bands: 0, cloud: 0, body: 0, flat: 0, shaded: 1, jolt: 0 },
-  { at: 28, made: 'none', bands: 0, cloud: 0, body: 0, flat: 0, shaded: 1, jolt: 0 },
-];
-
-/** Two bars each: behind, running at us, alongside, and behind again for the brow. */
-const SHOTS = [
-  { at: -9, view: 'behind' },
-  { at: 8, view: 'front' },
-  { at: 16, view: 'side' },
-  { at: 24, view: 'behind' },
+/** Friends wait until there is ground of another colour to stand on. */
+const GREEN = DOUBLINGS[0] + 0.7;
+const LAST = DOUBLINGS[7];
+/** Corners of the crowd are snapped to a grid this wide at each level. */
+const COARSE = [0.2, 0.2, 0.13, 0.085, 0.05, 0.022] as const;
+const SHOVED = 0.42;
+/** Where they fly on the way up: how far round from the headliner, in radians to the right, how far off and how high. */
+const WINGS = [
+  [0.66, 5, 0.5],
+  [-0.64, 5.4, -0.3],
+  [1, 4.4, -0.7],
+  [-1.04, 4.6, 0.9],
 ] as const;
 
-export const render: MakeAct = ({ host, performer, crowd, hill, soft }) => {
+export const render: MakeAct = async ({ host, performer, crowd, hill }) => {
   hill.useShadows(host.renderer);
   const world = new THREE.Scene();
-  const m = matter();
-  const land = buildLand(m);
-  const line = buildLine(m);
-  const rough = unfinished(performer.group, m);
-  const screen = buildScreen(() => world);
+  const field = buildField();
+  await breathe();
+  const country = await buildCountry(hill, field);
+  const alive = await buildAlive(country.light, field);
+  await breathe();
+  const rough = unfinished(performer.group, country.light);
+  await breathe();
+  const arms = unfinishedArms();
+  const sun = buildSun();
+  const course = new Course();
+  const fold = await buildFold(host);
   const grade = look();
-  const soften = new THREE.HemisphereLight('#eaf4ff', '#6f8f4a', 0);
-  world.add(soften, land.group, line.mesh, rough.group, screen.curtain);
+  world.add(country.group, alive.group, rough.group, sun.group, fold.group, arms.linked);
   const [ground, grass, heaven] = hill.group.children;
 
-  const hero = new THREE.Vector3();
-  const around = new THREE.Vector3();
-  const lane = new THREE.Vector3();
-  const spot = new THREE.Vector3();
-  /** Where he is when the grass comes up around him. */
-  const planted = new THREE.Vector3();
-  pace(28, planted);
-  const seen = { at: new THREE.Vector2(), reach: new THREE.Vector2() };
-  const heading = Math.PI;
-  let pixels = true;
-  const local = (cue: Cue) => cue.beat - (FROM - 1) * 4;
-  const stageAt = (beat: number) => STAGES.findLast(({ at }) => beat >= at - 1e-4) ?? STAGES[0];
-  const shotAt = (beat: number) => SHOTS.findLast(({ at }) => beat >= at - 1e-4) ?? SHOTS[0];
-  const sinceStage = (beat: number) => Math.max(0, timeOfBeat((FROM - 1) * 4 + beat) - timeOfBeat((FROM - 1) * 4 + Math.max(0, stageAt(beat).at)));
-  /** How far out from the headliner the new detail has got: slowly through the crowd, then away over the country. */
-  const frontAt = (beat: number) => {
-    const s = sinceStage(beat);
-    return beat < 12 - 1e-4 || beat >= 24 - 1e-4 ? 1e4 : 2.4 + 20 * s + 50 * s * s + 300 * Math.max(0, s - 0.7) ** 2;
-  };
+  const near = new THREE.Vector3();
+  const gust = new THREE.Vector3();
+  const toSun = new THREE.Vector3();
+  const seen = footprint();
+  const { light } = country;
 
-  const doneBy = (beat: number) => 0.965 * Math.min(1, Math.max(0, beat) / STOP) ** 0.92;
   /** From the last beat on, it is always the instant it stopped. */
-  const held = (cue: Cue): Cue => {
-    const over = local(cue) - STOP;
-    if (over <= 0) return cue;
-    const time = timeOfBeat((FROM - 1) * 4 + STOP);
-    return { ...cue, time, beat: beatAt(time), bar: cue.bar - over / 4, kick: 0 };
+  const held = (cue: Cue): Cue => (cue.time < STOP ? cue : { ...cueAt(STOP), kick: 0 });
+  const stopped = footprint();
+  const plain = newDetail();
+  const black = new THREE.Color(0);
+  const wings = WINGS.map((): Spot => ({ at: new THREE.Vector3(), yaw: 0, settled: 0, pose: 'fly' }));
+  const shoved = ({ time }: Cue, { deeds }: Owner) => deeds.log.some((deed) => (deed.kind === 'shove' || deed.kind === 'shut') && time >= deed.time && time - deed.time < SHOVED);
+
+  /** Come on! And once the sun is up: look at that! */
+  function calling({ time, beat }: Cue): Touch[] {
+    const { hero } = course;
+    const amount = hero.turned * (1 - hero.leap);
+    if (amount <= 0) return [];
+    const [s, c] = [Math.sin(hero.yaw), Math.cos(hero.yaw)];
+    const reach = (hand: 'left' | 'right', out: number, up: number, ahead: number, more: Partial<Touch>): Touch => {
+      const x = hand === 'left' ? out : -out;
+      return { hand, at: new THREE.Vector3(hero.at.x + c * x + s * ahead, hero.at.y + up, hero.at.z - s * x + c * ahead), amount, ...more };
+    };
+    if (time > LIGHT) {
+      const sway = 0.08 * Math.sin(beat * Math.PI);
+      return [reach('left', 0.62 + sway, 1.78, 0.12, { palm: 1 }), reach('right', 0.62 - sway, 1.78, 0.12, { palm: 1 })];
+    }
+    // Out with an open hand, and back in with a closed one, on every beat.
+    const pull = 0.5 - 0.5 * Math.cos((beat % 1) * Math.PI * 2);
+    return [reach('right', 0.2, 1.2 + 0.24 * pull, 0.62 - 0.3 * pull, { palm: 1, grip: 0.75 * pull })];
+  }
+
+  /** Everything there is on the hill, at one instant. `then` is the moment its day has got to. */
+  function pose(cue: Cue, owner: Owner, detail: Detail, then: number, layer: number) {
+    const { time } = cue;
+    const { hero } = course;
+    field.update(host.renderer, detail);
+    world.add(hill.group, crowd.group, performer.group);
+    ground.visible = grass.visible = heaven.visible = false;
+    world.fog = detail.level >= 5 ? hill.fog : null;
+    country.show(detail.level, detail.since);
+    alive.show(time, detail.level, detail.from, owner.at.y);
+
+    // The day only gets going once the sun is loaded.
+    const lit = ramp(then, LIGHT + 0.25, LIGHT + 0.9);
+    hill.update(cue, {
+      hour: 0.1 + 0.13 * ramp(then, LIGHT + 0.2, LIGHT + 1.1) + 0.22 * ramp(then, LAST, LAST + 1.1),
+      wind: 0.9,
+      clouds: 0.62,
+      shadow: detail.level >= 5 ? { at: owner.at, reach: 38 } : undefined,
+      feet: detail.level >= 7 ? feet(cue, owner, heightAt) : undefined,
+      // The wall of light drives a wind before it.
+      kick: detail.level >= 7 && !layer ? { from: gust.set(detail.from.x, 0, detail.from.y), beats: (time - LAST) / (timeOfBeat(1) - timeOfBeat(0)), strength: 1 } : undefined,
+    });
+    light.glowColor.value.multiplyScalar(lit);
+    light.sunColor.value.multiplyScalar(0.62 + 0.38 * lit);
+    toSun.copy(hill.sun.position).sub(hill.sun.target.position).normalize();
+    sun.update(then, cue.beat, course, owner, toSun, field.uniforms.sunBar.value);
+    // From the brow it would fill the picture, so there it is on the horizon.
+    sun.group.position.set(0, layer ? 5 : 0, layer ? -70 : 0);
+    if (layer) field.uniforms.sunBar.value.z -= 70;
+
+    const level = layer ? detail.level : course.levelAt(hero.at.x, hero.at.z);
+    const itself = level >= ITSELF;
+    performer.group.position.copy(hero.at);
+    if (layer) performer.group.position.y = floorAt(level, hero.at.x, hero.at.z);
+    performer.group.position.y += hero.hop;
+    performer.group.rotation.set(0, hero.yaw, 0);
+    performer.group.visible = itself;
+    rough.group.visible = !itself;
+    rough.show(level);
+    performer.update(
+      { ...cue, time: timeOfBeat(hero.steps) },
+      {
+        ...(hero.leap > 0 ? { move: 'jump', was: 'run', blend: hero.leap } : { move: 'run', was: 'idle', blend: hero.running }),
+        energy: 1,
+        sing: false,
+        gaze: owner.eye,
+        touch: calling(cue),
+        night: 0,
+        storm: 0,
+        room: 0.5 + 0.35 * lit,
+        glow: 0.12,
+        sun: lit,
+      },
+    );
+
+    // The crowd comes up behind, wherever the owner is on the way.
+    near.set(0, 0, 0);
+    lately(time, 0.7, (moment, weight) => void near.addScaledVector((owner.trail.seen(moment, seen) ?? owner).at, weight));
+    near.z -= 13;
+    crowd.update(cue, {
+      shape: 'field',
+      // The far audience stands all round. Nobody is to be between the owner and the brow.
+      sea: 0,
+      present: ramp(then, DOUBLINGS[2] - 0.2, DOUBLINGS[4]),
+      hype: 0.4,
+      glow: 0,
+      clear: 19,
+      center: near.setY(0),
+      coarse: COARSE[layer ? detail.level : Math.min(detail.level + 1, 6)] ?? 0,
+      front: { radius: detail.since > 0 ? spread(detail.since) + 13 : 0, width: 3.5, glow: 1, coarse: COARSE[detail.level] ?? 0 },
+      daylight: 1,
+      run: { amount: 1 - ramp(time, STOP - 0.1, STOP), heading: Math.PI },
+      owner,
+    });
+    return lit;
+  }
+
+  let now: Cue | null = null;
+  let whose: Owner | null = null;
+  let drawing = false;
+  const hidden: THREE.Object3D[] = [];
+  const hide = (node: THREE.Object3D) => {
+    if (!node.visible) return;
+    node.visible = false;
+    hidden.push(node);
+  };
+  const back = () => {
+    for (const node of hidden) node.visible = true;
+    hidden.length = 0;
+  };
+  /** What the owner sees of themselves is nearer than any window. Everybody else is in the picture. */
+  const guests = () => world.children.filter((node) => ![country.group, alive.group, rough.group, sun.group, fold.group, hill.group, crowd.group, performer.group].includes(node as THREE.Group));
+
+  // The owner's friends are only in the scene while it is drawn, and so is the camera, so this is where the pictures are taken.
+  world.onBeforeRender = (renderer, _scene, camera) => {
+    if (drawing || !now || !whose || !fold.group.visible) return;
+    const cue = held(now);
+    const owner = whose;
+    drawing = true;
+    fold.show(now, owner, camera as THREE.PerspectiveCamera, renderer, (layer, through) => {
+      const { y } = through.position;
+      if (layer) {
+        plain.level = LAYERS[layer];
+        pose(cue, owner, plain, moments[layer], layer);
+        // On that ground they would have stood higher, or lower.
+        through.position.y += floorAt(plain.level, owner.at.x, owner.at.z) - course.groundAt(owner.at.x, owner.at.z);
+        through.updateMatrixWorld();
+      }
+      hide(fold.group);
+      for (const guest of guests()) for (const node of guest.children) if (node.getObjectByName('self')) hide(node);
+      renderer.render(world, through);
+      back();
+      through.position.y = y;
+      through.updateMatrixWorld();
+    });
+    for (const node of world.children) if (node !== fold.group && !guests().includes(node)) hide(node);
+    for (const guest of guests()) for (const node of guest.children) if (!node.getObjectByName('self')) hide(node);
+    world.fog = null;
+    world.background = black;
+    drawing = false;
+  };
+  world.onAfterRender = () => {
+    if (drawing) return;
+    back();
+    world.background = null;
   };
 
   return {
     id: 'render',
-    get scene() {
-      return pixels ? screen.scene : world;
-    },
+    scene: world,
     look: grade,
-    update(live) {
-      const cue = held(live);
-      const beat = local(cue);
-      const stage = stageAt(beat);
-      const since = sinceStage(beat);
-      const { view } = shotAt(beat);
-      const front = frontAt(beat);
-      const before = STAGES[STAGES.indexOf(stage) - 1] ?? stage;
-      const calm = soft || cue.soft;
-      const real = beat >= 24 - 1e-4;
-      pixels = !!stage.rows;
-      const { width, height } = host.remaster.sizes().render;
-      screen.resize(width / height);
-
-      world.add(hill.group, crowd.group, performer.group);
-      world.fog = real ? hill.fog : null;
-      const steps = pace(beat, hero);
-
-      const hour = real ? 0.24 + 0.2 * ramp(beat, 24, 30) : 0.7;
-      hill.update(cue, {
-        hour,
-        wind: 0.9,
-        clouds: 0.55,
-        grown: 1,
-        touches: beat >= 28 ? [{ at: planted, radius: 1.6, age: timeOfBeat(cue.beat) - timeOfBeat((FROM - 1) * 4 + 28) }] : [],
-        shadow: stage.made === 'lawn' ? { at: hero, reach: 34 } : undefined,
-      });
-      soften.intensity = real ? (beat < 28 ? 1.1 : 2.4) : 2.6;
-      heaven.visible = real;
-      ground.visible = grass.visible = beat >= 28 - 1e-4;
-
-      const sweeping = front < 1e3 && !pixels;
-      land.show(stage.made, stage.bands, stage.cloud, sweeping && !before.rows ? before.made : undefined);
-      m.uFront.value = sweeping ? front : 1e4;
-      screen.curtain.visible = sweeping && !!before.rows;
-      screen.curtain.position.copy(hero);
-      screen.curtain.scale.set(front, 4000, front);
-      m.uFlat.value = stage.flat;
-      m.uShaded.value = stage.shaded;
-      m.uSince.value = since;
-      m.uJolt.value = calm ? stage.jolt * 0.25 : stage.jolt;
-      m.uHere.value.copy(hero);
-      m.uSun.value.copy(hill.sun.position).sub(hill.sun.target.position).normalize();
-      if (!real) m.uSun.value.set(view === 'behind' ? -0.52 : 0.6, 0.62, view === 'front' ? -0.6 : 0.5).normalize();
-      m.uSunColor.value.setRGB(1.5, 1.36, 1.02);
-      m.uFill.value.setRGB(0.3, 0.42, 0.62);
-      m.uAir.value.setRGB(0.42, 0.68, 0.98);
-      line.update(doneBy(beat), pixels ? 0 : 1);
-
-      const racing = { ...cue, time: timeOfBeat(steps) };
-      performer.group.position.copy(hero);
-      facing(beat, performer.group.rotation, spot, around);
-      performer.group.scale.setScalar(1);
-      performer.update(racing, { move: 'run', was: 'walk', blend: runningAt(beat), energy: 1, sing: false, night: 0, storm: 0, room: real ? 0.75 : 1, glow: real ? 0.12 : 0, sun: 1 });
-      rough.group.visible = !real;
-      performer.group.visible = real;
-      rough.snap.value = stage.body;
-
-      around.copy(hero).setY(0);
-      lane.copy(hero).setY(hero.y + 1.4);
-      if (view === 'behind') lane.z -= 26;
-      else if (view === 'front') lane.z += 9;
-      else lane.x -= 2;
-      crowd.update(cue, {
-        shape: 'ring',
-        present: 0.4,
-        hype: 0.3,
-        glow: 0,
-        clear: 3,
-        center: around,
-        sea: 0,
-        coarse: stage.body,
-        daylight: 1,
-        // Blocks need no detail, and the grass takes the rest.
-        detail: beat >= 28 ? 0.85 : stage.body > 0.04 ? 0.6 : view === 'behind' ? 1 : 0.8,
-        run: { amount: 1, heading },
-        lane: { to: lane, radius: view === 'behind' ? 4.5 : 3.6, wide: view === 'behind' ? 1.2 : 2.8 },
-        front: { radius: pixels ? 1e3 : front, width: 3.5, glow: view === 'behind' ? 0 : pixels ? 0.6 : 1, coarse: before.rows ? stage.body : before.body },
-      });
-
-      const flash = calm ? 0 : Math.exp(-since * 7) * (stage.at % 4 === 0 && stage.at > 0 ? 1 : 0.4);
-      grade.exposure = 1 + 0.42 * flash;
-      grade.film = pixels ? 0.25 : 1;
-      grade.bloom = pixels ? 0.25 : 0.5;
-      grade.vignette = pixels ? 0 : 0.2;
-      grade.grain = pixels ? 0 : 0.03;
-      grade.saturation = 1.1;
-      grade.split = calm ? 0 : 5 * flash;
+    spawn: () => ({ at: FOOT.clone().setY(course.floor(FOOT.x, FOOT.z)), yaw: 0 }),
+    arrive: () => ({ at: FOOT.clone().setY(course.floor(FOOT.x, FOOT.z)) }),
+    venue: (cue, owner) => course.venue(cue, owner),
+    focus(cue, out, owner) {
+      out.set(FOOT.x, heightAt(0, 0), BROW - 8);
+      if (cue.time < DOUBLINGS[0]) return out;
+      const { at, hop } = course.at(held(cue), owner).hero;
+      near.copy(at).setY(at.y + hop + 1.2);
+      // Between it and the way ahead, and as near as it is, or the way ahead would have all of it.
+      const { x, z } = owner.at;
+      const far = Math.min(1, Math.hypot(near.x - x, near.z - z) / (Math.hypot(out.x - x, out.z - z) || 1));
+      return out.set(x + (out.x - x) * far, near.y, z + (out.z - z) * far).lerp(near, leadingAt(cue.time));
     },
-    camera(live, camera) {
-      const cue = held(live);
-      const beat = local(cue);
-      pace(beat, hero);
-      const fast = ramp(beat, 8, 31);
-      const { view, at: cut } = shotAt(beat);
-      const k = Math.min(1, (beat - cut) / 8);
-      const at = camera.position;
-      if (view === 'front') {
-        at.set(hero.x + 2.3 - 1.1 * k, 0, hero.z - 3.9 + 0.9 * k);
-        at.y = heightAt(at.x, at.z) + 0.45;
-        spot.set(hero.x + 0.35, hero.y + 1.12, hero.z);
-      } else if (view === 'side') {
-        at.set(hero.x + 4.5, 0, hero.z + 1.3 - 2.9 * k);
-        at.y = heightAt(at.x, at.z) + 0.55;
-        spot.set(hero.x, hero.y + 1.22, hero.z - 0.75);
-      } else {
-        at.set(hero.x + 1.5 - 0.5 * fast, 0, hero.z + 5.6 - 1.9 * fast);
-        at.y = heightAt(at.x, at.z) + 1.3 - 0.75 * fast;
-        spot.set(hero.x + 1.1, hero.y + 1.5 + 0.35 * fast, hero.z - 6);
+    squad(cue, owner) {
+      if (cue.time < GREEN) return 'away';
+      if (cue.time < LIFT.at) return null;
+      // Everything is about to stop for good with whoever is in front of the headliner still there.
+      const { at: star } = course.at(held(cue), owner).hero;
+      const show = bearing(owner.at, star);
+      for (const [i, spot] of wings.entries()) {
+        const [round, away, high] = WINGS[i];
+        const [x, z] = [owner.at.x - Math.sin(show - round) * away, owner.at.z - Math.cos(show - round) * away];
+        spot.at.set(x, Math.max(owner.at.y + high, course.groundAt(x, z) + 0.4), z);
+        spot.yaw = show - 0.5 * round;
+        spot.settled = ramp(cue.time, LIFT.at, LIFT.at + 0.55);
+        // Once the picture folds up they are in it, and a name would hang in the dark by itself.
+        spot.named = 1 - ramp(cue.time, FOLD.close, FOLD.close + 0.25);
       }
-      const shake = soft || cue.soft ? 0 : (0.012 + 0.03 * fast) * cue.kick;
-      at.y += shake * Math.sin(cue.time * 61);
-      at.x += shake * Math.cos(cue.time * 53);
-      camera.lookAt(spot);
-      const { at: came } = stageAt(beat);
-      const punch = soft || cue.soft ? 0 : 4 * Math.exp(-Math.max(0, beat - came) * 3) * +(came >= 4);
-      lens(camera, (view === 'behind' ? 44 + 18 * fast : view === 'front' ? 44 : 40) - punch);
-      camera.updateProjectionMatrix();
-      camera.updateMatrixWorld();
-      const y = line.trace(camera);
-      if (!pixels && !screen.curtain.visible) return;
-      const tall = 1.1 / at.distanceTo(hero) / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / 2;
-      seen.reach.set((tall * 0.85) / camera.aspect, tall * 1.15);
-      spot.set(hero.x, hero.y + 1.05, hero.z).project(camera);
-      seen.at.set(spot.x * 0.5 + 0.5, spot.y * 0.5 + 0.5);
-      const { rows = 128, colors = 16 } = stageAt(beat);
-      screen.show(rows, colors, seen, { y, done: doneBy(beat) });
-      if (!pixels) screen.paint(host.renderer, camera);
+      return wings;
+    },
+    grip: (cue, owner) => (shoved(cue, owner) ? 'push' : null),
+    // They leave the two of them room to run in.
+    wide: () => 11,
+    instant: held,
+    prompt({ time }, { deeds }) {
+      if (time > DOUBLINGS[1] && time < DOUBLINGS[4] && !deeds.last('shove')) return 'Click to finish the ground ahead with both hands';
+      return time > FOLD.close && time < FOLD.windows && !deeds.last('shut') ? 'Click to push the windows away' : null;
+    },
+    play({ time }, owner, dt) {
+      const now = (moment: number) => time >= moment && time - dt < moment;
+      for (const [i, moment] of DOUBLINGS.entries()) if (moment !== LIGHT && now(moment)) host.sound('pass', 0.6 + 0.05 * i);
+      if (now(LIGHT - leadOf('dazzle'))) host.sound('dazzle', 1);
+      if (now(STOP)) host.sound('rundown', 1);
+      // Everything stops, their own feet and whatever jump they were in the middle of.
+      if (time >= STOP) owner.body.hold(owner.trail.seen(STOP, stopped)?.at ?? owner.at);
+      if (time >= LIFT.at && time < STOP - 0.5 && !owner.deeds.last('lift')) {
+        const { velocity } = owner.body;
+        owner.deeds.note('lift', time, owner.at);
+        owner.body.launch(velocity.x, LIFT.speed, velocity.z);
+        host.sound('launch');
+      }
+      // The first real step on real grass.
+      if (time > LAST + 0.15 && time < STOP && owner.grounded && !owner.deeds.last('grass')) {
+        owner.deeds.note('grass', time, owner.at);
+        host.sound('rustle');
+      }
+      const taken = time > DOUBLINGS[0] && time < LIGHT ? lightAt(owner) : -1;
+      if (taken < 0) return;
+      owner.deeds.note('light', time, owner.at, owner.ahead, 1, `${taken}`);
+      host.sound('coin');
+    },
+    press({ time }, owner) {
+      if (time < DOUBLINGS[0]) return false;
+      if (time < STOP) owner.deeds.note('shove', time, owner.at, owner.ahead);
+      else if (time > FOLD.close) owner.deeds.note('shut', time, owner.at, owner.ahead);
+      if (time < STOP || (time > FOLD.close && time < DARK.shuts)) host.sound('whoosh', 0.8);
+      return true;
+    },
+    update(live, owner) {
+      now = live;
+      whose = owner;
+      const cue = held(live);
+      const { detail } = course.at(cue, owner);
+      const lit = pose(cue, owner, detail, cue.time, 0);
+
+      // One step a bar, however far ahead the ground at their feet is.
+      grade.handsOf = arms.at(detail.level + Math.min(1, detail.since / 0.2));
+      const step = detail.since > 0 ? Math.exp(-detail.since * 6) : 0;
+      const away = live.time < FOLD.close ? 0 : awayAt(live.time, owner);
+      const left = lightLeft(live.time, away);
+      grade.bloom = 0.35 + 0.25 * lit;
+      grade.vignette = 0.2 * lit * left;
+      grade.grain = 0.03 * lit * left;
+      // What the show's film does to a colour is undone for as long as there is only one, so it is the very one the desk's picture ended on.
+      const graded = ramp(live.time, DOUBLINGS[0], DOUBLINGS[0] + 0.5);
+      grade.saturation = 1 + 0.1 * graded;
+      grade.exposure = 1.103 - 0.103 * graded + 0.12 * step;
+      grade.split = 3 * step;
+      // Out there the windows are the only lamp. Whoever is left in the dark can still just make out their own hands.
+      grade.hands.setRGB(0.1 + 0.9 * left, 0.13 + 0.87 * left, 0.22 + 0.78 * left);
+      fold.group.visible = live.time >= FOLD.close;
+      if (!fold.group.visible) fold.forget();
     },
     drawn() {
       ground.visible = heaven.visible = grass.visible = performer.group.visible = true;
     },
     dispose() {
+      fold.dispose();
       world.remove(crowd.group, performer.group, hill.group);
-      performer.group.visible = true;
-      const shared = new Set<unknown>();
+      const shared = new Set<unknown>(country.shared);
       performer.group.traverse((node) => void (node instanceof THREE.Mesh && shared.add(node.geometry)));
       release(world, shared);
-      screen.dispose();
+      field.dispose();
     },
   };
 };

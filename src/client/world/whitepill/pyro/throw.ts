@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { seeded } from '../../concert/crowd/seating';
-import { buildThrowable } from '../../concert/thrown';
-import type { Throwable } from '../../concert/viewer';
+import { buildThrowable, type Throwable } from '../../concert/thrown';
 
 const BITS = 220;
 
@@ -20,7 +19,8 @@ void main() {
   mat3 turn = mat3(cos(a), sin(a), 0.0, -sin(a), cos(a), 0.0, 0.0, 0.0, 1.0);
   vNormal2 = normalMatrix * (turn * normal);
   bool up = t >= 0.0 && uTime < uVelocity[i].w;
-  gl_Position = up ? projectionMatrix * modelViewMatrix * vec4(flight(i, t) + turn * position, 1.0) : GONE;
+  vec3 p = flight(i, t);
+  gl_Position = up ? projectionMatrix * modelViewMatrix * vec4(p + turn * position * seen(p), 1.0) : GONE;
 }`,
     /* glsl */ `varying vec3 vNormal2;
 void main() { gl_FragColor = vec4(vec3(1.0, 0.95, 0.86) * (1.3 + 1.5 * max(0.0, normalize(vNormal2).z)), 1.0); }`,
@@ -39,9 +39,8 @@ void main() {
   float after = uTime - uVelocity[i].w;
   bool flying = t >= 0.0 && after < 0.0;
   vec3 p = flight(i, flying ? t : uVelocity[i].w - uFrom[i].w);
-  vec4 view = modelViewMatrix * vec4(p, 1.0);
   float size = flying ? 0.55 : 1.0 + 3.4 * (1.0 - exp(-8.0 * max(0.0, after)));
-  view.xy += position.xy * size;
+  vec4 view = facing(p, position * size * seen(p));
   vAt = position.xy;
   vGlow = flying ? 0.55 : exp(-6.0 * after) * mix(2.6, 0.4, uSoft);
   vRing = flying ? 0.0 : 1.0;
@@ -76,21 +75,21 @@ void main() {
   float e = (1.0 - exp(-K * t)) / K;
   // Paper sinks as slowly as the act's gravity lets it.
   float sink = light ? 0.35 * uHow[i].x : 0.11 * uHow[i].x;
-  vec3 p = from + (uVelocity[i].xyz * 0.25 + dir * speed) * e - vec3(0.0, sink * (light ? t * t : t - e), 0.0);
+  float big = seen(from);
+  vec3 p = from + (went * 0.25 + dir * speed * big) * e - vec3(0.0, sink * (light ? t * t : t - e), 0.0);
   float left = clamp(1.0 - t / life, 0.0, 1.0);
   vSpark = light ? 1.0 : 0.0;
   vAt = position.xy;
   vec4 view;
   if (light) {
-    view = modelViewMatrix * vec4(p, 1.0);
-    view.xy += position.xy * 0.045 * (0.4 + left);
+    view = facing(p, position * big * 0.045 * (0.4 + left));
     vTone = mix(vec3(1.0, 0.5, 0.16), vec3(1.0, 0.92, 0.75), left) * left * 3.2;
   } else {
     p.xz += 0.25 * vec2(sin(t * (2.0 + aDice.x) + aDice.z * 30.0), cos(t * (1.7 + aDice.y) + aDice.x * 30.0)) * min(1.0, t);
     p.y = max(p.y, uHow[i].y + 0.03);
     float s = t * (4.0 + 7.0 * aDice.x) + aDice.y * 6.0;
     vec3 u = vec3(cos(a), 0.0, sin(a)), v = cos(s) * vec3(0.0, 1.0, 0.0) + sin(s) * vec3(-sin(a), 0.0, cos(a));
-    p += (u * position.x * 0.035 + v * position.y * 0.055) * smoothstep(0.0, 0.2, left);
+    p += (u * position.x * 0.035 + v * position.y * 0.055) * big * smoothstep(0.0, 0.2, left);
     view = modelViewMatrix * vec4(p, 1.0);
     float shade = 0.6 + 0.5 * abs(cos(s));
     float dye = fract(aDice.z * 7.3);

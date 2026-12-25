@@ -1,5 +1,6 @@
 import { FOOT_LOCAL_L, SHIN_LOCAL_L, WORKER_PIVOTS } from '../../character/worker-model';
 import type { Ground } from './ground';
+import { REGARD_GLSL } from './regard';
 
 const f = (x: number) => x.toFixed(5);
 const v = (p: { x: number; y: number; z: number }) => `vec3(${f(p.x)}, ${f(p.y)}, ${f(p.z)})`;
@@ -12,10 +13,13 @@ export const ROW = 128;
 // A joint only turns the vertices below it, so the chain is walked tip to root.
 export const poseGlsl = (ground: Ground) => /* glsl */ `${ground.lawn ? '#define LAWN\n' : ''}${ground.glsl}
 uniform sampler2D uPeople, uSeats;
+uniform vec4 uCrest;
+uniform vec3 uBehold;
 uniform float uBeat, uTime, uGroove, uHype, uWave, uLights, uPresent, uFloat, uSway;
 uniform vec3 uCenter, uEye;
+uniform vec2 uSurge;
 uniform vec4 uLane;
-uniform float uLaneWide, uTube, uHeads, uEscort;
+uniform float uLaneWide, uLaneLevel, uTube, uHeads, uEscort, uFives;
 #ifdef LAWN
 uniform float uLie, uBare, uRun, uHeading;
 uniform vec2 uStroll;
@@ -35,6 +39,7 @@ mat3 ry(float a) { float s = sin(a), c = cos(a); return mat3(c, 0.0, -s, 0.0, 1.
 mat3 rz(float a) { float s = sin(a), c = cos(a); return mat3(c, s, 0.0, -s, c, 0.0, 0.0, 0.0, 1.0); }
 void turn(inout vec3 p, inout vec3 n, vec3 pivot, mat3 m) { p = m * (p - pivot) + pivot; n = m * n; }
 float angleTo(float a) { return mod(a + PI, 2.0 * PI) - PI; }
+${REGARD_GLSL}
 vec4 person(int who, int row) { return texelFetch(uPeople, ivec2(who % ${ROW}, (who / ${ROW}) * 2 + row), 0); }
 // What the arms are doing for the next sixteen beats: left up, right up, pumping, clapping.
 vec4 mood(float dice, float round) {
@@ -49,10 +54,8 @@ vec4 mood(float dice, float round) {
 vec3 giveWay(vec3 p) {
   vec3 line = uLane.xyz - uEye;
   vec3 off = p - uEye;
-#ifdef LAWN
   // On the ground they step aside. Measured level, or a line that climbs would push them along it and into the hill.
-  line.y = off.y = 0.0;
-#endif
+  if (uLaneLevel > 0.5) line.y = off.y = 0.0;
   float reach = max(length(line), 0.001);
   line /= reach;
   float along = dot(off, line);
@@ -86,9 +89,46 @@ vec3 pose(vec3 p, inout vec3 n, float joint, int who) {
   vec4 kin = role == 1 ? person(who - 1, 1) : dice;
   float standing = 1.0 - uFloat;
 
-  // Sound takes a moment to reach the back rows, and nobody has perfect time.
-  float b = uBeat - away * 0.007 - (dice.x - 0.4) * 0.2;
+  // The beat reaches the back rows later, and nobody has perfect time.
+  float b = uBeat + uSurge.y - away * uSurge.x - (dice.x - 0.4) * 0.2;
+  vec2 home = seat.xz + uCenter.xz;
+#ifdef LAWN
+  home += seat.xz / max(away, 0.01) * toGo;
+#endif
+  // How far off the owner is, in steps of their own.
+  vec2 from = home - uMe.xz;
+  float span = length(from) / uRound.y;
+  float minds = uRound.z * standing;
+#ifdef LAWN
+  // Nobody stays on their back with somebody about to tread on them.
+  gLie *= 1.0 - uRound.z * step(0.001, uMe.w) * (1.0 - smoothstep(1.4, 3.0, span));
+  sit = smoothstep(0.0, 0.6, gLie), back = smoothstep(0.45, 1.0, gLie);
+  still = (1.0 - sit) * (1.0 - gWalk);
+  minds *= 1.0 - back;
+#endif
+  // An emote is copied a moment later, and later further out, where fewer have seen it.
+  float heardOf = length(home - uEmoted.zw) / uRound.y;
+  int copying = int(uEmoted.x + 0.5);
+  float told = uEmoted.y - 0.3 - heardOf * 0.11 - 0.25 * dice.z;
+  float lasts = copying == 4 ? 5.0 : 2.3;
+  float copied = copying == 0 ? 0.0 : smoothstep(0.0, 0.22, told) * (1.0 - smoothstep(lasts, lasts + 0.35, told)) * step(dice.x, 1.06 - heardOf * 0.075) * minds;
+  // Looked at from close by, they wave.
+  float looked = uGaze.z * minds * smoothstep(cos(0.16 + 0.42 / max(span, 0.5)), cos(0.06 + 0.2 / max(span, 0.5)), dot(from / max(length(from), 0.01), uGaze.xy)) * (1.0 - smoothstep(4.5, 7.0, span)) * step(0.3, dice.w);
+  float inRing = uRound.x * minds * (1.0 - smoothstep(uMe.w + 1.6 * uRound.y, uMe.w + 3.4 * uRound.y, length(from)));
+  if (copied < 0.01 && looked > 0.0) {
+    copying = 1;
+    copied = looked;
+  } else if (copied < 0.01 && inRing > 0.0) {
+    copying = 3;
+    copied = inRing;
+  }
   float energy = clamp(uHype * (0.5 + 0.85 * dice.y), 0.0, 1.15);
+  if (copying == 4) energy = max(energy, copied * 0.95);
+  // They go up when the owner does and come down when the owner comes down, the nearest first.
+  float later = 0.04 + 0.07 * dice.y + 0.055 * span;
+  float eager = (1.0 - smoothstep(3.0, 8.5, span)) * (0.5 + 0.55 * dice.w) * minds;
+  float withYou = hopped(later) * eager;
+  float touching = clamp((hopped(later + 0.12) - hopped(later)) * 3.0, 0.0, 1.0) * eager * (1.0 - smoothstep(0.0, 0.25, withYou));
   float jumping = uGroove * smoothstep(0.42, 0.95, energy) * standing;
 #ifdef LAWN
   jumping *= still;
@@ -99,10 +139,18 @@ vec3 pose(vec3 p, inout vec3 n, float joint, int who) {
   float u = clamp((p1 - dwell) / (1.0 - dwell), 0.0, 1.0);
   float air = 4.0 * u * (1.0 - u) * jumping;
   float crouch = sin(PI * clamp(p1 / dwell, 0.0, 1.0)) * jumping;
+  air = max(air * (1.0 - 0.7 * smoothstep(0.0, 0.3, withYou)), min(1.0, withYou * 1.7));
+  crouch = max(crouch * (1.0 - smoothstep(0.0, 0.2, withYou)), touching);
   float pulse = pow(0.5 + 0.5 * cos(2.0 * PI * b), 2.0);
   float bob = pulse * (1.0 - jumping) * (0.25 + energy) * uGroove * standing;
   float crest = pow(max(0.0, cos(atan(seat.x, seat.z) - uBeat * PI / 8.0)), 14.0) * uWave * standing;
+  if (uCrest.w > 0.0) crest = max(crest, uCrest.w * exp(-pow((distance(seat.xz, uCrest.xy) - uCrest.z) / 4.5, 2.0)) * standing);
   float height = air * (beats > 1.5 ? 0.42 : 0.2) * (0.6 + 0.9 * dice.w) + crest * 0.22;
+  height = max(height, withYou * 0.9);
+  vec3 struck = uFloat > 0.0 ? vec3(0.0) : staggered(home, dice.y) * minds;
+  height = max(height, struck.z);
+  // Whoever flies over them is somebody to reach for.
+  float reaching = minds * smoothstep(1.7, 3.2, uMe.y / uRound.y) * (1.0 - smoothstep(4.0, 9.0, span)) * smoothstep(0.15, 0.4, dice.w);
   float dip = crouch * 0.12 + bob * 0.05 + 0.006;
   float swing = sin(PI * b * 0.5 + (seat.x + seat.z) * 0.11 * (1.0 - uGroove)) * (0.35 + 0.65 * dice.y);
   float sway = swing * mix(uSway, 0.45, uGroove) * standing;
@@ -126,10 +174,10 @@ vec3 pose(vec3 p, inout vec3 n, float joint, int who) {
   float raise = (side < 0.0 ? arms.x : arms.y) * drive;
   // A light goes up in the right hand whatever the rest of the body is doing.
   if (side > 0.0) raise = max(raise, gHold * 0.94);
-  raise = max(raise, crest);
+  raise = max(raise, max(crest, max(min(1.0, withYou * 1.5), reaching)));
   float pump = arms.z * drive * (1.0 - gHold);
   float beatDown = 0.5 + 0.5 * cos(2.0 * PI * b);
-  gRaise = max(vec2(arms.x * drive, max(arms.y * drive, gHold * 0.94)) * (1.0 - 0.3 * pump * beatDown), crest);
+  gRaise = max(vec2(arms.x * drive, max(arms.y * drive, gHold * 0.94)) * (1.0 - 0.3 * pump * beatDown), max(crest, max(min(1.0, withYou * 1.5), reaching)));
   float together = (1.0 - smoothstep(0.05, 0.42, abs(mod(b, 2.0) - 1.0))) * arms.w * drive * (side > 0.0 ? 1.0 - gHold : 1.0);
   float wide = 0.16 + 0.34 * dice.y;
   float shoulder = mix(-0.25 - 0.3 * pulse * uGroove, -2.72 - 0.25 * dice.z + 0.75 * pump * beatDown, raise);
@@ -150,6 +198,45 @@ vec3 pose(vec3 p, inout vec3 n, float joint, int who) {
   gRaise = mix(gRaise * (1.0 - gWalk), vec2(lounge == 1 ? 0.35 : 0.5, reachOut > 0.0 ? 0.8 : lounge == 1 ? 0.35 : 0.5), back);
   gHold *= 1.0 - back;
 #endif
+  // A hand held out at the height of a slap, by whoever is within reach of it.
+  float offers = uFives * minds * (1.0 - copied) * step(0.3, dice.x) * smoothstep(0.6, 1.0, span) * (1.0 - smoothstep(2.0, 3.4, span));
+  if (side > 0.0) {
+    shoulder = mix(shoulder, -1.72 - 0.12 * pulse, offers);
+    spread = mix(spread, 0.06, offers);
+    elbow = mix(elbow, -0.1, offers);
+    raise = mix(raise, 0.6, offers);
+  }
+  gRaise.y = mix(gRaise.y, 0.6, offers);
+  // Something enormous over there: they turn to it, each in their own time, and half of them point.
+  float amazed = clamp(uBehold.z * 1.6 - 0.6 * dice.z, 0.0, 1.0) * standing * (1.0 - copied);
+#ifdef LAWN
+  amazed *= still;
+#endif
+  float points = amazed * step(0.48, dice.y);
+  if (side > 0.0) {
+    shoulder = mix(shoulder, -1.95 - 0.1 * pulse, points);
+    spread = mix(spread, 0.1 * (dice.x - 0.5), points);
+    elbow = mix(elbow, -0.05, points);
+    raise = mix(raise, 0.75, points);
+  }
+  gRaise.y = mix(gRaise.y, 0.75, points);
+  if (copied > 0.0) {
+    // Shoulder, out to the side, elbow, and whether this arm has anything to do with it.
+    vec4 told1 = vec4(0.0);
+    if (copying == 1) told1 = vec4(-2.7, side * (0.35 + 0.35 * sin(uTime * (9.0 + 2.0 * dice.x) + dice.y * 6.0)), -0.25, side);
+    else if (copying == 2) told1 = vec4(-1.4, side * 0.12, -0.55, side);
+    else if (copying == 3) told1 = vec4(-1.5 - 0.5 * dice.w, side * (0.12 - 0.42 * pow(0.5 + 0.5 * cos(2.0 * PI * b), 1.5)), -0.5, 1.0);
+    else if (copying == 4) told1 = vec4(-2.6 + 0.6 * beatDown, side * 0.4, -0.3 - 0.8 * beatDown, 1.0);
+    else if (copying == 5) told1 = vec4(-1.55, side * 0.08, -0.06, side);
+    else told1 = vec4(-1.75, side * -0.18, -1.75, side);
+    float by = copied * max(0.0, told1.w) * (1.0 - (side > 0.0 ? 0.0 : gHold));
+    shoulder = mix(shoulder, told1.x, by);
+    spread = mix(spread, told1.y, by);
+    elbow = mix(elbow, told1.z, by);
+    raise = mix(raise, copying == 1 || copying == 4 ? 0.95 : 0.0, by);
+    float shown = copying == 1 || copying == 4 ? 0.95 : 0.52;
+    gRaise = mix(gRaise, vec2(copying == 3 || copying == 4 ? shown : gRaise.x, shown), copied);
+  }
   if (uFloat > 0.0) {
     shoulder = mix(shoulder, -0.5 - 0.6 * sin(drift + side) - raise * 1.4, uFloat);
     spread = mix(spread, side * (1.05 + 0.4 * sin(drift * 0.8 + side * 0.9)), uFloat);
@@ -208,10 +295,25 @@ vec3 pose(vec3 p, inout vec3 n, float joint, int who) {
     fresh = 1.0 - smoothstep(0.4, 0.5, abs(ahead) / every);
   }
   if (uLane.w > 0.0) feet = giveWay(feet);
+  vec2 tip = vec2(0.0);
+  if (uFloat > 0.0) {
+    vec3 off = feet + vec3(0.0, 0.8, 0.0) - uMe.xyz - vec3(0.0, 0.8, 0.0) * uRound.y;
+    float d = max(length(off), 0.01);
+    if (uMe.w > 0.0 && role < 0) feet += off * (cubed(d, 1.5 * uMe.w) / d - 1.0);
+  } else {
+    feet.xz = stepAside(feet.xz);
+    vec2 apart = feet.xz - uMe.xz;
+    float d = max(length(apart), 0.01);
+    float crowded = uMe.w > 0.0 ? exp(-pow(d / (1.35 * uMe.w), 4.0)) * (1.0 - uRound.x) : 0.0;
+    tip = apart / d * crowded * 0.2 * uSway + struck.xy;
+  }
   if (role == 3 || role == 5) yaw = atan(uEye.x - feet.x, uEye.z - feet.z);
   if (role == 2) yaw += uTime * 0.7 * uSway;
+  yaw += angleTo(atan(-from.x, -from.y) - yaw) * minds * step(0.001, uMe.w) * max(max(inRing, offers), 0.6 * (1.0 - smoothstep(1.4, 4.2, span)));
+  if (copying == 5) yaw += angleTo(uGaze.w - yaw) * copied * 0.85;
+  vec2 toStage = mix(uCenter.xz, uBehold.xy, step(0.001, amazed)) - feet.xz;
+  yaw += angleTo(atan(toStage.x, toStage.y) - yaw) * amazed * (0.75 + 0.25 * dice.x);
   gYaw = yaw;
-  vec2 toStage = uCenter.xz - feet.xz;
   float gaze = clamp(angleTo(atan(toStage.x, toStage.y) - yaw), -1.1, 1.1);
   float look = -0.17 + 0.1 * pulse * uGroove * energy;
   float restless = noise1(floor(uTime * 0.31 + dice.x * 9.0) + dice.y * 77.0);
@@ -219,8 +321,11 @@ vec3 pose(vec3 p, inout vec3 n, float joint, int who) {
   vec3 toEye = uEye - feet;
   float near = length(toEye.xz);
   float notice = (1.0 - smoothstep(2.6, 4.2, near)) * step(abs(toEye.y - 1.4), 1.6) * step(0.55, noise1(floor(uTime * 0.23 + dice.z * 5.0) + dice.w * 31.0));
+  if (uRound.z > 0.0) notice = uRound.z * max(max(looked, inRing), (1.0 - smoothstep(4.0, 8.0, span)) * smoothstep(0.12, 0.3, noise1(floor(uTime * 0.17 + dice.z * 5.0) + dice.w * 31.0)));
+  if (copying == 5) notice *= 1.0 - copied;
   gaze = mix(gaze, clamp(angleTo(atan(toEye.x, toEye.z) - yaw), -1.25, 1.25), notice);
-  look = mix(look, -0.25, notice);
+  look = mix(look, uRound.z > 0.0 ? clamp(-atan(toEye.y - 1.15, max(near, 0.3)), -0.7, 0.45) : -0.25, notice);
+  if (copying == 6) look = mix(look, 0.35, copied);
   if (role < 2 && role >= 0) gaze = 0.45;
 #ifdef LAWN
   gaze = mix(gaze * (1.0 - 0.8 * gWalk), (restless > 0.8 ? 0.9 : restless < 0.14 ? -0.9 : 0.25 * sin(uTime * 0.2 + dice.y * 30.0)), back);
@@ -340,8 +445,13 @@ vec3 pose(vec3 p, inout vec3 n, float joint, int who) {
   }
   p = facing * p;
   n = facing * n;
-  // Make room for the owner.
-  float squeeze = max(0.0, 0.95 - near) * step(abs(toEye.y - 1.2), 1.9);
+  if (tip != vec2(0.0)) {
+    p.xz += tip * max(p.y, 0.0);
+    p.y -= 0.5 * dot(tip, tip) * max(p.y, 0.0);
+    n = normalize(n - vec3(0.0, dot(tip, n.xz), 0.0));
+  }
+  // Where nobody has said who the owner is, room is made for the camera.
+  float squeeze = (1.0 - uRound.z) * max(0.0, 0.95 - near) * step(abs(toEye.y - 1.2), 1.9);
   feet.xz -= (toEye.xz / max(near, 0.02)) * squeeze;
   gFeet = feet;
 #ifdef LAWN

@@ -39,6 +39,37 @@ function dancer(g: CanvasRenderingContext2D, x: number, y: number, size: number,
   g.restore();
 }
 
+/** The music they are hopping to: two quavers with a bar across, bobbing by turns. */
+const NOTES = [
+  { x: 60, y: 206, size: 46, color: '#ff4f86', late: 0 },
+  { x: 86, y: 284, size: 34, color: '#1b4fd0', late: 0.25 },
+  { x: 276, y: 196, size: 42, color: '#4fae1f', late: 0.5 },
+] as const;
+function quavers(g: CanvasRenderingContext2D, { x, y, size, color, late }: (typeof NOTES)[number], f: number) {
+  g.save();
+  g.translate(x, y - 0.3 * size * Math.abs(Math.sin((f + late) * Math.PI * 2)));
+  g.rotate(0.14 * Math.sin((f + late) * Math.PI * 2));
+  g.scale(size, size);
+  g.fillStyle = color;
+  g.fillRect(0.2, -1, 0.09, 0.95);
+  g.fillRect(0.86, -1.12, 0.09, 0.95);
+  g.beginPath();
+  g.moveTo(0.2, -1);
+  g.lineTo(0.95, -1.12);
+  g.lineTo(0.95, -0.88);
+  g.lineTo(0.2, -0.76);
+  g.fill();
+  for (const [cx, cy] of [
+    [0.12, -0.05],
+    [0.78, -0.17],
+  ]) {
+    g.beginPath();
+    g.ellipse(cx, cy, 0.18, 0.13, -0.35, 0, Math.PI * 2);
+    g.fill();
+  }
+  g.restore();
+}
+
 /** What the monitor shows: somebody is expected back, and a reply is being typed by foot. */
 export function buildMonitor() {
   const canvas = document.createElement('canvas');
@@ -67,10 +98,11 @@ export function buildMonitor() {
   };
   let shown = '';
 
-  function show(reply: string, beat: number) {
+  /** `sent` once the reply has left the screen. */
+  function show(reply: string, beat: number, sent = false) {
     const frame = ((Math.floor((beat / 2) * FRAMES) % FRAMES) + FRAMES) % FRAMES;
     const caret = beat - Math.floor(beat) < 0.55;
-    const key = `${reply}|${frame}|${caret}`;
+    const key = `${reply}|${frame}|${caret}|${sent}`;
     if (key === shown) return;
     shown = key;
     g.fillStyle = sky;
@@ -87,15 +119,18 @@ export function buildMonitor() {
     g.fillStyle = '#12306f';
     g.font = `700 38px ${face}`;
     g.fillText('welcome back', 58, 118, 262);
+    for (const note of NOTES) quavers(g, note, (frame + 0.5) / FRAMES);
     dancer(g, 188, 288, 132, (frame + 0.5) / FRAMES);
-    pane(224, 214, 380, 206);
-    g.fillStyle = '#5c78ad';
-    g.font = `400 24px ${face}`;
-    g.fillText('to: you', 248, 282);
-    g.fillStyle = '#0b2158';
-    g.font = `700 74px ${face}`;
-    g.fillText(reply, 246, 366, 330);
-    if (caret) g.fillRect(252 + Math.min(330, g.measureText(reply).width), 308, 7, 68);
+    if (!sent) {
+      pane(224, 214, 380, 206);
+      g.fillStyle = '#5c78ad';
+      g.font = `400 24px ${face}`;
+      g.fillText('to: you', 248, 282);
+      g.fillStyle = '#0b2158';
+      g.font = `700 74px ${face}`;
+      g.fillText(reply, 246, 366, 330);
+      if (caret) g.fillRect(252 + Math.min(330, g.measureText(reply).width), 308, 7, 68);
+    }
     texture.needsUpdate = true;
   }
   show('', 0);

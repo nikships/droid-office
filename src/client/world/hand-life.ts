@@ -321,7 +321,7 @@ export type HandLifeInput = {
   swayY: number;
 };
 
-const zero = (): HandOffset => Object.fromEntries(CHANNELS.map((c) => [c, 0])) as HandOffset;
+export const noOffset = (): HandOffset => Object.fromEntries(CHANNELS.map((c) => [c, 0])) as HandOffset;
 const approach = (from: number, to: number, rate: number, dt: number) => from + (to - from) * (1 - Math.exp(-dt * rate));
 
 type Twitch = { finger: number; t: number; seconds: number; amount: number; wait: number };
@@ -356,7 +356,7 @@ export class HandLife {
     return a + this.random() * (b - a);
   }
   private side(seed: number): Side {
-    return { offset: zero(), shape: newShape(), part: newShape(), twitch: { finger: 0, t: 1, seconds: 1, amount: 0, wait: this.between(1, 4) }, seed };
+    return { offset: noOffset(), shape: newShape(), part: newShape(), twitch: { finger: 0, t: 1, seconds: 1, amount: 0, wait: this.between(1, 4) }, seed };
   }
   get fidgeting(): HandFidgetId | null {
     return this.playing?.id ?? null;

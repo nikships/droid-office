@@ -6,10 +6,12 @@ import { after, ease, exp, max, PI, ring, sin } from '../monuments/motion';
 import { timeOfBar, type Cue } from '../score';
 import { clamp01, mix, pop, thud } from '../stage/kit';
 import { AT, drift } from './times';
+import { buildWorks } from './works';
 
-const HOME = new THREE.Vector3(0, 0, -10);
+export const HOME = new THREE.Vector3(0, 0, -10);
 const FLIP = { at: AT.right - 0.05, length: 0.75 };
-const LIFT = AT.tonight + 0.45;
+/** Early enough to be out of the way of whoever goes under it on a balloon. */
+const LIFT = AT.tonight - 0.55;
 const GRAVITY = 42;
 
 /** The clock's own hour: a minute a beat up to 11:59, round to nine, then a whole shift in one breath. */
@@ -23,11 +25,14 @@ function hourAt(time: number) {
   return mix(morning, 29, ease(time, AT.nine + 0.05, AT.five - AT.nine));
 }
 
-type Fall = { name: 'N9' | 'N5'; at: number; out: readonly [x: number, z: number]; up: number; rest: number; spin: number };
+type Fall = { name: 'N9' | 'N5'; at: number; from: THREE.Vector3; side: number; up: number; rest: number; spin: number };
+/** The two hours nobody will need again. They come down like dropped cars, one either side of whoever is in the way. */
 const FALLS: readonly Fall[] = [
-  { name: 'N9', at: AT.nine, out: [1.3, 11.5], up: 5, rest: 1.35, spin: -5.5 },
-  { name: 'N5', at: AT.five, out: [0.7, 13], up: 6, rest: 1.35, spin: 6.5 },
+  { name: 'N9', at: AT.nine, from: new THREE.Vector3(-4.95, 18.4, 3.75), side: -1, up: 3, rest: 2, spin: -4.5 },
+  { name: 'N5', at: AT.five, from: new THREE.Vector3(2.47, 14.11, 3.75), side: 1, up: 6, rest: 2, spin: 5.5 },
 ];
+/** How much bigger they are once they are off the dial. */
+const GROWN = 2.3;
 
 /** Height over time of something thrown up from `high`, and how far along its path it is. */
 function tumble(since: number, high: number, up: number, floor: number) {
@@ -47,8 +52,24 @@ function tumble(since: number, high: number, up: number, floor: number) {
 }
 const landing = (high: number, up: number, floor: number) => (up + Math.sqrt(up * up + 2 * GRAVITY * (high - floor))) / GRAVITY;
 
+export type Aim = { x: number; z: number };
+/** Where a fallen number is `since` seconds after it let go. `aim` is whoever it only just misses, from the foot of the clock. */
+function thrown({ from, side, up, rest }: Fall, since: number, aim: Aim, out: THREE.Vector3) {
+  const land = landing(from.y, up, rest);
+  const { y, path } = tumble(since, from.y, up, rest);
+  const far = path / land;
+  return out.set(mix(from.x, aim.x + side * 3.4, far), y, mix(from.z + 0.6, aim.z - 6, far));
+}
+/** The numbers that are on the ground, or nearly, and in somebody's way. */
+export function bowling(time: number, aim: Aim, found: (at: THREE.Vector3, name: string, since: number) => void) {
+  for (const fall of FALLS) {
+    const since = time - fall.at - landing(fall.from.y, fall.up, fall.rest);
+    if (since > -0.12) found(thrown(fall, time - fall.at, aim, new THREE.Vector3()), fall.name, since);
+  }
+}
+
 /** The doomsday clock, which is the office punch clock with the lights off. */
-export function buildClock({ quarry, model, prints }: Assets) {
+export async function buildClock({ quarry, model, prints }: Assets) {
   const group = new THREE.Group();
   const body = new THREE.Group();
   group.add(body);
@@ -70,13 +91,17 @@ export function buildClock({ quarry, model, prints }: Assets) {
   const part = (name: string) => clock.getObjectByName(name)!;
   clock.position.copy(HOME);
   body.add(clock);
+  let shell: THREE.Mesh | null = null;
+  clock.traverse((node) => {
+    if (node instanceof THREE.Mesh && node.material === skins.Case) shell = node;
+  });
+  const works = await buildWorks(quarry, shell!);
+  clock.add(works.group);
   const falling = FALLS.map((fall) => {
     const node = part(fall.name);
-    const from = node.position.clone();
-    const high = from.y;
-    const puff = dust(quarry, 1.6, 1, 22, 9);
+    const puff = dust(quarry, 2.6, 2, 30, 9);
     group.add(puff.mesh);
-    return { ...fall, node, from, land: landing(high, fall.up, fall.rest), puff };
+    return { ...fall, node, land: landing(fall.from.y, fall.up, fall.rest), puff };
   });
 
   const card = new THREE.Mesh(new THREE.PlaneGeometry(3.7, 6.5).translate(0, -3.25, 0), quarry.paint({ baked: false, map: prints.card, roughness: 0.8, side: THREE.DoubleSide }));
@@ -92,8 +117,8 @@ export function buildClock({ quarry, model, prints }: Assets) {
     group,
     skins: Object.values(skins).concat(card.material),
     /** Where the balloons are tied, in the world. */
-    crown: (time: number, into: THREE.Vector3) => into.set(HOME.x, HOME.y + 32 + drift(time - LIFT, 26, 0.75), HOME.z),
-    update(cue: Cue, doom: number, night: number) {
+    crown: (time: number, into: THREE.Vector3) => into.set(HOME.x, HOME.y + 32 + drift(time - LIFT, 28, 1.2), HOME.z),
+    update(cue: Cue, doom: number, night: number, aim: Aim) {
       const { time, soft } = cue;
       const flip = ease(time, FLIP.at, FLIP.length);
       const cheer = soft ? flip : ease(flip, 0.42, 0.16);
@@ -107,28 +132,32 @@ export function buildClock({ quarry, model, prints }: Assets) {
       const shiver = soft ? 0 : 0.012 * sin(time * 70) * (ease(time, timeOfBar(33.25), 0.8) * (1 - ease(time, AT.absolutely, 0.1)) + ring(time, AT.five, 1, 5) * 8);
       clock.rotation.set(0, soft ? 0 : flip * PI * 2, shiver);
       const jolt = soft ? 0 : ring(time, AT.absolutely, 26, 7) * 0.5 + sin(PI * flip) * 3.2;
-      const risen = drift(time - LIFT, 26, 0.75);
+      const risen = drift(time - LIFT, 28, 1.2);
       clock.position.set(HOME.x, HOME.y + max(0, jolt) + risen, HOME.z);
       if (time > LIFT) clock.rotation.z += 0.045 * sin((time - LIFT) * 1.3) * ease(time, LIFT, 1);
 
       const hour = hourAt(time);
       part('Hour').rotation.z = (-hour / 12) * PI * 2;
       part('Minute').rotation.z = -hour * PI * 2;
+      works.show(hour);
 
-      for (const { node, from, at, out, up, rest, spin, land, puff } of falling) {
+      for (const fall of falling) {
+        const { node, from, at, spin, land, puff } = fall;
         const since = time - at;
         const wound = ease(time, at - 0.3, 0.3) * (since < 0 ? 1 : 0);
-        node.scale.setScalar(1 + 0.18 * wound + 0.6 * ease(time, at, 0.3));
+        node.scale.setScalar(1 + 0.18 * wound + (GROWN - 1) * ease(time, at, 0.5));
         if (since <= 0) {
           node.position.copy(from);
           node.rotation.set(0, 0, 0.14 * wound * sin(time * 40) * (soft ? 0 : 1));
         } else {
-          const { y, path } = tumble(since, from.y, up, rest);
+          thrown(fall, since, aim, node.position);
+          const { path } = tumble(since, from.y, fall.up, fall.rest);
           const settle = clamp01(since / (land * 1.9));
-          node.position.set(from.x + out[0] * path, y - risen - 0.9 * ease(since, land * 1.7, 0.5), from.z + 0.6 + out[1] * path);
-          node.rotation.set(-0.42 * settle - 1.05 * ease(since, land * 1.7, 0.5), 0.25 * settle, spin * path * (1 - settle) + 0.22 * settle * Math.sign(spin));
+          const flat = ease(since, land * 1.7, 0.5);
+          node.position.y -= risen + 1.3 * flat;
+          node.rotation.set(-0.42 * settle - 1.05 * flat, 0.25 * settle, spin * path * (1 - settle) + 0.22 * settle * Math.sign(spin));
         }
-        puff.mesh.position.set(HOME.x + from.x + out[0] * land, 0.6, HOME.z + from.z + 0.6 + out[1] * land);
+        thrown(fall, land, aim, puff.mesh.position).add(HOME).setY(0.6);
         puff.set(since - land);
       }
 
@@ -142,7 +171,7 @@ export function buildClock({ quarry, model, prints }: Assets) {
     },
   };
 }
-export type Clock = ReturnType<typeof buildClock>;
+export type Clock = Awaited<ReturnType<typeof buildClock>>;
 
 /** The reply. It lands on "absolutely" and steps aside once it has made its point. */
 export function buildReply({ quarry, model }: Assets) {

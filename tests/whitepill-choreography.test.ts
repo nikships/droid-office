@@ -14,12 +14,15 @@ const { makeKeepsakes } = await import('../src/client/world/whitepill/endings/ke
 const { grow } = await import('../src/client/world/whitepill/endings/tree.js');
 const { seeded } = await import('../src/client/world/whitepill/stage/kit.js');
 const { Lease } = await import('../src/client/world/concert/office/lease.js');
-const { ACROSS, DOWN, FORMS, makeForms } = await import('../src/client/world/whitepill/paper/forms.js');
+const { atOnce } = await import('../src/client/world/concert/turns.js');
+const { Page } = await import('../src/client/world/whitepill/paper/page.js');
 const { poseAt } = await import('../src/client/world/whitepill/performer/moves.js');
 const { cueAt, timeOfBar } = await import('../src/client/world/whitepill/score.js');
-const { buildGraph } = await import('../src/client/world/whitepill/timeline/graph.js');
+const rail = await import('../src/client/world/whitepill/timeline/rail.js');
+const { Deeds, newOwner } = await import('../src/client/world/concert/owner.js');
+const { Body } = await import('../src/client/world/concert/body.js');
 
-const MOVES = ['idle', 'groove', 'point', 'spin', 'jump', 'float', 'present', 'reach', 'sleep', 'walk'] as const;
+const MOVES = ['idle', 'groove', 'point', 'spin', 'jump', 'float', 'present', 'reach', 'sleep', 'walk', 'kneel', 'crouch', 'stomp', 'conduct', 'hoist', 'carry', 'cup', 'raise', 'offer', 'soar', 'skim'] as const;
 type Pose = ReturnType<typeof poseAt>;
 const LIMBS = [
   ['left', 'upper'],
@@ -76,30 +79,28 @@ test('holding a pill pinches the hand whatever the move', () => {
   for (const move of MOVES) assert.equal(poseAt(90, { move, blend: 1, energy: 0.7, soft: false, pinch: true }).right.pinch, 1);
 });
 
-test('the sheet of paper stays in one piece in every shape it folds into', () => {
-  const forms = makeForms();
-  const p = new THREE.Vector3();
-  const row = Array.from({ length: ACROSS + 1 }, () => new THREE.Vector3());
-  for (const name of FORMS) {
-    if (name === 'clouds') continue; // A landscape seen from one place, stretched towards the horizon.
-    const box = new THREE.Box3();
-    let tear = 0;
-    const pinched = new Set<number>();
-    for (let j = 0; j <= DOWN; j += 2) {
-      for (let i = 0; i <= ACROSS; i++) {
-        forms[name](i, j, p);
-        assert.ok(Number.isFinite(p.x + p.y + p.z), `${name} at ${i}, ${j}`);
-        box.expandByPoint(p);
-        if (i && p.distanceTo(row[i - 1]) > 0.4) pinched.add(i);
-        if (j) tear = Math.max(tear, p.distanceTo(row[i]));
-        row[i].copy(p);
-      }
-    }
-    const size = box.getSize(new THREE.Vector3()).length();
-    assert.ok(size > 1 && size < 40, `${name} is ${size} m across`);
-    assert.ok(tear < 0.4, `${name} is stretched ${tear} m between neighbouring points`);
-    // The laundry and the 42 are several things joined by a hidden thread, so a few columns gather to a point.
-    assert.ok(pinched.size <= 6, `${name} is torn along ${[...pinched]}`);
+test('the paper town folds the same way however a moment is come to, and never throws up whoever stands on it', () => {
+  const body = new Body(false);
+  const owner = newOwner(body);
+  const page = atOnce(Page.make());
+  const [from, to] = [timeOfBar(82.9), timeOfBar(90)];
+  const still = { yaw: 0.4, pitch: 0, size: 1, grounded: true };
+  for (let time = from; time < to; time += 1 / 60) owner.trail.note({ time, at: new THREE.Vector3(3, 0, -2), ...still });
+  const drawn = () => (page.texture.image.data as Float32Array).slice();
+  const seen = new Map<number, Float32Array>();
+  let under = Number.NaN;
+  for (let time = from; time < to; time += 1 / 60) {
+    page.pose(time, owner);
+    const high = page.height(3, -2);
+    assert.ok(Number.isFinite(high), `nothing underfoot at ${time}`);
+    // Faster than this a fold would be a kick, and those are asked for in `play`.
+    if (!Number.isNaN(under)) assert.ok(high - under < 0.5, `up ${high - under} m in a frame at ${time}`);
+    under = high;
+    if (Math.round((time - from) * 60) % 37 === 0) seen.set(time, drawn());
+  }
+  for (const [time, before] of [...seen].reverse()) {
+    page.pose(time, owner);
+    assert.deepEqual(drawn(), before, `another shape at ${time}`);
   }
 });
 
@@ -225,19 +226,59 @@ test('the keepsakes that return for the finale are light and stand on the ground
   dispose();
 });
 
-test('the one good branch climbs from the trunk, leading its own light', () => {
-  const { curve, pose, group } = buildGraph();
-  let last = -Infinity;
-  for (let k = 0; k <= 1; k += 0.01) {
-    const { y } = curve.getPointAt(k);
-    assert.ok(y > last, `it turns back at ${k}`);
-    last = y;
+test('the one good branch carries whoever is on it to its end on the last note, and never drops, stops or jerks them', () => {
+  const { T, LENGTH, FAST, HIGH, HOP } = rail;
+  // As fast as the line goes, and a hop's own speed on top.
+  const most = FAST + (4 * HIGH) / HOP;
+  assert.ok(Math.abs(rail.metres(T.off, false) - LENGTH) < 1e-6);
+  assert.ok(rail.metres(T.end + 1, true) < LENGTH - 20, 'the slow ride runs out of rail');
+  for (const soft of [false, true])
+    for (const hops of [[], [T.light + 0.2, T.mine - 0.3, T.baby - 0.05], [T.mine, T.mine + 0.66, T.mine + 1.32]]) {
+      const last = new THREE.Vector3();
+      const f = rail.frame();
+      const feet = (time: number) => {
+        const s = rail.metres(time, soft);
+        const at = rail.frameAt(s, f).at.clone();
+        at.y += rail.height(
+          s,
+          rail.hopping(
+            time,
+            hops.findLast((hop) => hop <= time),
+            soft,
+          ),
+        );
+        return at;
+      };
+      last.copy(feet(T.start));
+      for (let time = T.start + 1 / 120; time < T.off; time += 1 / 120) {
+        const at = feet(time);
+        const speed = at.distanceTo(last) * 120;
+        assert.ok(speed > 5 && speed < most, `${speed.toFixed(1)} m/s at ${time.toFixed(2)}`);
+        assert.ok(at.y > rail.frameAt(rail.metres(time, soft), f).at.y - 0.7, `dropped at ${time.toFixed(2)}`);
+        last.copy(at);
+      }
+    }
+});
+
+test('the light on the good branch starts under their boots and always reaches ahead of them', () => {
+  for (const soft of [false, true]) {
+    const { T } = rail;
+    assert.deepEqual(rail.lit(T.light, soft)[0], rail.lit(T.light, soft)[1]);
+    for (let time = T.light + 0.15; time < T.off; time += 0.02) {
+      const [from, to] = rail.lit(time, soft);
+      const s = rail.metres(time, soft);
+      assert.ok(from < s && to > s + 3, `in the dark at ${time.toFixed(2)}`);
+    }
   }
-  const line = group.children.find((item) => item instanceof THREE.Mesh && item.geometry instanceof THREE.TubeGeometry)!;
-  pose(127, 0, 0, 1);
-  assert.equal(line.visible, false);
-  pose(129, 0.5, 0, 1);
-  assert.equal(line.visible, true);
-  const { uFront } = ((line as THREE.Mesh).material as THREE.ShaderMaterial).uniforms;
-  assert.ok(uFront.value.distanceTo(curve.getPointAt(0.5)) < 1);
+});
+
+test('a lean is the same whichever frames it is asked for, and comes back when they let go', () => {
+  const deeds = new Deeds();
+  const at = new THREE.Vector3();
+  deeds.note('lean', 10, at, at, 1);
+  deeds.note('lean', 11, at, at, 0);
+  assert.equal(rail.leaning(deeds.all('lean'), 9.9), 0);
+  assert.ok(rail.leaning(deeds.all('lean'), 10.9) > 0.95);
+  assert.ok(rail.leaning(deeds.all('lean'), 12) < 0.05);
+  assert.equal(rail.leaning(deeds.all('lean'), 10.5), rail.leaning(deeds.all('lean').slice(0, 1), 10.5));
 });

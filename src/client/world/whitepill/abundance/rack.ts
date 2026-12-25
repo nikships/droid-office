@@ -13,16 +13,22 @@ export type RackShow = {
   punch?: number;
   /** Chest out, tie straight, 0 to 1. */
   proud?: number;
+  /** One eye shut at whoever is looking, 0 to 1. */
+  wink?: number;
+  /** Both hands up in front, 0 to 1. */
+  clap?: number;
+  /** And together, 0 to 1. */
+  meet?: number;
 };
 
-/** Three pairs of eyes on one strip of porcelain: at work, straining, delighted. */
+/** Four pairs of eyes on one strip of porcelain: at work, straining, delighted, and one of them shut. */
 function faces() {
-  return canvas(1800, 930, (c) => {
+  return canvas(2400, 930, (c) => {
     c.fillStyle = '#fff3da';
-    c.fillRect(0, 0, 1800, 930);
+    c.fillRect(0, 0, 2400, 930);
     c.strokeStyle = c.fillStyle = '#b4560f';
     c.lineCap = c.lineJoin = 'round';
-    for (let face = 0; face < 3; face++)
+    for (let face = 0; face < 4; face++)
       for (const side of [-1, 1]) {
         const x = face * 600 + 300 + side * 128;
         const y = 465;
@@ -35,6 +41,10 @@ function faces() {
           c.moveTo(x + side * 56, y - 170);
           c.lineTo(x - side * 48, y);
           c.lineTo(x + side * 56, y + 170);
+          c.stroke();
+        } else if (face === 3 && side > 0) {
+          c.moveTo(x - 82, y - 10);
+          c.quadraticCurveTo(x, y + 80, x + 82, y - 10);
           c.stroke();
         } else {
           c.ellipse(x, y + 90, 74, 210, 0, PI, 0);
@@ -89,7 +99,7 @@ export async function buildRack(box: PaintBox) {
   model.part('Clock').material = lacquer;
   const strip = faces();
   strip.flipY = false;
-  strip.repeat.set(1 / 3, 1);
+  strip.repeat.set(1 / 4, 1);
   const face = model.part('Face', 'Face');
   face.material = new THREE.MeshStandardMaterial({ map: strip, roughness: 0.25, envMap: box.room.texture, envMapIntensity: 0.5, emissive: '#fff', emissiveMap: strip, emissiveIntensity: 0.5 });
   const dial = model.part('Dial', 'Dial');
@@ -167,7 +177,7 @@ export async function buildRack(box: PaintBox) {
       worker.rotation.y = mix(1.0, mix(0.5, 0.12, smooth(proud, 0, 0.5)), smooth(arrive, 0.75, 1));
       body.position.y = 0.05 * walking * Math.abs(step) + 0.05 * smooth(proud, 0, 0.4) + 0.025 * proud * exp(-4 * cue.phase);
       const down = smooth(punch, 0.3, 0.5) * (1 - smooth(punch, 0.6, 0.85));
-      body.rotation.set(-0.1 * smooth(proud, 0, 0.5) + 0.1 * down, 0, 0.07 * walking * step + 0.03 * sin(cue.beat * PI) * proud);
+      body.rotation.set(-0.1 * smooth(proud, 0, 0.5) + 0.1 * down, 0, 0.07 * walking * step + 0.03 * sin(cue.beat * PI) * proud + 0.13 * (show.wink ?? 0));
       for (const [i, id] of ['LegL', 'LegR'].entries()) {
         const leg = model.node(id);
         const lift = walking * max(0, (i ? 1 : -1) * step);
@@ -181,9 +191,20 @@ export async function buildRack(box: PaintBox) {
       // The other hand straightens the tie.
       arms.L.rotation.set(mix(-0.2 - 0.3 * walking * step, -0.62, smooth(proud, 0, 0.35)), 0, mix(-0.12, 0.05, proud));
       arms.foreL.rotation.set(mix(-0.35, -1.72, smooth(proud, 0, 0.35)), 0, mix(0, 0.72, smooth(proud, 0, 0.35)));
+      const up = clamp01(show.clap ?? 0);
+      if (up > 0) {
+        const meet = clamp01(show.meet ?? 0);
+        for (const [side, arm, fore] of [
+          [1, arms.L, arms.foreL],
+          [-1, arms.R, arms.foreR],
+        ] as const) {
+          arm.rotation.set(mix(arm.rotation.x, -1.45, up), mix(arm.rotation.y, 0, up), mix(arm.rotation.z, side * mix(-0.5, 0.3, meet), up));
+          fore.rotation.set(mix(fore.rotation.x, -0.6, up), 0, mix(fore.rotation.z, side * mix(0, 0.6, meet), up));
+        }
+      }
       grip.rotation.set(mix(1.45, 2.3, reach) * (1 - wave) + 3.0 * wave, 0, 0);
       model.node('Tie').rotation.set(0.05 * walking * step + 0.06 * proud, 0, 0.1 * walking * step + 0.04 * sin(cue.beat * PI * 2) * smooth(proud, 0, 0.3) * (1 - smooth(proud, 0.3, 0.6)));
-      strip.offset.x = (proud > 0.05 ? 2 : punch > 0.25 && punch < 0.62 ? 1 : 0) / 3;
+      strip.offset.x = ((show.wink ?? 0) > 0.5 ? 3 : proud > 0.05 ? 2 : punch > 0.25 && punch < 0.62 ? 1 : 0) / 4;
       model.node('Lever').rotation.x = 0.95 * down;
       const past = clamp01((punch - 0.5) * 6);
       // Hands tick up to nine exactly as the card goes in, and stay there: it loves its job.
@@ -193,7 +214,7 @@ export async function buildRack(box: PaintBox) {
       const ding = punch > 0.5 ? exp(-(punch - 0.5) * 9) : 0;
       clock.rotation.z = 0.022 * sin(punch * 90) * ding;
       clock.position.y = -0.02 * down;
-      spark.intensity = 26 * ding * (cue.soft ? 0.3 : 1);
+      spark.intensity = 12 * ding * (cue.soft ? 0.3 : 1);
     },
     dispose: () => undefined,
   };

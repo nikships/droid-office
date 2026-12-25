@@ -1,92 +1,77 @@
 :root { --font-title: Futura, "Century Gothic", var(--font-sans); }
 .concert-notice { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2); color: #b6b6b6; font: 400 var(--text-small)/var(--leading-small) var(--font-sans); }
 .concert-notice > .toggle { align-items: center; font-size: var(--text-small); gap: var(--space-2); }
-/* Backdrop lifetime is also the lifetime of the HUD override. */
-#app:has(.concert-backdrop) > :is(#hud, #fps, #fade, .jb-soundcloud),
-#modal-root > .backdrop:has(~ .concert-backdrop) { display: none; }
-.concert-backdrop { background: transparent; padding: 0; animation: none; }
-.concert { position: absolute; inset: 0; overflow: hidden; outline: none; color: #fff8ea; user-select: none; }
-.concert.idle { cursor: none; }
-
-.concert-curtain { z-index: 2;
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-6);
-  background: radial-gradient(ellipse 70% 80% at 50% 50%, #120d14e0, #120d1499 60%, #120d1466);
-}
-.concert-bliss > .concert-curtain { background: #02071c; }
-.concert-curtain.up { animation: concert-up 500ms var(--ease) forwards; pointer-events: none; }
-@keyframes concert-up { to { opacity: 0; } }
-.concert-log { display: flex; flex-direction: column; justify-content: flex-end; height: 128px; margin: 0; padding: 0; list-style: none; text-align: center; font: 500 20px/32px var(--font-sans); overflow: hidden; }
-.concert-log > li { opacity: .4; transition: opacity 200ms linear; }
-.concert-log > li:nth-last-child(3) { opacity: .55; }
-.concert-log > li:nth-last-child(2) { opacity: .75; }
-.concert-log > li:last-child { opacity: 1; }
-.concert-problem { margin: 0; }
-.concert-problem:empty { display: none; }
-.concert-curtain-actions { display: flex; gap: var(--space-3); }
-
-.concert-controls {
-  position: absolute;
-  inset: auto 0 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  padding: 72px max(var(--space-6), env(safe-area-inset-right)) max(var(--space-4), env(safe-area-inset-bottom)) max(var(--space-6), env(safe-area-inset-left));
-  background: linear-gradient(transparent, #120d1499 55%, #120d14d9);
-  pointer-events: none;
-  transition: opacity 220ms ease;
-}
-.concert-controls > * { pointer-events: auto; }
-.concert-controls[inert], .concert.idle .concert-controls { opacity: 0; }
-.concert.idle .concert-controls > * { pointer-events: none; }
-.concert-buttons { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
-.concert-buttons > .grow { flex: 1; }
-.concert-controls .btn { color: inherit; }
-.concert-controls .btn.ghost:hover { background: #fff8ea24; }
-.concert-toggle::before { content: ''; border-block: 7px solid transparent; border-left: 11px solid currentColor; }
-.concert-toggle.playing::before { height: 14px; width: 4px; border: solid currentColor; border-width: 0 4px; box-sizing: content-box; }
-.concert-time { flex: none; font: 500 var(--text-small)/1 var(--font-mono); font-variant-numeric: tabular-nums; }
-.concert-act { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 500 var(--text-body)/1.4 var(--font-sans); opacity: .82; }
-.concert-view { display: flex; align-items: center; gap: var(--space-2); }
-.concert-view > .seg { flex-wrap: nowrap; }
-.concert-view > .seg > .btn { background: #120d1466; border-color: #fff8ea40; }
-.concert .concert-controls .concert-view > .seg > .btn.on { background: #fff8ea; border-color: #fff8ea; color: #120d14; }
-.concert-words[aria-pressed=false] { opacity: .5; }
-
-/* Over the office and its HUD, never in the way of either. */
-.concert-afterglow { position: absolute; inset: 0; z-index: 5; background: #000; pointer-events: none; animation: concert-up 1800ms cubic-bezier(.4, 0, .7, 1) forwards; }
-.concert-afterglow.morning { background: radial-gradient(circle at 57% 56%, #fff1d2, #e6c092 22%, #a5866a 55%, #4b3b2e); }
-
-/* The range input stays native for the keyboard and screen readers; the acts are drawn behind it. */
-.concert-seek { --at: 0; position: relative; display: flex; align-items: center; height: 28px; }
-.concert-track { position: absolute; inset: 0; display: flex; align-items: center; gap: 3px; pointer-events: none; }
-.concert-track > i {
-  flex: 1 1 0;
-  height: 4px;
-  border-radius: 2px;
-  background: linear-gradient(90deg, #fff8ea calc(clamp(0, (var(--at) - var(--from)) / (var(--to) - var(--from)), 1) * 100%), #fff8ea4d 0);
-  transition: height 120ms ease;
-}
-.concert-seek:hover .concert-track > i { height: 6px; }
-.concert-range { appearance: none; position: relative; width: 100%; height: 100%; margin: 0; background: transparent; cursor: pointer; }
-.concert-range::-webkit-slider-thumb { appearance: none; width: 24px; height: 12px; border-radius: 6px; background: #fff8ea; box-shadow: 0 1px 6px #120d1499, inset -11px 0 0 -0.5px #e9dcc4; }
-.concert-range::-moz-range-thumb { width: 24px; height: 12px; border: 0; border-radius: 6px; background: #fff8ea; }
-.concert-tip { position: absolute; bottom: 100%; display: flex; gap: var(--space-2); padding: 4px 10px; white-space: nowrap; transform: translateX(-50%); border-radius: 999px; background: #fff8ea; color: #120d14; font: 500 var(--text-small)/1.4 var(--font-sans); opacity: 0; pointer-events: none; transition: opacity 120ms ease; }
-.concert-tip > span { opacity: .6; font-variant-numeric: tabular-nums; }
-.concert-seek:hover .concert-tip:not(:empty) { opacity: 1; }
-.concert-hint { position: absolute; top: max(var(--space-6), env(safe-area-inset-top)); left: 50%; max-width: calc(100% - 32px); padding: var(--space-2) var(--space-4); transform: translate(-50%, -8px); border-radius: 999px; background: #fff8ea; color: #120d14; text-align: center; font: 500 var(--text-body)/1.4 var(--font-sans); opacity: 0; transition: opacity 250ms ease, transform 250ms ease; pointer-events: none; }
+/* The office's HUD steps aside only once the show has the owner. */
+#app.in-concert > :is(#hud, #fps, .jb-soundcloud) { display: none; }
+.concert { position: absolute; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; color: #fff8ea; user-select: none; }
+.concert { transition: opacity 500ms ease; }
+.concert.leaving { opacity: 0; }
+.concert.encore > :not(.concert-call) { opacity: 0; transition: opacity 500ms ease; }
+.concert-call { position: absolute; top: max(var(--space-5), env(safe-area-inset-top)); right: max(var(--space-5), env(safe-area-inset-right)); display: flex; align-items: center; gap: var(--space-2); max-width: min(320px, 40vw); padding: 5px 6px 5px 14px; border-radius: 999px; background: #120d14b8; font: 500 var(--text-body)/1.4 var(--font-sans); opacity: 0; transition: opacity 400ms ease; }
+.concert-call > span:first-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.concert-call.on { opacity: 1; }
+.concert-dot { position: absolute; left: 50%; top: 50%; width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px; border-radius: 50%; background: #fff8ea; box-shadow: 0 0 3px #120d14cc; opacity: .7; }
+/* Over the words and between the hands, below whoever stands in the middle of the view. */
+.concert-prompt { --key-h: 27px; position: absolute; bottom: 30%; left: 50%; display: flex; align-items: center; gap: 7px; max-width: calc(100% - 32px); padding: 6px 18px 6px 8px; transform: translate(-50%, 8px); border-radius: 999px; background: #120d14d1; box-shadow: 0 2px 14px #0000004d; font: 600 clamp(17px, 1.25vw, 26px)/1.4 var(--font-sans); white-space: nowrap; opacity: 0; transition: opacity 180ms ease, transform 180ms ease; }
+.concert-prompt.above { bottom: 76%; }
+.concert-prompt > span:not(.key):first-child { padding-left: 10px; }
+.concert-prompt > .key { min-width: 27px; margin: 0; padding: 0 9px; border-color: #fff8ea; background: #fff8ea; color: #17130f; font-size: 14px; }
+.concert-prompt.on { opacity: 1; transform: translate(-50%, 0); }
+/* A place says its name in a corner as they come into it, for two bars. */
+.concert-place { position: absolute; top: max(var(--space-6), env(safe-area-inset-top)); left: max(var(--space-6), env(safe-area-inset-left)); max-width: calc(100% - 2 * var(--space-6)); font-size: clamp(15px, 1.3vw, 25px); }
+/* Under the words, and under everything else. */
+.concert-hint { position: absolute; left: 50%; bottom: max(var(--space-6), env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 6px; padding: 5px 12px 5px 8px; transform: translate(-50%, 8px); border-radius: 999px; background: #120d14b8; font: 500 var(--text-body)/1.4 var(--font-sans); white-space: nowrap; opacity: 0; transition: opacity 320ms ease, transform 320ms var(--ease); }
 .concert-hint.on { opacity: 1; transform: translate(-50%, 0); }
-@media (max-width: 720px) {
-  .concert-controls { padding-inline: var(--space-3); }
-  .concert-buttons { gap: var(--space-2); }
-  .concert-buttons .key, .concert-act { display: none; }
-  .concert-buttons .btn:not(.icon) { padding-inline: var(--space-2); }
-}
+
+/* A ticket is paper in the office's light, whatever is on it. */
+.ticket { --paper: #f3eee1; --ink: #17130f; width: 224px; color: var(--ink); font: 400 11px/1.35 var(--font-mono); }
+.ticket-main, .ticket-end { background: linear-gradient(100deg, #ffffff40, transparent 30%, #0000000d 78%, transparent), var(--paper); }
+.ticket-main { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 12px; mask: radial-gradient(circle 6px at 0 100%, #0000 96%, #000) 0 0 / 51% 100% no-repeat, radial-gradient(circle 6px at 100% 100%, #0000 96%, #000) 100% 0 / 51% 100% no-repeat; }
+.ticket-end { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 12px 10px; mask: radial-gradient(circle 6px at 0 0, #0000 96%, #000) 0 0 / 51% 100% no-repeat, radial-gradient(circle 6px at 100% 0, #0000 96%, #000) 100% 0 / 51% 100% no-repeat; background-image: repeating-linear-gradient(90deg, #17130f80 0 4px, transparent 4px 8px), linear-gradient(100deg, #ffffff40, transparent 30%, #0000000d 78%, transparent); background-size: calc(100% - 20px) 1px, auto; background-position: 10px 0, 0 0; background-repeat: no-repeat; }
+.ticket-bars { flex: 1; height: 24px; }
+.ticket-title { font: 700 21px/1.02 var(--font-title); letter-spacing: -.01em; overflow-wrap: anywhere; }
+.ticket-facts { display: grid; grid-template-columns: 1fr 1.1fr; gap: 6px 10px; margin: 0; }
+.ticket-facts dt { font-size: 8.5px; letter-spacing: .08em; text-transform: uppercase; opacity: .6; }
+.ticket-facts dd { margin: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+
+/* It comes out of the slot as fast as the show is built. */
+.concert-doors { position: absolute; left: max(var(--space-5), env(safe-area-inset-left)); bottom: max(var(--space-5), env(safe-area-inset-bottom)); z-index: 4; width: min(372px, calc(100% - 40px)); }
+.concert-feed { width: 224px; margin-left: 14px; overflow: hidden; }
+.concert-feed > .ticket { transform: translateY(calc((1 - var(--out, 0)) * 100%)); transition: transform 340ms steps(6); }
+.concert-slot { position: relative; display: flex; align-items: center; gap: var(--space-2); height: 40px; padding: 0 6px 0 14px; border: 1px solid #ffffff24; border-radius: var(--radius); background: linear-gradient(#232323, #0c0c0c 22%, #0a0a0a); color: #eeeeee; box-shadow: 0 -5px 9px -3px #000a, var(--shadow-window); }
+.concert-lamp { flex: none; width: 6px; height: 6px; background: #ee6018; box-shadow: 0 0 8px #ee6018; animation: concert-lamp 920ms ease-in-out infinite alternate; }
+@keyframes concert-lamp { from { opacity: .35; } }
+.concert-doors.waits .concert-lamp { animation-duration: 300ms; }
+.concert-say { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 400 var(--text-small)/var(--leading-small) var(--font-sans); }
+/* Punched, torn, and the door keeps the bigger half. */
+.concert-doors.open .concert-feed { overflow: visible; }
+.concert-doors.open .ticket-main::after { content: ''; position: absolute; right: 24px; top: 24px; width: 17px; height: 17px; border-radius: 50%; background: #0d0b0a; box-shadow: inset 0 1px 3px #000, 0 0 0 1px #00000026; animation: ticket-punch 170ms cubic-bezier(.2, 1.7, .5, 1) both; }
+.concert-doors.open .ticket { animation: ticket-jolt 170ms ease-out; }
+.concert-doors.open .ticket-main { transform-origin: 0 100%; animation: ticket-taken 760ms 420ms cubic-bezier(.5, 0, .8, .4) forwards; }
+.concert-doors.open .ticket-end { transform-origin: 100% 0; animation: ticket-kept 700ms 420ms cubic-bezier(.4, 0, .9, .5) forwards; }
+.concert-doors.open .concert-slot { transition: opacity 400ms 700ms ease, transform 400ms 700ms ease; opacity: 0; transform: translateY(20px); }
+.concert-doors.open .btn { visibility: hidden; }
+@keyframes ticket-punch { from { transform: scale(0); } }
+@keyframes ticket-jolt { 30% { transform: translateY(5px); } }
+@keyframes ticket-taken { 25% { transform: rotate(-3deg) translateY(-6px); opacity: 1; } 100% { transform: rotate(-11deg) translate(-30px, -180px); opacity: 0; } }
+@keyframes ticket-kept { 25% { transform: rotate(2deg) translateY(5px); } 100% { transform: rotate(5deg) translateY(150px); } }
+
+/* Theirs again on the way out, with what they did there. */
+.concert-stub { position: absolute; left: max(var(--space-5), env(safe-area-inset-left)); bottom: max(var(--space-5), env(safe-area-inset-bottom)); z-index: 4; transform-origin: 0 100%; transform: rotate(-1.6deg); filter: drop-shadow(0 10px 18px #0009); animation: stub-in 620ms cubic-bezier(.2, 1.15, .4, 1) both; }
+.concert-stub.gone { transform: translateY(120%) rotate(5deg); transition: transform 460ms cubic-bezier(.5, 0, .9, .6); animation: none; }
+@keyframes stub-in { from { transform: translateY(125%) rotate(7deg); } }
+.concert-stub > .ticket { width: 268px; }
+.concert-stub .ticket-main { gap: 7px; padding-top: 22px; clip-path: polygon(0 7px, 4% 3px, 9% 8px, 13% 5px, 19% 10px, 24% 4px, 30% 7px, 35% 2px, 41% 6px, 46% 4px, 52% 9px, 58% 5px, 63% 8px, 69% 3px, 74% 7px, 80% 5px, 86% 10px, 91% 4px, 96% 8px, 100% 3px, 100% 100%, 0 100%); }
+.concert-stub .ticket-title { padding-right: 18px; font-size: 19px; }
+.ticket-when { font-size: 9px; letter-spacing: .08em; text-transform: uppercase; opacity: .6; }
+.ticket-lines { display: flex; flex-direction: column; gap: 5px; margin: 0; padding: 0; list-style: none; font-size: 11.5px; line-height: 1.4; }
+.ticket-close { position: absolute; top: 12px; right: 4px; z-index: 1; width: 28px; height: 28px; border: 0; background: none; color: var(--ink); font: 400 11px/1 var(--font-mono); opacity: .55; cursor: pointer; }
+.ticket-close:hover { opacity: 1; }
+/* The last one, tucked into the frame of its poster. */
+.ticket-tucked { position: absolute; display: flex; flex-direction: column; gap: 2px; max-width: 176px; padding: 7px 10px 8px; background: #f3eee1; color: #17130f; font: 400 10px/1.35 var(--font-mono); box-shadow: 0 5px 12px #0006; }
+
+.concert-set > .list-row { width: 100%; text-align: left; }
+.concert-number { font: 500 var(--text-small)/1 var(--font-mono); font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: reduce) {
-  .concert-hint { transition: opacity 250ms ease; transform: translate(-50%, 0); }
+  .concert-prompt { transform: translate(-50%, 0); transition: opacity 180ms ease; }
 }

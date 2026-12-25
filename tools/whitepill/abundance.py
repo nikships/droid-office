@@ -2,6 +2,7 @@
 
 /Applications/Blender.app/Contents/MacOS/Blender --background --python tools/whitepill/abundance.py [-- [--lite] castle car school bed rack letters]
 
+The bed and school appear only in the flight, so they always use the lite meshes.
 Use the app's own binary: Homebrew's `blender` symlink can't find the bundled Python.
 """
 
@@ -882,9 +883,10 @@ ASSETS = {"castle": castle, "car": car, "school": school, "bed": bed, "rack": ra
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     wanted = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else list(ASSETS)
-    if "--lite" in wanted:
+    lite = "--lite" in wanted
+    if lite:
         wanted.remove("--lite")
-        Kit.keep = 0.3
         wanted = wanted or list(ASSETS)
     for name in wanted:
+        Kit.keep = 0.3 if lite or name in ("school", "bed") else 1.0
         ASSETS[name]()

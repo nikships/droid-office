@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { breathe } from '../../concert/turns';
 
 /** What a vertex belongs to. The shader paints by it. */
 export const PART = { frame: 0, title: 1, close: 2, button: 3, opening: 4, glass: 5, choice: 6 } as const;
@@ -10,12 +11,13 @@ export const PART = { frame: 0, title: 1, close: 2, button: 3, opening: 4, glass
 type Spot = { ax: number; ay: number; ox: number; oy: number };
 type Rect = { left: Spot; right: Spot; top: Spot; bottom: Spot };
 type Corner = { spot: Spot; nx: number; ny: number };
-export type Detail = 'hero' | 'mid' | 'far';
+export type Detail = 'hero' | 'mid' | 'far' | 'card';
 
 const LEVELS = {
   hero: { columns: 28, rows: 32, corner: 7, rings: 5, pieces: 46 },
   mid: { columns: 6, rows: 8, corner: 2, rings: 2, pieces: 18 },
-  far: { columns: 2, rows: 4, corner: 1, rings: 1, pieces: 6 },
+  far: { columns: 2, rows: 3, corner: 1, rings: 1, pieces: 6 },
+  card: { columns: 2, rows: 2, corner: 1, rings: 0, pieces: 6 },
 } as const;
 
 const spot = (ax: number, ay: number, ox: number, oy: number): Spot => ({ ax, ay, ox, oy });
@@ -112,7 +114,7 @@ class Builder {
    * Glass breaks into a few big pieces, front and back together. Up close (`cut`) every triangle is sliced along the
    * straight lines between them; further off each just joins the nearest. The last number is how far a point is from a break.
    */
-  splinter(pieces: number, cut: boolean) {
+  async splinter(pieces: number, cut: boolean) {
     const seeds = Array.from({ length: pieces }, (_, i) => {
       const r = Math.sqrt((i + 0.5) / pieces) * 1.35 * (1 + 0.16 * Math.sin(i * 7.3));
       const a = i * 2.399963 + 0.5 * Math.sin(i * 4.1);
@@ -123,12 +125,16 @@ class Builder {
     const y = (p: readonly number[]) => p[1] + p[3] * 0.07;
     const inside = (p: readonly number[], own: Seed, other: Seed) => ((x(p) - other[0]) ** 2 + (y(p) - other[1]) ** 2 - (x(p) - own[0]) ** 2 - (y(p) - own[1]) ** 2) / (2 * Math.hypot(own[0] - other[0], own[1] - other[1]));
     const nearest = (p: readonly number[]) => seeds.reduce((best, seed) => (inside(p, seed, best) > 0 ? seed : best));
-    const whole = Array.from({ length: this.anchor.length / 6 }, (_, t) =>
-      [0, 1, 2].map((k) => {
-        const v = t * 3 + k;
-        return [...this.anchor.slice(v * 2, v * 2 + 2), ...this.offset.slice(v * 3, v * 3 + 3), ...this.normal.slice(v * 3, v * 3 + 3), ...this.paint.slice(v * 3, v * 3 + 3)];
-      }),
-    );
+    const whole: number[][][] = [];
+    for (let t = 0; t < this.anchor.length / 6; t++) {
+      if (t % 128 === 0) await breathe();
+      whole.push(
+        [0, 1, 2].map((k) => {
+          const v = t * 3 + k;
+          return [...this.anchor.slice(v * 2, v * 2 + 2), ...this.offset.slice(v * 3, v * 3 + 3), ...this.normal.slice(v * 3, v * 3 + 3), ...this.paint.slice(v * 3, v * 3 + 3)];
+        }),
+      );
+    }
     for (const list of [this.anchor, this.offset, this.normal, this.paint, this.shard]) list.length = 0;
     const keep = (points: readonly number[][], own: Seed) => {
       for (const p of points) {
@@ -140,6 +146,7 @@ class Builder {
       }
     };
     for (const triangle of whole) {
+      await breathe();
       const owners = new Set(triangle.map(nearest));
       if (!cut) {
         keep(triangle, nearest(triangle[0].map((_, i) => (triangle[0][i] + triangle[1][i] + triangle[2][i]) / 3)));
@@ -219,7 +226,7 @@ function cushion(b: Builder, r: Rect, size: { width: number | null; height: numb
 export const TRIM = { border: 0.34, title: 2.15, depth: 0.85, button: 1.16, gap: 1.34, inset: 0.96 } as const;
 
 /** A window: a slab of blue glass, a silver frame, a gel title bar, three buttons and an opening. */
-export function paneGeometry(detail: Detail, choices: readonly { x: number; width: number }[] = []): THREE.BufferGeometry {
+export async function paneGeometry(detail: Detail, choices: readonly { x: number; width: number }[] = []): Promise<THREE.BufferGeometry> {
   const level = LEVELS[detail];
   const { columns, rows, corner } = level;
   const b = new Builder();
@@ -227,7 +234,7 @@ export function paneGeometry(detail: Detail, choices: readonly { x: number; widt
   const outer = rect(-1, 0, 1, 0, -1, 0, 1, 0);
   const outline = round(outer, 1.05, 0.5, corner, columns, rows);
   const lip = 0.16;
-  const profile = (
+  const profile: readonly (readonly [number, number, number, number])[] =
     detail === 'hero'
       ? [
           [-border, -0.12, -1, 0],
@@ -247,20 +254,19 @@ export function paneGeometry(detail: Detail, choices: readonly { x: number; widt
             [0, 0, 0.9, 0.5],
             [0, -depth, 1, -0.2],
           ]
-        : [
-            [-border, lip, 0, 1],
-            [0, lip * 0.5, 0.5, 0.8],
-            [0, -depth, 1, 0],
-          ]
-  ) as readonly (readonly [number, number, number, number])[];
+        : [[-border, lip, 0, 1], [0, lip * 0.5, 0.5, 0.8], ...(detail === 'far' ? ([[0, -depth, 1, 0]] as const) : [])];
   const glassy = detail === 'hero' ? 6 : detail === 'mid' ? 2 : 1;
   b.sweep(outline, profile, (step) => (step >= glassy ? PART.glass : PART.frame));
 
   const hole = rect(-1, border, 1, -border, -1, border, 1, -title);
   b.face(side(hole, 1, 0.02, 1, columns), side(hole, -1, 0.16, 1, columns), -0.1, 1, rows, PART.opening, 1);
-  b.face(side(outer, 1, 1.05, corner, columns), side(outer, -1, 0.5, corner, columns), -depth, -1, rows, PART.glass, 1);
-  cushion(b, rect(-1, border * 0.75, 1, -border * 0.75, 1, -title, 1, -border * 0.75), { width: null, height: title - border * 0.75 }, 0, 0.42, 0.62, PART.title, level, Math.max(columns, 2));
-  if (detail !== 'far')
+  const near = detail === 'hero' || detail === 'mid';
+  // Nobody gets behind the ones far away.
+  if (near) b.face(side(outer, 1, 1.05, corner, columns), side(outer, -1, 0.5, corner, columns), -depth, -1, rows, PART.glass, 1);
+  const bar = rect(-1, border * 0.75, 1, -border * 0.75, 1, -title, 1, -border * 0.75);
+  if (level.rings) cushion(b, bar, { width: null, height: title - border * 0.75 }, 0, 0.42, 0.62, PART.title, level, Math.max(columns, 2));
+  else b.face(side(bar, 1, 0.02, 1, 1), side(bar, -1, 0.02, 1, 1), 0.3, 1, 1, PART.title);
+  if (near)
     for (let i = 0; i < 3; i++) {
       const x = -inset - i * gap;
       const y = -(title + border * 0.6) / 2;
@@ -270,6 +276,6 @@ export function paneGeometry(detail: Detail, choices: readonly { x: number; widt
   choices.forEach(({ x, width }, i) => {
     cushion(b, rect(0, x - width / 2, 0, x + width / 2, -1, 1.1, -1, 3.1), { width, height: 2 }, -0.02, 0.5, 0.46, PART.choice + i * 0.1, level, 8);
   });
-  b.splinter(level.pieces, detail === 'hero');
+  await b.splinter(level.pieces, detail === 'hero');
   return b.geometry();
 }

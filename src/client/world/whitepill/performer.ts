@@ -1,13 +1,14 @@
 import * as THREE from 'three';
-import type { Dance, Move } from '../concert/performer/moves';
+import type { Dance } from '../concert/performer/moves';
 import { ease } from '../concert/performer/pose';
-import { blinkAt } from './performer/face';
+import { blinkAt, EYE_AT } from './performer/face';
 import { buildMaterials } from './performer/materials';
-import { poseAt } from './performer/moves';
+import { poseAt, type Move } from './performer/moves';
 import { loadRig } from './performer/rig';
 import { envelope, sung, type Cue } from './score';
 
-export { STRIDE, type Move } from '../concert/performer/moves';
+export { STRIDE } from '../concert/performer/moves';
+export type { Move } from './performer/moves';
 
 export type Performance = {
   move: Move;
@@ -22,6 +23,10 @@ export type Performance = {
   gaze?: THREE.Vector3;
   /** Holds the white pill between finger and thumb. */
   pill?: boolean;
+  /** A move laid over the dance, for something the owner set off. */
+  over?: Dance<Move>['over'];
+  /** How much of the daylight on it there is, 1 for all of it. The lights in its face and its seams are its own. */
+  lit?: number;
 };
 
 /** The headliner is a droid whose head is the white pill: 1.8 m tall at scale 1, feet at the origin, facing +z. Scale the group for the giant. */
@@ -29,6 +34,8 @@ export type Performer = {
   group: THREE.Group;
   /** World position of the pinch between the right finger and thumb, after `update`, whether or not `pill` is held there. */
   pill: THREE.Vector3;
+  /** World position of the middle of its left eye, after `update`. */
+  eye(out: THREE.Vector3): THREE.Vector3;
   update(cue: Cue, performance: Performance): void;
   dispose(): void;
 };
@@ -39,8 +46,8 @@ const LATER = 0.075;
 const TRAIL = 0.1;
 
 /** It smiles whenever it sings "love", whatever the body is doing. */
-const FOND = [0, 1, 2].map((chorus) => sung('Smarter', 'love', chorus));
-const smile = (time: number) => Math.max(...FOND.map((at) => envelope(time, at - 0.12, at + 0.06, at + 1.5, at + 1.8)));
+const FOND = [1.5, 1.5, 0.7].map((lasts, chorus) => ({ at: sung('Smarter', 'love', chorus), lasts }));
+const smile = (time: number) => Math.max(...FOND.map(({ at, lasts }) => envelope(time, at - 0.12, at + 0.06, at + lasts, at + lasts + 0.3)));
 
 export async function buildPerformer(soft: boolean): Promise<Performer> {
   const group = new THREE.Group();
@@ -51,12 +58,15 @@ export async function buildPerformer(soft: boolean): Promise<Performer> {
   const { eyes, seam } = materials;
   const aim = new THREE.Vector3();
   const chestQ = new THREE.Quaternion();
+  const shiny = Object.values(materials.byName).map((material) => ({ material, full: material.envMapIntensity }));
+  const eyeAt = leftEye(group);
 
   return {
     group,
     pill,
-    update(cue, { move, was, blend = 1, energy = 0.6, sing = true, gaze, pill: holding = false }) {
-      const dance: Dance = { move, was, blend, energy, soft: soft || cue.soft, pinch: holding };
+    eye: (out) => eyeAt(eyes.look.value, out),
+    update(cue, { move, was, blend = 1, energy = 0.6, sing = true, gaze, pill: holding = false, over, lit = 1 }) {
+      const dance: Dance<Move> = { move, was, blend, energy, soft: soft || cue.soft, pinch: holding, over };
       const pose = poseAt(cue.time, dance);
       const ago = (links: number) => rig.carriage(poseAt(cue.time - TRAIL * links, dance));
       const push = cue.driving && !dance.soft ? energy : 0.25 * energy;
@@ -90,6 +100,7 @@ export async function buildPerformer(soft: boolean): Promise<Performer> {
       eyes.lids.value = Math.max(pose.lids, blinkAt(cue.time) * (1 - pose.lids) * (1 - joy));
       eyes.joy.value = joy * (1 - pose.lids);
       eyes.wide.value = Math.min(1, pose.wide + 0.35 * voice);
+      for (const { material, full } of shiny) material.envMapIntensity = full * lit;
       seam.emissiveIntensity = 0.32 + 2.4 * voice;
       rig.pill.getWorldPosition(pill);
     },
@@ -99,5 +110,41 @@ export async function buildPerformer(soft: boolean): Promise<Performer> {
       materials.envMap.dispose();
       group.clear();
     },
+  };
+}
+
+/** Finds its left eye on its face, wherever the head is and whichever way it looks. */
+function leftEye(group: THREE.Group) {
+  const [middle, above, beside] = [
+    [EYE_AT.x, 0],
+    [EYE_AT.x, 0.5],
+    [EYE_AT.x - 0.5, 0],
+  ].map(([u, v]) => {
+    let [mesh, at, least] = [null as THREE.Mesh | null, 0, Infinity];
+    group.traverse((part) => {
+      if (!(part instanceof THREE.Mesh) || (part.material as THREE.Material).customProgramCacheKey() !== 'whitepill-head') return;
+      const { uv } = part.geometry.attributes;
+      for (let i = 0; i < uv.count; i++) {
+        const off = Math.hypot(uv.getX(i) - u, uv.getY(i) - v);
+        if (off < least) [mesh, at, least] = [part, i, off];
+      }
+    });
+    if (!mesh) throw new Error('The headliner has no face');
+    const { uv } = (mesh as THREE.Mesh).geometry.attributes;
+    return { mesh: mesh as THREE.Mesh, at, u: uv.getX(at), v: uv.getY(at) };
+  });
+  const point = ({ mesh, at }: typeof middle, out: THREE.Vector3) => mesh.getVertexPosition(at, out).applyMatrix4(mesh.matrixWorld);
+  const [up, side] = [new THREE.Vector3(), new THREE.Vector3()];
+  // The face is nearly flat between three corners this close together.
+  const det = (above.u - middle.u) * (beside.v - middle.v) - (above.v - middle.v) * (beside.u - middle.u);
+  return (glance: THREE.Vector2, out: THREE.Vector3) => {
+    const u = EYE_AT.x + glance.x * EYE_AT.glanceX - middle.u;
+    const v = glance.y * EYE_AT.glanceY - middle.v;
+    // Only this brings a skinned mesh's own binding up to date.
+    middle.mesh.updateMatrixWorld(true);
+    point(middle, out);
+    point(above, up).sub(out);
+    point(beside, side).sub(out);
+    return out.addScaledVector(up, (u * (beside.v - middle.v) - v * (beside.u - middle.u)) / det).addScaledVector(side, ((above.u - middle.u) * v - (above.v - middle.v) * u) / det);
   };
 }

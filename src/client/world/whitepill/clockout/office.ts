@@ -10,7 +10,7 @@ import { buildBalloons } from './balloons';
 import { AT, drift } from './times';
 
 const SIZE = 2;
-const DESKS = [10, 18.5, 27].flatMap((z, row) => [-24, -16.6, -9.2, 9.2, 16.6, 24].map((x) => ({ x: x + (row % 2) * Math.sign(x) * 1.4, z, row })));
+export const DESKS = [10, 18.5, 27].flatMap((z, row) => [-24, -16.6, -9.2, 9.2, 16.6, 24].map((x) => ({ x: x + (row % 2) * Math.sign(x) * 1.4, z, row })));
 const PANIC = 5;
 const BUNCH = 64;
 const FAR = 150;
@@ -76,6 +76,8 @@ const placard = (lines: readonly string[], ink: string, paper: string) =>
 export function buildOffice(assets: Assets, colors: readonly string[]) {
   const { quarry } = assets;
   const group = new THREE.Group();
+  /** Those with something to say about it, who are there before the desks are. */
+  const heralds = new THREE.Group();
   const random = seeded(905);
   const cloth = quarry.keep(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, envMap: quarry.sky, envMapIntensity: 0.35 }));
   const [walls, chairs] = ['Cubicle', 'Chair'].map((name) => {
@@ -84,19 +86,22 @@ export function buildOffice(assets: Assets, colors: readonly string[]) {
     mesh.frustumCulled = false;
     return mesh;
   });
-  const people = DESKS.length + PANIC;
   const clerks = new Troupe(DESKS.length, assets.droid, quarry);
   // At their desks they sit in shade already.
   clerks.mesh.castShadow = false;
   const doomed = new Troupe(PANIC, assets.droid, quarry);
   const silk = quarry.keep(new THREE.MeshStandardMaterial({ roughness: 0.5, envMap: quarry.sky, envMapIntensity: 0.4 }));
-  const ties = new THREE.InstancedMesh(necktie(), silk, people);
-  ties.castShadow = true;
-  ties.frustumCulled = false;
+  const knot = necktie();
   const color = new THREE.Color();
-  for (let i = 0; i < people; i++) ties.setColorAt(i, color.set([PALETTE.red, PALETTE.blue, PALETTE.gold, '#2b7f73'][i % 4]));
+  const ties = [DESKS.length, PANIC].map((count) => {
+    const mesh = new THREE.InstancedMesh(knot, silk, count);
+    mesh.frustumCulled = false;
+    for (let i = 0; i < count; i++) mesh.setColorAt(i, color.set([PALETTE.red, PALETTE.blue, PALETTE.gold, '#2b7f73'][i % 4]));
+    return mesh;
+  });
   const balloons = buildBalloons(quarry, DESKS.length * 4 + BUNCH + FAR);
-  group.add(walls, chairs, clerks.mesh, doomed.mesh, ties, ...balloons.meshes);
+  group.add(walls, chairs, clerks.mesh, ties[0], ...balloons.meshes);
+  heralds.add(doomed.mesh, ties[1]);
 
   const desks = DESKS.map((desk) => ({
     ...desk,
@@ -127,7 +132,7 @@ export function buildOffice(assets: Assets, colors: readonly string[]) {
   const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.6, 8).translate(0, 0.1, 0), quarry.paint({ baked: false, color: '#9a6a38', roughness: 0.8 }));
   sign.add(...faces, stick);
   for (const mesh of [...faces, stick]) mesh.castShadow = true;
-  group.add(sign);
+  heralds.add(sign);
 
   const matrix = new THREE.Matrix4();
   const inner = new THREE.Matrix4();
@@ -138,15 +143,7 @@ export function buildOffice(assets: Assets, colors: readonly string[]) {
 
   return {
     group,
-    skins: [
-      cloth,
-      silk,
-      balloons.material,
-      clerks.mesh.material as THREE.MeshPhysicalMaterial,
-      doomed.mesh.material as THREE.MeshPhysicalMaterial,
-      ...faces.map((f) => f.material as THREE.MeshPhysicalMaterial),
-      stick.material as THREE.MeshPhysicalMaterial,
-    ],
+    heralds,
     update(cue: Cue, night: number, crown: THREE.Vector3) {
       const { time, beat, soft } = cue;
       const open = time > AT.office - 0.5;
@@ -239,8 +236,8 @@ export function buildOffice(assets: Assets, colors: readonly string[]) {
         const [cx, cz, r] = [
           [5.2, 24, 2.7],
           [5.6, 24.6, 2.4],
-          [-9.5, 19, 2.2],
-          [11.5, 18, 2],
+          [-9.5, 22.5, 2.2],
+          [11.5, 23, 2],
         ][k - 1];
         const stop = AT.right + 0.1 * k;
         const held = Math.min(time, stop) * (1.5 + 0.16 * k) + k * 1.7;
@@ -254,10 +251,11 @@ export function buildOffice(assets: Assets, colors: readonly string[]) {
         );
       }
 
-      for (let i = 0; i < people; i++) {
-        if (i < desks.length) clerks.joint(i, 'body', matrix).multiply(worn);
-        else doomed.joint(i - desks.length, 'body', matrix).multiply(worn);
-        if (i < desks.length && !open) matrix.makeScale(0, 0, 0);
+      for (let i = 0; i < desks.length + PANIC; i++) {
+        const seated = i < desks.length;
+        const slot = seated ? i : i - desks.length;
+        (seated ? clerks : doomed).joint(slot, 'body', matrix).multiply(worn);
+        if (seated && !open) matrix.makeScale(0, 0, 0);
         const seed = (i * 0.37) % 1;
         const off = time - AT.tonight - 0.1 - 0.5 * seed;
         if (off > 0) {
@@ -269,7 +267,7 @@ export function buildOffice(assets: Assets, colors: readonly string[]) {
           spin.setFromEuler(euler.set(off * (2 + 3 * seed), off * 2.4, off * (4 - 6 * seed)));
           matrix.compose(at, spin, size.multiplyScalar(1.15));
         }
-        ties.setMatrixAt(i, matrix);
+        ties[seated ? 0 : 1].setMatrixAt(slot, matrix);
       }
       function run(i: number) {
         return i < desks.length ? max(0, time - AT.tonight - 0.7 - 0.5 * desks[i].seed) : 0;
@@ -294,7 +292,7 @@ export function buildOffice(assets: Assets, colors: readonly string[]) {
       balloons.commit(night, time > AT.tonight - 0.8);
       clerks.commit();
       doomed.commit();
-      for (const mesh of [walls, chairs, ties]) mesh.instanceMatrix.needsUpdate = true;
+      for (const mesh of [walls, chairs, ...ties]) mesh.instanceMatrix.needsUpdate = true;
     },
     dispose() {
       clerks.dispose();

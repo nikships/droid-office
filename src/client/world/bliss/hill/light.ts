@@ -23,6 +23,57 @@ const TONES: readonly Tone[] = ['zenith', 'middle', 'horizon', 'sun', 'fill', 'g
 const hours = HOURS.map((hour) => ({ ...hour, tones: Object.fromEntries(TONES.map((t) => [t, new THREE.Color(hour[t])])) as Record<Tone, THREE.Color>, dir: new THREE.Vector3(...hour.dir).normalize() }));
 
 export const MAX_TOUCHES = 8;
+export const MAX_SPROUTS = 16;
+export const MAX_FEET = 14;
+/** Metres a gust from the kick runs in one beat. */
+export const STRIDE_OF_KICK = 13;
+/** Light from one great window instead of the sky: what a place on the hill looks like while it is still shut in. */
+export type Indoors = {
+  /** How much of the daylight is taken away, 0 to 1. */
+  dark: number;
+  /** The middle of the window's foot. It faces +z. */
+  at: THREE.Vector3;
+  /** Half its width, and how high its opening is now: whatever is above that throws its shadow over the ground. */
+  half: number;
+  high: number;
+  color: THREE.Color;
+  /** One lamp from straight above. */
+  spot?: { at: THREE.Vector3; radius: number; color: THREE.Color };
+};
+export const indoorUniforms = () => ({
+  pane: { value: new THREE.Vector4(0, 0, 1, 0) },
+  paneLight: { value: new THREE.Vector4() },
+  spotAt: { value: new THREE.Vector3(0, 0, 1) },
+  spotLight: { value: new THREE.Color(0, 0, 0) },
+});
+export function setIndoors(u: ReturnType<typeof indoorUniforms>, indoors?: Indoors) {
+  u.paneLight.value.w = indoors?.dark ?? 0;
+  if (!indoors) return;
+  const { at, half, high, color, spot, dark } = indoors;
+  u.pane.value.set(at.x, at.z, half, high);
+  u.paneLight.value.set(color.r, color.g, color.b, dark);
+  if (spot) u.spotAt.value.set(spot.at.x, spot.at.z, spot.radius);
+  u.spotLight.value.set(0, 0, 0);
+  if (spot) u.spotLight.value.copy(spot.color);
+}
+/** `vec3 indoors(vec3 c, vec3 world)`: something lit by the noon sun, as it looks in there. */
+export const INDOORS_GLSL = /* glsl */ `
+/** x, z, half width and height; its light and how dark it is without; a lamp overhead. */
+uniform vec4 pane, paneLight;
+uniform vec3 spotAt, spotLight;
+vec3 indoors(vec3 c, vec3 world) {
+  if (paneLight.w <= 0.0) return c;
+  vec2 to = world.xz - pane.xy;
+  float d = max(to.y, 0.1);
+  // All of the opening glows, and one lamp far back in the room draws the edge of the bar on the ground.
+  float wide = (atan((pane.z - to.x) / d) + atan((pane.z + to.x) / d)) / 3.1416;
+  float glow = (1.0 - d / sqrt(d * d + pane.w * pane.w)) * wide;
+  float into = 26.0 / (d + 26.0), soft = 0.25 + 0.035 * d;
+  float beam = smoothstep(soft, -soft, 46.0 * (1.0 - into) - pane.w) * smoothstep(soft, -soft, abs(to.x) * into - pane.z) * (0.35 + 0.65 * into);
+  vec3 light = vec3(0.045, 0.085, 0.20) + paneLight.rgb * (glow * 0.62 + beam * 0.62);
+  light += spotLight * smoothstep(1.0, 0.35, distance(world.xz, spotAt.xy) / spotAt.z);
+  return c * mix(vec3(1.0), light, paneLight.w);
+}`;
 export type LightUniforms = ReturnType<typeof lightUniforms>;
 export function lightUniforms(noise: THREE.Texture, height: THREE.Texture) {
   return {
@@ -40,12 +91,32 @@ export function lightUniforms(noise: THREE.Texture, height: THREE.Texture) {
     wind: { value: 0.5 },
     cloudiness: { value: 0.6 },
     grown: { value: 1 },
-    sprout: { value: new THREE.Vector3(0, 0, -1) },
+    /** x, z and how far it has spread. */
+    sprouts: { value: Array.from({ length: MAX_SPROUTS }, () => new THREE.Vector3()) },
+    sprouting: { value: 0 },
+    /** Its colour, and how much of it there is in a metre of air. */
+    mist: { value: new THREE.Vector4() },
+    ...indoorUniforms(),
     /** x, z, radius and how far the grass is pressed. */
     touchAt: { value: Array.from({ length: MAX_TOUCHES }, () => new THREE.Vector4()) },
     /** The wave: its radius, width, brightness, and the freshness it leaves behind. */
     touchWave: { value: Array.from({ length: MAX_TOUCHES }, () => new THREE.Vector4(0, 1, 0, 0)) },
     touches: { value: 0 },
+    /** Where feet have gone: a line over the ground, how wide it was trodden and how flat it still is. */
+    feet: { value: Array.from({ length: MAX_FEET }, () => new THREE.Vector4()) },
+    trodden: { value: Array.from({ length: MAX_FEET }, () => new THREE.Vector2(1, 0)) },
+    standing: { value: 0 },
+    /** A circle round all of them, so the rest of the meadow need not ask. */
+    trampled: { value: new THREE.Vector3() },
+    /** x and z of whatever stamps the beat, beats since it began, and how hard. */
+    kick: { value: new THREE.Vector4() },
+    /** x, z, radius and height of a hill that has come up in the middle of all this. */
+    mound: { value: new THREE.Vector4(0, 0, 1, 0) },
+    /** The same for a hollow that has been dug, and how deep. */
+    basin: { value: new THREE.Vector4(0, 0, 1, 0) },
+    /** A wave in the ground: x, z, how far out its crest is and how high, and then how wide it is to its foot. */
+    ripple: { value: new THREE.Vector4() },
+    rippleWide: { value: 1 },
     /** Something standing in the grass: x, z, how wide it is and how dark it is underneath. */
     stood: { value: new THREE.Vector4() },
     shadowOn: { value: 0 },
@@ -80,12 +151,15 @@ uniform sampler2D noiseMap;
 uniform highp sampler2D heightMap;
 uniform vec3 zenithColor, middleColor, horizonColor, sunColor, fillColor, glowColor, sunDir;
 uniform float stars, clock, wind, cloudiness, grown;
-uniform vec3 sprout;
+uniform vec3 sprouts[${MAX_SPROUTS}];
+uniform int sprouting;
 uniform vec4 touchAt[${MAX_TOUCHES}];
 uniform vec4 touchWave[${MAX_TOUCHES}];
 uniform int touches;
-uniform vec4 stood;
+uniform vec4 stood, mist, kick, mound, basin, ripple;
+uniform float rippleWide;
 const vec2 WIND = vec2(0.93, 0.37);
+${INDOORS_GLSL}
 #ifdef IN_VERTEX
 vec4 blurred(vec2 p, float lod) { return textureLod(noiseMap, p, lod); }
 #else
@@ -103,18 +177,43 @@ vec3 skyAt(vec3 dir) {
 }
 /** Blue takes over with distance, and the furthest ridge is nearly sky. */
 vec3 throughAir(vec3 c, vec3 world) {
+  c = indoors(c, world);
   vec3 away = world - cameraPosition;
   float d = length(away);
   vec3 dir = away / d;
   vec3 keep = exp(-max(d - 90.0, 0.0) * vec3(0.00036, 0.00044, 0.00064) * mix(1.0, 0.45, smoothstep(0.05, 0.6, -dir.y)));
   vec3 air = skyAt(vec3(dir.x, 0.035, dir.z)) * vec3(0.74, 0.88, 1.0);
-  return c * keep + air * (1.0 - keep);
+  return mix(mist.rgb, c * keep + air * (1.0 - keep), exp(-mist.a * d));
+}
+vec3 swellAt(vec2 p, vec4 swell) {
+  vec2 to = (p - swell.xy) / swell.z;
+  float k = 1.0 - dot(to, to);
+  if (swell.w <= 0.0 || k <= 0.0) return vec3(0.0);
+  return vec3(swell.w * k * k * k, swell.w * 6.0 * k * k * to / swell.z);
+}
+vec3 rippleAt(vec2 p) {
+  vec2 to = p - ripple.xy;
+  float d = max(length(to), 1e-3);
+  float t = (d - ripple.z) / rippleWide;
+  float k = 1.0 - t * t;
+  if (ripple.w <= 0.0 || k <= 0.0) return vec3(0.0);
+  return vec3(ripple.w * k * k * k, ripple.w * 6.0 * k * k * t / rippleWide * to / d);
+}
+/** x is how much higher the ground is for the mound, the basin and the ripple, and yz the lean that adds. */
+vec3 moundAt(vec2 p) { return swellAt(p, mound) - swellAt(p, basin) + rippleAt(p); }
+/** Rings of wind that leave whoever stamps the beat, one a kick, ragged at the front and gone before the next. */
+float kickAt(vec2 p) {
+  if (kick.w <= 0.0) return 0.0;
+  float d = distance(p, kick.xy) + 1.9 * sin(p.x * 0.21 + p.y * 0.13) + 1.2 * sin(p.y * 0.39 - p.x * 0.17);
+  float since = kick.z - max(d, 0.0) / ${STRIDE_OF_KICK.toFixed(1)};
+  float k = fract(since);
+  return since < 0.0 ? 0.0 : kick.w * smoothstep(0.0, 0.09, k) * exp(-k * 3.6) * (1.0 - smoothstep(90.0, 260.0, d));
 }
 float gustAt(vec2 p) {
   vec2 q = vec2(dot(p, WIND), dot(p, vec2(-WIND.y, WIND.x)));
   float broad = textureLod(noiseMap, q * vec2(0.0105, 0.0042) - vec2(0.075, 0.004) * clock, 0.0).r;
   float fine = textureLod(noiseMap, q * vec2(0.031, 0.013) - vec2(0.19, -0.012) * clock, 0.0).g;
-  return smoothstep(0.42, 0.74, broad * 0.7 + fine * 0.3) * wind;
+  return smoothstep(0.42, 0.74, broad * 0.7 + fine * 0.3) * wind + kickAt(p);
 }
 float cloudShade(vec2 p) {
   float cover = texture2D(noiseMap, p * 0.0023 - WIND * clock * 0.0042 + vec2(0.31, 0.12)).r;
@@ -143,7 +242,10 @@ float growthAt(vec2 p) {
   if (grown >= 1.0) return 1.0;
   float patchy = textureLod(noiseMap, p * 0.021, 0.0).g * 0.7 + textureLod(noiseMap, p * 0.17, 0.0).b * 0.3;
   float g = smoothstep(0.0, 0.34, grown * 1.36 - patchy);
-  if (sprout.z >= 0.0) g = max(g, smoothstep(0.0, 1.0, (sprout.z - distance(p, sprout.xy)) / (1.0 + sprout.z * 0.22) + 0.5 - patchy));
+  for (int i = 0; i < sprouting; i++) {
+    vec3 from = sprouts[i];
+    g = max(g, smoothstep(0.0, 1.0, (from.z - distance(p, from.xy)) / (1.0 + from.z * 0.22) + 0.5 - patchy));
+  }
   return g;
 }
 /** The colour of the grass itself: cooler hollows, warmer backs, and slow drifts between. */

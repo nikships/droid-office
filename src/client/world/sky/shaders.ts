@@ -221,7 +221,10 @@ vec3 skyScreensAt( vec3 p, vec3 n ) {
   for ( int i = 0; i < ${MAX_SCREENS}; i ++ ) {
     if ( i >= skyScreenCount ) break;
     vec3 d = skyScreens[ i ].xyz - p;
-    float r = max( length( d ), 0.001 );
+    float far = dot( d, d );
+    // Most of the room is out of reach of most screens, and this runs for every pixel of it.
+    if ( far > skyScreens[ i ].w * skyScreens[ i ].w ) continue;
+    float r = max( sqrt( far ), 0.001 );
     float k = 1.0 - clamp( r / skyScreens[ i ].w, 0.0, 1.0 );
     float front = 0.12 + 0.88 * smoothstep( -0.1, 0.7, dot( -d / r, skyScreenDirs[ i ] ) );
     sum += skyScreenColors[ i ] * k * k * front * ( 0.35 + 0.65 * max( dot( n, d / r ), 0.0 ) );

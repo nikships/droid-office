@@ -2,7 +2,14 @@ import * as THREE from 'three';
 
 /** One hour of the sky, and how thick the air is. */
 export type Air = { zenith: string; azure: string; haze: string; nadir: string; sun: string; sunAt: readonly [number, number, number]; fog: number /** Overhead soft box, 0 to 1. */; box: number };
-type Uniforms = Record<'uZenith' | 'uAzure' | 'uHaze' | 'uNadir' | 'uSun', { value: THREE.Color }> & { uSunAt: { value: THREE.Vector3 }; uFog: { value: number }; uBox: { value: number } };
+type Uniforms = Record<'uZenith' | 'uAzure' | 'uHaze' | 'uNadir' | 'uSun', { value: THREE.Color }> & {
+  uSunAt: { value: THREE.Vector3 };
+  uFog: { value: number };
+  uBox: { value: number } /** Where the ride's own origin stands in the scene. */;
+  uShift: { value: THREE.Vector3 };
+  /** -1 where it is laid out facing the other way, 1 otherwise. */
+  uFacing: { value: 1 | -1 };
+};
 export type Atmosphere = {
   uniforms: Uniforms /** From 0, as lit, to 1, everything as bright as everything else, so that nothing flickers as it rushes past. Null when the show has no need of it. */;
   even: { value: number } | null;
@@ -19,6 +26,8 @@ export function atmosphere(first: Air, soft = false): Atmosphere {
     uSunAt: { value: new THREE.Vector3() },
     uFog: { value: 0 },
     uBox: { value: 1 },
+    uShift: { value: new THREE.Vector3() },
+    uFacing: { value: 1 },
   };
   const other = new THREE.Color();
   const aim = new THREE.Vector3();
@@ -94,13 +103,27 @@ void main() {
   gl_FragColor.rgb *= pow(bright / 0.3, -uEven);
 }`;
 
+/**
+ * A ride starts wherever the owner happens to stand, so nothing in it knows its place in the scene. Everything is laid
+ * out, lit and seen from the ride's own origin.
+ */
+const SHIFTED = /* glsl */ `uniform vec3 uShift; uniform float uFacing;
+#define viewMatrix mat4(viewMatrix[0] * uFacing, viewMatrix[1], viewMatrix[2] * uFacing, viewMatrix * vec4(uShift, 1.0))
+#define cameraPosition ((cameraPosition - uShift) * vec3(uFacing, 1.0, uFacing))
+`;
 export const material = (air: Atmosphere, uniforms: Record<string, THREE.IUniform>, vertexShader: string, fragmentShader: string, options: THREE.ShaderMaterialParameters = {}) =>
   new THREE.ShaderMaterial({
     uniforms: { ...air.uniforms, ...uniforms, ...(air.even && { uEven: air.even }) },
-    vertexShader,
-    fragmentShader: `${GLOSS}\n${air.even && !options.transparent ? evened(fragmentShader) : fragmentShader}`,
+    vertexShader: SHIFTED + vertexShader,
+    fragmentShader: `${SHIFTED}${GLOSS}\n${air.even && options.blending !== THREE.AdditiveBlending ? evened(fragmentShader) : fragmentShader}`,
     ...options,
   });
+
+/**
+ * The same paint with a hole in it, which its shader cuts where `HOLED` is defined. One that throws pixels away keeps the
+ * GPU from skipping whatever is hidden behind it, so it is only worn where there is a hole to see.
+ */
+export const holed = (paint: THREE.ShaderMaterial) => new THREE.ShaderMaterial({ uniforms: paint.uniforms, vertexShader: paint.vertexShader, fragmentShader: paint.fragmentShader, side: paint.side, defines: { HOLED: '' } });
 
 /** Instances of one geometry, with everything that differs between them in named attributes. */
 export function instanced(geometry: THREE.BufferGeometry, count: number, attributes: Record<string, readonly [data: Float32Array, size: number]>): THREE.InstancedBufferGeometry {
@@ -130,7 +153,7 @@ float value(vec3 p) {
 float fbm(vec3 p) { float a = 0.5, s = 0.0; for (int i = 0; i < 6; i++) { s += a * value(p); p = p * 2.03 + 7.1; a *= 0.5; } return s; }`;
 
 /** Fair-weather clouds all round the sky, painted once: r is how much cloud, g how brightly it is lit. */
-function cloudscape(renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
+export function cloudscape(renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
   const target = new THREE.WebGLRenderTarget(2048, 1024, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
   target.texture.wrapS = THREE.RepeatWrapping;
   const paint = new THREE.ShaderMaterial({

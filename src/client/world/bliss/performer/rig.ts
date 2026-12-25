@@ -27,7 +27,7 @@ export async function hire(): Promise<[Cast, () => void]> {
       scene.traverse((node) => {
         if (node instanceof THREE.Mesh) (node.material as THREE.Material).dispose();
       });
-    return { full: full.scene, lite: lite.scene, finish: buildFinish() };
+    return { full: full.scene, lite: lite.scene, finish: await buildFinish() };
   })();
   const mine = cast;
   let gone = false;
@@ -36,16 +36,19 @@ export async function hire(): Promise<[Cast, () => void]> {
     gone = true;
     if (--holders > 0) return;
     cast = null;
-    void mine.then(({ full, lite, finish }) => {
-      for (const root of [full, lite])
-        root.traverse((node) => {
-          if (node instanceof THREE.SkinnedMesh) {
-            node.geometry.dispose();
-            node.skeleton.dispose();
-          }
-        });
-      finish.dispose();
-    });
+    void mine.then(
+      ({ full, lite, finish }) => {
+        for (const root of [full, lite])
+          root.traverse((node) => {
+            if (node instanceof THREE.SkinnedMesh) {
+              node.geometry.dispose();
+              node.skeleton.dispose();
+            }
+          });
+        finish.dispose();
+      },
+      () => {},
+    );
   };
   try {
     return [await mine, release];

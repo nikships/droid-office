@@ -90,7 +90,7 @@ function grainTexture(): THREE.DataTexture {
 }
 
 /** The colony's light seen by polished things: cyan above, golden land all round, one warm sun. */
-function skyRoom(renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
+export function skyRoom(renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
   const scene = new THREE.Scene();
   const dome = new THREE.Mesh(
     new THREE.SphereGeometry(50, 48, 32),
@@ -341,10 +341,3 @@ export function painted(source: THREE.BufferGeometry, finish: Finish, shade?: nu
   else geometry.setIndex(Array.from({ length: count }, (_, i) => i));
   return geometry;
 }
-
-export const seeded = (seed: number) => () => {
-  seed = (seed + 0x6d2b79f5) | 0;
-  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-};

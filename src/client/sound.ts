@@ -1,10 +1,15 @@
 import { JUKEBOX } from '../shared/layout';
 import type { GongWhy } from '../shared/protocol';
+import type { ConcertId } from './ui/concert';
+import type { Sound } from './world/concert/act';
+import type { Footing } from './world/concert/venue';
 import type { GunCue } from './world/gun-motion';
 import type { HandCue } from './world/hand-life';
 import type { WandCue } from './world/wand-motion';
 import type { AlertKind, Buffers, JukeboxPlay, Listener, Pos, SynthKit, Typist } from './sound/types';
 import { biquad, createPanner, makeBuffers, place, rms } from './sound/utils';
+import { concertSounds, type ConcertSounds } from './sound/concert-sfx';
+import { type DoorCue, type DoorSounds, doorSounds } from './sound/doors-sfx';
 import { playAlertTone, playBonk, playGong, playHandCue, playHatch, playPaper, playRung, playThunder, scheduleTyping } from './sound/room-sfx';
 import { playDoze, playFizzle, playGunCue, playGunshot, playHit, playImpact, playSidearmCharge, playSpellHit, playThud, playWandCue, playWandZap } from './sound/sidearm-sfx';
 import { applyJukeboxPlayback, jukeboxBeat, type JukeboxSlots, MUSIC_REF, MUSIC_ROLLOFF, seekJukeboxStream, updateJukeboxSpatial, updateStreamAttenuation } from './sound/jukebox';
@@ -29,6 +34,8 @@ export class OfficeSound {
   private musicVolume = 0.5;
   private musicMuted = false;
   private concert: HTMLAudioElement | null = null;
+  private onStage?: ConcertSounds;
+  private atDoors?: DoorSounds;
   private music?: JukeboxSlots;
   onMusicError?: (text: string) => void;
   readonly played: Record<string, number> = {};
@@ -230,7 +237,48 @@ export class OfficeSound {
   // Duck the shared player locally. Its clock, stream and playlist survive a show.
   setConcert(audio: HTMLAudioElement | null) {
     this.concert = audio;
+    if (!audio) this.onStage?.clear();
     this.applyMusicVolume();
+  }
+  private stage(): ConcertSounds | undefined {
+    const kit = this.synth();
+    if (kit) this.onStage ??= concertSounds(kit);
+    return this.onStage;
+  }
+  /** Makes the sounds of a show while it is being built. */
+  async concertReady(show: ConcertId, signal: AbortSignal) {
+    await this.stage()?.ready(show, signal);
+  }
+  concertHush() {
+    this.onStage?.hush();
+  }
+  concertMuffle(much: number) {
+    this.onStage?.muffle(much);
+  }
+  /** Something the owner just did inside a show. */
+  concertCue(kind: Sound, strength?: number, footing?: Footing, from?: { pan: number; far: number }) {
+    this.stage()?.play(kind, this.concert?.currentTime ?? 0, strength, footing, from);
+  }
+  /** The air going past them, every frame of a show. */
+  concertWind(rush: number, from: number) {
+    this.stage()?.blow(rush, this.concert?.currentTime ?? 0, from);
+  }
+  private doors(): DoorSounds | undefined {
+    const kit = this.synth();
+    if (kit) this.atDoors ??= doorSounds(kit);
+    return this.atDoors;
+  }
+  /** Around a show, and not in it: the ticket, the lights, the count and the way home. */
+  doorCue(cue: DoorCue) {
+    this.doors()?.play(cue);
+  }
+  stopDoors() {
+    this.atDoors?.stop();
+    this.atDoors = undefined;
+  }
+  /** The band as it is heard through the doors while a show is built, 0 to 1 of the way there. `beat` is one of theirs in seconds. */
+  behindDoors(ready: number | null, beat: number) {
+    this.doors()?.behind(ready, beat);
   }
   beat(): number {
     return jukeboxBeat(this.musicSlots());

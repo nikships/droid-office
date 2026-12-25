@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { DESK_LAPTOP, DESK_SIZE } from '../../../../shared/layout';
 import { MONO } from '../../../fonts';
+import { breathe } from '../../concert/turns';
 import { glyphFlat } from '../../glyph3d';
 import { terrazzo } from '../../office/finishes';
 import { floorTexture } from '../../office/materials';
@@ -13,12 +14,11 @@ import { seeded } from './survey';
 
 const PROPS = ['workbench', 'task-chair', 'macbook-base', 'jukebox', 'exit-door', 'rooftop-planter', 'lounge-sofa', 'lounge-table', 'lounge-beanbag', 'merge-gong', 'pr-crate'] as const;
 type PropName = (typeof PROPS)[number];
-export type Spot3 = { x: number; y?: number; z: number; turn?: number; size?: number };
+type Spot3 = { x: number; y?: number; z: number; turn?: number; size?: number };
 
-export const at = (spot: Spot3) =>
-  new THREE.Matrix4().compose(new THREE.Vector3(spot.x, spot.y ?? 0, spot.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), spot.turn ?? 0), new THREE.Vector3().setScalar(spot.size ?? 1));
+const at = (spot: Spot3) => new THREE.Matrix4().compose(new THREE.Vector3(spot.x, spot.y ?? 0, spot.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), spot.turn ?? 0), new THREE.Vector3().setScalar(spot.size ?? 1));
 
-export function painting(geometry: THREE.BufferGeometry, color: THREE.Color): THREE.BufferGeometry {
+function painting(geometry: THREE.BufferGeometry, color: THREE.Color): THREE.BufferGeometry {
   const made = geometry.index ? geometry.toNonIndexed() : geometry.clone();
   for (const name of Object.keys(made.attributes)) if (name !== 'position' && name !== 'normal') made.deleteAttribute(name);
   const { count } = made.attributes.position;
@@ -33,7 +33,7 @@ const PALEST = 0.42;
 const TONES: Record<string, string> = { MacbookBody: '#3b3b3e', MacbookKeys: '#101012', MacbookGrille: '#1c1c1f' };
 
 /** A whole office prop as one painted solid and, if it has lamps, one glowing part. */
-export function bake(name: PropName): { solid: THREE.BufferGeometry; lamp: THREE.BufferGeometry | null } {
+function bake(name: PropName): { solid: THREE.BufferGeometry; lamp: THREE.BufferGeometry | null } {
   const root = propScene(name)!.clone(true);
   root.updateMatrixWorld(true);
   const solid: THREE.BufferGeometry[] = [];
@@ -66,18 +66,16 @@ const SIDES = PLAN.map(([ax, az], i) => {
   const length = Math.hypot(bx - ax, bz - az);
   return { ax, az, bx, bz, length, nx: (bz - az) / length, nz: (ax - bx) / length };
 });
-/** Metres outside the torn edge, negative on deck. */
-export const overboard = (x: number, z: number) => Math.max(...SIDES.map((s) => (x - s.ax) * s.nx + (z - s.az) * s.nz));
 const beam = (z: number) => (z > -5 ? 10 : 10 + 0.6 * (z + 5));
 
 /** The desk pod the act opens on: two droids each side, facing each other over their laptops. */
-export const HERO = { x: 4.6, z: 4.6 };
+const HERO = { x: 4.6, z: 4.6 };
 const PODS = [HERO, { x: -4.6, z: 4.6 }, { x: 4.6, z: -2.6 }];
 
 /** The lounge sofa, turned so whoever is on it faces the stern. */
-export const SOFA = { x: 4.9, z: -8.4, turn: -Math.PI / 2 };
+const SOFA = { x: 4.9, z: -8.4, turn: -Math.PI / 2 };
 /** Desks whose droid has left for something better. */
-export const EMPTY = (desk: number) => desk > 3 && desk % 4 === 2;
+const EMPTY = (desk: number) => desk > 3 && desk % 4 === 2;
 
 /** Network cables torn off with the walls, long enough to swing below the ceiling. */
 const CABLES = [
@@ -88,7 +86,7 @@ const CABLES = [
 ] as const;
 const hang = (c: { x: number; z: number; nx: number; nz: number; drop: number }, k: number) => new THREE.Vector3(c.x + c.nx * 0.3 * Math.sin(k * 3), -0.3 - c.drop * k ** 1.5, c.z + c.nz * 0.3 * Math.sin(k * 3) + c.drop * 0.14 * k * k);
 /** Where each torn cable ends, for its sparks. */
-export const TIPS = CABLES.map((c) => hang(c, 1));
+const TIPS = CABLES.map((c) => hang(c, 1));
 
 /** This office's floor with its walls gone: as much of it as held together, sailing as a boat. */
 export async function buildRaft() {
@@ -103,7 +101,8 @@ export async function buildRaft() {
   const lampMaterial = own(new THREE.MeshBasicMaterial({ vertexColors: true }));
   lampMaterial.color.setScalar(1.7);
 
-  const put = (name: PropName, spots: readonly Spot3[]) => {
+  const put = async (name: PropName, spots: readonly Spot3[]) => {
+    await breathe();
     const { solid, lamp } = bake(name);
     for (const [geometry, material] of [
       [solid, paint],
@@ -125,35 +124,35 @@ export async function buildRaft() {
     ].flatMap(([dz, turn]) => [-1.1, 1.1].map((dx) => ({ x: x + dx, z: z + dz, turn }))),
   );
   const beside = (d: (typeof desks)[number], forward: number, y = 0, extra = 0) => ({ x: d.x + Math.sin(d.turn) * forward, z: d.z + Math.cos(d.turn) * forward, y, turn: d.turn + extra });
-  put('workbench', desks);
+  await put('workbench', desks);
   // Nobody is sitting in some of these, so they have rolled where the deck took them.
-  put(
+  await put(
     'task-chair',
     desks.map((d, i) => beside(d, EMPTY(i) ? 1.15 : 0.92, 0, EMPTY(i) ? 1.1 : 0)),
   );
-  put(
+  await put(
     'macbook-base',
     desks.map((d) => ({ ...beside(d, DESK_LAPTOP.z, DESK_SIZE.height), size: DESK_LAPTOP.scale })),
   );
-  put('jukebox', [{ x: 4.9, z: -11, turn: Math.PI, size: 1.25 }]);
-  put('lounge-sofa', [{ ...SOFA }]);
-  put('lounge-table', [{ x: 4.9, z: -6.7, size: 0.8 }]);
-  put('lounge-beanbag', [
+  await put('jukebox', [{ x: 4.9, z: -11, turn: Math.PI, size: 1.25 }]);
+  await put('lounge-sofa', [{ ...SOFA }]);
+  await put('lounge-table', [{ x: 4.9, z: -6.7, size: 0.8 }]);
+  await put('lounge-beanbag', [
     { x: -8.4, z: 6.4, turn: 0.7 },
     { x: -1.4, z: -9.6, turn: 2.4 },
   ]);
-  put('merge-gong', [{ x: 7.2, z: 9.7 }]);
-  put('rooftop-planter', [
+  await put('merge-gong', [{ x: 7.2, z: 9.7 }]);
+  await put('rooftop-planter', [
     { x: -6, z: 10 },
     { x: -5.4, z: -8.6, turn: 1.05 },
   ]);
-  put('pr-crate', [
+  await put('pr-crate', [
     { x: -8.7, z: 9.4, size: 4.2, turn: 0.1 },
     { x: -8.6, y: 0.84, z: 9.3, size: 3.4, turn: 0.5 },
     { x: 0, z: 6.75, size: 3.1 },
     { x: 8.9, z: 2.2, size: 3.6, turn: 0.3 },
   ]);
-  put('exit-door', [{ x: 9.7, z: -1.4, turn: Math.PI / 2 }]);
+  await put('exit-door', [{ x: 9.7, z: -1.4, turn: Math.PI / 2 }]);
 
   const [lidWidth, lidHeight] = [1.065 * DESK_LAPTOP.scale * 0.76, 0.635 * DESK_LAPTOP.scale * 0.76];
   const shell = own(painting(new THREE.BoxGeometry(lidWidth, lidHeight, 0.018).translate(0, lidHeight / 2, 0), new THREE.Color('#2c2c30')));
@@ -200,6 +199,7 @@ export async function buildRaft() {
     group.add(mesh);
   }
 
+  await breathe();
   // The slab broke where the walls stood.
   const [w, d] = [20, 26];
   const edge: [number, number, number, number][] = [];
@@ -233,6 +233,7 @@ export async function buildRaft() {
   ] as const)
     rubble.push(painting(new THREE.CylinderGeometry(0.4, 0.4, beam(z) * 2 - 2.6, 20).rotateZ(Math.PI / 2).translate(0, -1.2, z), new THREE.Color(color)));
 
+  await breathe();
   // What is left of the ceiling below: tiles still in their grid, tiles hanging by a corner, lights still on.
   const [tile, bar] = [new THREE.Color('#a39a88'), new THREE.Color('#77706a')];
   const troffers: Spot3[] = [];
@@ -259,6 +260,7 @@ export async function buildRaft() {
   const troffer = own(new THREE.InstancedMesh(own(new THREE.BoxGeometry(1.3, 0.05, 0.5)), own(new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffdca6').multiplyScalar(1.7) })), troffers.length));
   for (const [i, spot] of troffers.entries()) troffer.setMatrixAt(i, at(spot));
   group.add(troffer);
+  await breathe();
   const steel = new THREE.Color('#7a4a34');
   const wire = ['#ee6018', '#26262a', '#3f6fae', '#d9d2c4'].map((c) => new THREE.Color(c));
   for (const [i, [x, z, nx, nz]] of edge.entries()) {
@@ -296,12 +298,14 @@ export async function buildRaft() {
   const frame = new THREE.Color('#d8d1c4');
   for (const z of [-2.1, -0.7]) rubble.push(painting(new THREE.BoxGeometry(0.16, 2.5, 0.1).translate(9.7, 1.25, z), frame));
   rubble.push(painting(new THREE.BoxGeometry(0.16, 0.12, 1.5).translate(9.7, 2.5, -1.4), frame));
+  await breathe();
   const deck = new THREE.Mesh(own(mergeGeometries(rubble)!), paint);
   deck.castShadow = deck.receiveShadow = true;
   const top = own(new THREE.ShapeGeometry(outline(0.02, 0)).rotateX(Math.PI / 2));
   const uv = top.getAttribute('uv');
   const spot = top.getAttribute('position');
   for (let i = 0; i < uv.count; i++) uv.setXY(i, spot.getX(i) / w + 0.5, spot.getZ(i) / d + 0.5);
+  await breathe();
   const floorMap = own(floorTexture());
   const stone = own(terrazzo(floorMap));
   own(stone.normalMap!);
@@ -319,6 +323,7 @@ export async function buildRaft() {
   const exitBack = exit.clone();
   exitBack.position.x = 9.81;
   exitBack.rotation.y = Math.PI / 2;
+  await breathe();
   const area = { x: -10, z: -15, width: w, depth: d };
   const coat = own(top.clone());
   const spread = coat.getAttribute('uv');
@@ -331,6 +336,7 @@ export async function buildRaft() {
   planks.receiveShadow = true;
   group.add(deck, floor, planks, exit, exitBack);
 
+  await breathe();
   // Plain blocks throw the furniture's shadows; the real models would double its cost.
   const block = own(new THREE.BoxGeometry(1, 1, 1));
   const unseen = own(new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
@@ -348,70 +354,8 @@ export async function buildRaft() {
   casters.castShadow = true;
   group.add(casters);
 
-  // Four walls, falling open like a gift box, with the office's own windows and stripe.
-  const walls = [
-    [0, -1, 8, -15],
-    [0, 1, 20, 11],
-    [-1, 0, 16, 10],
-    [1, 0, 16, 10],
-  ].map(([nx, nz, length, out]) => {
-    const height = 6.8;
-    const bits = [
-      painting(new THREE.BoxGeometry(length, 1.3, 0.25).translate(0, 0.65, 0), new THREE.Color('#98928a')),
-      painting(new THREE.BoxGeometry(length, 1.9, 0.25).translate(0, height - 0.95, 0), new THREE.Color('#98928a')),
-      painting(new THREE.BoxGeometry(length, 0.16, 0.3).translate(0, 0.08, 0), trim),
-    ];
-    const bays = Math.round(length / 4.5);
-    for (let i = 0; i <= bays; i++) bits.push(painting(new THREE.BoxGeometry(i % bays ? 0.7 : 1.2, height, 0.25).translate((i / bays - 0.5) * (length - 1.2), height / 2, 0), new THREE.Color('#8d8780')));
-    for (let i = 0; i < bays; i++) bits.push(painting(new THREE.BoxGeometry(length / bays, 0.07, 0.12).translate(((i + 0.5) / bays - 0.5) * (length - 1.2), 3.1, 0), new THREE.Color('#2a2a2e')));
-    const mesh = new THREE.Mesh(own(mergeGeometries(bits)!), paint);
-    mesh.castShadow = true;
-    const hinge = new THREE.Group();
-    hinge.position.set(nx * out, 0, nx ? 3 : out);
-    hinge.rotation.y = Math.atan2(nx, nz);
-    hinge.add(mesh);
-    return { hinge, mesh, home: hinge.position.clone(), nx, nz };
-  });
-  const wreck = new THREE.Group();
-  wreck.add(...walls.map((wall) => wall.hinge));
-
-  const sheets = 170;
-  const letter = own(new THREE.PlaneGeometry(0.21, 0.297, 1, 4));
-  const curl = letter.getAttribute('position');
-  for (let i = 0; i < curl.count; i++) curl.setZ(i, 0.05 * Math.cos(curl.getY(i) * 9));
-  letter.computeVertexNormals();
-  const paper = own(new THREE.InstancedMesh(letter, own(new THREE.MeshLambertMaterial({ color: '#fff6e4', side: THREE.DoubleSide })), sheets));
-  paper.frustumCulled = false;
-  const origins = Array.from({ length: sheets }, () => ({ desk: desks[Math.floor(random() * desks.length)], phase: random(), spread: random() - 0.5, lift: random(), spin: random() * 6.28, rate: 0.6 + random() }));
-  group.add(paper);
-  const pose = new THREE.Object3D();
-
   return {
     group,
-    wreck,
-    desks,
-    /** `flow` is seconds of sailing; it slows when the raft does, and the paper hangs with it. */
-    update(flow: number, since: number) {
-      for (const [i, sheet] of origins.entries()) {
-        const age = (flow * 0.13 * sheet.rate + sheet.phase) % 1;
-        const away = age * age;
-        pose.position.set(sheet.desk.x + sheet.spread * (1 + away * 26) + Math.sin(age * 9 + sheet.spin) * 0.7 * age, 0.95 + Math.sin(age * 5) * 1.6 * sheet.lift + age * 3.4 * sheet.lift, sheet.desk.z + away * 64);
-        pose.rotation.set(sheet.spin + age * 13 * sheet.rate, age * 7 + sheet.spin, Math.sin(age * 11 + sheet.spin) * 1.1);
-        pose.scale.setScalar(Math.min(1, age * 14) * Math.min(1, (1 - age) * 8));
-        pose.updateMatrix();
-        paper.setMatrixAt(i, pose.matrix);
-      }
-      paper.instanceMatrix.needsUpdate = true;
-      wreck.visible = since < 7;
-      for (const [i, wall] of walls.entries()) {
-        // They fall from the hinge; once level the hinge goes, and the slab sails off with a slow tumble.
-        const fall = Math.max(0, since + 0.4);
-        const free = Math.max(0, since - 0.45 - 0.06 * i);
-        wall.mesh.rotation.x = Math.min(1.62, 0.42 + 0.35 * fall + 1.15 * fall * fall) + 0.1 * free * free * (1 + 0.3 * i);
-        wall.hinge.position.set(wall.home.x + wall.nx * free * 3.4, -1.7 * free * free, wall.home.z + wall.nz * free * 2.2 + free * free * 1.4);
-        wall.hinge.rotation.z = 0.06 * free * free * (i % 2 ? 1 : -1);
-      }
-    },
     dispose() {
       exit.material.map?.dispose();
       exit.material.dispose();
@@ -421,4 +365,3 @@ export async function buildRaft() {
     },
   };
 }
-export type Raft = Awaited<ReturnType<typeof buildRaft>>;

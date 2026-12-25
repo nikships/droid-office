@@ -1,22 +1,19 @@
 import * as THREE from 'three';
-import { blend, Glove, SHAPES } from '../../glove';
 import { type Cue, ramp } from '../score';
 
-/** A single blade of grass on bare ground, the drop of dew on it, and the owner's own hand coming down to it. */
-export type Touching = {
-  group: THREE.Group;
-  /** The hand arrives at `at`, the blade bows, and it leaves again after `until`. */
-  update(cue: Cue, at: number, until: number, sun: THREE.Vector3): void;
-  dispose(): void;
-};
 const TALL = 0.105;
+/** It is as tall as it has to be for somebody standing up to see it. */
+const SIZE = 7.4;
+/** The light that finds it, from high up in the dark. */
+const BEAM = { high: 26, narrow: 0.42, wide: 2.6 } as const;
 const BLADE = /* glsl */ `
 uniform float bow, sway;
 /** Along the blade, how far it has leant over by there. */
-vec3 along(float k) { float a = 0.16 + sway + (0.55 + bow) * k; return vec3(sin(a) * k, cos(a * 0.82) * k, 0.10 * k * k) * ${TALL.toFixed(3)}; }
+vec3 along(float k) { float a = 0.10 + sway + (0.36 + bow) * k; return vec3(sin(a) * k, cos(a * 0.82) * k, 0.10 * k * k) * ${TALL.toFixed(3)}; }
 `;
 
-export function buildTouching(sky: THREE.Texture): Touching {
+/** A single blade of grass on bare ground, and the drop of dew on it. */
+export function buildBlade() {
   const group = new THREE.Group();
   const uniforms = { bow: { value: 0 }, sway: { value: 0 }, sun: { value: new THREE.Vector3(0, 1, 0) }, wet: { value: 1 } };
   const strip = new THREE.PlaneGeometry(1, 1, 8, 40).translate(0, 0.5, 0);
@@ -96,73 +93,71 @@ void main() {
   );
   drop.renderOrder = 4;
 
-  const rubber = new THREE.MeshPhysicalMaterial({ color: '#d9e1ec', roughness: 0.42, clearcoat: 0.7, clearcoatRoughness: 0.22, vertexColors: true, envMap: sky, envMapIntensity: 0.55 });
-  rubber.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <opaque_fragment>',
-      `float graze = 1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
-  outgoingLight += vec3(0.55, 0.78, 1.0) * pow(graze, 3.0) * 0.75;
-#include <opaque_fragment>`,
-    );
-  };
-  const steel = new THREE.MeshStandardMaterial({ color: '#c9d2de', roughness: 0.22, metalness: 1, envMap: sky, envMapIntensity: 1.1 });
-  const glove = new Glove(-1, { glove: rubber, steel, pinwheel: steel });
-  const hand = new THREE.Group();
-  hand.add(glove.group);
-  const profile = Array.from({ length: 26 }, (_, i) => {
-    const k = i / 25;
-    return new THREE.Vector2(0.036 + 0.026 * k + 0.0028 * Math.sin(k * 34) * (1 - k * 0.4) + 0.004 * Math.exp(-((k * 26) ** 2)), 0.055 + k * 0.4);
-  });
-  const cloth = new THREE.MeshStandardMaterial({ color: '#dfe7f2', roughness: 0.92, side: THREE.DoubleSide });
-  const sleeve = new THREE.Mesh(new THREE.LatheGeometry(profile, 40).rotateX(Math.PI / 2), cloth);
-  hand.add(sleeve);
-  group.add(blade, drop, hand);
+  const shine = { value: 0 };
+  const beam = new THREE.Mesh(
+    new THREE.CylinderGeometry(BEAM.wide, BEAM.narrow, BEAM.high, 40, 1, true).translate(0, BEAM.high / 2, 0),
+    new THREE.ShaderMaterial({
+      uniforms: { shine, time: { value: 0 } },
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      vertexShader: `varying vec3 vWorld, vN; varying vec2 vAt; void main() { vAt = uv; vN = normalize(mat3(modelMatrix) * normal); vec4 w = modelMatrix * vec4(position, 1.0); vWorld = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+      fragmentShader: /* glsl */ `
+varying vec3 vWorld, vN;
+varying vec2 vAt;
+uniform float shine, time;
+void main() {
+  // Thickest through the middle, thin at the sides, so it is a shaft of light and never a tube.
+  float through = pow(abs(dot(normalize(vWorld - cameraPosition), normalize(vN))), 2.2);
+  float streak = 0.7 + 0.3 * sin(vAt.x * 75.0 + sin(vAt.x * 31.0 + time * 0.6) * 2.0);
+  gl_FragColor = vec4(vec3(0.95, 1.0, 0.72) * through * streak * shine * smoothstep(1.0, 0.1, vAt.y) * 0.17, 1.0);
+}`,
+    }),
+  );
+  beam.renderOrder = 8;
+  const lamp = new THREE.Group();
+  lamp.add(beam);
 
-  const tip = new THREE.Vector3();
-  const goal = new THREE.Vector3();
+  group.add(blade, drop);
+
   const bend = (k: number, into: THREE.Vector3) => {
-    const a = 0.16 + uniforms.sway.value + (0.55 + uniforms.bow.value) * k;
+    const a = 0.1 + uniforms.sway.value + (0.36 + uniforms.bow.value) * k;
     return into.set(Math.sin(a) * k, Math.cos(a * 0.82) * k, 0.1 * k * k).multiplyScalar(TALL);
   };
   return {
     group,
-    update(cue, at, until, sun) {
+    /** The shaft of light it stands in. */
+    lamp,
+    /** It comes up at `born` and is touched at `touched`: it bows, springs back and lets go of its drop. `lit` is how much of the light is on it. */
+    update(cue: Cue, born: number, touched: number, sun: THREE.Vector3, lit: number) {
       const { time } = cue;
-      const reach = ramp(time, at - 0.34, at);
-      const press = ramp(time, at - 0.02, at + 0.22) * (1 - ramp(time, until, until + 0.3));
-      const since = Math.max(0, time - until - 0.12);
-      uniforms.bow.value = 0.62 * press - 0.34 * (time > until + 0.12 ? Math.sin(since * 11) * Math.exp(-since * 3.2) : 0);
-      uniforms.sway.value = 0.03 * Math.sin(cue.beat * Math.PI * 0.5) * (1 - press);
+      lamp.visible = lit > 0.004;
+      lamp.position.copy(group.position);
+      shine.value = lit;
+      beam.material.uniforms.time.value = time;
+      group.visible = time > born;
+      if (!group.visible) return;
+      const up = ramp(time, born, born + 0.42);
+      group.scale.setScalar(SIZE * (up + 0.16 * Math.sin(up * Math.PI)));
+      const since = Math.max(0, time - touched);
+      const press = ramp(time, touched - 0.02, touched + 0.14) * (1 - ramp(time, touched + 0.14, touched + 0.4));
+      uniforms.bow.value = 0.85 * press - (time > touched + 0.2 ? 0.34 * Math.sin((since - 0.2) * 11) * Math.exp(-(since - 0.2) * 3.2) : 0);
+      uniforms.sway.value = 0.05 * Math.sin(cue.beat * Math.PI * 0.5) * (1 - press);
       uniforms.sun.value.copy(sun);
-
-      const fall = Math.max(0, time - at - 0.06);
+      const fall = Math.max(0, since - 0.06);
       bend(0.7, drop.position);
-      drop.position.y -= 0.004 + 4.4 * fall * fall * (cue.soft ? 0.4 : 1);
+      drop.position.y -= 0.004 + (4.4 / SIZE) * fall * fall * (cue.soft ? 0.4 : 1);
       drop.position.x += 0.02 * fall;
       drop.scale.setScalar(0.0052);
       drop.visible = drop.position.y > -0.01;
-
-      const away = 1 - reach + ramp(time, until, until + 0.4);
-      hand.rotation.set(-0.62 + 0.12 * press, 0.95, 0.1, 'YXZ');
-      glove.shape(blend(SHAPES.relaxed, SHAPES.press, 0.35 + 0.65 * reach), true);
-      hand.position.set(0, 0, 0);
-      hand.updateMatrixWorld(true);
-      // Put the end of the index finger where the blade is, whatever the pose of the hand.
-      const last = glove.group.getObjectByName('glove-finger-0-2')!;
-      last.localToWorld(tip.set(0, -0.006, -0.019));
-      group.worldToLocal(tip);
-      bend(0.97, goal);
-      hand.position
-        .copy(goal)
-        .sub(tip)
-        .add(tip.set(0.16, 0.13, 0.05).multiplyScalar(away * away));
-      hand.visible = time < until + 0.4;
     },
     dispose() {
-      glove.dispose();
-      for (const mesh of [blade, drop, sleeve]) mesh.geometry.dispose();
-      for (const material of [blade.material, drop.material, rubber, steel, cloth]) material.dispose();
+      for (const mesh of [blade, drop, beam]) {
+        mesh.geometry.dispose();
+        mesh.material.dispose();
+      }
       group.clear();
+      lamp.clear();
     },
   };
 }

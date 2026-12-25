@@ -31,17 +31,22 @@
 .wp-poster :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 .wp-line { margin: 0; font: 500 var(--text-body)/var(--leading-body) var(--font-sans); }
 
-.wp-dose { position: relative; display: grid; place-items: center; width: min(420px, 70vw); aspect-ratio: 3.4; border-radius: 999px; overflow: hidden; box-shadow: inset 0 0 0 2px #fff8ea80, inset 0 10px 24px #fff8ea2e, 0 24px 60px #120d1480; }
-.wp-dose > i { position: absolute; inset: 0; background: linear-gradient(#fff, #fff8ea 45%, #e8d3b4); transform: translateX(-100%); transition: transform 260ms ease-out; }
-.wp-dose > span { position: relative; font: 700 min(46px, 8vw)/1 var(--font-title); mix-blend-mode: difference; color: #fff8ea; }
-.concert-curtain.up .wp-dose { animation: wp-swallow 420ms cubic-bezier(.6, 0, .9, .4) forwards; }
-@keyframes wp-swallow { to { transform: scale(.02); } }
+.wp-dose { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 2.6; border-radius: 999px; overflow: hidden; background: #17130f1f; box-shadow: inset 0 0 0 1.5px #17130f; }
+.wp-dose > i { position: absolute; inset: 0; background: linear-gradient(#ffffff4d, transparent 45%, #0003), linear-gradient(90deg, #d3262b 50%, #234f92 50%); transform: translateX(-100%); transition: transform 260ms ease-out; }
 @media (prefers-reduced-motion: reduce) {
   .wp-pill, .wp-white, .wp-dose > i { transition: none; }
-  .concert-curtain.up .wp-dose { animation: none; }
 }
 
-/* In front of the shade under the controls, which would grey the words. */
+.wp-poster > .ticket-tucked { top: 5%; left: 2%; rotate: -3deg; }
+
+/* A place is a label off the bottle: printed on, and peeled off two bars later. */
+.wp-card { display: flex; align-items: center; gap: .6em; padding: .46em .8em .48em .7em; border-radius: .16em; background: linear-gradient(100deg, #fff, #fff8ea 40%, #f1e4cd); color: #17130f; font-size: .94em; line-height: 1; white-space: nowrap; box-shadow: 0 .2em .8em #120d1466; transform-origin: 0 0; animation: wp-card 3820ms linear both; }
+.wp-card-pill { flex: none; width: 1.55em; height: .72em; border-radius: 999px; background: linear-gradient(#ffffff8c, transparent 45%, #0003), linear-gradient(90deg, #d3262b 50%, #234f92 50%); }
+.wp-card-title { overflow: hidden; text-overflow: ellipsis; font: 700 1em/1.2 var(--font-title); }
+.wp-card-dose { padding-left: .8em; border-left: 1px solid #17130f40; font: 400 .66em/1.6 var(--font-mono); opacity: .75; }
+@keyframes wp-card { 0% { clip-path: inset(-1em 100% -1em 0); animation-timing-function: steps(10); } 10%, 100% { clip-path: inset(-1em -1em -1em 0); } 0%, 93% { opacity: 1; transform: none; animation-timing-function: ease-in; } 100% { opacity: 0; transform: rotate(-7deg) translateY(-1.1em); } }
+
+/* The words, as they are sung. */
 .wp-lyrics { position: absolute; inset: 0; z-index: 1; pointer-events: none; color: #fff8ea; font-family: var(--font-title); transition: opacity 180ms ease; }
 .wp-lyrics.off { opacity: 0; }
 .wp-words {
@@ -61,11 +66,16 @@
 .wp-data { margin-top: var(--space-3); font: 700 clamp(12px, 1.3vw, 24px)/1.3 var(--font-mono); letter-spacing: .1em; opacity: 0; text-shadow: 0 1px 2px #2a1540, 0 0 5px #2a1540, 0 0 5px #2a1540, 0 0 14px #3a2350; }
 .wp-intro .wp-verse { letter-spacing: .01em; }
 .wp-bridge .wp-verse { font-weight: 500; font-size: clamp(18px, min(2.45vw, 5vh), 60px); letter-spacing: .16em; word-spacing: .1em; text-transform: uppercase; }
+/* The time is on the desk, where the words would be. */
+.wp-outro { inset-block: 3vh auto; }
 .wp-outro .wp-verse { font: 500 clamp(20px, min(2.6vw, 5vh), 60px)/1.2 var(--font-mono); letter-spacing: 0; }
 
 /* The hook stands in the bottom corners, clear of the headliner and what hangs over her. */
 .wp-hook { inset-inline: 3vw; flex-direction: row; justify-content: space-between; align-items: flex-end; }
 .wp-half { width: 36vw; font-size: min(4.6vw, 9.2vh); font-weight: 700; line-height: .98; letter-spacing: -.01em; text-transform: uppercase; }
+.wp-half .wp-shade { text-shadow: none; }
+.wp-half .wp-shade span { position: relative; }
+.wp-half .wp-shade img { position: absolute; left: -3em; top: -3em; width: calc(100% + 6em); height: calc(100% + 6em); }
 .wp-half:first-child { text-align: left; }
 .wp-half:last-child { text-align: right; }
 .wp-hook.hushed .wp-half { font-size: min(3.4vw, 7vh); }

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { breathe } from '../../concert/turns';
 import { AROUND, PERIOD, RIVERS, seeded, smooth, toRiver, toWindow, WINDOW, type Random } from './survey';
 
 export type Spot = { s: number; z: number; size: number; turn: number; tint: number };
@@ -11,6 +12,8 @@ export type Survey = {
   towers: Spot[];
   trees: Spot[];
   cypresses: Spot[];
+  /** Windmills, one to a hilltop. */
+  mills: Spot[];
 };
 
 const SIZE = 4096;
@@ -29,7 +32,7 @@ const pick = <T>(list: readonly T[], random: Random) => list[Math.floor(random()
 const wrap = (s: number) => ((((s + AROUND / 2) % AROUND) + AROUND) % AROUND) - AROUND / 2;
 
 /** Paint the whole hull unrolled: patchwork, rivers, lanes and towns, and note where to stand trees and houses. */
-export function paintSurvey(anisotropy: number): Survey {
+export async function paintSurvey(anisotropy: number): Promise<Survey> {
   const random = seeded(214);
   const make = (size: number) => {
     const canvas = document.createElement('canvas');
@@ -57,6 +60,7 @@ export function paintSurvey(anisotropy: number): Survey {
   const towers: Spot[] = [];
   const trees: Spot[] = [];
   const cypresses: Spot[] = [];
+  const mills: Spot[] = [];
   const plant = (list: Spot[], s: number, z: number, size: number, clear = 3) => {
     const at = wrap(s);
     if (toRiver(at, z) < clear || toWindow(at) < 6 || Math.abs(at) < 46) return;
@@ -159,6 +163,7 @@ export function paintSurvey(anisotropy: number): Survey {
 
   for (let j = 0; j < rows; j++)
     for (let i = 0; i < cols; i++) {
+      await breathe();
       const quad = [corner(i, j), corner(i + 1, j), corner(i + 1, j + 1), corner(i, j + 1)] as [number, number][];
       const s = wrap(quad.reduce((sum, p) => sum + p[0], 0) / 4);
       const z = quad.reduce((sum, p) => sum + p[1], 0) / 4;
@@ -184,6 +189,7 @@ export function paintSurvey(anisotropy: number): Survey {
       }
     }
 
+  await breathe();
   // Hedges and lanes between fields, drawn once for each side of the seam.
   for (let j = 0; j <= rows; j++)
     for (let i = 0; i <= cols; i++)
@@ -211,6 +217,22 @@ export function paintSurvey(anisotropy: number): Survey {
         }
       }
 
+  for (let i = 0; i < 260 && mills.length < 11; i++) {
+    const at = { s: (random() < 0.5 ? -1 : 1) * (random() < 0.6 ? 96 + random() * 150 : 440 + random() * 300), z: (random() - 0.5) * PERIOD };
+    const alone = [...towers, ...mills].every((o) => Math.hypot(o.s - at.s, o.z - at.z) > 85);
+    if (!alone || toRiver(at.s, at.z) < 16 || toWindow(at.s) < 42) continue;
+    mills.push({ ...at, size: 0.9 + random() * 0.3, turn: random() * 1.6 - 0.8, tint: random() });
+    color.ctx.fillStyle = '#e6d3a4';
+    color.ctx.beginPath();
+    color.ctx.arc(at.s, at.z, 7, 0, 7);
+    color.ctx.fill();
+    data.ctx.fillStyle = '#000';
+    data.ctx.beginPath();
+    data.ctx.arc(at.s, at.z, 8, 0, 7);
+    data.ctx.fill();
+  }
+
+  await breathe();
   for (const side of [-1, 1])
     for (const edge of [-1, 1]) {
       // Stone quays hold the land back from the glass, stepping down in terraces.
@@ -247,13 +269,13 @@ export function paintSurvey(anisotropy: number): Survey {
     made.anisotropy = anisotropy;
     return made;
   };
-  const out = { color: texture(color.canvas), data: texture(data.canvas), houses, towers, trees, cypresses };
+  const out = { color: texture(color.canvas), data: texture(data.canvas), houses, towers, trees, cypresses, mills };
   out.color.colorSpace = THREE.SRGBColorSpace;
   return out;
 }
 
 /** Four tiling octaves of value noise: red is broad, alpha is fine. */
-export function noiseTexture(size = 256): THREE.DataTexture {
+export async function noiseTexture(size = 256): Promise<THREE.DataTexture> {
   const random = seeded(77);
   const octave = (cells: number) => {
     const lattice = Float32Array.from({ length: cells * cells }, random);
@@ -267,11 +289,13 @@ export function noiseTexture(size = 256): THREE.DataTexture {
   };
   const [a, b, c, d, e] = [6, 13, 29, 61, 127].map(octave);
   const pixels = new Uint8Array(size * size * 4);
-  for (let y = 0; y < size; y++)
+  for (let y = 0; y < size; y++) {
+    await breathe();
     for (let x = 0; x < size; x++) {
       const [p, q, r, s, t] = [a(x, y), b(x, y), c(x, y), d(x, y), e(x, y)];
       pixels.set([255 * (p * 0.6 + q * 0.28 + r * 0.12), 255 * (q * 0.6 + r * 0.4), 255 * (r * 0.5 + s * 0.5), 255 * (s * 0.4 + t * 0.6)], (y * size + x) * 4);
     }
+  }
   const texture = new THREE.DataTexture(pixels, size, size);
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
   texture.minFilter = THREE.LinearMipmapLinearFilter;
@@ -281,8 +305,8 @@ export function noiseTexture(size = 256): THREE.DataTexture {
   return texture;
 }
 
-/** Four cumulus in a row. Red is how much sun reaches the puff, alpha is its body. */
-export function cloudTexture(tile = 192): THREE.DataTexture {
+/** Four cumulus in a row. Red is how much sun reaches the puff, green is how thick it is, alpha is its body. */
+export async function cloudTexture(tile = 256): Promise<THREE.DataTexture> {
   const random = seeded(9);
   const width = tile * 4;
   const pixels = new Uint8Array(width * tile * 4);
@@ -293,24 +317,43 @@ export function cloudTexture(tile = 192): THREE.DataTexture {
     const at = (p: number, q: number) => lattice[(q & 63) * 64 + (p & 63)];
     return (at(i, j) * (1 - a) + at(i + 1, j) * a) * (1 - b) + (at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a) * b;
   };
-  const fbm = (x: number, y: number) => value(x, y) * 0.5 + value(x * 2.1, y * 2.1) * 0.26 + value(x * 4.3, y * 4.3) * 0.15 + value(x * 8.7, y * 8.7) * 0.09;
+  // Billows are round on top and creased between, which plain noise is not.
+  const billow = (x: number, y: number) => {
+    let sum = 0;
+    for (const [scale, share] of [
+      [1, 0.5],
+      [2.1, 0.27],
+      [4.3, 0.15],
+      [8.9, 0.08],
+    ])
+      sum += share * (1 - Math.abs(2 * value(x * scale, y * scale) - 1));
+    return sum;
+  };
+  const heights = new Float32Array(tile * tile);
   for (let n = 0; n < 4; n++) {
-    const puffs = Array.from({ length: 11 }, (_, i) => {
-      const x = (i / 10 - 0.5) * 1.25;
-      return { x, y: -0.28 + (0.42 - x * x) * random() * 1.25, r: 0.24 + 0.26 * random() * (1 - Math.abs(x)) };
+    const puffs = Array.from({ length: 15 }, (_, i) => {
+      const x = (i / 14 - 0.5) * 1.35;
+      return { x, y: -0.3 + (0.44 - x * x * 0.9) * random() * 1.3, r: (0.2 + 0.24 * random()) * (1.1 - Math.abs(x) * 0.7) };
     });
-    const body = (x: number, y: number) => {
-      let sum = 0;
-      for (const p of puffs) sum = Math.max(sum, 1 - Math.hypot(x - p.x, (y - p.y) * 1.05) / p.r);
-      return sum * 1.35 + (fbm(x * 4.2 + n * 17 + 20, y * 4.6 + 20) - 0.52) * 0.95;
-    };
+    for (let y = 0; y < tile; y++) {
+      await breathe();
+      for (let x = 0; x < tile; x++) {
+        const [u, v] = [(x / tile) * 2 - 1, (y / tile) * 2 - 1];
+        let body = 0;
+        for (const p of puffs) body += Math.max(0, 1 - ((u - p.x) ** 2 + (v - p.y) ** 2) / p.r ** 2) ** 2;
+        heights[y * tile + x] = 1 - Math.exp(-body * 1.5) - 0.34 * (1 - billow(u * 3.1 + n * 17 + 20, v * 3.1 + 20));
+      }
+    }
+    const at = (x: number, y: number) => heights[Math.max(0, Math.min(tile - 1, y)) * tile + Math.max(0, Math.min(tile - 1, x))];
     for (let y = 0; y < tile; y++)
       for (let x = 0; x < tile; x++) {
         const [u, v] = [(x / tile) * 2 - 1, (y / tile) * 2 - 1];
-        const d = body(u, v);
-        const edge = 1 - smooth(0.72, 0.98, Math.max(Math.abs(u), Math.abs(v)));
-        const sun = smooth(-0.35, 0.5, d - body(u - 0.1, v + 0.17) + 0.35 * (v + 0.35));
-        pixels.set([255 * sun, 255 * smooth(0, 0.8, d), 0, 255 * smooth(0.02, 0.34, d) * edge * smooth(-0.62, -0.3, v)], (y * width + n * tile + x) * 4);
+        const d = at(x, y);
+        const edge = 1 - smooth(0.7, 0.98, Math.max(Math.abs(u), Math.abs(v)));
+        // Lit from the upper left: how much the cloud falls away in that direction, near and further off.
+        const slope = (d - at(x - 3, y + 4)) * 2.4 + (d - at(x - 11, y + 15)) * 1.1;
+        const sun = smooth(-0.55, 0.75, slope + 0.55 * (v + 0.25));
+        pixels.set([255 * sun, 255 * smooth(0, 0.8, d), 0, 255 * smooth(0.03, 0.42, d) * edge * smooth(-0.72, -0.3, v)], (y * width + n * tile + x) * 4);
       }
   }
   const texture = new THREE.DataTexture(pixels, width, tile);

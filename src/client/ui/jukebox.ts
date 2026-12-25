@@ -3,7 +3,8 @@ import { soundCloudUrl } from '../../shared/soundcloud';
 import type { Net } from '../net';
 import { store } from '../state';
 import { bliss, blissFeature } from './bliss';
-import { openConcert, type Programme, type StartConcert } from './concert';
+import type { Programme, StartConcert } from './concert';
+import { tucked } from './concert-ticket';
 import { h, openModal, toast } from './dom';
 import { toggle } from './kit';
 import { whitepill, whitepillFeature } from './whitepill';
@@ -13,8 +14,11 @@ export function openJukebox(net: Net, openVolume: () => void, start: StartConcer
   const soft = toggle({ id: 'concert-soft', label: 'Reduced motion', checked: matchMedia('(prefers-reduced-motion: reduce)').matches });
   const stage = (programme: Programme) => {
     modal.close();
-    openConcert(programme, soft.input.checked, start);
+    start(programme, soft.input.checked);
   };
+  const feature = blissFeature({ start: () => stage(bliss()) });
+  headline.el.querySelector('.wp-poster')?.append(tucked('whitepill') ?? '');
+  feature.querySelector('.bl-poster')?.append(tucked('bliss') ?? '');
   const now = h('div.jb-now');
   const list = h('ul.list.boxed.jb-tunes');
   const url = h('input.input', { id: 'jb-stream', type: 'text', placeholder: 'https://… SoundCloud, internet radio, or an .mp3', 'aria-label': 'Stream or audio file link', spellcheck: 'false', autocomplete: 'off' }) as HTMLInputElement;
@@ -23,13 +27,13 @@ export function openJukebox(net: Net, openVolume: () => void, start: StartConcer
   const el = h(
     'div.modal.jukebox',
     { role: 'dialog', 'aria-label': 'Jukebox' },
-    h('header', {}, h('div.titles', {}, h('h2', {}, 'Jukebox'), h('p.sub', {}, 'Watch a concert, pick a tune, or paste a stream.')), close),
+    h('header', {}, h('div.titles', {}, h('h2', {}, 'Jukebox'), h('p.sub', {}, 'Go to a concert, pick a tune, or paste a stream.')), close),
     h(
       'div.body.stack',
       {},
       headline.el,
-      blissFeature({ start: () => stage(bliss()) }),
-      h('div.concert-notice', {}, h('span', { id: 'concert-notice' }, 'Songs by anabology, 3:54 and 3:01 · Moving camera and flashing lights'), soft),
+      feature,
+      h('div.concert-notice', {}, h('span', { id: 'concert-notice' }, 'Songs by anabology, 3:54 and 3:01 · You are in it: walk, jump, fly · Flashing lights'), soft),
       now,
       h('section.section', {}, h('div.eyebrow', {}, 'Put on a tune'), list),
       h(

@@ -1,22 +1,22 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import type { Line } from '../../concert/rides';
 import { patch } from '../../whitepill/stage/kit';
 import { PALETTE } from '../act';
 
-/** The screen saver's pipes, sawn open along the top: glossy half pipes with collars at every bend, on legs, running down a hill. */
+/** The screen saver's pipes, sawn open along the top: half pipes of clear candy with collars at every bend, on legs, running down a hill. */
 export type Slide = {
   group: THREE.Group;
-  /** Where somebody `s` (0 to 1) of the way down sits, and which way they face. Their eyes are 0.8 m above it. */
-  ride(s: number, at: THREE.Vector3, facing: THREE.Vector3): void;
+  /** 0 is candy, 1 is glass so clear that only its lips and collars are left, for when there is something behind it to see. */
+  clear(amount: number): void;
   dispose(): void;
 };
-const RADIUS = 0.72;
 const WALL = 0.05;
 /** A different candy between every two collars. */
 const CANDY = [PALETTE.lemon, PALETTE.aqua, '#ff9ecb', PALETTE.lime, PALETTE.cloud, '#b79cff'];
 const UP = new THREE.Vector3(0, 1, 0);
 
-function trough(curve: THREE.Curve<THREE.Vector3>, along: number, joints: number): THREE.BufferGeometry {
+function trough(line: Line, radius: number, along: number, joints: number): THREE.BufferGeometry {
   // Once round the wall: down the outside from one lip, back up the inside, with rolled lips.
   const around: { x: number; y: number; nx: number; ny: number }[] = [];
   const half = Math.PI * 0.62;
@@ -27,15 +27,15 @@ function trough(curve: THREE.Curve<THREE.Vector3>, along: number, joints: number
     }
   };
   const lip = (a: number, from: number) => {
-    const c = { x: Math.sin(a) * (RADIUS + WALL / 2), y: -Math.cos(a) * (RADIUS + WALL / 2) };
+    const c = { x: Math.sin(a) * (radius + WALL / 2), y: -Math.cos(a) * (radius + WALL / 2) };
     for (let i = 0; i <= 8; i++) {
       const b = from + (i / 8) * Math.PI * 1.5;
       around.push({ x: c.x + Math.cos(b) * WALL * 0.9, y: c.y + Math.sin(b) * WALL * 0.9, nx: Math.cos(b), ny: Math.sin(b) });
     }
   };
-  arc(RADIUS + WALL, -half, half, 1, 22);
+  arc(radius + WALL, -half, half, 1, 22);
   lip(half, half - Math.PI);
-  arc(RADIUS, half, -half, -1, 22);
+  arc(radius, half, -half, -1, 22);
   lip(-half, -half);
   const position: number[] = [];
   const normal: number[] = [];
@@ -44,8 +44,8 @@ function trough(curve: THREE.Curve<THREE.Vector3>, along: number, joints: number
   const candy = CANDY.map((c) => new THREE.Color(c));
   const [at, ahead, side, up] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   for (let j = 0; j <= along; j++) {
-    curve.getPointAt(j / along, at);
-    curve.getTangentAt(j / along, ahead);
+    line.at((line.length * j) / along, at);
+    line.way((line.length * j) / along, ahead);
     side.crossVectors(ahead, UP).normalize();
     up.crossVectors(side, ahead);
     const c = candy[Math.min(joints - 1, Math.floor((j / along) * joints)) % candy.length];
@@ -70,20 +70,29 @@ function trough(curve: THREE.Curve<THREE.Vector3>, along: number, joints: number
   return made;
 }
 
-export function buildSlide(through: readonly THREE.Vector3[], heightAt: (x: number, z: number) => number): Slide {
+/** `line` is the middle of the pipe, and `radius` its own in metres. */
+export function buildSlide(line: Line, heightAt: (x: number, z: number) => number, radius: number): Slide {
   const group = new THREE.Group();
-  const curve = new THREE.CatmullRomCurve3([...through], false, 'centripetal');
-  const length = curve.getLength();
+  const { length } = line;
   const joints = Math.max(2, Math.round(length / 7));
+  const cleared = { value: 0 };
   const shell = new THREE.Mesh(
-    trough(curve, Math.ceil(length * 3), joints),
-    // Sweet-shop plastic: some of the daylight comes straight through it, so its shaded side stays light.
+    trough(line, radius, Math.ceil(length * 3), joints),
+    // Clear candy: it crosses the way up the hill, and whoever stops in front of it has to see the show through it. So does whoever rides in it.
     patch(
-      new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.5, clearcoat: 0.22, clearcoatRoughness: 0.12, envMapIntensity: 0.2, side: THREE.DoubleSide }),
+      new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.28, clearcoat: 0.5, clearcoatRoughness: 0.08, envMapIntensity: 0.45, side: THREE.DoubleSide, transparent: true, depthWrite: false, forceSinglePass: true }),
       'bliss-slide',
-      {},
+      { cleared },
       {
-        fragment: { emissivemap_fragment: 'totalEmissiveRadiance += diffuseColor.rgb * 0.34;' },
+        fragmentHead: 'uniform float cleared;',
+        fragment: {
+          emissivemap_fragment: `totalEmissiveRadiance += diffuseColor.rgb * 0.34 * (1.0 - 0.7 * cleared);
+  {
+    float far = length(vViewPosition);
+    float edge = 1.0 - abs(dot(normal, vViewPosition / far));
+    diffuseColor.a = mix(0.2, 0.95, pow(edge, 2.2)) * mix(0.55, 1.0, smoothstep(2.0, 14.0, far)) * mix(1.0, 0.14 + 0.45 * pow(edge, 4.0), cleared);
+  }`,
+        },
       },
     ),
   );
@@ -91,28 +100,23 @@ export function buildSlide(through: readonly THREE.Vector3[], heightAt: (x: numb
   const [at, ahead] = [new THREE.Vector3(), new THREE.Vector3()];
   const turn = new THREE.Quaternion();
   for (let i = 0; i <= joints; i++) {
-    const s = i / joints;
-    curve.getPointAt(s, at);
-    curve.getTangentAt(s, ahead);
-    const collar = new THREE.TorusGeometry(RADIUS + WALL, 0.07, 10, 32, Math.PI * 1.24).rotateZ(-Math.PI * 1.12);
+    const s = (length * i) / joints;
+    line.at(s, at);
+    line.way(s, ahead);
+    const collar = new THREE.TorusGeometry(radius + WALL, 0.07, 10, 32, Math.PI * 1.24).rotateZ(-Math.PI * 1.12);
     collar.applyQuaternion(turn.setFromRotationMatrix(new THREE.Matrix4().lookAt(ahead, new THREE.Vector3(), UP))).translate(at.x, at.y, at.z);
     parts.push(collar.toNonIndexed());
     const ground = heightAt(at.x, at.z);
-    const tall = at.y - RADIUS - ground;
+    const tall = at.y - radius - ground;
     if (tall > 0.3) parts.push(new THREE.CylinderGeometry(0.06, 0.08, tall + 0.4, 14).translate(at.x, ground + tall / 2 - 0.1, at.z).toNonIndexed());
   }
   const metal = new THREE.Mesh(mergeGeometries(parts)!, new THREE.MeshStandardMaterial({ color: PALETTE.cloud, roughness: 0.3, metalness: 0.1 }));
-  for (const mesh of [shell, metal]) {
-    mesh.castShadow = mesh.receiveShadow = true;
-    group.add(mesh);
-  }
+  metal.castShadow = metal.receiveShadow = true;
+  group.add(shell, metal);
   return {
     group,
-    ride(s, out, facing) {
-      const k = Math.max(0, Math.min(1, s));
-      curve.getPointAt(k, out);
-      curve.getTangentAt(k, facing);
-      out.y -= RADIUS * 0.9;
+    clear(amount) {
+      cleared.value = amount;
     },
     dispose() {
       for (const mesh of [shell, metal]) {

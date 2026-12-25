@@ -1,310 +1,436 @@
 import * as THREE from 'three';
-import { buildAbundance } from '../abundance';
-import { buildRoad, roadFrame } from '../abundance/car';
-import { CASTLE_BEATS } from '../abundance/castle';
-import { lens, look, type MakeAct, release } from '../act';
-import { beatAt, type Cue, ramp, sung } from '../score';
+import type { Spot } from '../../concert/act';
+import { footprint, type Owner } from '../../concert/owner';
+import { breathe } from '../../concert/turns';
+import { clear, type Venue } from '../../concert/venue';
+import { PaintBox } from '../abundance/paint';
+import { look, PALETTE, release, type MakeAct } from '../act';
+import { BED, BOUNCY, bounceAt, caught, CONTACT, ground, keep, mattress, PUMP, sinks, slid, slide, SLIDE, WINDOW, type Bounce, thrownOut } from '../gifts/bed/shape';
+import { buildBed } from '../gifts/bed/build';
+import { buildCastle } from '../gifts/castle/build';
+import { buildCoronation } from '../gifts/castle/coronation';
+import { RITE } from '../gifts/castle/rite';
+import { covered } from '../gifts/castle/shadow';
+import { buildRide } from '../gifts/ride/build';
+import { buildSchool } from '../gifts/school/build';
+import { buildStand } from '../gifts/stand/build';
+import { deskAt, flown, furniture, HIPS, jolt, knobAt, lampAt, NOWHERE, onStand, PERCHES, SPOT, STAND, strayed, THROUGH, thrownFrom } from '../gifts/stand/shape';
+import { buildPeople } from '../gifts/people';
+import { built, CASTLE, floorAt, knocks, masonry, paving, risen, ROOF, TOP } from '../gifts/castle/shape';
+import { beside, boarded, carAt, frame, kerb, roadAt, ROAD, travel } from '../gifts/ride/shape';
+import { CAR } from '../gifts/ride/car';
+import { BEAT, CALLED, CLOCK, ON } from '../gifts/times';
+import { ease } from '../monuments/motion';
+import type { Cue } from '../score';
 import { clamp01, mix } from '../stage/kit';
 
-const at = (line: string, word: string) => beatAt(sung(line, word));
-const CASTLE = 'Want a castle';
-const ROYAL = "Everyone's royal";
-const DRIVE = 'I drive you home';
-const SAFER = 'Twenty times safer';
-const TEACH = 'I teach your kid';
-const WEEKS = 'Six weeks';
-const CARE = 'Better care';
-const JOB = 'Being a computer';
-
-const ON = {
-  castle: at(CASTLE, 'castle?'),
-  built: beatAt(sung(CASTLE, 'a', 0)),
-  royal: at(ROYAL, 'royal'),
-  nobody: at(ROYAL, 'nobody'),
-  vassal: at(ROYAL, 'vassal'),
-  sunlight: at(DRIVE, 'sunlight'),
-  hands: at(DRIVE, 'hands'),
-  wheel: at(DRIVE, 'wheel'),
-  twenty: at(SAFER, 'twenty'),
-  safer: at(SAFER, 'safer'),
-  do: at(SAFER, 'do'),
-  deal: at(SAFER, 'deal'),
-  teach: at(TEACH, 'teach'),
-  kid: at(TEACH, 'kid'),
-  never: at(TEACH, 'never'),
-  cool: at(TEACH, 'cool'),
-  six: at(WEEKS, 'six'),
-  me: at(WEEKS, 'me'),
-  two: at(WEEKS, 'two'),
-  school: at(WEEKS, 'school'),
-  better: at(CARE, 'better'),
-  care: at(CARE, 'care'),
-  richest: at(CARE, 'richest'),
-  alive: at(CARE, 'alive'),
-  being: at(JOB, 'being'),
-  computer: at(JOB, 'computer'),
-  nine: at(JOB, 'nine'),
-} as const;
-
-/** Shots are cut on beats of the bar; each has one idea. */
-const SHOTS = [
-  { id: 'castle', from: 0 },
-  { id: 'crowns', from: 212 },
-  { id: 'royals', from: 214 },
-  { id: 'road', from: 216 },
-  { id: 'cabin', from: 219.5 },
-  { id: 'escort', from: 223 },
-  { id: 'deal', from: 227 },
-  { id: 'class', from: 230.5 },
-  { id: 'cool', from: 233.75 },
-  { id: 'calendar', from: 238 },
-  { id: 'bed', from: 245.5 },
-  { id: 'clock', from: 253.75 },
+const { sin, cos, max, min, exp } = Math;
+const UP = new THREE.Vector3(0, 1, 0);
+/** Where each friend kneels, as an angle from the middle of the owner's view and metres from them. */
+const KNEELING = [
+  [0.24, 5.3],
+  [-0.24, 5.4],
+  [0.6, 5],
+  [-0.6, 5.1],
 ] as const;
-type Shot = (typeof SHOTS)[number]['id'];
-const shotAt = (beat: number) => {
-  let i = SHOTS.length - 1;
-  while (i > 0 && beat < SHOTS[i].from) i--;
-  const until = SHOTS[i + 1]?.from ?? 262;
-  return { id: SHOTS[i].id as Shot, k: clamp01((beat - Math.max(SHOTS[i].from, 205)) / (until - Math.max(SHOTS[i].from, 205))), since: beat - SHOTS[i].from };
-};
-
-const CASTLE_Z = -62;
-const SCHOOL_Z = -40;
-const BED_Z = -30;
-const CLOCK_Z = -24;
-const ease = (k: number) => k * k * (3 - 2 * k);
-const out = (k: number) => 1 - (1 - k) ** 3;
+const clampTo = (x: number, most: number) => max(-most, min(most, x));
 
 export const verse2: MakeAct = async (kit) => {
-  const { colony } = kit;
+  const { colony, host, soft } = kit;
   const scene = new THREE.Scene();
   scene.fog = colony.fog;
-  colony.useShadows(kit.host.renderer);
-  const set = await buildAbundance(kit.host.renderer, kit.host.workers);
-  const road = buildRoad(set.car, 20);
-  set.castle.group.position.z = CASTLE_Z;
-  set.schoolhouse.group.position.z = SCHOOL_Z;
-  set.bed.group.position.z = BED_Z;
-  set.nineToFive.group.position.z = CLOCK_Z;
-  scene.add(set.castle.group, set.car.group, road.group, set.schoolhouse.group, set.bed.group, set.nineToFive.group);
-  const grade = look({ bloom: 0.42, bloomThreshold: 1.15, saturation: 1.1, exposure: 1 });
+  colony.useShadows(host.renderer);
+  const grade = look({ bloom: 0.42, bloomThreshold: 1.15, saturation: 1.1 });
 
-  const frame = new THREE.Matrix4();
-  const eye = new THREE.Vector3();
-  const aim = new THREE.Vector3();
-  const travel = (beat: number) => 24 + (beat - 216) * 17;
-  const clearCastle = [{ x: 0, z: CASTLE_Z, radius: 31 }];
-  const clearSchool = [
-    { x: 0, z: SCHOOL_Z, radius: 6.5 },
-    { x: 0, z: SCHOOL_Z + 7, radius: 4 },
-  ];
-  const clearBed = [
-    { x: 0, z: BED_Z, radius: 4.2 },
-    { x: 0, z: BED_Z + 5, radius: 2.6 },
-  ];
-  const clearClock = [
-    { x: 0, z: CLOCK_Z, radius: 3.4 },
-    { x: 0.6, z: CLOCK_Z + 4, radius: 2.4 },
-  ];
+  const box = new PaintBox(host.renderer);
+  const props = await box.model('abundance-castle');
+  const coats = [...host.workers.map((w) => w.color), PALETTE.poppy, PALETTE.sky, PALETTE.wheat, PALETTE.mint, PALETTE.white].map((color) => new THREE.Color(color).toArray());
+  const people = buildPeople(box, props, 340);
+  await breathe();
+  const castle = buildCastle(box, props, coats, soft);
+  await breathe();
+  const coronation = buildCoronation(box, kit.performer);
+  await breathe();
+  const ride = await buildRide(box, coats, soft);
+  await breathe();
+  const school = await buildSchool(box, props, coats);
+  await breathe();
+  const bedroom = await buildBed(box, props, coats);
+  await breathe();
+  const stand = await buildStand(box);
+  scene.add(people.group, castle.group, coronation.group, ride.group, school.group, bedroom.group, stand.group);
+
+  const inside = (time: number) => time < ON.aboard;
+  const riding = (time: number) => time >= ON.aboard && time < ON.eject;
+  const [spot, way, across, onward, from, leaving] = Array.from({ length: 6 }, () => new THREE.Vector3());
+  const road = frame();
+  const print = footprint();
+  const bounce: Bounce = { high: 0, air: 0, down: 0, n: 0 };
+  const seats: Spot[] = Array.from({ length: 4 }, () => ({ at: new THREE.Vector3(), yaw: 0 }));
+
+  /** Where the friends ride: two in front of the car and two behind it, in cars of their own. */
+  const guard = (i: number, time: number, owner: Owner, out: THREE.Vector3) => {
+    roadAt(travel(time) + (i < 2 ? 2.4 : -3), boarded(owner) ?? kerb(owner), road);
+    return out
+      .copy(road.at)
+      .addScaledVector(road.right, (i % 2 ? 1 : -1) * (i < 2 ? 3.6 : 3))
+      .addScaledVector(road.up, 0.24);
+  };
+  /** Whether the lamp is on and its cord is by their hand. */
+  const within = (time: number, owner: Owner) => {
+    const desk = time > ON.table + 0.1 ? deskAt(owner, time) : null;
+    return desk !== null && lampAt(owner, time).lit && knobAt(desk, spot).distanceTo(owner.eye) < 2.3;
+  };
+
+  const base: Venue = { ground: () => 0, near: 0.08 };
+  /** Where the friends go down on one knee: in front of the owner as the crown lands, and clear of whatever has gone up there. */
+  const kneels = (time: number, owner: Owner) => {
+    const seen = owner.trail.seen(min(time, RITE.on + 0.05), print);
+    if (!seen) return null;
+    const { at, yaw } = seen;
+    const there = ease(time, RITE.on - 0.4, 0.5) * (1 - ease(time, RITE.rises - 0.05, 0.4)) * (1 - ease(Math.hypot(owner.at.x - at.x, owner.at.z - at.z), 4, 2));
+    if (there <= 0) return null;
+    const now = floorAt(owner, time, soft);
+    const level = risen(time, soft);
+    const walls: Venue = { ground: () => level, solids: masonry(built(owner, time), level, time, time > CALLED ? clearOfRoad(owner) : null) };
+    for (const [i, [round, away]] of KNEELING.entries()) {
+      // Up against the wall there is only room to either side of them.
+      let angle = yaw + round;
+      const out = (way: number) => Math.hypot(at.x - sin(way) * away, at.z - cos(way) * away) > CASTLE.radius - 2.4;
+      for (let n = 0; n < 12 && out(angle); n++) angle += 0.2 * Math.sign(round);
+      const { x, z } = clear(walls, at.x - sin(angle) * away, at.z - cos(angle) * away, level, 1.5, 1.6);
+      seats[i].at.set(x, paving(now, x, z), z);
+      Object.assign(seats[i], { yaw: Math.atan2(x - at.x, z - at.z), pose: 'kneel', settled: there, tip: ease(time, RITE.on + 0.05, 0.3) * (1 - ease(time, ON.vassal, 0.25)) });
+    }
+    return seats;
+  };
+  const clearOfRoad = (owner: Owner) => {
+    const start = boarded(owner) ?? kerb(owner);
+    return (x: number, z: number) => beside(start, x, z);
+  };
 
   return {
     id: 'verse2',
     scene,
     look: grade,
-    update(cue: Cue) {
-      const { beat } = cue;
-      const shot = shotAt(beat).id;
-      if (colony.group.parent !== scene) scene.add(colony.group);
-      const castle = shot === 'castle' || shot === 'crowns' || shot === 'royals';
-      const driving = shot === 'road' || shot === 'cabin' || shot === 'escort' || shot === 'deal';
-      const school = shot === 'class' || shot === 'cool' || shot === 'calendar';
-      const gold = castle ? 0.42 : driving ? 0.55 : school ? 0.3 : shot === 'bed' ? 0.8 : 0.62;
-      const where = travel(beat);
-      const pulse = beat - Math.floor(beat);
-      colony.update(cue, {
-        day: 1,
-        gold,
-        wind: driving ? 0.7 : 0.4,
-        path: castle ? 1.5 : driving ? 2.9 : 0,
-        clear: castle ? clearCastle : school ? clearSchool : shot === 'bed' ? clearBed : shot === 'clock' ? clearClock : [],
-        shadow: castle
-          ? { x: 0, z: CASTLE_Z, reach: 27 }
-          : driving
-            ? { x: set.car.group.position.x, z: set.car.group.position.z, reach: 16 }
-            : school
-              ? { x: 0, z: SCHOOL_Z + 1.5, reach: 11 }
-              : shot === 'bed'
-                ? { x: 0, z: BED_Z, reach: 5 }
-                : { x: 0, z: CLOCK_Z, reach: 4 },
-        ripple: shot === 'bed' ? { x: 0, z: BED_Z, radius: 4 + 16 * pulse, strength: 0.75 * (1 - pulse) * ramp(beat, ON.care, ON.richest) } : undefined,
-      });
-      const show = (group: THREE.Group, on: boolean) => (group.visible = on);
-      show(set.castle.group, castle);
-      show(set.car.group, driving);
-      show(road.group, driving);
-      show(set.schoolhouse.group, school);
-      show(set.bed.group, shot === 'bed');
-      show(set.nineToFive.group, shot === 'clock');
-      if (castle)
-        set.castle.pose(clamp01((beat - 206) / CASTLE_BEATS), cue, {
-          crowned: clamp01((beat - (ON.royal - 0.84)) / 1.25),
-          bow: ramp(beat, ON.nobody + 0.1, ON.vassal - 0.2) * (1 - ramp(beat, 215.6, 216)),
-        });
-      if (driving) {
-        const tip = where + 26 + 46 * clamp01((beat - 215) / 2) + 1500 * ramp(beat, 221.5, 227);
-        road.pose(cue, where, tip, clamp01((beat - ON.twenty + 0.3) / (ON.safer - ON.twenty + 0.3)));
-        const glove = ramp(beat, ON.do - 0.8, ON.deal - 1.2);
-        const held = ramp(beat, ON.deal - 0.5, ON.deal);
-        set.car.pose(1, cue, {
-          roll: where / 0.3,
-          steer: 0.34 * Math.sin(beat * 1.1) + 0.3 * ramp(beat, 218, 222),
-          offer: ramp(beat, ON.deal - 2.6, ON.deal - 0.7),
-          glove,
-          shake: held * Math.cos((beat - ON.deal) * Math.PI * 2),
-        });
-      }
-      if (school) {
-        const pour = (beat - ON.teach - 0.4) * 0.8;
-        set.schoolhouse.pose(1, cue, {
-          open: clamp01((beat - 229.9) / 1.4),
-          pour: Math.max(0, pour),
-          mischief: clamp01((beat - ON.never) / (ON.cool - ON.never + 0.4)),
-          cool: clamp01((beat - ON.cool + 0.7) / 1.1),
-          weeks: clamp01((beat - ON.six + 0.25) / (ON.me - ON.six + 0.6)),
-          years: ramp(beat, ON.two - 0.2, ON.two + 1) * (1 - ramp(beat, ON.school - 0.1, ON.school + 0.6)),
-          graduate: clamp01((beat - ON.school + 0.5) / 1.1),
-        });
-      }
-      if (shot === 'bed')
-        set.bed.pose(1, cue, {
-          tuck: clamp01((beat - ON.better) / (ON.care + 0.9 - ON.better)),
-          crown: clamp01((beat - ON.richest + 0.9) / 1.3),
-          vitals: ramp(beat, ON.care, ON.richest),
-        });
-      if (shot === 'clock')
-        set.nineToFive.pose(1, cue, {
-          arrive: clamp01((beat - 253.75) / (ON.computer + 0.7 - 253.75)),
-          punch: clamp01(0.5 + (beat - ON.nine) / 3.2),
-          proud: clamp01((beat - ON.nine - 1.1) / 1.5),
-        });
-      const hour = shot === 'bed' ? 0.86 : shot === 'cabin' || shot === 'deal' ? 0.7 : driving ? 0.86 : 1;
-      // Inside the car everything is close, pale and in full sun.
-      const inside = shot === 'cabin' || shot === 'deal';
-      grade.bloom = inside ? 0.16 : driving ? 0.28 : 0.42;
-      grade.exposure = hour * mix(1, 0.62, ramp(beat, 260, 262));
-      grade.tint.setRGB(1, mix(1, 0.86, ramp(beat, 260, 262)), mix(1, 0.86, ramp(beat, 260, 262)));
-      grade.vignette = 0.28 + 0.2 * ramp(beat, 260, 262);
+    spawn({ time }) {
+      if (inside(time)) return { at: new THREE.Vector3(0, risen(time, soft), 0), yaw: 0 };
+      if (riding(time)) return { at: roadAt(travel(time), { x: 0, z: 0 }, road).at.clone().addScaledVector(road.up, CAR.floor), yaw: Math.atan2(-road.ahead.x, -road.ahead.z) };
+      if (time < ON.off) return { at: slide.at(slid(time), new THREE.Vector3()), yaw: 0 };
+      if (time > ON.throws[3]) return { at: time < ON.table ? flown(NOWHERE, SPOT, time, new THREE.Vector3()) : SPOT.clone(), yaw: 0 };
+      return { at: new THREE.Vector3(BED.x, BED.top + 0.25 + bounceAt(time, 0, 1, bounce).high, BED.z + 12), yaw: 0 };
     },
-    camera(cue: Cue, camera) {
-      const { beat } = cue;
-      const { id, k, since } = shotAt(beat);
-      const slow = cue.soft ? 0.35 : 1;
-      switch (id) {
-        case 'castle': {
-          // Dead centre, rising with the walls.
-          const rise = out(clamp01((beat - 205) / 7));
-          camera.position.set(0, mix(2.6, 8.2, rise), CASTLE_Z + mix(39, 33, rise));
-          aim.set(0, mix(5.5, 10.6, rise), CASTLE_Z);
-          lens(camera, 44);
-          break;
-        }
-        case 'crowns': {
-          // One crane move: off the battlements and up, so every droid is in frame when the crowns land on "royal".
-          const up = out(clamp01(since / 1.6));
-          camera.position.set(0, mix(8.6, 13.4, up), CASTLE_Z + mix(19, 25, up));
-          aim.set(0, mix(8.2, 7.6, up), CASTLE_Z + 7);
-          lens(camera, 44);
-          break;
-        }
-        case 'royals': {
-          const back = out(k);
-          camera.position.set(0, mix(13.4, 12, back), CASTLE_Z + mix(25, 37.5, back));
-          aim.set(0, mix(7.6, 11, back), CASTLE_Z + mix(7, 0, back));
-          lens(camera, 44);
-          break;
-        }
-        case 'road': {
-          const u = travel(beat);
-          roadFrame(u + mix(8.5, 6.4, k), mix(-3.3, -2.4, k), mix(1.0, 1.5, k), frame);
-          camera.position.setFromMatrixPosition(frame);
-          roadFrame(u, 0, 0.95, frame);
-          aim.setFromMatrixPosition(frame);
-          lens(camera, 44);
-          break;
-        }
-        case 'cabin': {
-          const u = travel(beat);
-          roadFrame(u, 0, 0, frame);
-          camera.position.set(mix(0.12, -0.02, k), 1.52, mix(1.98, 1.78, k)).applyMatrix4(frame);
-          aim.set(0, 1.1, -0.2).applyMatrix4(frame);
-          camera.up.set(0, 1, 0).transformDirection(frame);
-          lens(camera, 46);
-          break;
-        }
-        case 'escort': {
-          const u = travel(beat);
-          const back = ease(k);
-          roadFrame(u, 0, 0, frame);
-          camera.position.set(0, mix(3.6, 7.6, back), mix(-9, -17, back)).applyMatrix4(frame);
-          camera.up.set(0, 1, 0).transformDirection(frame);
-          roadFrame(u + mix(10, 40, back), 0, mix(1, 8, back), frame);
-          aim.setFromMatrixPosition(frame);
-          lens(camera, mix(46, 56, back));
-          break;
-        }
-        case 'deal': {
-          const u = travel(beat);
-          roadFrame(u, 0, 0, frame);
-          camera.position.set(mix(-1.95, -1.7, k), mix(1.72, 1.6, k), mix(0.5, 0.34, k)).applyMatrix4(frame);
-          aim.set(-0.25, 0.98, 0.2).applyMatrix4(frame);
-          camera.up.set(0, 1, 0).transformDirection(frame);
-          lens(camera, 40);
-          break;
-        }
-        case 'class': {
-          const push = ease(k) * slow;
-          camera.position.set(mix(0.4, 0, push), mix(2.2, 1.8, push), SCHOOL_Z + mix(10.5, 5.8, push));
-          aim.set(0, mix(2.2, 1.55, push), SCHOOL_Z - 0.6);
-          lens(camera, 42);
-          break;
-        }
-        case 'cool': {
-          const push = ease(clamp01((beat - ON.cool + 1.2) / 2)) * slow;
-          camera.position.set(mix(-0.1, 0.42, push), mix(1.75, 1.72, push), SCHOOL_Z + mix(3.5, 1.85, push));
-          aim.set(mix(-0.02, 0.62, push), mix(1.35, 1.62, push), SCHOOL_Z - 0.6);
-          lens(camera, 42);
-          break;
-        }
-        case 'calendar': {
-          const pull = out(clamp01(since / 2.2));
-          camera.position.set(0, mix(1.8, 3.0, pull), SCHOOL_Z + mix(6, 17.5, pull) - 0.18 * since * slow);
-          aim.set(0, mix(1.6, 5.1, pull), SCHOOL_Z);
-          lens(camera, 44);
-          break;
-        }
-        case 'bed': {
-          const down = ease(clamp01(since / 6.5)) * slow;
-          camera.position.set(mix(1.1, 0.3, down), mix(3.0, 2.18, down), BED_Z + mix(6.8, 3.7, down));
-          aim.set(0, mix(1.75, 1.42, down), BED_Z - 0.3);
-          lens(camera, 42);
-          break;
-        }
-        case 'clock': {
-          const push = ease(k) * slow;
-          camera.position.set(mix(0.5, 0.42, push), mix(1.35, 1.5, push), CLOCK_Z + mix(5.0, 3.55, push));
-          aim.set(mix(0.25, 0.42, push), mix(1.15, 1.3, push), CLOCK_Z);
-          lens(camera, 40);
-          break;
-        }
+    // They come flying and have room to dive before landing on the grass.
+    arrive: () => ({ at: new THREE.Vector3(0, 4.4, 0), yaw: 0 }),
+    leaves: ({ time }, { at, velocity }) => leaving.copy(at).addScaledVector(velocity, max(0, ON.end - time)),
+    venue({ time }, owner) {
+      Object.assign(base, { solids: undefined, bounds: undefined, keep: undefined, impact: undefined, slick: 0, bounce: 0, gravity: 1, jump: 1, footing: 'grass', edge: 'stop' });
+      if (inside(time)) {
+        const floor = floorAt(owner, time, soft);
+        base.ground = (x, z) => paving(floor, x, z);
+        base.solids = masonry(built(owner, time), risen(time, soft), time, time > CALLED ? clearOfRoad(owner) : null);
+        base.bounds = { x: 0, z: 0, radius: CASTLE.radius - 1.4 };
+        base.footing = time > ON.courses[0] ? 'floor' : 'grass';
+        base.gravity = mix(0.22, 1, ease(time, ON.start, 0.8));
+        return base;
       }
-      eye.copy(aim);
-      camera.lookAt(eye);
+      if (riding(time)) {
+        base.ground = () => -Infinity;
+        base.edge = 'fall';
+        return base;
+      }
+      const bed = mattress(owner, time);
+      if (time >= ON.throws[3]) {
+        base.ground = (x, z, y) => (onStand(x, z) && y > STAND.top - 1 ? STAND.top : ground(bed, x, z, y));
+        base.footing = 'floor';
+        const desk = deskAt(owner, time);
+        if (time < ON.table || !desk) return base;
+        base.bounds = { x: STAND.x, z: STAND.z, radius: 6.7 };
+        base.solids = furniture(desk);
+        return base;
+      }
+      base.ground = (x, z, y) => ground(bed, x, z, y);
+      base.keep = time > ON.throws[0] - CONTACT ? keep : undefined;
+      base.edge = 'fall';
+      const over = time >= ON.off;
+      base.slick = over ? 0 : 1;
+      base.footing = over ? 'soft' : 'floor';
+      const held = caught(owner, time);
+      if (over && !held) {
+        base.impact = (at, speed, left) => {
+          const { deeds, body } = owner;
+          const flop = deeds.last('flop');
+          const fresh = flop && flop.time > (deeds.last('sink')?.time ?? 0);
+          deeds.note('sink', time - left, at, owner.ahead, speed, fresh ? 'flop' : body.wish.jump ? 'pump' : undefined);
+          bed.sinks = sinks(owner);
+        };
+      }
+      base.jump = held || !over ? 0 : 1;
+      if (over && sinks(owner).length) base.gravity = owner.deeds.last('sink')?.what === 'pump' ? BOUNCY * PUMP : BOUNCY;
+      return base;
+    },
+    focus({ time }, out, owner) {
+      if (time < ON.drive) {
+        out.set(0, risen(time, soft) + 4, -CASTLE.radius);
+        const face = coronation.face(owner, time, spot);
+        return face ? out.lerp(face, ease(time, RITE.comes, 0.5)) : out;
+      }
+      if (time < ON.aboard) return out.copy(carAt(owner, time, risen(time, soft)).at).setY(TOP + 1.4);
+      if (riding(time)) {
+        roadAt(min(ROAD.length + 4, travel(time) + 26), boarded(owner) ?? { x: 0, z: 0 }, road);
+        return out.copy(road.at).setY(road.at.y + 2);
+      }
+      const desk = deskAt(owner, time);
+      // The face of whoever clocks in for them.
+      if (desk) return out.copy(desk.at).setY(desk.at.y + 1.45);
+      if (time > ON.throws[3]) return out.copy(SPOT).setY(SPOT.y + 3);
+      if (time < ON.throws[0]) return out.set(BED.x, BED.top + 7, BED.z - BED.half);
+      return out.set(BED.x, BED.top + 4, BED.z - 24);
+    },
+    play(cue, owner, dt) {
+      const { time } = cue;
+      const { body, deeds, at } = owner;
+      const now = (when: number) => time >= when && time - dt < when;
+      if (inside(time)) {
+        for (const beat of ON.courses)
+          if (now(beat)) {
+            host.sound('course', 0.9);
+            body.shake(0.25);
+          }
+        const near = (one: { x: number; z: number }) => clamp01(9 / (6 + Math.hypot(one.x - at.x, one.z - at.z)));
+        for (const tower of built(owner, time).towers) if (now(tower.since + ROOF.lands)) host.sound('stone', 0.7 * near(tower));
+        for (const one of knocks(owner, time)) if (now(one.time + ROOF.off)) host.sound('stone', near(one));
+        if (now(RITE.comes + 0.1)) {
+          host.sound('whoosh', 1);
+          body.shake(0.4);
+        }
+        const landed = coronation.landed(owner, time);
+        if (landed > RITE.comes && now(landed)) {
+          host.sound('thud', 1);
+          body.shake(0.6);
+        }
+        if (now(ON.crown)) {
+          host.sound('heavy', 0.9);
+          host.sound('chime', 0.9);
+          body.shake(0.5);
+        }
+        if (now(RITE.rises)) host.sound('whoosh', 1);
+        return;
+      }
+      if (!deeds.last('aboard')) {
+        const { x, z } = kerb(owner);
+        deeds.note('aboard', time, new THREE.Vector3(x, TOP, z), owner.ahead);
+      }
+      if (riding(time)) {
+        const { wish } = body;
+        // Where they were in the car a frame ago, in the car's own metres.
+        const was = carAt(owner, time - dt, TOP);
+        spot.subVectors(at, was.at);
+        const [aside, along] = [spot.dot(was.right), spot.dot(was.ahead)];
+        const car = carAt(owner, time, TOP);
+        if (wish.hop && time - (deeds.last('hop')?.time ?? 0) > 0.7) deeds.note('hop', time, at);
+        const soon = 1 - exp(-6 * dt);
+        const on = time - ON.aboard > 0.6;
+        const side = mix(on ? aside : 0, wish.right * CAR.lean, soon);
+        const fore = mix(on ? along : CAR.seat, CAR.seat + wish.ahead * 0.35, soon);
+        const hop = time - (deeds.last('hop')?.time ?? -9);
+        const float = 0.45 * sin(Math.PI * clamp01((time - ON.leap) / (ON.lands - ON.leap)));
+        // In over the door, and not through it.
+        const over = 0.85 * sin(Math.PI * clamp01((time - ON.aboard) / 0.55));
+        const high = CAR.floor + over + float + max(0, 5.6 * hop - 9 * hop * hop);
+        body.hold(spot.copy(car.at).addScaledVector(car.right, side).addScaledVector(car.ahead, fore).addScaledVector(car.up, high));
+        if (now(ON.lands)) {
+          body.shake(0.8);
+          host.sound('suspension', 1);
+        }
+        return;
+      }
+      if (now(ON.eject)) {
+        deeds.note('eject', time, at);
+        body.lob(WINDOW, 1.2);
+        host.sound('bounce', 1);
+        return;
+      }
+      const eject = deeds.last('eject');
+      if (time < ON.slide && eject) {
+        body.hold(thrownOut(eject.at, time, spot));
+        return;
+      }
+      if (time >= ON.slide && time < ON.off) {
+        const along = slid(time);
+        slide.way(along, way);
+        across.crossVectors(way, UP).normalize();
+        slide.at(along, spot);
+        // Up the side of it by leaning, and by the bends.
+        slide.way(min(slide.length, along + 3), onward);
+        const bend = -onward.dot(across) * 1.6;
+        const aside = time - ON.slide > 0.4 ? THREE.MathUtils.clamp(across.dot(from.subVectors(at, spot)), -1.4, 1.4) : 0;
+        const side = mix(aside, clampTo(body.wish.right * 1.1 + bend, 1.3), 1 - exp(-5 * dt));
+        spot.addScaledVector(across, side);
+        spot.y += SLIDE.deep * (Math.abs(side) / (SLIDE.wide / 2)) ** 3;
+        body.hold(spot);
+        return;
+      }
+      if (now(ON.off)) {
+        // Off the end of it as fast as they came, and down on the bed when everybody else is.
+        const flight = ON.throws[0] - CONTACT - time;
+        slide.way(slide.length, way);
+        const fast = 12.5 / flight;
+        body.lob(spot.set(way.x * 4, BED.top + 0.1, at.z - fast * flight), 0.3);
+        host.sound('whoosh', 1);
+        return;
+      }
+      if (time < ON.off) return;
+      if (time >= ON.throws[3]) {
+        if (now(ON.throws[3])) {
+          deeds.note('away', time, at);
+          flown(at, SPOT, time + 0.02, spot)
+            .sub(flown(at, SPOT, time, from))
+            .divideScalar(0.02);
+          body.launch(spot.x, min(spot.y, 40), spot.z);
+          host.sound('bounce', 1);
+          return;
+        }
+        if (time > CLOCK && time < ON.cord && strayed(owner, time)) deeds.note('clock', time, at, owner.ahead, owner.yaw);
+        if (now(THROUGH)) host.sound('rustle', 1);
+        if (time < ON.table) {
+          const start = thrownFrom(owner);
+          // As far to one side as they steer, and back in time for the hole in the lampshade.
+          flown(start, SPOT, time - dt, from);
+          flown(start, SPOT, time, spot);
+          const free = 3 * (1 - ease(time, THROUGH - 0.7, 0.5));
+          const soon = 1 - exp(-4 * dt);
+          const [x, z] = [mix(clampTo(at.x - from.x, 3), body.wish.way.x * free, soon), mix(clampTo(at.z - from.z, 3), body.wish.way.z * free, soon)];
+          body.hold(spot.set(spot.x + x, spot.y, spot.z + z));
+          return;
+        }
+        const down = body.cues.find(({ kind }) => kind === 'land');
+        if (down) {
+          deeds.note('stamp', time, at, owner.ahead, down.strength);
+          host.sound('thud', clamp01(down.strength / 16));
+          body.shake(down.strength / 34);
+        }
+        if (now(ON.punch)) {
+          host.sound('click', 1);
+          host.sound('chime', 0.7);
+        }
+        const { claps } = lampAt(owner, time);
+        if (claps !== null && (now(claps) || (claps === ON.cord && now(claps - BEAT / 2)))) host.sound('cord', 1);
+        return;
+      }
+      const landed = body.cues.find(({ kind }) => kind === 'land');
+      if (landed) host.sound('bounce', clamp01(landed.strength / 12));
+      const { velocity } = owner;
+      const kick = sinks(owner).at(-1)?.kick;
+      if (kick && now(kick.time)) {
+        body.launch(velocity.x, kick.speed, velocity.z);
+      }
+    },
+    press({ time }, owner) {
+      if (within(time, owner)) {
+        owner.deeds.note('cord', time, owner.at);
+        host.sound('click', 1);
+        return true;
+      }
+      if (time < ON.off || time >= ON.throws[3] || owner.grounded) return false;
+      owner.deeds.note('flop', time, owner.at, owner.ahead);
+      return true;
+    },
+    prompt: ({ time }, owner) => (!owner.deeds.last('cord') && within(time, owner) ? 'Click to pull the cord' : null),
+    grip({ time }, owner) {
+      if (riding(time) && time > ON.aboard + 0.2) {
+        const car = carAt(owner, time, TOP);
+        return { grip: 'hold', at: spot.copy(owner.at).addScaledVector(car.up, 1.02).addScaledVector(car.ahead, 0.45), yaw: Math.atan2(-car.ahead.x, -car.ahead.z), apart: 0.5 };
+      }
+      const pull = owner.deeds.last('cord');
+      const desk = pull && time - pull.time < 0.4 ? deskAt(owner, time) : null;
+      if (desk) return { grip: 'hold', at: knobAt(desk, spot), yaw: owner.yaw, hand: 'right', works: true };
+      const flop = owner.deeds.last('flop');
+      return flop && flop.time > (owner.deeds.last('sink')?.time ?? 0) ? 'fall' : null;
+    },
+    self({ time }) {
+      if (time > ON.slide && time < ON.off) return { pose: 'sit', dust: false };
+      return time >= ON.off && time < ON.table ? { dust: false } : null;
+    },
+    squad({ time }, owner) {
+      if (time < ON.aboard - 0.2) return kneels(time, owner);
+      if (time < ON.eject) {
+        for (const [i, seat] of seats.entries()) {
+          guard(i, time, owner, seat.at);
+          Object.assign(seat, { yaw: Math.atan2(-road.ahead.x, -road.ahead.z), pose: 'sit', tip: undefined, settled: ease(time, ON.aboard - 0.2, 0.7) });
+        }
+        return seats;
+      }
+      if (time >= ON.throws[3]) {
+        const start = thrownFrom(owner);
+        return seats.map((seat, i) => {
+          const { at, sits } = PERCHES[i];
+          from.set(start.x + (i % 2 ? 1 : -1) * (4 + i * 0.4), start.y, start.z - 3.4 + i * 1.6);
+          flown(from, at, time, seat.at, 0.07 * i);
+          const down = time > ON.table + 0.07 * i;
+          seat.at.y += down ? 0.5 * jolt(owner, time, 0.09) : 0;
+          seat.yaw = Math.atan2(at.x - SPOT.x, at.z - SPOT.z);
+          seat.pose = down && sits ? 'sit' : 'stand';
+          seat.settled = 1;
+          return seat;
+        });
+      }
+      const bed = mattress(owner, time);
+      return seats.map((seat, i) => {
+        // The owner's way out of the car and down the slide, one after the other, and then beside them on the bed.
+        const theirs = time - 0.5 - 0.24 * i;
+        const over = ease(theirs, ON.off, 0.5);
+        const side = i % 2 ? 1 : -1;
+        seat.at.set(owner.at.x + side * (4 + i * 0.4), 0, owner.at.z - 3.4 + i * 1.6);
+        keep(seat.at);
+        bounceAt(time, 0.03 * i, 0.9 - 0.06 * i, bounce);
+        seat.at.y = ground(bed, seat.at.x, seat.at.z, 0) + bounce.high;
+        seat.yaw = 0;
+        seat.settled = 1;
+        seat.pose = over < 0.5 ? 'sit' : 'stand';
+        if (over < 1) {
+          if (theirs < ON.slide) thrownOut(guard(i, ON.eject, owner, from), theirs, spot);
+          else slide.at(slid(theirs), spot).y -= HIPS;
+          seat.at.lerpVectors(spot, onward.copy(seat.at), over);
+        }
+        return seat;
+      });
+    },
+    update(cue: Cue, owner) {
+      const { time } = cue;
+      if (colony.group.parent !== scene) scene.add(colony.group);
+      const evening = ease(time, ON.being - 0.4, 2.6);
+      colony.update(cue, {
+        day: mix(1, 0.3, evening),
+        gold: mix(0.1, 1, evening),
+        wind: 0.5,
+        haze: 0.6,
+        path: 0,
+        clear: [
+          { x: 0, z: 0, radius: 31 },
+          { x: 0, z: BED.z, radius: 44 },
+        ],
+        shadow: { x: owner.at.x, z: owner.at.z, y: owner.at.y, reach: 40 },
+      });
+      people.begin(cue, owner);
+      castle.show(cue, owner, people);
+      coronation.show(cue, owner, scene, risen(time, soft), colony.sun);
+      ride.show(cue, owner, risen(time, soft), people);
+      school.show(cue, owner, people);
+      bedroom.show(cue, owner, people);
+      stand.show(cue, owner);
+      people.end();
+      const dark = ease(time, lampAt(owner, time).gone, 0.1);
+      grade.exposure = mix(0.9 - 0.34 * covered(time), 0.045, dark);
+      grade.hands.setScalar(mix(1, 0.2, dark));
     },
     dispose() {
       colony.group.removeFromParent();
-      set.dispose();
+      coronation.dispose();
+      ride.dispose();
+      stand.dispose();
       release(scene);
+      box.dispose();
     },
   };
 };

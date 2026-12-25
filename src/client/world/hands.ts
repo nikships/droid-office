@@ -5,15 +5,31 @@ import { OpenBook } from './book';
 import { HeldCard } from './card';
 import { REACH_TIME, emoteEnvelope, reachCurve } from './character';
 import { handMaterial, knitUV } from './character/hand-material';
+import { sleeve } from './character/sleeve';
 import { Muzzle, SPIN_AT, disposeGun, magnum, setCylinder } from './gun';
 import { gunLight, gunMaterial } from './gun-finish';
 import type { GunPose } from './gun-motion';
+import { ELBOW_AT, FOREARM, HandGrips, type HandsOn, UPPER_ARM } from './hand-grips';
 import { type HandContext, type HandCue, type HandFidgetId, HandLife } from './hand-life';
-import { Glove, gunHand, type HandShape, SHAPES, WAND_GRIP_AT, WAND_GRIP_AXIS } from './glove';
+import { Glove, gunHand, type HandShape, newShape, SHAPES, WAND_GRIP_AT, WAND_GRIP_AXIS } from './glove';
 import { mesh, toonUnique } from './toon';
 import { Wand } from './wand';
 import type { WandPose } from './wand-motion';
-export type HandsInput = { yaw: number; pitch: number; walkPhase: number; walking: boolean; airborne: boolean; jitter: number; grip?: 'ladder' | null; running: boolean; still: boolean; fidgets: boolean; resting: boolean; armBusy: boolean };
+export type HandsInput = {
+  yaw: number;
+  pitch: number;
+  walkPhase: number;
+  walking: boolean;
+  airborne: boolean;
+  jitter: number;
+  grip?: 'ladder' | null;
+  running: boolean;
+  still: boolean;
+  fidgets: boolean;
+  resting: boolean;
+  armBusy: boolean /** A show has the owner. */;
+  show?: HandsOn | null;
+};
 const GLOVE = '#101113';
 const CUFF = '#56667f';
 const TOSS_SLIDE = 0.048;
@@ -43,7 +59,23 @@ const turnQ = new THREE.Quaternion();
 const sideAxis = new THREE.Vector3();
 const upAxis = new THREE.Vector3(0, 1, 0);
 const camX = new THREE.Vector3(1, 0, 0);
-type Arm = { group: THREE.Group; forearm: THREE.Group; liner: THREE.Group; base: THREE.Vector3; baseRot: THREE.Euler; side: 1 | -1; glove: Glove };
+const elbowAt = new THREE.Vector3();
+const { lerp } = THREE.MathUtils;
+const SUN = new THREE.Vector3(-0.6, 1.4, 0.9);
+const shone = new THREE.Vector3();
+const turned = new THREE.Vector3();
+type Arm = {
+  group: THREE.Group;
+  forearm: THREE.Group /** The office's own sleeve, straight to behind the camera, and a show's, with an elbow in it. */;
+  cloth: THREE.Mesh;
+  lower: THREE.Mesh;
+  upper: THREE.Mesh;
+  liner: THREE.Group;
+  base: THREE.Vector3;
+  baseRot: THREE.Euler;
+  side: 1 | -1;
+  glove: Glove;
+};
 export class Hands {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(55, 1, 0.01, 5);
@@ -65,7 +97,9 @@ export class Hands {
   private air = 0;
   private walk = 0;
   private ladderK = 0;
-  private lights: [THREE.Light, number][] = [];
+  private lights: [THREE.Light, number, THREE.Color][] = [];
+  private readonly sun = new THREE.DirectionalLight('#fff1d6', 2);
+  private tinted = false;
   private lightLevel = 1;
   private emoting: { emote: Emote; t: number } | null = null;
   private shirt: string;
@@ -73,21 +107,24 @@ export class Hands {
   private gun: { mount: THREE.Group; pivot: THREE.Group; prop: THREE.Group; muzzle: Muzzle; pose: Readonly<GunPose>; onFinger: number } | null = null;
   private wand: { mount: THREE.Group; twirl: THREE.Group; item: Wand; pose: Readonly<WandPose> } | null = null;
   private readonly life = new HandLife();
+  private grips = new HandGrips();
+  private readonly held = { right: newShape(), left: newShape() };
+  /** Only a show's light brings out the hairs of the cloth. In the office they would grey the shirt's own colour. */
+  private readonly nap = { value: 0 };
   private lumosOn = false;
   private lumosK = 0;
   constructor(shirt: string, skin: string) {
     void ((this.shirt = shirt),
     (this.skinTone = skin),
-    (this.sleeve = handMaterial(shirt, 'fabric')),
+    (this.sleeve = handMaterial(shirt, 'fabric', this.nap)),
     (this.skin = toonUnique(skin)),
     (this.glove = handMaterial(GLOVE, 'rubber')),
     (this.cuffMat = handMaterial(CUFF, 'metal')),
     (this.pinwheel = toonUnique('#ee6018')));
     this.glove.vertexColors = true;
     void (this.pinwheel.emissive.set('#5a2408'), (this.pinwheel.userData.outlineParameters = { visible: false }));
-    const sun = new THREE.DirectionalLight('#fff1d6', 2);
-    sun.position.set(-0.6, 1.4, 0.9);
-    for (const l of [new THREE.HemisphereLight('#fff5e6', '#c9a27a', 1.5), new THREE.AmbientLight('#ffffff', 0.5), sun]) void (this.scene.add(l), this.lights.push([l, l.intensity]));
+    this.sun.position.copy(SUN);
+    for (const l of [new THREE.HemisphereLight('#fff5e6', '#c9a27a', 1.5), new THREE.AmbientLight('#ffffff', 0.5), this.sun]) void (this.scene.add(l), this.lights.push([l, l.intensity, l.color.clone()]));
     void ((this.right = this.arm(1)), (this.left = this.arm(-1)), (this.holder.rotation.x = -0.35), this.scene.add(this.holder), (this.card = new HeldCard(this.holder, 0.24)), (this.bookHolder.rotation.x = -0.8));
     void (this.bookHolder.scale.setScalar(0.7), this.scene.add(this.bookHolder));
   }
@@ -120,6 +157,33 @@ export class Hands {
     if (Math.abs(k - this.lightLevel) < 0.01) return;
     this.lightLevel = k;
     for (const [l, full] of this.lights) l.intensity = full * k;
+  }
+  /** On a cut back to the office there is no time to ease out of a grip or finish a throw. */
+  dropConcert() {
+    this.setTint(null);
+    this.sun.position.copy(SUN);
+    this.grips = new HandGrips();
+    this.reachT = -1;
+    this.last = null;
+    this.air = this.walk = 0;
+  }
+  /** Colours the light, for a room that is not lit like an office, and draws them in another material if there is one. Null puts the office's own back. */
+  setTint(tint: THREE.Color | null, of: THREE.Material | null = null) {
+    this.scene.overrideMaterial = of;
+    if (!tint && !this.tinted) return;
+    this.tinted = !!tint;
+    for (const [l, , own] of this.lights) {
+      l.color.copy(own);
+      if (tint) l.color.multiply(tint);
+    }
+  }
+  /** In a show the light comes from the place, and goes round the hands as the owner turns. */
+  private shine(dt: number, show: HandsOn | null) {
+    const { position } = this.sun;
+    if (!show && position.distanceToSquared(SUN) < 1e-6) return;
+    shone.copy(SUN);
+    if (show) shone.lerp(turned.copy(show.light).applyAxisAngle(camX, -show.pitch), 0.6);
+    position.lerp(shone, 1 - Math.exp(-8 * dt));
   }
   setAspect(aspect: number) {
     void ((this.camera.aspect = aspect), this.camera.updateProjectionMatrix());
@@ -198,8 +262,13 @@ export class Hands {
     const forearm = new THREE.Group();
     forearm.position.copy(WRIST_AT);
     group.add(forearm);
-    const sleeve = new THREE.CapsuleGeometry(0.058, 0.42, 6, 14).rotateX(Math.PI / 2);
-    forearm.add(mesh(knitUV(sleeve, 0.364, 0.602), this.sleeve, 0, 0, 0.34 - WRIST_AT.z));
+    const cloth = mesh(sleeve({ from: 0.03, long: 0.5, wide: [0.0475, 0.058], side, creased: 0.42, shade: [1, 0.9] }), this.sleeve);
+    const lower = mesh(sleeve({ from: 0.025, long: FOREARM - 0.025, wide: [0.0465, 0.035], side }), this.sleeve);
+    const upper = mesh(sleeve({ from: 0, long: UPPER_ARM, wide: [0.036, 0.046], side, hem: false }), this.sleeve);
+    lower.visible = upper.visible = false;
+    for (const part of [cloth, lower, upper]) part.name = 'sleeve';
+    forearm.add(cloth, lower);
+    this.scene.add(upper);
     forearm.add(mesh(new THREE.CylinderGeometry(0.044, 0.04, 0.025, 28).rotateX(Math.PI / 2), this.cuffMat, 0, 0, 0.07 - WRIST_AT.z));
     const liner = new THREE.Group();
     const fabric = knitUV(new THREE.SphereGeometry(0.029, 24, 12), 0.182, 0.091);
@@ -213,7 +282,7 @@ export class Hands {
     group.add(glove.group);
     const base = new THREE.Vector3(side * 0.25, -0.185, -0.44);
     const baseRot = new THREE.Euler(0.2, side * 0.22, side * -0.25);
-    return group.position.copy(base), group.rotation.copy(baseRot), this.scene.add(group), { group, forearm, liner, base, baseRot, side, glove };
+    return group.position.copy(base), group.rotation.copy(baseRot), this.scene.add(group), { group, forearm, cloth, lower, upper, liner, base, baseRot, side, glove };
   }
   get fidgeting(): HandFidgetId | null {
     return this.life.fidgeting;
@@ -235,9 +304,12 @@ export class Hands {
     }
     void ((this.last = { yaw: s.yaw, pitch: s.pitch }), (this.air += ((s.airborne && !s.grip ? 1 : 0) - this.air) * Math.min(1, dt * 8)), (this.ladderK += ((s.grip === 'ladder' ? 1 : 0) - this.ladderK) * Math.min(1, dt * 10)));
     this.walk += ((s.walking ? 1 : 0) - this.walk) * Math.min(1, dt * 8);
+    const show = s.show ?? null;
+    if (show?.did?.kind === 'press' && !show.handle?.works) this.reach();
+    this.shine(dt, show);
     const cues = this.life.update(dt, t, {
       context: this.context(),
-      disturbed: s.walking || s.airborne || s.armBusy || s.jitter > 0 || this.reachT >= 0 || !!this.emoting || !!s.grip,
+      disturbed: (!!show && show.grip !== 'free') || s.walking || s.airborne || s.armBusy || s.jitter > 0 || this.reachT >= 0 || !!this.emoting || !!s.grip,
       still: s.still,
       fidgets: s.fidgets,
       resting: s.resting,
@@ -248,6 +320,8 @@ export class Hands {
       swayX: this.sway.x,
       swayY: this.sway.y,
     });
+    this.grips.update(dt, t, show, s.still, s.walkPhase, s.walking, { right: this.life.right.offset, left: this.life.left.offset });
+    this.nap.value += ((this.grips.active ? 1 : 0) - this.nap.value) * Math.min(1, dt * 4);
     const breathe = Math.sin(t * 1.7) * 0.004;
     const step = Math.sin(s.walkPhase) * this.walk;
     const bounce = Math.sin(s.walkPhase * 2) * 0.006 * this.walk;
@@ -277,6 +351,12 @@ export class Hands {
       const lk = this.ladderK;
       void ((g.position.x += (side * 0.19 - g.position.x) * lk), (g.position.y += (0.06 + side * climb * 0.09 - g.position.y) * lk), (g.position.z += (-0.46 - g.position.z) * lk), (g.rotation.x += -0.55 * lk));
     }
+    const taken = this.taken(k);
+    let [rightElbow, leftElbow] = [0, 0];
+    if (this.grips.active) {
+      rightElbow = this.grips.apply(1, this.right.group, taken.right);
+      leftElbow = this.grips.apply(-1, this.left.group, taken.left);
+    }
     for (const arm of [this.right, this.left]) {
       const { group, side, glove } = arm;
       const o = side === 1 ? this.life.right.offset : this.life.left.offset;
@@ -290,18 +370,23 @@ export class Hands {
     void ((r.position.x -= 0.16 * k), (r.position.y += 0.09 * k), (r.position.z -= 0.2 * k), (r.rotation.x += 0.3 * k), (r.rotation.y += 0.15 * k), (r.rotation.z += 0.22 * k), (this.left.group.position.y -= 0.025 * k));
     this.left.group.position.z += 0.03 * k;
     const l = this.left.group;
-    void (this.right.glove.shape(this.life.shape(1, this.rightShape(k))), this.left.glove.shape(this.life.shape(-1, this.leftShape())), this.right.glove.update(dt), this.left.glove.update(dt));
+    const [rightHolds, leftHolds] = [this.grips.shape(1, this.rightShape(k), taken.right, this.held.right), this.grips.shape(-1, this.leftShape(), taken.left, this.held.left)];
+    void (this.right.glove.shape(this.life.shape(1, rightHolds)), this.left.glove.shape(this.life.shape(-1, leftHolds)), this.right.glove.update(dt), this.left.glove.update(dt));
     if (!this.wand) this.turnWrist(this.right, this.life.right.offset);
     this.turnWrist(this.left, this.life.left.offset);
-    for (const [arm, { offset }] of [
-      [this.right, this.life.right],
-      [this.left, this.life.left],
-    ] as const)
-      this.dropElbow(arm, offset.elbow);
+    this.dropElbow(this.right, this.life.right.offset.elbow, rightElbow);
+    this.dropElbow(this.left, this.life.left.offset.elbow, leftElbow);
     if (this.gun) this.gunStep(dt, r, l);
     if (this.wand) this.wandStep(dt, r, l);
     if (this.emoting) this.emoteStep(dt, l);
     return cues;
+  }
+  /** What a press or an emote has of each hand, so a grip can let go for it. */
+  private taken(reach: number) {
+    const e = this.emoting;
+    const busy = e ? emoteEnvelope(e.t, e.emote.seconds) : 0;
+    const both = e?.emote.id === 'clap' || e?.emote.id === 'dance';
+    return { right: Math.max(reach, busy), left: both ? busy : 0 };
   }
   private rightShape(reach: number): HandShape {
     const g = this.gun;
@@ -346,18 +431,34 @@ export class Hands {
     arm.liner.visible = amount > 0;
     this.dropElbow(arm, Math.max(amount, (arm.side === 1 ? this.life.right : this.life.left).offset.elbow));
   }
-  private dropElbow({ group, forearm, side }: Arm, amount: number) {
-    if (amount <= 0) {
-      forearm.quaternion.identity();
-      return;
-    }
+  // In a show, `bent` is how much of the arm has a real elbow, and the rest of it a shoulder.
+  private dropElbow(arm: Arm, amount: number, bent = 0) {
+    const { group, forearm, side, cloth, lower, upper } = arm;
+    cloth.visible = !this.grips.active;
+    lower.visible = upper.visible = this.grips.active;
+    forearm.quaternion.identity();
+    if (amount <= 0 && !this.grips.active) return;
     const wrist = wristTurned.copy(WRIST_AT).applyQuaternion(group.quaternion).add(group.position);
-    const dir = aimDir
-      .set(side * 0.39, -0.46, -0.17)
-      .sub(wrist)
-      .normalize();
-    dir.applyQuaternion(handTurn.copy(group.quaternion).invert());
-    forearm.quaternion.identity().slerp(turnQ.setFromUnitVectors(along.set(0, 0, 1), dir), amount);
+    const turnTo = (elbow: THREE.Vector3, share: number) => {
+      const dir = aimDir.copy(elbow).sub(wrist).normalize();
+      dir.applyQuaternion(handTurn.copy(group.quaternion).invert());
+      forearm.quaternion.slerp(turnQ.setFromUnitVectors(along.set(0, 0, 1), dir), share);
+    };
+    if (amount > 0) turnTo(aimDir.set(side * ELBOW_AT.x, ELBOW_AT.y, ELBOW_AT.z), amount);
+    if (!this.grips.active) return;
+    const shoulder = this.grips.elbow(side, wrist, elbowAt);
+    lower.scale.z = lerp(1, Math.max(1, elbowAt.distanceTo(wrist) / FOREARM), bent);
+    turnTo(elbowAt, bent);
+    // The upper arm goes from wherever the forearm really ends.
+    along
+      .set(0, 0, FOREARM * lower.scale.z)
+      .applyQuaternion(forearm.quaternion)
+      .applyQuaternion(group.quaternion)
+      .add(wrist);
+    upper.position.copy(along);
+    upper.scale.z = shoulder.distanceTo(along) / UPPER_ARM;
+    away.copy(shoulder).sub(along).normalize();
+    upper.quaternion.setFromUnitVectors(along.set(0, 0, 1), away);
   }
   private gunStep(dt: number, r: THREE.Group, l: THREE.Group) {
     const g = this.gun!;

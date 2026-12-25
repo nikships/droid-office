@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { seeded } from '../../concert/crowd/seating';
-import { GALAXY_GLSL } from './heavens';
+import { GLOBE_GLSL } from './globe';
 import { KERB, lawnAt } from './plan';
 
 /** Two rings of lamps, evenly spaced, so a shader can find the nearest without a loop. */
@@ -42,11 +42,13 @@ float noise2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 *
 `;
 
 type Uniforms = Record<string, THREE.IUniform>;
+/** How far the paving round the lawn goes. The streets start there. */
+export const PAVED = KERB + 12.6;
 
 function floor(uniforms: Uniforms): THREE.Mesh {
   const rings: number[] = [0];
   for (let r = 2; r < KERB; r += 2) rings.push(r);
-  rings.push(KERB - 0.01, KERB, KERB + 6, 700);
+  rings.push(KERB - 0.01, KERB, KERB + 6, PAVED);
   const around = 128;
   const position: number[] = [];
   const index: number[] = [];
@@ -70,8 +72,7 @@ function floor(uniforms: Uniforms): THREE.Mesh {
 varying vec3 vAt;
 uniform vec3 uAir, uHigh;
 uniform float uTown, uDusk, uStars, uKick, uTime;
-${GALAXY_GLSL}
-vec3 mirrored(vec3 d) { vec3 way = galaxyAt(d); return way * 0.9 + crowded(d, way, 260.0) * 1.6 + crowded(d.yzx, way * 0.4, 120.0) * 1.2; }
+${GLOBE_GLSL}
 ${LAMPLIGHT}
 ${LAWN}
 void main() {
@@ -90,27 +91,9 @@ void main() {
     float joint = smoothstep(0.5 - 0.02 - 0.012 * far * 0.1, 0.5, max(slab1.x, slab1.y)) * fine;
     c = mix(vec3(0.15, 0.16, 0.19), vec3(0.19, 0.185, 0.19), hash2(floor(vAt.xz / 1.6))) * (1.0 - 0.6 * joint);
   }
-  c *= light;
-  // Up the avenue runs a canal: the windows lie in it until they go out, and then the stars do.
-  float bank = max(abs(vAt.x) - 15.0, vAt.z + ${(KERB + 13).toFixed(1)});
-  if (bank < 0.0) {
-    vec2 w = vAt.xz;
-    float calm = 0.35 + 0.65 * smoothstep(400.0, 40.0, far);
-    vec2 ripple = (vec2(noise2(w * vec2(0.9, 0.35) + uTime * 0.5), noise2(w * vec2(0.8, 0.3) - uTime * 0.4 + 7.0)) - 0.5) * 0.05 + (vec2(noise2(w * 3.1 + uTime), noise2(w * 2.7 - uTime + 3.0)) - 0.5) * 0.018;
-    vec3 back = normalize(reflect(normalize(vAt - cameraPosition), normalize(vec3(ripple.x * calm, 1.0, ripple.y * calm))));
-    vec3 seen = mix(uHigh, uAir, exp(-back.y * 3.2)) + uDusk * vec3(1.0, 0.62, 0.24) * exp(-back.y * 15.0) * 0.4 + mirrored(back) * uStars * 1.15;
-    float t = (sign(back.x) * 27.0 - vAt.x) / (abs(back.x) < 1e-3 ? 1e-3 : back.x);
-    vec2 wall = vec2(vAt.z + back.z * t, back.y * t);
-    float block1 = floor(wall.x / 40.0);
-    float tall = 60.0 + 80.0 * hash2(vec2(block1, sign(back.x)));
-    if (t > 0.0 && wall.y < tall && fract(wall.x / 40.0) > 0.34) {
-      vec2 cell = floor(wall / vec2(3.4, 3.6));
-      vec2 in1 = abs(fract(wall / vec2(3.4, 3.6)) - 0.5);
-      seen = mix(uAir * 0.35, vec3(1.0, 0.66, 0.31) * 0.8, uTown * step(0.12, hash2(cell)) * (1.0 - smoothstep(0.3, 0.42, max(in1.x, in1.y))));
-    }
-    c = mix(vec3(0.006, 0.014, 0.026), seen, 0.35 + 0.6 * pow(1.0 - max(0.0, normalize(cameraPosition - vAt).y), 3.0));
-  } else if (bank < 0.9 && vAt.z < 0.0) c = vec3(0.3, 0.31, 0.35) * light;
-  c = mix(c, uAir * 0.8, bank < 0.0 ? 0.0 : 0.7 * (1.0 - exp(-max(0.0, far - 60.0) / 420.0)));
+  c *= light + dayOn(vAt, vec3(0.0, 1.0, 0.0));
+  if (away > ${KERB.toFixed(1)}) c += wetAt(vAt, (vAt - cameraPosition) / far, (vec2(noise2(vAt.xz * 1.7), noise2(vAt.xz * 1.9 + 9.0)) - 0.5) * 0.1) * 0.5;
+  c = mix(c, uAir * 0.8, 0.7 * (1.0 - exp(-max(0.0, far - 60.0) / 420.0)));
   gl_FragColor = vec4(c, 1.0);
 }`,
   });
@@ -137,6 +120,7 @@ attribute vec4 aAt;
 uniform float uTime, uKick, uStars, uTown;
 uniform vec3 uMiddle, uAir, uHigh;
 varying vec3 vC;
+${GLOBE_GLSL}
 ${LAMPLIGHT}
 ${LAWN}
 void main() {
@@ -152,7 +136,7 @@ void main() {
   float c1 = cos(turn), s1 = sin(turn);
   v.xz = vec2(c1 * v.x + s1 * v.z, -s1 * v.x + c1 * v.z);
   vec3 world = vec3(p.x, lawnAt(p), p.y) + v;
-  vec3 light = uHigh * 1.1 + uAir * 0.35 + WARM * (lampAt(p) * 2.2 * (0.9 + 0.35 * uKick)) + vec3(0.1, 0.14, 0.2) * uStars;
+  vec3 light = uHigh * 1.1 + uAir * 0.35 + WARM * (lampAt(p) * 2.2 * (0.9 + 0.35 * uKick)) + vec3(0.1, 0.14, 0.2) * uStars + dayOn(world, vec3(0.0, 1.0, 0.0));
   vC = mix(vec3(0.028, 0.09, 0.016), mix(vec3(0.13, 0.33, 0.05), vec3(0.24, 0.36, 0.08), aAt.w), y) * light * 1.35;
   gl_Position = tall < 0.004 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(world, 1.0);
 }`,
@@ -231,8 +215,32 @@ void main() { float f = max(0.0, dot(normalize(vN), normalize(cameraPosition - v
   return meshes;
 }
 
+/** Positions go round the kerb in order. Cull short arcs without rebuilding the instance lists as the owner turns. */
+function arcs(shape: THREE.BufferGeometry, material: THREE.Material, at: number[], scale: number, slack: number, tint?: number[]) {
+  shape.computeBoundingSphere();
+  const { center, radius } = shape.boundingSphere!;
+  const group = new THREE.Group();
+  const root = new THREE.Vector3();
+  const count = at.length / 4;
+  const step = Math.ceil(count / 12);
+  for (let first = 0; first < count; first += step) {
+    const end = Math.min(first + step, count);
+    const geometry = new THREE.InstancedBufferGeometry();
+    for (const [name, attribute] of Object.entries(shape.attributes)) geometry.setAttribute(name, attribute);
+    geometry.setAttribute('aAt', new THREE.InstancedBufferAttribute(new Float32Array(at.slice(first * 4, end * 4)), 4));
+    if (tint) geometry.setAttribute('aTint', new THREE.InstancedBufferAttribute(new Float32Array(tint.slice(first * 3, end * 3)), 3));
+    const sphere = new THREE.Sphere();
+    for (let i = first; i < end; i++) sphere.expandByPoint(root.set(at[i * 4], -0.14, at[i * 4 + 1]));
+    // Each model turns about its foot, not its bounding centre. Leave room for it to fall or sway.
+    sphere.radius += (center.length() + radius) * scale + slack;
+    geometry.boundingSphere = sphere;
+    group.add(new THREE.Mesh(geometry, material));
+  }
+  return group;
+}
+
 /** Planes with their bark, boughs and a couple of thousand leaves each. */
-function trees(uniforms: Uniforms): THREE.Mesh {
+function trees(uniforms: Uniforms) {
   const random = seeded(12);
   const parts: THREE.BufferGeometry[] = [];
   const limb = (a: THREE.Vector3, b: THREE.Vector3, r0: number, r1: number) => {
@@ -293,8 +301,6 @@ function trees(uniforms: Uniforms): THREE.Mesh {
   parts.push(leaves);
   const tree = mergeGeometries(parts);
   for (const part of parts) part.dispose();
-  const geometry = new THREE.InstancedBufferGeometry();
-  for (const [name, attribute] of Object.entries(tree.attributes)) geometry.setAttribute(name, attribute);
   const at: number[] = [];
   const TREES = 40;
   for (let i = 0; i < TREES; i++) {
@@ -304,7 +310,6 @@ function trees(uniforms: Uniforms): THREE.Mesh {
     const away = KERB + 8 + random() * 7;
     at.push(Math.sin(turn) * away, Math.cos(turn) * away, random() * 6.28, 0.8 + random() * 0.55);
   }
-  geometry.setAttribute('aAt', new THREE.InstancedBufferAttribute(new Float32Array(at), 4));
   const material = new THREE.ShaderMaterial({
     uniforms,
     side: THREE.DoubleSide,
@@ -333,14 +338,12 @@ void main() {
   gl_FragColor = vec4(c, 1.0);
 }`,
   });
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.frustumCulled = false;
-  return mesh;
+  return arcs(tree, material, at, 1.35, 0.15);
 }
 
 const SHOES = 900;
 /** Everybody's, side by side along the kerb, toes to the grass. */
-function shoes(uniforms: Uniforms): THREE.Mesh {
+function shoes(uniforms: Uniforms) {
   // One trainer, lofted heel to toe: half width, sole and top at each station.
   const stations = [
     [-0.1, 0.034, 0.012, 0.13],
@@ -399,8 +402,6 @@ function shoes(uniforms: Uniforms): THREE.Mesh {
   pair.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
   pair.setAttribute('aPart', new THREE.Float32BufferAttribute(part, 1));
   pair.computeVertexNormals();
-  const geometry = new THREE.InstancedBufferGeometry();
-  for (const [name, attribute] of Object.entries(pair.attributes)) geometry.setAttribute(name, attribute);
   const random = seeded(33);
   const colors = ['#3f8fe8', '#e8eef7', '#b4e33f', '#7fe3f5', '#7b5bd6', '#ffd23e', '#d8456b', '#3c9f38', '#d9e0ea'].map((c) => new THREE.Color(c));
   const at: number[] = [];
@@ -412,8 +413,6 @@ function shoes(uniforms: Uniforms): THREE.Mesh {
     const c = colors[Math.floor(random() * colors.length)];
     tint.push(c.r, c.g, c.b);
   }
-  geometry.setAttribute('aAt', new THREE.InstancedBufferAttribute(new Float32Array(at), 4));
-  geometry.setAttribute('aTint', new THREE.InstancedBufferAttribute(new Float32Array(tint), 3));
   const material = new THREE.ShaderMaterial({
     uniforms,
     vertexShader: /* glsl */ `
@@ -444,9 +443,7 @@ void main() {
   gl_FragColor = vec4(c, 1.0);
 }`,
   });
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.frustumCulled = false;
-  return mesh;
+  return arcs(pair, material, at, 1.25, 0.36, tint);
 }
 
 /** They blink on the beat, half of them on the off beat. */

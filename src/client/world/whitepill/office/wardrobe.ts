@@ -2,19 +2,19 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { SANS } from '../../../fonts';
 import { toonUnique } from '../../toon';
+import { sharedAsset } from '../asset';
 import url from './props.glb?url';
 
 type Props = Record<'Sock' | 'Basket' | 'Clock', THREE.BufferGeometry>;
-let loading: Promise<Props> | null = null;
 /** Modelled by tools/whitepill/office-props.py. */
-export const loadProps = (): Promise<Props> =>
-  (loading ??= new GLTFLoader().loadAsync(url).then(({ scene }) => {
-    const found: Partial<Props> = {};
-    scene.traverse((node) => {
-      if (node instanceof THREE.Mesh) found[node.name as keyof Props] = node.geometry;
-    });
-    return found as Props;
-  }));
+export const loadProps = sharedAsset(async () => {
+  const { scene } = await new GLTFLoader().loadAsync(url);
+  const found: Partial<Props> = {};
+  scene.traverse((node) => {
+    if (node instanceof THREE.Mesh) found[node.name as keyof Props] = node.geometry;
+  });
+  return found as Props;
+});
 
 const YARN = ['#e8452f', '#2f6fb8', '#f0a526', '#2c8f6b', '#8a4bb0', '#e86a92', '#1f9fb0'];
 
@@ -88,13 +88,13 @@ export function basketMesh(geo: THREE.BufferGeometry) {
   return new THREE.Mesh(geo, plastic);
 }
 
-/** A flip clock reading `2:13`, whose last leaf falls to `2:14`. Faces +z. */
+type Hour = readonly [hour: string, minute: string];
+/** A flip clock with one more leaf to fall on each side. Faces +z. */
 export class FlipClock {
   readonly group = new THREE.Group();
-  private readonly leaf: THREE.Mesh;
-  private readonly after: THREE.Mesh;
+  private readonly leaves: { leaf: THREE.Mesh; after: THREE.Mesh }[] = [];
 
-  constructor(shell: THREE.BufferGeometry) {
+  constructor(shell: THREE.BufferGeometry, before: Hour = ['2', '13'], then: Hour = ['2', '14']) {
     const enamel = toonUnique('#ffffff', 'paint');
     enamel.vertexColors = true;
     this.group.add(new THREE.Mesh(shell, enamel));
@@ -131,57 +131,25 @@ export class FlipClock {
       mat.emissiveIntensity = 0.85;
       return new THREE.Mesh(geo, mat);
     };
-    const place = (mesh: THREE.Object3D, right: boolean, z: number) => {
-      mesh.position.set(right ? 0.106 : -0.106, 0.129, z);
-      this.group.add(mesh);
-    };
-    place(half('2', true), false, 0.04);
-    place(half('2', false), false, 0.04);
-    place(half('14', true), true, 0.04);
-    place(half('13', false), true, 0.04);
-    this.leaf = half('13', true);
-    this.after = half('14', false);
-    place(this.leaf, true, 0.0415);
-    place(this.after, true, 0.0415);
+    for (const i of [0, 1] as const) {
+      const place = (mesh: THREE.Mesh, z: number) => {
+        mesh.position.set(i ? 0.106 : -0.106, 0.129, z);
+        this.group.add(mesh);
+        return mesh;
+      };
+      place(half(then[i], true), 0.04);
+      place(half(before[i], false), 0.04);
+      if (before[i] !== then[i]) this.leaves.push({ leaf: place(half(before[i], true), 0.0415), after: place(half(then[i], false), 0.0415) });
+    }
   }
 
-  /** `turn` 0 reads 2:13, 1 reads 2:14. */
+  /** `turn` goes from 0, the time before, to 1, the time after. */
   show(turn: number) {
-    this.leaf.rotation.x = Math.min(1, turn * 2) * (Math.PI / 2);
-    this.after.rotation.x = -(1 - Math.max(0, turn * 2 - 1)) * (Math.PI / 2);
-    this.leaf.visible = turn < 0.5;
-    this.after.visible = turn >= 0.5;
+    for (const { leaf, after } of this.leaves) {
+      leaf.rotation.x = Math.min(1, turn * 2) * (Math.PI / 2);
+      after.rotation.x = -(1 - Math.max(0, turn * 2 - 1)) * (Math.PI / 2);
+      leaf.visible = turn < 0.5;
+      after.visible = turn >= 0.5;
+    }
   }
-}
-
-/** The capsule the whole show is about. Lies on its side, 1 unit long. */
-export function whitePill() {
-  const geo = new THREE.CapsuleGeometry(0.21, 0.58, 12, 40).rotateZ(Math.PI / 2);
-  const mat = new THREE.ShaderMaterial({
-    uniforms: { glow: { value: 1 }, warm: { value: new THREE.Color('#fff1d8') } },
-    vertexShader: /* glsl */ `
-      varying vec3 vN, vV, vP;
-      void main() {
-        vP = position;
-        vec4 world = modelMatrix * vec4(position, 1.0);
-        vN = normalize(mat3(modelMatrix) * normal);
-        vV = cameraPosition - world.xyz;
-        gl_Position = projectionMatrix * viewMatrix * world;
-      }`,
-    fragmentShader: /* glsl */ `
-      uniform float glow;
-      uniform vec3 warm;
-      varying vec3 vN, vV, vP;
-      void main() {
-        vec3 n = normalize(vN), v = normalize(vV);
-        float rim = pow(1.0 - max(dot(n, v), 0.0), 2.5);
-        vec3 half1 = normalize(v + normalize(vec3(0.5, 1.0, 0.3)));
-        float shine = pow(max(dot(n, half1), 0.0), 90.0);
-        float seam = smoothstep(0.004, 0.009, abs(vP.x - 0.01));
-        vec3 c = mix(vec3(0.6, 0.57, 0.62), vec3(1.0, 0.985, 0.95), 0.5 + 0.5 * n.y);
-        c = c * mix(0.72, 1.0, seam) + warm * rim * 0.55 + shine * 1.6;
-        gl_FragColor = vec4(c * glow, 1.0);
-      }`,
-  });
-  return new THREE.Mesh(geo, mat);
 }

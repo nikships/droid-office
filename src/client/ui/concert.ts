@@ -1,61 +1,40 @@
-import type { View, Viewer } from '../world/concert/viewer';
-import { h, openModal, toast } from './dom';
-import { readStorage, writeStorage } from './kit';
+import { type Prompt, promptText } from '../world/concert/prompt';
+import { h, openModal } from './dom';
+import { toggle } from './kit';
 
 export type ConcertId = 'whitepill' | 'bliss';
-/** What a show hands over once it is built, compiled and ready for its first frame. */
-export type Live = {
-  stop(): void;
-  /** Draw at full rate again, for a seek or a glance around while paused. */
-  wake(): void;
-  /** The song reached its end, rather than being left. */
-  ended?(): void;
-  viewer?: Viewer;
-  acts?: readonly { title: string; at: number }[];
-};
-export type Backstage = {
-  audio: HTMLAudioElement;
-  soft: boolean;
-  signal: AbortSignal;
-  progress(done: number, of: number): void;
-  /** Call after every drawn frame. */
-  frame(): void;
-  /** Whether the next frame may differ from this one. */
-  moving(): boolean;
-};
-/** Rejects when the signal aborts, with everything it built released. */
-export type StartConcert = (id: ConcertId, backstage: Backstage) => Promise<Live>;
-
+/** Something the owner can do in a show and may not have found out yet. */
+export type HintId = 'move' | 'fly' | 'jump' | 'throw' | 'run' | 'emote';
 export type Captions = { el: HTMLElement; update(time: number): void };
 export type Programme = {
   id: ConcertId;
   title: string;
   recording: URL;
-  /** Drawn in the middle of the screen while the stage is built. */
+  /** The picture on the ticket. It fills up while the stage is built. */
   art: { el: HTMLElement; fill(fraction: number): void };
   /** What the stagehands are doing at this step. */
   say(done: number, of: number): string;
   /** What a click in the show throws: "a pill". */
   throws: string;
+  /** What became of the ones they threw, for the stub. */
+  threw(n: number): string;
+  /** The name of a place, put up as somebody comes into it, in the show's own hand. */
+  card(title: string, n: number, of: number): HTMLElement;
   captions?(soft: boolean): Promise<Captions>;
-  /** The show ends in the dark; let the room come back slowly. */
-  afterglow?: 'dark' | 'morning';
 };
+export type StartConcert = (programme: Programme, soft: boolean) => void;
 
-/** One line for each act as it is built, then a few while every act is compiled. A show of n acts reports 2n + 1 steps. */
+/** A line for the kit and one for each act as it is built, then a few while every act is rehearsed, twice. A show of n acts reports 3n + 1 steps. */
 export const sayStep = (building: readonly string[], rehearsing: readonly string[]) => (done: number, of: number) => {
-  const acts = (of - 1) / 2;
-  if (done <= acts) return building[done - 1] ?? 'Raising the stage';
-  return rehearsing[Math.min(rehearsing.length - 1, Math.floor(((done - acts - 1) / (acts + 1)) * rehearsing.length))];
+  const built = (of - 1) / 3 + 1;
+  if (done < built) return building[done] ?? 'Raising the stage';
+  return rehearsing[Math.min(rehearsing.length - 1, Math.floor(((done - built) / (of - built)) * rehearsing.length))];
 };
-
-const HINTED = 'droid-office.concert-crowd-hint';
-const STEP = 5;
 export const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 
-// A blob keeps scrubbing available even when the static file server doesn't
+// A blob keeps the set list working even when the static file server doesn't
 // support HTTP range requests.
-async function download(url: URL, signal: AbortSignal, progress: (fraction: number) => void) {
+export async function download(url: URL, signal: AbortSignal, progress: (fraction: number) => void) {
   const res = await fetch(url, { signal });
   if (!res.ok || !res.body) throw new Error(`Recording: ${res.status}`);
   const size = Number(res.headers.get('content-length'));
@@ -71,334 +50,115 @@ async function download(url: URL, signal: AbortSignal, progress: (fraction: numb
   return new Blob(parts, { type: 'audio/mpeg' });
 }
 
-function seekBar(audio: HTMLAudioElement, onSeek: () => void) {
-  const input = h('input.concert-range', { type: 'range', min: 0, max: 1, step: 0.01, value: 0, 'aria-label': 'Seek', 'aria-keyshortcuts': 'ArrowLeft ArrowRight', disabled: true });
-  const track = h('div.concert-track', { 'aria-hidden': 'true' });
-  const tip = h('div.concert-tip', { 'aria-hidden': 'true' });
-  const el = h('div.concert-seek', {}, track, input, tip);
-  let acts: readonly { title: string; at: number }[] = [];
-  let shown = -1;
-  const actAt = (time: number) => acts.findLast((act) => time >= act.at);
-  const sync = () => {
-    const time = audio.currentTime;
-    if (!Number.isFinite(audio.duration) || Math.abs(time - shown) < 0.05) return;
-    shown = time;
-    input.value = String(time);
-    el.style.setProperty('--at', String(time / audio.duration));
-    input.setAttribute('aria-valuetext', [`${clock(time)} of ${clock(audio.duration)}`, actAt(time)?.title].filter(Boolean).join(', '));
-  };
-  input.addEventListener('input', () => {
-    audio.currentTime = input.valueAsNumber;
-    onSeek();
-  });
-  el.addEventListener('pointermove', (event) => {
-    const box = input.getBoundingClientRect();
-    const fraction = Math.max(0, Math.min(1, (event.clientX - box.left) / box.width));
-    if (!Number.isFinite(audio.duration)) return;
-    const time = fraction * audio.duration;
-    tip.replaceChildren(actAt(time)?.title ?? '', h('span', {}, clock(time)));
-    const half = tip.offsetWidth / 2;
-    tip.style.left = `${Math.max(half, Math.min(box.width - half, fraction * box.width))}px`;
-  });
+const key = (name: string) => h('span.key', {}, name);
+const HINTS: Record<HintId, (programme: Programme) => (HTMLElement | string)[]> = {
+  move: () => [key('W'), key('A'), key('S'), key('D'), 'to walk'],
+  fly: () => [key('Space'), 'up', key('C'), 'down'],
+  jump: () => [key('Space'), 'to jump'],
+  throw: ({ throws }) => [key('Click'), `to throw ${throws}`],
+  run: () => [key('Shift'), 'to run'],
+  emote: () => [key('G'), 'to dance'],
+};
+
+const CONTROLS = new Set(['Click', 'Space', 'Shift', 'W', 'A', 'S', 'D', 'C']);
+/** A prompt taken apart, so that its keys can be drawn as keys: "Hold W to swing higher". They come first, or right after "Hold". */
+export function takeApart(prompt: string): { word: string; control: boolean }[] {
+  const words = prompt.split(' ');
+  const first = words[0] === 'Hold' ? 1 : 0;
+  let last = first;
+  while (CONTROLS.has(words[last]) || (last > first && /^(and|or)$/.test(words[last]) && CONTROLS.has(words[last + 1]))) last++;
+  const rest = words.slice(last).join(' ');
+  return [...words.slice(0, last).map((word) => ({ word, control: CONTROLS.has(word) })), ...(rest ? [{ word: rest, control: false }] : [])];
+}
+
+/** What is on the glass during a show: the words, the name of the place, and what the hands could do. */
+export function stageHud(programme: Programme, captions: Captions | undefined) {
+  const place = h('div.concert-place', { 'aria-live': 'polite' });
+  const prompt = h('div.concert-prompt', { role: 'status' });
+  const hint = h('div.concert-hint', { role: 'status' });
+  const call = h('div.concert-call', { role: 'status' });
+  const el = h('div.concert', { class: `concert-${programme.id}` }, captions?.el, call, h('div.concert-dot', { 'aria-hidden': 'true' }), prompt, place, hint);
+  const app = document.getElementById('app')!;
+  app.append(el);
+  app.classList.add('in-concert');
+  let asked = '';
+  let named = '';
+  let called = '';
+  let hinted: HintId | null = null;
   return {
-    el,
-    sync,
-    actAt,
-    open(markers: readonly { title: string; at: number }[] = []) {
-      acts = markers;
-      input.max = String(audio.duration);
-      input.disabled = false;
-      const from = acts.length ? acts.map((act) => act.at) : [0];
-      track.replaceChildren(
-        ...from.map((at, i) => {
-          const part = h('i');
-          const end = from[i + 1] ?? audio.duration;
-          part.style.setProperty('--from', String(at / audio.duration));
-          part.style.setProperty('--to', String(end / audio.duration));
-          part.style.flexGrow = String(end - at);
-          return part;
-        }),
-      );
-      shown = -1;
-      sync();
+    update(time: number, where: { title: string; n: number; of: number }, prompting: Prompt | null, hinting: HintId | null) {
+      captions?.update(time);
+      const text = promptText(prompting) ?? '';
+      if (text !== asked) {
+        asked = text;
+        // The last words fade out rather than blinking away.
+        if (text) {
+          prompt.classList.toggle('above', !!prompting && typeof prompting !== 'string' && !!prompting.above);
+          prompt.replaceChildren(...takeApart(text).map(({ word, control }) => (control ? key(word) : h('span', {}, word))));
+        }
+        prompt.classList.toggle('on', !!text);
+      }
+      // A place without a title goes on being the last one that had one.
+      if (where.title && where.title !== named) {
+        named = where.title;
+        place.replaceChildren(programme.card(named, where.n, where.of));
+      }
+      if (hinting !== hinted) {
+        hinted = hinting;
+        if (hinting) hint.replaceChildren(...HINTS[hinting](programme));
+        hint.classList.toggle('on', !!hinting);
+      }
+    },
+    wanted(names: readonly string[], done: boolean) {
+      const text = names.length > 1 ? `${names[0]} and ${names.length - 1} more ${done ? 'are done' : 'need you'}` : names.length ? `${names[0]} ${done ? 'is done' : 'needs you'}` : '';
+      if (text === called) return;
+      called = text;
+      // The last words fade out with the line.
+      if (text) call.replaceChildren(h('span', {}, text), key('N'));
+      call.classList.toggle('on', !!text);
+    },
+    /** The office is coming back, and it has its own things on the glass. */
+    leave: () => void el.classList.add('leaving'),
+    encore: (on: boolean) => void el.classList.toggle('encore', on),
+    toggleWords(on = !!captions?.el.classList.contains('off')) {
+      captions?.el.classList.toggle('off', !on);
+    },
+    get words() {
+      return captions ? !captions.el.classList.contains('off') : null;
+    },
+    remove() {
+      el.remove();
+      app.classList.remove('in-concert');
     },
   };
 }
+export type StageHud = ReturnType<typeof stageHud>;
 
-export function openConcert(programme: Programme, soft: boolean, start: StartConcert) {
-  const controller = new AbortController();
-  const { signal } = controller;
-  const { title, art } = programme;
-  const audio = h('audio', { preload: 'auto' });
-
-  const log = h('ol.concert-log', { 'aria-hidden': 'true' });
-  const meter = h('div.concert-meter', { role: 'progressbar', 'aria-label': `Loading ${title}`, 'aria-valuemin': 0, 'aria-valuemax': 100 }, art.el);
-  const problem = h('p.concert-problem', { role: 'alert' });
-  const retry = h('button.btn.primary.hidden', { type: 'button' }, 'Try again');
-  const cancel = h('button.btn.ghost', { type: 'button', 'aria-keyshortcuts': 'Escape' }, 'Cancel', h('span.key', { 'aria-hidden': 'true' }, 'Esc'));
-  const curtain = h('div.concert-curtain', {}, meter, log, problem, h('div.concert-curtain-actions', {}, retry, cancel));
-
-  const pause = h('button.btn.icon.ghost.concert-toggle', { type: 'button', 'aria-label': 'Play', 'aria-keyshortcuts': 'Space' });
-  const seek = seekBar(audio, () => stir());
-  const time = h('span.concert-time');
-  const now = h('span.concert-act');
-  const views = { director: h('button.btn.sm', { type: 'button' }, 'Director'), crowd: h('button.btn.sm', { type: 'button' }, 'Crowd') };
-  const view = h('div.concert-view.hidden', { title: 'Switch view (V)' }, h('div.seg', { role: 'group', 'aria-label': 'View' }, views.director, views.crowd), h('span.key', { 'aria-hidden': 'true' }, 'V'));
-  const words = h('button.btn.sm.ghost.concert-words.hidden', { type: 'button', 'aria-pressed': 'true', 'aria-keyshortcuts': 'L' }, 'Lyrics', h('span.key', { 'aria-hidden': 'true' }, 'L'));
-  const exit = h('button.btn.sm.ghost.concert-exit', { type: 'button', 'aria-label': 'Exit', 'aria-keyshortcuts': 'Escape' }, 'Exit', h('span.key', { 'aria-hidden': 'true' }, 'Esc'));
-  const controls = h('div.concert-controls', { inert: true }, seek.el, h('div.concert-buttons', {}, pause, time, now, h('span.grow'), view, words, exit));
-  const hint = h('div.concert-hint', { role: 'status' });
-  const el = h('div.concert', { class: `concert-${programme.id}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': title, 'aria-busy': 'true', tabindex: -1 }, audio, hint, controls, curtain);
-
-  let live: Live | undefined;
-  let captions: Captions | undefined;
-  let detach: (() => void) | undefined;
-  let url = '';
-  let playing = false;
-  let idleTimer = 0;
-  let stirredAt = 0;
-  let movedAt = 0;
-  let hintUntil = 0;
-  let viewShown = '';
-
-  const modal = openModal(el, {
-    doing: `Watching ${title}`,
-    backdropCloses: false,
-    closeButton: false,
-    onClose() {
-      controller.abort();
-      clearTimeout(idleTimer);
-      detach?.();
-      audio.pause();
-      audio.removeAttribute('src');
-      audio.load();
-      URL.revokeObjectURL(url);
-      live?.stop();
-    },
-  });
-  modal.backdrop.classList.add('concert-backdrop');
-  el.focus({ preventScroll: true });
-
-  function stir() {
-    stirredAt = performance.now();
-    live?.wake();
-  }
-  function reveal() {
-    clearTimeout(idleTimer);
-    el.classList.remove('idle');
-    if (!audio.paused) idleTimer = window.setTimeout(() => el.classList.add('idle'), 2200);
-  }
-  // In the show the pointer leans the shot and looks around, so movement only
-  // brings the controls back after a rest or near the bottom of the screen.
-  function glance(event: PointerEvent) {
-    const now = performance.now();
-    const rested = now - movedAt > 700;
-    movedAt = now;
-    if (audio.paused) stir();
-    if (event.clientY > innerHeight * 0.8 || (live?.viewer?.view !== 'crowd' && rested)) reveal();
-  }
-  function syncPlay() {
-    const action = audio.paused ? 'Play' : 'Pause';
-    pause.title = `${action} (Space)`;
-    pause.setAttribute('aria-label', action);
-    pause.classList.toggle('playing', !audio.paused);
-    reveal();
-  }
-  function fail() {
-    if (signal.aborted) return;
-    modal.close();
-    toast(`Couldn’t play ${title}. Try again from the jukebox.`, 'warn');
-  }
-  function togglePlay() {
-    if (!playing) return;
-    if (!audio.paused) return audio.pause();
-    void audio.play().catch((error) => {
-      if (signal.aborted || error.name === 'AbortError') return;
-      // Some browsers need a second gesture after preparing the 3D scene.
-      if (error.name === 'NotAllowedError') return syncPlay();
-      fail();
-    });
-  }
-  function skip(seconds: number) {
-    if (!playing || !Number.isFinite(audio.duration)) return;
-    audio.currentTime = Math.max(0, Math.min(audio.duration, audio.currentTime + seconds));
-    stir();
-  }
-  function say(text: string, seconds: number) {
-    hint.textContent = text;
-    hint.classList.add('on');
-    hintUntil = performance.now() + seconds * 1000;
-  }
-  function look(next: View) {
-    const viewer = live?.viewer;
-    if (!playing || !viewer) return;
-    viewer.view = next;
-    writeStorage(HINTED, true);
-    if (next === 'crowd') say(viewer.canJoin ? `WASD to walk · Click to throw ${programme.throws} · V to leave` : 'You’ll join the crowd when there’s room to stand', 5);
-    else if (hintUntil) hintUntil = 1;
-    stir();
-  }
-  function toggleWords() {
-    if (!captions) return;
-    const on = captions.el.classList.toggle('off');
-    words.setAttribute('aria-pressed', String(!on));
-  }
-  function frame() {
-    if (!live || !playing || signal.aborted) return;
-    captions?.update(audio.currentTime);
-    seek.sync();
-    if (Number.isFinite(audio.duration)) {
-      const label = `${clock(audio.currentTime)} / ${clock(audio.duration)}`;
-      if (time.textContent !== label) time.textContent = label;
-    }
-    const act = seek.actAt(audio.currentTime)?.title ?? title;
-    if (now.textContent !== act) now.textContent = act;
-    const { viewer } = live;
-    if (viewer && viewShown !== `${viewer.view}${viewer.canJoin}`) {
-      viewShown = `${viewer.view}${viewer.canJoin}`;
-      for (const key of ['director', 'crowd'] as const) {
-        views[key].classList.toggle('on', viewer.view === key);
-        views[key].setAttribute('aria-pressed', String(viewer.view === key));
-      }
-      el.classList.toggle('in-crowd', viewer.view === 'crowd' && viewer.canJoin);
-      if (viewer.canJoin && viewer.view === 'director' && !audio.paused && !readStorage(HINTED, false)) {
-        writeStorage(HINTED, true);
-        say('Press V to step into the crowd', 6);
-      }
-    }
-    if (hintUntil && performance.now() > hintUntil) {
-      hintUntil = 0;
-      hint.classList.remove('on');
-    }
-  }
-
-  retry.addEventListener('click', () => void load());
-  cancel.addEventListener('click', modal.close);
-  exit.addEventListener('click', modal.close);
-  pause.addEventListener('click', togglePlay);
-  words.addEventListener('click', toggleWords);
-  views.director.addEventListener('click', () => look('director'));
-  views.crowd.addEventListener('click', () => look('crowd'));
-  for (const event of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'wheel']) {
-    el.addEventListener(event, reveal, { capture: true, passive: true });
-    // The viewer listens on the show itself. A press on Pause isn't aimed at the stage.
-    controls.addEventListener(event, (e) => e.stopPropagation(), { passive: true });
-  }
-  el.addEventListener('pointermove', glance, { capture: true });
-  el.addEventListener('focusin', (event) => {
-    if (event.target !== el) reveal();
-  });
-  // A pointer press leaves the keyboard with the show, so Space keeps meaning pause.
-  controls.addEventListener('click', (event) => {
-    if (event.detail > 0) el.focus({ preventScroll: true });
-  });
-  const keys: Record<string, (event: KeyboardEvent) => void> = {
-    Space: (event) => event.repeat || togglePlay(),
-    ArrowLeft: () => skip(-STEP),
-    ArrowRight: () => skip(STEP),
-    KeyV: (event) => event.repeat || look(live?.viewer?.view === 'crowd' ? 'director' : 'crowd'),
-    KeyL: (event) => event.repeat || toggleWords(),
-  };
-  window.addEventListener(
-    'keydown',
-    (event) => {
-      if (modal.backdrop.nextElementSibling || !playing || event.altKey || event.ctrlKey || event.metaKey) return;
-      const act = Object.hasOwn(keys, event.code) ? keys[event.code] : undefined;
-      if (act || event.code === 'Tab') reveal();
-      if (!act || (event.code === 'Space' && event.target instanceof HTMLButtonElement)) return;
-      event.preventDefault();
-      event.stopPropagation();
-      act(event);
-    },
-    { signal, capture: true },
+/** The whole show holds its breath behind this. Closing it is how the song goes on. */
+export function pauseMenu(show: { title: string; blocked: boolean; at: number; setList: readonly { title: string; at: number }[]; hud: StageHud; jump(index: number): void; leave(): void; closed(): void }) {
+  const { title, blocked, at, setList, hud } = show;
+  const on = setList.findLastIndex((place) => at >= place.at - 0.01);
+  const resume = h('button.btn.primary', { type: 'button', onclick: () => modal.close() }, blocked ? 'Start the song' : 'Resume');
+  const words = hud.words === null ? null : toggle({ id: 'concert-words', label: 'Lyrics', checked: hud.words });
+  words?.input.addEventListener('change', () => hud.toggleWords(words.input.checked));
+  const rows = setList.map((place, i) =>
+    h(
+      'button.list-row',
+      { type: 'button', class: i === on ? 'on' : '', 'aria-current': i === on ? 'true' : undefined, onclick: () => void (show.jump(i), modal.close()) },
+      h('span.list-icon.concert-number', {}, String(i + 1)),
+      h('span.list-main', {}, h('span.list-title', {}, place.title)),
+      h('span.list-end', {}, clock(place.at)),
+    ),
   );
-  audio.addEventListener(
-    'ended',
-    () => {
-      const { ended } = live ?? {};
-      modal.close();
-      ended?.();
-      if (!programme.afterglow) return;
-      const dark = h(`div.concert-afterglow.${programme.afterglow}`, { 'aria-hidden': 'true' });
-      dark.addEventListener('animationend', () => dark.remove());
-      document.getElementById('app')!.append(dark);
-    },
-    { signal },
+  const el = h(
+    'div.modal.sm.concert-menu',
+    { role: 'dialog', 'aria-label': `${title}, paused` },
+    h('header', {}, h('div.titles', {}, h('h2', {}, title), h('p.sub', {}, blocked ? 'Your browser waits for a click before it plays sound.' : 'Paused. Pick a place to go straight there.'))),
+    h('div.body.flush', {}, h('div.list.concert-set', {}, ...rows)),
+    h('footer', {}, h('span.grow', {}, words), h('button.btn.ghost', { type: 'button', onclick: () => void (show.leave(), modal.close()) }, 'Leave the show'), resume),
   );
-  audio.addEventListener('error', () => playing && fail(), { signal });
-  for (const event of ['play', 'pause']) audio.addEventListener(event, syncPlay, { signal });
-  for (const event of ['seeked', 'timeupdate']) audio.addEventListener(event, frame, { signal });
-
-  const parts = { sound: 0, stage: 0 };
-  function report(line?: string) {
-    const fraction = parts.sound * 0.1 + parts.stage * 0.9;
-    art.fill(fraction);
-    meter.setAttribute('aria-valuenow', String(Math.round(fraction * 100)));
-    if (!line || log.lastElementChild?.textContent === line) return;
-    log.append(h('li', {}, line));
-    while (log.childElementCount > 4) log.firstElementChild!.remove();
-  }
-  // Built once, even if the recording needs a second try.
-  const stage = start(programme.id, {
-    audio,
-    soft,
-    signal,
-    frame,
-    moving: () => !audio.paused || performance.now() - stirredAt < 1500,
-    progress(done, of) {
-      parts.stage = done / of;
-      report(programme.say(done, of));
-    },
-  });
-  // Kept as soon as it exists: leaving while the recording still loads must release it.
-  stage.then((built) => {
-    live = built;
-    if (signal.aborted) built.stop();
-  }, fail);
-  async function load() {
-    retry.classList.add('hidden');
-    problem.textContent = '';
-    report();
-    let source: Blob;
-    try {
-      source = await download(programme.recording, signal, (fraction) => {
-        parts.sound = fraction;
-        report();
-      });
-    } catch {
-      if (signal.aborted) return;
-      problem.textContent = 'Couldn’t load the recording.';
-      retry.classList.remove('hidden');
-      return retry.focus();
-    }
-    const [built, lines] = await Promise.all([stage, programme.captions?.(soft)]);
-    if (signal.aborted) return;
-    if (lines) {
-      captions = lines;
-      el.prepend(lines.el);
-      words.classList.remove('hidden');
-    }
-    url = URL.createObjectURL(source);
-    await new Promise((resolve, reject) => {
-      audio.addEventListener('loadedmetadata', resolve, { once: true });
-      audio.addEventListener('error', () => reject(audio.error), { once: true });
-      audio.src = url;
-    });
-    if (signal.aborted) return;
-    if (built.viewer) {
-      detach = built.viewer.attach(el);
-      view.classList.remove('hidden');
-    }
-    seek.open(built.acts);
-    playing = true;
-    controls.inert = false;
-    el.removeAttribute('aria-busy');
-    curtain.inert = true;
-    curtain.classList.add('up');
-    curtain.addEventListener('animationend', (event) => event.target === curtain && curtain.remove());
-    if (curtain.contains(document.activeElement)) el.focus({ preventScroll: true });
-    frame();
-    togglePlay();
-  }
-  load().catch(fail);
+  const modal = openModal(el, { doing: `At ${title}`, onClose: show.closed });
+  resume.focus({ preventScroll: true });
+  rows[on]?.scrollIntoView({ block: 'center' });
+  return modal;
 }

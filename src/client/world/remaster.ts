@@ -23,11 +23,10 @@ float srgb1( float x ) { return x <= 0.0031308 ? 12.92 * x : 1.055 * pow( x, 1.0
 vec3 srgb( vec3 c ) { c = max( c, 0.0 ); return vec3( srgb1( c.r ), srgb1( c.g ), srgb1( c.b ) ); }
 float hash( vec2 p ) { return fract( sin( dot( p, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 ); }
 `;
-const GRADE = /* glsl */ `
+const DEVELOP = /* glsl */ `
 #include <common>
 ${TONEMAP_GLSL}
 ${COMMON}
-uniform sampler2D tColor;
 uniform float exposure;
 uniform vec3 balance;
 uniform float contrast;
@@ -66,8 +65,7 @@ vec3 heat( float l ) {
   return mix( vec3( 1.0, 0.9, 0.1 ), vec3( 1.0, 0.1, 0.1 ), ( t - 0.666 ) * 3.0 );
 }
 
-void main() {
-  vec3 c = texture2D( tColor, vUv ).rgb;
+vec3 developPixel( vec3 c ) {
   c *= exposure * balance;
   #if RM_IDENTITY_GRADE == 0
   // Contrast around middle grey, in log space, so highlights are treated the same in SDR and HDR.
@@ -90,30 +88,41 @@ void main() {
   #endif
   #if RM_IDENTITY_GRADE == 0
   if ( view == 1 ) {
-    gl_FragColor = vec4( srgb( heat( dot( c, vec3( 0.2126, 0.7152, 0.0722 ) ) ) ), 1.0 );
-    return;
+    return srgb( heat( dot( c, vec3( 0.2126, 0.7152, 0.0722 ) ) ) );
   }
   #endif
   c = srgb( c );
   // Half a step of 8-bit noise, so the dark night sky doesn't band on an 8-bit canvas. Not grain: too faint to see.
   if ( dither > 0.0 && max( c.r, max( c.g, c.b ) ) > 0.0 ) c += ( hash( gl_FragCoord.xy ) - 0.5 ) / 255.0;
-  gl_FragColor = vec4( c, 1.0 );
+  return c;
+}
+`;
+const GRADE = /* glsl */ `
+${DEVELOP}
+uniform sampler2D tColor;
+uniform vec2 portion;
+void main() {
+  gl_FragColor = vec4( developPixel( texture2D( tColor, vUv * portion ).rgb ), 1.0 );
 }
 `;
 const PRESENT = /* glsl */ `
 ${COMMON}
 uniform sampler2D tColor;
 uniform vec2 texel;
+uniform vec2 portion;
 uniform float sharpness;
 uniform float dither;
 varying vec2 vUv;
+vec3 colour(vec2 uv) {
+  return texture2D(tColor, clamp(uv, 0.5 * texel, 1.0 - 0.5 * texel) * portion).rgb;
+}
 void main() {
-  vec3 c = texture2D( tColor, vUv ).rgb;
+  vec3 c = colour(vUv);
   if ( sharpness > 0.0 ) {
-    vec3 n = texture2D( tColor, vUv + vec2( 0.0, texel.y ) ).rgb;
-    vec3 s = texture2D( tColor, vUv - vec2( 0.0, texel.y ) ).rgb;
-    vec3 e = texture2D( tColor, vUv + vec2( texel.x, 0.0 ) ).rgb;
-    vec3 w = texture2D( tColor, vUv - vec2( texel.x, 0.0 ) ).rgb;
+    vec3 n = colour(vUv + vec2(0.0, texel.y));
+    vec3 s = colour(vUv - vec2(0.0, texel.y));
+    vec3 e = colour(vUv + vec2(texel.x, 0.0));
+    vec3 w = colour(vUv - vec2(texel.x, 0.0));
     vec3 lo = min( c, min( min( n, s ), min( e, w ) ) );
     vec3 hi = max( c, max( max( n, s ), max( e, w ) ) );
     // Normalized to the brightest neighbor, so HDR highlights past 1 sharpen like the rest.
@@ -300,6 +309,7 @@ export class ProbeGI {
 export class Remaster {
   private readonly layers = new MetalLayers();
   resolution = 1;
+  concert = false;
   private viewportHeight = 0;
   settings: RenderParams;
   readonly hdr: HdrPresenter;
@@ -313,6 +323,7 @@ export class Remaster {
   private lastTint = Number.NaN;
   private readonly grade = shader(GRADE, {
     tColor: { value: null },
+    portion: { value: new THREE.Vector2(1, 1) },
     exposure: { value: 1 },
     balance: { value: new THREE.Vector3(1, 1, 1) },
     contrast: { value: 1 },
@@ -322,7 +333,7 @@ export class Remaster {
     view: { value: 0 },
     dither: { value: 0 },
   });
-  private readonly present = shader(PRESENT, { tColor: { value: null }, texel: { value: new THREE.Vector2() }, sharpness: { value: 0 }, dither: { value: 1 } });
+  private readonly present = shader(PRESENT, { tColor: { value: null }, texel: { value: new THREE.Vector2() }, portion: this.grade.uniforms.portion, sharpness: { value: 0 }, dither: { value: 1 } });
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
     scene: THREE.Scene,
@@ -346,7 +357,7 @@ export class Remaster {
   sizes(resolution = this.resolution): { render: { width: number; height: number }; output: { width: number; height: number } } {
     this.renderer.getDrawingBufferSize(this.outputSize);
     const outW = this.outputSize.x;
-    const outH = resolution === 1 ? this.outputSize.y : Math.round(this.viewportHeight * this.renderer.getPixelRatio());
+    const outH = this.resolution === 1 && !this.concert ? this.outputSize.y : Math.round(this.viewportHeight * this.renderer.getPixelRatio());
     const percent = Math.round(resolution * 100);
     const limit = this.renderer.capabilities.maxTextureSize;
     const out = this.sizesOut;
@@ -379,8 +390,9 @@ export class Remaster {
   private msaaSamples(): number {
     return this.settings.msaa;
   }
-  resized(resolution: number, height: number) {
+  resized(resolution: number, height: number, concert = false) {
     this.resolution = resolution;
+    this.concert = concert;
     this.viewportHeight = height;
     this.hdr.resized();
   }
@@ -392,12 +404,25 @@ export class Remaster {
     this.sceneRT = new THREE.WebGLRenderTarget(w, h, { ...hdr, depthBuffer: true, samples: this.msaaSamples(), resolveDepthBuffer: false, storeMultisampledDepthBuffer: false });
     this.graded = new THREE.WebGLRenderTarget(w, h, { ...hdr, depthBuffer: false });
   }
+  /** The concert composite already has a linear colour per output pixel. Grade it before writing it out. */
+  composite(vertexShader: string, fragmentShader: string, uniforms: Record<string, THREE.IUniform>) {
+    return new THREE.ShaderMaterial({
+      vertexShader,
+      fragmentShader: DEVELOP + fragmentShader,
+      uniforms: { ...this.grade.uniforms, ...uniforms },
+      defines: this.grade.defines,
+      toneMapped: false,
+      depthTest: false,
+      depthWrite: false,
+    });
+  }
   draw(scene: THREE.Scene, camera: THREE.Camera) {
     const s = this.settings;
     const r = this.renderer;
     const { render, output } = this.sizes();
     this.ensure(render);
     const sceneRT = this.sceneRT!;
+    sceneRT.viewport.set(0, 0, render.width, render.height);
     const { sun, hemi, ambient } = this.lights;
     const sun0 = sun.intensity;
     const hemi0 = hemi.intensity;
@@ -425,8 +450,20 @@ export class Remaster {
     } finally {
       void ((sun.intensity = sun0), (hemi.intensity = hemi0), (ambient.intensity = amb0), r.setRenderTarget(null));
     }
+    this.grade.uniforms.tColor.value = sceneRT.texture;
+    this.finish();
+  }
+  finish(composite?: { scene: THREE.Scene; camera: THREE.Camera }, percent?: number) {
+    const s = this.settings;
+    const r = this.renderer;
+    const capacity = this.sizes();
+    if (percent !== undefined) this.ensure(capacity.render);
+    const { render } = this.concert && percent !== undefined ? this.sizes(percent / 100) : capacity;
+    const packed = this.concert || this.resolution < 1;
+    const direct = s.sharpen === 0 && (packed || (render.width === this.outputSize.x && render.height === this.outputSize.y));
     const g = this.grade.uniforms;
-    void ((g.tColor.value = sceneRT.texture), (g.exposure.value = s.exposure * (this.peak > 1 ? s.paperWhite : 1)), (r.toneMappingExposure = g.exposure.value));
+    g.portion.value.set(render.width / this.graded!.width, render.height / this.graded!.height);
+    void ((g.exposure.value = s.exposure * (this.peak > 1 ? s.paperWhite : 1)), (r.toneMappingExposure = g.exposure.value));
     if (s.temperature !== this.lastTemp || s.tint !== this.lastTint) {
       void ((this.lastTemp = s.temperature), (this.lastTint = s.tint));
       const wb = whiteBalance(s.temperature, s.tint);
@@ -434,22 +471,27 @@ export class Remaster {
     }
     void ((g.contrast.value = s.contrast), (g.saturation.value = s.saturation), (g.vibrance.value = s.vibrance), (g.peak.value = this.peak), (g.view.value = VIEW_INDEX[s.debug]));
     const dither = this.hdr.active ? 0 : 1;
-    if (this.resolution < 1) r.setViewport(0, 0, render.width / r.getPixelRatio(), render.height / r.getPixelRatio());
-    const direct = s.sharpen === 0 && (this.resolution < 1 || (render.width === this.outputSize.x && render.height === this.outputSize.y));
-    void ((g.dither.value = direct ? dither : 0), this.blit(this.grade, direct ? null : this.graded));
+    if (packed) r.setViewport(0, 0, render.width / r.getPixelRatio(), render.height / r.getPixelRatio());
+    if (!direct) this.graded!.viewport.set(0, 0, render.width, render.height);
+    g.dither.value = direct ? dither : 0;
+    if (composite) {
+      r.setRenderTarget(direct ? null : this.graded);
+      r.render(composite.scene, composite.camera);
+    } else this.blit(this.grade, direct ? null : this.graded);
     if (direct) return;
     const p = this.present.uniforms;
     void ((p.tColor.value = this.graded!.texture), p.texel.value.set(1 / render.width, 1 / render.height), (p.sharpness.value = s.sharpen), (p.dither.value = dither), this.blit(this.present, null));
   }
   /** Draw a scene, ungraded and with the office's own light levels, into someone else's target. */
-  renderInto(target: THREE.WebGLRenderTarget, scene: THREE.Scene, camera: THREE.Camera) {
+  renderInto(target: THREE.WebGLRenderTarget, scene: THREE.Scene, camera: THREE.Camera, office = false) {
     const { sun, hemi, ambient } = this.lights;
     const { moon, skyFill, ambientFill } = this.settings;
     const before = [sun.intensity, hemi.intensity, ambient.intensity];
     void ((sun.intensity *= moon), (hemi.intensity *= skyFill), (ambient.intensity *= ambientFill));
     try {
       this.renderer.setRenderTarget(target);
-      this.renderer.render(scene, camera);
+      if (office && target.viewport.w !== this.renderer.domElement.height) this.layers.drawScene(scene, camera, this.renderer, target.viewport.w, this.sizesOut.output.height, false);
+      else this.renderer.render(scene, camera);
     } finally {
       void (([sun.intensity, hemi.intensity, ambient.intensity] = before), this.renderer.setRenderTarget(null));
     }
@@ -463,9 +505,31 @@ export class Remaster {
       this.layers.drawLabels(scene, camera, this.renderer, width, height);
     }
   }
+  concertForeground(percent: number) {
+    if (!this.concert && this.resolution === 1) return;
+    const r = this.renderer;
+    const ratio = r.getPixelRatio();
+    const { width, height } = this.sizesOut.output;
+    const y = (r.domElement.height - height) / ratio;
+    if (this.concert) {
+      // One spare row travels with the picture. Alpha survives both SDR and HDR colour conversion.
+      const alpha = r.getClearAlpha();
+      const code = ((percent - 59) * 6) / 255;
+      r.setScissorTest(true);
+      r.setScissor(0, y - 1, 2 / ratio, 1);
+      r.setClearAlpha(code);
+      r.clearColor();
+      r.setScissor(2 / ratio, y - 1, 2 / ratio, 1);
+      r.setClearAlpha(1 - code);
+      r.clearColor();
+      r.setClearAlpha(alpha);
+      r.setScissorTest(false);
+    }
+    r.setViewport(0, y, width / ratio, height / ratio);
+  }
   finishFrame() {
     const r = this.renderer;
-    if (this.resolution < 1) r.setViewport(0, 0, r.domElement.width / r.getPixelRatio(), r.domElement.height / r.getPixelRatio());
+    if (this.concert || this.resolution < 1) r.setViewport(0, 0, r.domElement.width / r.getPixelRatio(), r.domElement.height / r.getPixelRatio());
     this.hdr.present();
   }
   private disposeTargets() {

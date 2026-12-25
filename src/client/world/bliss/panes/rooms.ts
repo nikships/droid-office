@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { breathe } from '../../concert/turns';
 import atlasUrl from './rooms.webp?url';
 
 /** Rows of the atlas that tools/bliss/rooms.py bakes: how deep each room is for a height of 1, the colour of the light that leaves it, and what its title bar says. */
@@ -61,7 +62,7 @@ function paintTitles(titles: readonly string[]) {
 }
 
 /** The same walk into the room as the shader's `inside`, once per texel, for the layers made here. */
-function flatten(data: Uint8Array, room: number) {
+async function flatten(data: Uint8Array, room: number) {
   const mine = ROOMS[room] === 'mine';
   const depth = DEPTHS[room];
   const deep = mine ? depth * 6 : depth;
@@ -71,7 +72,8 @@ function flatten(data: Uint8Array, room: number) {
     return (((room * LAYERS + face) * TILE + y) * TILE + x) * 4;
   };
   const dim = (z: number) => (mine ? Math.exp((-z * 0.34) / 2.2) : 1);
-  for (let y = 0; y < TILE; y++)
+  for (let y = 0; y < TILE; y++) {
+    if (y % 16 === 0) await breathe();
     for (let x = 0; x < TILE; x++) {
       const [u, v] = [(x + 0.5) / TILE, 1 - (y + 0.5) / TILE];
       const [dx, dy] = [(u - 0.5) / 2.4, (v - 0.5) / 2.4];
@@ -97,22 +99,31 @@ function flatten(data: Uint8Array, room: number) {
         for (let k = 0; k < 4; k++) data[into + k] = data[near + k] + data[behind + k] * left;
       }
     }
+  }
 }
 
 async function load() {
-  const image = new Image();
-  image.src = atlasUrl;
-  await image.decode();
+  // Decoded on another thread. An image element is decoded a second time by the first read, which holds up a frame.
+  const image = await createImageBitmap(await (await fetch(atlasUrl)).blob());
   const canvas = document.createElement('canvas');
   canvas.width = TILE;
-  canvas.height = TILE * LAYERS * ROOMS.length;
+  canvas.height = TILE;
   const c = canvas.getContext('2d', { willReadFrequently: true })!;
-  for (let layer = 0; layer < FACES * ROOMS.length; layer++) c.drawImage(image, (layer % FACES) * TILE, Math.floor(layer / FACES) * TILE, TILE, TILE, 0, (layer + Math.floor(layer / FACES) * (LAYERS - FACES)) * TILE, TILE, TILE);
-  const { data } = c.getImageData(0, 0, canvas.width, canvas.height);
-  // Premultiplied, so that the smaller mips of a cut-out have no dark edge.
-  for (let i = 0; i < data.length; i += 4) for (let k = 0; k < 3; k++) data[i + k] = (data[i + k] * data[i + 3]) / 255;
-  const texels = new Uint8Array(data.buffer);
-  ROOMS.forEach((_, room) => flatten(texels, room));
+  const texels = new Uint8Array(TILE * TILE * 4 * LAYERS * ROOMS.length);
+  for (const room of ROOMS.keys()) {
+    for (let face = 0; face < FACES; face++) {
+      c.clearRect(0, 0, TILE, TILE);
+      c.drawImage(image, face * TILE, room * TILE, TILE, TILE, 0, 0, TILE, TILE);
+      const { data } = c.getImageData(0, 0, TILE, TILE);
+      // Premultiplied, so that the smaller mips of a cut-out have no dark edge.
+      for (let i = 0; i < data.length; i += 4) for (let k = 0; k < 3; k++) data[i + k] = (data[i + k] * data[i + 3]) / 255;
+      texels.set(data, (room * LAYERS + face) * data.length);
+      await breathe();
+    }
+    await flatten(texels, room);
+    await breathe();
+  }
+  image.close();
   const rooms = new THREE.DataArrayTexture(texels, TILE, TILE, LAYERS * ROOMS.length);
   rooms.format = THREE.RGBAFormat;
   rooms.colorSpace = THREE.SRGBColorSpace;

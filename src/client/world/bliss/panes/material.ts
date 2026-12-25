@@ -6,12 +6,12 @@ import { TRIM } from './shape';
 
 export const GUSTS = 4;
 /** How many times its own height away a room turns from a place into a picture. */
-export const CARD = { near: 5.7, far: 6.5 } as const;
+export const CARD = { near: 9, far: 10.5 } as const;
 /** `cards` can only draw windows further off than that, and is a fraction of the work. */
 export type Finish = 'clear' | 'cards' | 'solid';
 export const AIR = /* glsl */ `
 vec3 air(vec3 v) {
-  vec3 c = v.y > 0.0 ? mix(haze, zenith, pow(v.y, 0.7)) : mix(haze, ground, smoothstep(0.0, 0.75, -v.y));
+  vec3 c = v.y > 0.0 ? mix(haze, zenith, pow(v.y, 0.7)) : mix(haze, ground, smoothstep(0.72, 1.0, -v.y));
   float s = max(dot(v, sun), 0.0);
   return c + sunColor * hazeSun * (pow(s, 8.0) * 0.45 + pow(s, 60.0) * 0.8);
 }`;
@@ -252,6 +252,13 @@ void main() {
     // A thick sheet of blue glass: dark across its face, bright where the light has come along inside it to an edge.
     float edge = 1.0 - abs(dot(N, V));
     c = vec3(0.012, 0.085, 0.36) * (0.4 + light * 0.7) + vec3(0.02, 0.2, 0.62) * edge * (0.35 + sunColor * 0.4);
+    // From behind, the room shines through it, back to front and soft, with the frame dark round it.
+    int room = int(floor(vPlan.w + 0.5));
+    if (room >= 0 && vPaint.y + vPaint.z > 0.0) {
+      vec2 e = smoothstep(0.0, 0.03, min(vHole, 1.0 - vHole));
+      vec3 seen = tile(room, ${FACES}, clamp(vHole, 0.0, 1.0), max(2.6, log2(max(pixel * 128.0 * distance / vPlan.y, 1.0)))).rgb;
+      c = mix(c * 0.6, c + seen * vec3(0.1, 0.36, 0.95) * glow * vExtra.y * 0.55, e.x * e.y);
+    }
     c += sky * (0.07 + 0.8 * rim);
   } else if (part == 6.0) {
     vec2 q = vPaint.yz;

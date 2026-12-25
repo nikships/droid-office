@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { seeded } from '../../whitepill/stage/kit';
-import { LIGHT_GLSL, SHADOW_GLSL, type LightUniforms } from './light';
+import { LIGHT_GLSL, MAX_FEET, SHADOW_GLSL, type LightUniforms } from './light';
 import { PLOT } from './shape';
 
-/** `tile` metres of blades surround the camera. Each ring hands over to the next, coarser one between its two fades. */
-type Ring = { tile: number; side: number; blades: number; joints: number; width: number; tall: number; near: readonly [number, number]; far: readonly [number, number]; fine?: true };
+/** `tile` metres of something surround the camera. It fades in from the eye and out again between its two fades. */
+export type Reach = { tile: number; near: readonly [number, number]; far: readonly [number, number] };
+type Ring = Reach & { side: number; blades: number; joints: number; width: number; tall: number; fine?: true };
 /** A crowd standing on the grass from `clear` metres round `at` outwards. Past `beyond` metres from the camera nobody sees the blades between their feet. */
 export type Trodden = { at: THREE.Vector3; clear: number; beyond: number };
 const RINGS: readonly Ring[] = [
@@ -15,9 +16,34 @@ const RINGS: readonly Ring[] = [
   { tile: 132, side: 144, blades: 5, joints: 1, width: 0.046, tall: 0.25, near: [44, 66], far: [66, 112] },
 ];
 
+/** Rings that begin nearer than this part round feet. */
+const TREADS = 12;
+
 /** The bend, wind and touch of one blade, shared by blades, dew and flowers. Expects `root`, `seed` and `turn`. */
 export const BEND_GLSL = /* glsl */ `
-vec4 groundAt(vec2 p) { return textureLod(heightMap, p / PLOT + 0.5, 0.0); }
+vec4 groundAt(vec2 p) { return textureLod(heightMap, p / PLOT + 0.5, 0.0) + vec4(moundAt(p), 0.0); }
+#ifdef TREAD
+uniform vec4 feet[MAX_FEET];
+uniform vec2 trodden[MAX_FEET];
+uniform vec3 trampled;
+uniform int standing;
+/** Which way feet have pushed whatever is rooted here, and how far. */
+vec2 partedAt(vec2 root) {
+  vec2 push = vec2(0.0);
+  if (standing < 1 || distance(root, trampled.xy) > trampled.z) return push;
+  for (int i = 0; i < standing; i++) {
+    vec2 along = feet[i].zw - feet[i].xy;
+    vec2 to = root - feet[i].xy;
+    vec2 away = to - along * clamp(dot(to, along) / max(dot(along, along), 1e-5), 0.0, 1.0);
+    float d = length(away) / trodden[i].x;
+    if (d > 2.6) continue;
+    // Beside a leg it is pushed aside, under a sole it goes the way of the step.
+    vec2 way = away / max(length(away), 1e-3) + normalize(along + 1e-4) * 0.7 * (1.0 - smoothstep(0.0, 0.8, d));
+    push += way * trodden[i].y * exp(-d * d);
+  }
+  return push;
+}
+#endif
 /** Which way and how far, in radians, something rooted here leans. */
 vec3 leanAt(vec2 root, float seed, float turn, float gust, vec2 wave) {
   float comb = textureLod(noiseMap, root * 0.045 + 0.4, 0.0).r - 0.5;
@@ -34,6 +60,11 @@ vec3 leanAt(vec2 root, float seed, float turn, float gust, vec2 wave) {
     push += away * touchAt[i].w * 2.6 * exp(-pow(d / max(r, 0.01), 2.0) * 1.3);
     push += away * min(wave.x, 1.5) * 0.75;
   }
+  if (kick.w > 0.0) push += normalize(root - kick.xy + 1e-4) * kickAt(root) * 0.9;
+  #ifdef TREAD
+  vec2 parted = partedAt(root);
+  push = mix(push, vec2(0.0), min(length(parted), 1.0) * 0.8) + parted * 2.2;
+  #endif
   float much = length(push);
   return vec3(push / max(much, 0.001), min(much, 1.9));
 }`;
@@ -211,12 +242,12 @@ function clump(blades: number, joints: number, spread: number, random: () => num
 }
 
 /** Plots along one side of a ring's tile, clumps along one side of a plot, and how many plots differ before they repeat. */
-const PLOTS = 16;
+export const PLOTS = 16;
 const KINDS = 64;
-const MAX_PLOTS = PLOTS * PLOTS;
+export const MAX_PLOTS = PLOTS * PLOTS;
 
 /** A jittered grid leaves no bald spots, which white noise would. One row for each kind of plot. */
-function spotTexture(side: number, random: () => number): THREE.DataTexture {
+export function spotTexture(side: number, random: () => number): THREE.DataTexture {
   const data = new Float32Array(side * side * KINDS * 4);
   for (let i = 0; i < side * side * KINDS; i++) {
     const k = i % (side * side);
@@ -240,7 +271,7 @@ function behindTheHill(x: number, y: number, z: number, height: (x: number, z: n
   return false;
 }
 /** Fill `plots` with the squares of ground this camera can see blades of. Each keeps its place in the world. */
-function survey(ring: Ring, camera: THREE.Camera, plots: THREE.Vector4[], height: (x: number, z: number) => number, trodden: Trodden | undefined): number {
+export function survey(ring: Reach, camera: THREE.Camera, plots: THREE.Vector4[], height: (x: number, z: number) => number, trodden?: Trodden): number {
   const size = ring.tile / PLOTS;
   view.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
   eye.setFromMatrixPosition(camera.matrixWorld);
@@ -291,7 +322,7 @@ export function buildGrass(u: LightUniforms, height: (x: number, z: number) => n
         vertexShader: vertex,
         fragmentShader: fragment,
         side: THREE.DoubleSide,
-        defines: { MAX_PLOTS, PER_PLOT: side * side, ...(ring.fine ? { FINE: '' } : {}) },
+        defines: { MAX_PLOTS, PER_PLOT: side * side, ...(ring.fine ? { FINE: '' } : {}), ...(ring.near[0] < TREADS ? { TREAD: '', MAX_FEET } : {}) },
         uniforms: {
           ...u,
           spotMap: { value: spotTexture(side, random) },

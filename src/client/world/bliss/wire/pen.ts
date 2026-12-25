@@ -20,6 +20,13 @@ export class Pen {
     const n = this.path.length;
     return [this.path[n - 3], this.path[n - 2], this.path[n - 1]];
   }
+  /** Metres drawn so far. */
+  get length(): number {
+    const { path } = this;
+    let sum = 0;
+    for (let i = 3; i < path.length; i += 3) sum += Math.hypot(path[i] - path[i - 3], path[i + 1] - path[i - 2], path[i + 2] - path[i - 1]);
+    return sum;
+  }
   /** Remember this place. Its index along the finished wire comes back in `marks`. */
   mark() {
     this.marks.push(this.path.length);
@@ -75,15 +82,8 @@ export class Pen {
    * Finish the drawing. What is left of the wire runs off along the floor to both sides,
    * so the more a drawing uses, the further its ends are pulled in.
    */
-  done({ left = 0.5, radius = 0.035, wilt = 0 }: { left?: number; radius?: number; wilt?: number } = {}): Drawing & { marks: number[] } {
+  done({ left = 0.5, radius = 0.035 }: { left?: number; radius?: number } = {}): Drawing & { marks: number[] } {
     const { path } = this;
-    // Given up on: it leans over and sinks, the top of it most.
-    for (let i = 0; wilt && i < path.length; i += 3) {
-      const high = Math.max(0, path[i + 1] - GAUGE);
-      path[i] += wilt * 0.24 * high * high;
-      path[i + 1] -= wilt * (0.2 * high + 0.075 * high * high);
-      path[i + 2] += wilt * 0.16 * high;
-    }
     let used = 0;
     const run = [0];
     for (let i = 3; i < path.length; i += 3) run.push((used += Math.hypot(path[i] - path[i - 3], path[i + 1] - path[i - 2], path[i + 2] - path[i - 1])));

@@ -25,22 +25,42 @@ float sunlit(vec3 p, vec3 s) {
 
 const flat = (w: number, d: number, x: number, y: number, z: number) => new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2).translate(x, y, z);
 
-/** The first sun of the day: where it lands on the floors and the owner's desk, and the dust it finds on the way. */
+const UPSTAIRS = OPEN.filter((w) => w.y0 > LOFT.y);
+/** Radians from east to south, and the slope, between which the sun travels upstairs: past the edge of the east window, over the owner's desk. */
+const SWING = { from: -0.55, to: 0.3, low: 0.03, high: 0.3 } as const;
+
+/**
+ * The first sun of the day: where it lands on the floors and the owner's desk, and the dust it finds on the way. It
+ * comes into the hall from further round than into the loft, or it would never reach the desk.
+ */
 export class Sunrise {
   readonly group = new THREE.Group();
-  readonly toward = new THREE.Vector3(0.7, 0.2, 0.62).normalize();
-  private readonly uniforms = { sun: { value: this.toward }, power: { value: 0 }, warmth: { value: new THREE.Color(1, 0.62, 0.3) }, time: { value: 0 } };
+  /** The way to it from the loft. */
+  readonly toward = new THREE.Vector3(1, 0.1, 0).normalize();
+  /** And from the hall. */
+  readonly hall = new THREE.Vector3(0.7, 0.2, 0.62).normalize();
+  private readonly uniforms = { power: { value: 0 }, warmth: { value: new THREE.Color(1, 0.62, 0.3) }, time: { value: 0 } };
 
   constructor() {
-    const lands = mergeGeometries([
-      flat(FLOOR.maxX - FLOOR.minX, FLOOR.maxZ - FLOOR.minZ, 0, 0.034, 0),
-      flat(LOFT.maxX - LOFT.minX, LOFT.maxZ - LOFT.minZ, (LOFT.minX + LOFT.maxX) / 2, LOFT.y + 0.022, (LOFT.minZ + LOFT.maxZ) / 2),
-      flat(2.56, 1.16, (LOFT.minX + LOFT.maxX) / 2 + 0.5, LOFT.y + 0.834, (LOFT.minZ + LOFT.maxZ) / 2 - 0.3),
-    ]);
+    this.build(
+      this.hall,
+      [flat(FLOOR.maxX - FLOOR.minX, FLOOR.maxZ - FLOOR.minZ, 0, 0.034, 0)],
+      OPEN.filter((w) => !UPSTAIRS.includes(w)),
+    );
+    this.build(
+      this.toward,
+      [flat(LOFT.maxX - LOFT.minX, LOFT.maxZ - LOFT.minZ, (LOFT.minX + LOFT.maxX) / 2, LOFT.y + 0.022, (LOFT.minZ + LOFT.maxZ) / 2), flat(2.56, 1.16, (LOFT.minX + LOFT.maxX) / 2 + 0.5, LOFT.y + 0.834, (LOFT.minZ + LOFT.maxZ) / 2 - 0.3)],
+      UPSTAIRS,
+    );
+  }
+
+  private build(sun: THREE.Vector3, floors: THREE.BufferGeometry[], open: typeof OPEN) {
+    const uniforms = { ...this.uniforms, sun: { value: sun } };
+    const lands = mergeGeometries(floors);
     const patches = new THREE.Mesh(
       lands,
       new THREE.ShaderMaterial({
-        uniforms: this.uniforms,
+        uniforms,
         transparent: true,
         depthWrite: false,
         blending: THREE.CustomBlending,
@@ -56,7 +76,7 @@ export class Sunrise {
     const along: number[] = [];
     const across: number[] = [];
     const index: number[] = [];
-    for (const w of OPEN) {
+    for (const w of open) {
       const point = (a: number, y: number) => (w.wall === 'south' ? [w.u + (a - 0.5) * w.width, y, FLOOR.maxZ] : [FLOOR.maxX, y, w.u + (a - 0.5) * w.width]);
       for (let s = 0; s <= 8; s++)
         for (const upright of [true, false]) {
@@ -83,7 +103,7 @@ export class Sunrise {
     const dust = new THREE.Mesh(
       beams,
       new THREE.ShaderMaterial({
-        uniforms: this.uniforms,
+        uniforms,
         transparent: true,
         depthWrite: false,
         side: THREE.DoubleSide,
@@ -91,10 +111,12 @@ export class Sunrise {
         vertexShader: /* glsl */ `
           attribute float along, across;
           uniform vec3 sun;
-          varying float vAlong, vAcross, vNear;
+          varying float vAlong, vAcross, vNear, vClose;
           varying vec3 vAt;
           void main() {
             vAlong = along;
+            // Whoever looks out of a south window has their nose to this, and would see it in slices.
+            vClose = position.z > ${f(FLOOR.maxZ - 0.01)} ? 1.2 : 0.4;
             vAcross = across;
             vAt = position - sun * along * 17.0;
             vec4 view = viewMatrix * vec4(vAt, 1.0);
@@ -104,12 +126,12 @@ export class Sunrise {
         fragmentShader: /* glsl */ `
           uniform vec3 warmth;
           uniform float power, time;
-          varying float vAlong, vAcross, vNear;
+          varying float vAlong, vAcross, vNear, vClose;
           varying vec3 vAt;
           void main() {
             float edge = smoothstep(0.0, 0.3, vAcross) * smoothstep(1.0, 0.7, vAcross);
             float motes = 0.75 + 0.25 * sin(vAt.x * 2.1 + time * 0.6) * sin(vAt.y * 4.0 + vAt.z * 2.6 - time * 0.4);
-            gl_FragColor = vec4(warmth * edge * motes * pow(1.0 - vAlong, 2.0) * smoothstep(0.4, 2.4, vNear) * power * 0.055, 1.0);
+            gl_FragColor = vec4(warmth * edge * motes * pow(1.0 - vAlong, 2.0) * smoothstep(vClose, vClose + 2.0, vNear) * power * 0.055, 1.0);
           }`,
       }),
     );
@@ -118,171 +140,23 @@ export class Sunrise {
     this.group.add(patches, dust);
   }
 
-  /** `up` runs from the first ray to full morning. */
-  show(time: number, up: number) {
-    this.group.visible = up > 0;
+  /** `up` runs from the first ray to full morning, and `power` takes it away again. */
+  show(time: number, up: number, power = 1) {
+    this.group.visible = up > 0 && power > 0;
     // It clears the horizon and swings a little, so the light visibly crosses the room.
-    this.toward.set(0.78 - 0.16 * up, 0.05 + 0.24 * up, 0.56 + 0.1 * up).normalize();
-    this.uniforms.power.value = THREE.MathUtils.smoothstep(up, 0, 0.35) * 0.95;
+    this.hall.set(0.78 - 0.16 * up, 0.05 + 0.24 * up, 0.56 + 0.1 * up).normalize();
+    const round = THREE.MathUtils.lerp(SWING.from, SWING.to, up);
+    this.toward.set(Math.cos(round), THREE.MathUtils.lerp(SWING.low, SWING.high, up), Math.sin(round)).normalize();
+    this.uniforms.power.value = THREE.MathUtils.smoothstep(up, 0, 0.35) * 0.95 * power;
     this.uniforms.warmth.value.setRGB(1, 0.5 + 0.24 * up, 0.2 + 0.28 * up);
     this.uniforms.time.value = time;
   }
-}
 
-const JOINTS = 28;
-export const TALL = 0.27;
-/** One blade of grass, come up between two keys, with a drop of dew on it. */
-export class Blade {
-  readonly group = new THREE.Group();
-  private readonly geo = new THREE.BufferGeometry();
-  private readonly uniforms = { sun: { value: new THREE.Vector3(1, 0, 0) }, morning: { value: 0 }, glint: { value: 0 } };
-  private readonly dew: THREE.Mesh;
-  private readonly star: THREE.Mesh;
-
-  constructor(at: THREE.Vector3) {
-    const index: number[] = [];
-    for (let i = 0; i < JOINTS; i++) for (const k of [0, 1]) index.push(i * 3 + k, i * 3 + k + 1, i * 3 + k + 3, i * 3 + k + 1, i * 3 + k + 4, i * 3 + k + 3);
-    this.geo.setIndex(index);
-    this.geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array((JOINTS + 1) * 9), 3).setUsage(THREE.DynamicDrawUsage));
-    this.geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array((JOINTS + 1) * 9), 3).setUsage(THREE.DynamicDrawUsage));
-    this.geo.setAttribute('uv', new THREE.Float32BufferAttribute(Array.from({ length: JOINTS + 1 }, (_, i) => [0, i / JOINTS, 0.5, i / JOINTS, 1, i / JOINTS]).flat(), 2));
-    const vertexShader = /* glsl */ `
-      varying vec2 vUv;
-      varying vec3 vN, vEye;
-      void main() {
-        vUv = uv;
-        vN = normalize(mat3(modelMatrix) * normal);
-        vec4 at = modelMatrix * vec4(position, 1.0);
-        vEye = cameraPosition - at.xyz;
-        gl_Position = projectionMatrix * viewMatrix * at;
-      }`;
-    const leaf = new THREE.Mesh(
-      this.geo,
-      new THREE.ShaderMaterial({
-        uniforms: this.uniforms,
-        side: THREE.DoubleSide,
-        vertexShader,
-        fragmentShader: /* glsl */ `
-          uniform vec3 sun;
-          uniform float morning;
-          varying vec2 vUv;
-          varying vec3 vN, vEye;
-          void main() {
-            vec3 e = normalize(vEye), n = normalize(vN);
-            if (dot(n, e) < 0.0) n = -n;
-            float vein = 0.9 + 0.1 * cos(vUv.x * 62.0);
-            float rib = exp(-pow((vUv.x - 0.5) * 16.0, 2.0));
-            vec3 green = mix(vec3(0.05, 0.22, 0.015), vec3(0.3, 0.62, 0.05), vUv.y) * vein;
-            float face = max(dot(n, sun), 0.0), through = max(dot(-n, sun), 0.0);
-            vec3 c = green * (0.3 + 0.3 * n.y * n.y);
-            c += green * vec3(1.6, 1.25, 0.7) * face * morning * 1.5;
-            c += vec3(0.62, 0.95, 0.08) * vUv.y * (0.25 + through) * morning * 1.25;
-            c += vec3(1.0, 0.85, 0.5) * pow(max(dot(reflect(-e, n), sun), 0.0), 26.0) * morning * 0.8;
-            c = mix(c, c * 1.35 + 0.02, rib);
-            gl_FragColor = vec4(c, 1.0);
-          }`,
-      }),
-    );
-    this.dew = new THREE.Mesh(
-      new THREE.SphereGeometry(0.0075, 32, 20),
-      new THREE.ShaderMaterial({
-        uniforms: this.uniforms,
-        vertexShader,
-        fragmentShader: /* glsl */ `
-          uniform vec3 sun;
-          uniform float morning, glint;
-          varying vec2 vUv;
-          varying vec3 vN, vEye;
-          void main() {
-            vec3 e = normalize(vEye), n = normalize(vN);
-            float face = max(dot(n, e), 0.0), rim = pow(1.0 - face, 3.0);
-            // A drop holds the room upside down: the bright floor on top, the dark roof below.
-            float down = smoothstep(-0.55, 0.6, n.y);
-            vec3 c = mix(vec3(0.05, 0.075, 0.05), vec3(1.0, 0.72, 0.36) * (0.25 + 0.75 * morning), down);
-            c = mix(c, vec3(0.3, 0.55, 0.05), 0.45 * smoothstep(0.75, 1.0, face));
-            c += vec3(0.75, 0.85, 1.0) * rim * 0.8;
-            c += vec3(1.0, 0.8, 0.45) * pow(max(dot(-n, sun), 0.0), 3.0) * (morning * 1.2 + glint * 3.0);
-            c += vec3(6.0, 5.4, 4.4) * smoothstep(0.93, 0.97, dot(n, normalize(sun + e))) * (0.15 + morning);
-            c += vec3(3.0, 2.4, 1.5) * glint * face;
-            gl_FragColor = vec4(c, 1.0);
-          }`,
-      }),
-    );
-    this.star = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.3, 0.3),
-      new THREE.ShaderMaterial({
-        uniforms: this.uniforms,
-        transparent: true,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-        // Turned to the lens, and drawn a little in front of the drop so that the drop does not cut it in half.
-        vertexShader: /* glsl */ `
-          varying vec2 vAt;
-          void main() {
-            vAt = uv * 2.0 - 1.0;
-            vec4 at = viewMatrix * modelMatrix * vec4(0.0, 0.0, 0.0, 1.0);
-            at.xyz -= normalize(at.xyz) * 0.012;
-            at.xy += position.xy;
-            gl_Position = projectionMatrix * at;
-          }`,
-        fragmentShader: /* glsl */ `
-          uniform float glint;
-          varying vec2 vAt;
-          float ray(vec2 p, float a, float wide) {
-            vec2 q = vec2(cos(a) * p.x + sin(a) * p.y, cos(a) * p.y - sin(a) * p.x);
-            return exp(-abs(q.y) / (wide * (1.0 - 0.8 * min(abs(q.x), 1.0)))) * exp(-abs(q.x) * 4.5);
-          }
-          void main() {
-            float r = length(vAt);
-            float c = 0.9 * exp(-r * r * 260.0) + 0.16 * exp(-r * 9.0);
-            c += ray(vAt, 0.22, 0.012) + 0.8 * ray(vAt, 1.79, 0.012) + 0.35 * ray(vAt, 0.95, 0.008) + 0.35 * ray(vAt, 2.6, 0.008);
-            c *= glint * smoothstep(1.0, 0.6, r);
-            gl_FragColor = vec4(mix(vec3(1.0, 0.62, 0.26), vec3(1.0, 0.95, 0.84), min(c, 1.0)) * c * 1.9, 1.0);
-          }`,
-      }),
-    );
-    leaf.frustumCulled = this.star.frustumCulled = false;
-    this.group.position.copy(at);
-    this.group.rotation.y = 0.8;
-    this.group.add(leaf, this.dew, this.star);
-  }
-
-  private readonly p = new THREE.Vector3();
-  private readonly n = new THREE.Vector3();
-  /** `glint` is how brightly the drop of dew throws the sun at the lens. */
-  show(grown: number, time: number, sun: THREE.Vector3, morning: number, glint: number) {
-    this.group.visible = grown > 0;
-    this.star.visible = glint > 0;
-    this.uniforms.glint.value = glint;
-    this.uniforms.sun.value.copy(sun);
-    this.uniforms.morning.value = morning;
-    const at = this.geo.getAttribute('position') as THREE.BufferAttribute;
-    const normal = this.geo.getAttribute('normal') as THREE.BufferAttribute;
-    let [x, y] = [0, -0.012];
-    const step = (TALL * grown) / JOINTS;
-    const sway = 0.05 * Math.sin(time * 1.4) + 0.025 * Math.sin(time * 2.3 + 1);
-    for (let i = 0; i <= JOINTS; i++) {
-      const s = i / JOINTS;
-      // It unbends as it grows, and bows only at the tip.
-      const lean = -0.1 + (0.35 + 0.85 * s) * s * (0.55 + 0.45 * grown) + (sway + 0.7 * (1 - grown)) * s * s;
-      const half = 0.0115 * (0.45 + 0.55 * grown) * Math.sqrt(Math.max(0, 1 - s ** 2.6)) * (0.72 + 0.6 * s * (1 - s) * 2);
-      const twist = 0.35 + s * 0.5;
-      for (const k of [-1, 0, 1]) {
-        const o = i * 3 + k + 1;
-        const fold = Math.abs(k) * half * 0.42;
-        at.setXYZ(o, x + k * half * Math.sin(twist) * 0.5 + fold * Math.cos(lean), y + fold * Math.sin(lean) * 0.4, k * half * Math.cos(twist) + fold * 0.3);
-        this.n
-          .set(-Math.cos(lean) * 0.5, Math.sin(lean) * 0.6, 1)
-          .addScaledVector(this.p.set(1, 0, 0), k * 0.75)
-          .normalize();
-        normal.setXYZ(o, this.n.x, this.n.y, this.n.z);
-      }
-      if (i === Math.floor(JOINTS * 0.74)) this.dew.position.set(x, y, 0.004);
-      x += Math.sin(lean) * step;
-      y += Math.cos(lean) * step;
-    }
-    at.needsUpdate = normal.needsUpdate = true;
-    this.star.position.copy(this.dew.position);
-    this.dew.scale.set(1, 1.15, 1).multiplyScalar(Math.max(0.001, THREE.MathUtils.smoothstep(grown, 0.75, 1)));
+  /** How much of the sun a point in the loft can see through the east window. */
+  finds(at: THREE.Vector3) {
+    const w = UPSTAIRS.find(({ wall }) => wall === 'east')!;
+    const away = (FLOOR.maxX - at.x) / Math.max(0.001, this.toward.x);
+    const within = (v: number, middle: number, half: number) => THREE.MathUtils.smoothstep(half - Math.abs(v - middle), -0.12, 0.12);
+    return within(at.z + this.toward.z * away, w.u, w.width / 2) * within(at.y + this.toward.y * away, (w.y0 + w.y1) / 2, (w.y1 - w.y0) / 2);
   }
 }

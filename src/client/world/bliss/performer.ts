@@ -6,6 +6,7 @@ import { poseAt, type Move } from './performer/moves';
 import { buildPixels, type Pixels } from './performer/pixels';
 import { assemble, GLOBE, hire } from './performer/rig';
 import type { Cue } from './score';
+import { breathe } from '../concert/turns';
 
 export { buildCopies, type Copies, type Copy } from './performer/copies';
 export { DESK, RUN, STRIDE, type Move } from './performer/moves';
@@ -77,9 +78,11 @@ const FAN_TURNS = 0.32;
 export async function buildPerformer(soft: boolean): Promise<Performer> {
   const [cast, release] = await hire();
   const group = new THREE.Group();
+  await breathe();
   const materials = buildMaterials(cast.finish);
   const rig = assemble(cast, materials);
   group.add(rig.body);
+  await breathe();
   const cubes = buildPixels(rig.body);
   group.add(cubes.mesh);
   const { sky, candy, lamp } = materials;
@@ -159,6 +162,7 @@ export async function buildPerformer(soft: boolean): Promise<Performer> {
     update(cue, { move, was, blend = 1, energy = 0.6, sing = true, gaze, storm = 0, night = 0, rainbow = 0, sun = 0, room = 1, glow = 0, touch, pixels }) {
       const dance: Dance<Move> = { move, was, blend, energy, soft: soft || cue.soft };
       const pose = poseAt(cue.time, dance);
+      cubes.whole();
       rig.apply(pose, poseAt(cue.time - LATE, dance), poseAt(cue.time - LATER, dance));
       const voice = sing ? ease(cue.voice, 0.04, 0.6) : 0;
       bone('fan').rotation.z = -Math.PI * 2 * FAN_TURNS * cue.time;

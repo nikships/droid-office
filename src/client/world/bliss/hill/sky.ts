@@ -160,5 +160,5 @@ export function buildSky(u: LightUniforms) {
   clouds.frustumCulled = false;
   clouds.renderOrder = -1000;
   group.add(dome, clouds);
-  return { group, bake: (renderer: THREE.WebGLRenderer) => atlas.make(renderer), dispose: () => atlas.dispose() };
+  return { group, bake: atlas.make, dispose: () => atlas.dispose() };
 }

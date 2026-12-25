@@ -1,7 +1,10 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { WALL_HEIGHT } from '../../../../shared/layout';
 import { MONO, SANS } from '../../../fonts';
 import { beveledBox } from '../../toon';
+import type { Stand } from './places';
+import { buildTin } from './tin';
 
 export const CARD = { width: 5, height: 3.1, depth: 0.2 } as const;
 
@@ -108,6 +111,7 @@ const hash = (i: number, k: number) => {
   return v - Math.floor(v);
 };
 const CHUNKS = 90;
+const TEARS = 30;
 
 /** The NEW ENDING card, the hole it makes in the ceiling and what comes down with it. */
 export class EndingCard {
@@ -115,11 +119,14 @@ export class EndingCard {
   readonly card = new THREE.Group();
   private readonly gloss = { map: { value: face() }, sweep: { value: -1 }, light: { value: new THREE.Color(1, 1, 1) } };
   private readonly hole: THREE.Mesh;
+  private readonly tin: ReturnType<typeof buildTin>;
   private readonly rubble: THREE.InstancedMesh;
   private readonly dust: THREE.Mesh;
+  private readonly struts: THREE.Mesh;
   private readonly puff = { age: { value: -1 }, light: { value: new THREE.Color(1, 0.8, 0.6) } };
 
-  constructor(at: { x: number; z: number }) {
+  /** `beyond` is the picture of what is over the roof. */
+  constructor(beyond: THREE.CubeTexture) {
     const front = new THREE.Mesh(
       new THREE.PlaneGeometry(CARD.width - 0.22, CARD.height - 0.22),
       new THREE.ShaderMaterial({
@@ -160,25 +167,52 @@ export class EndingCard {
     });
     const frame = new THREE.Mesh(beveledBox(CARD.width, CARD.height, CARD.depth, 0.06), gold);
     frame.position.y = CARD.height / 2;
-    this.card.add(frame, front);
+    // Two legs hang down its back, and catch it when it goes over.
+    const long = 0.66;
+    this.struts = new THREE.Mesh(mergeGeometries([-1.3, 1.3].map((x) => beveledBox(0.16, long, 0.07, 0.02).translate(x, -long / 2, 0))), gold);
+    this.struts.position.set(0, CARD.height * 0.76, -CARD.depth / 2 - 0.05);
+    this.card.add(frame, front, this.struts);
     this.card.rotation.y = Math.PI / 2;
-    this.card.position.set(at.x, 0, at.z);
 
-    const jag = new THREE.Shape();
-    for (let i = 0; i < 26; i++) {
-      const a = (i / 26) * Math.PI * 2;
-      const r = i % 2 ? 0.82 : 1.12 + hash(i, 2) * 0.22;
-      jag.lineTo(Math.cos(a) * r * 1.1, Math.sin(a) * r * 2.9);
-    }
+    // Out of true all the way round, as sheet metal tears.
+    const rim = Array.from({ length: TEARS }, (_, i) => {
+      const a = ((i + (hash(i, 7) - 0.5) * 0.7) / TEARS) * Math.PI * 2;
+      const r = 0.94 + (hash(i, 2) - 0.5) * 0.2;
+      return new THREE.Vector2(Math.cos(a) * r * 1.15, Math.sin(a) * r * 2.95);
+    });
+    const jag = new THREE.Shape(rim);
+    this.tin = buildTin(rim);
+    this.tin.mesh.position.y = WALL_HEIGHT - 0.72;
     this.hole = new THREE.Mesh(
       new THREE.ShapeGeometry(jag).rotateX(Math.PI / 2),
       new THREE.ShaderMaterial({
         side: THREE.DoubleSide,
-        vertexShader: 'varying vec3 p; void main() { p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-        fragmentShader: 'varying vec3 p; void main() { float d = length(p.xz / vec2(1.2, 3.1)); gl_FragColor = vec4(mix(vec3(3.4, 2.7, 1.7), vec3(1.5, 0.75, 0.3), d), 1.0); }',
+        uniforms: { map: { value: beyond } },
+        vertexShader:
+          'varying vec3 p, vWorld; varying mat3 toWorld; void main() { p = position; toWorld = mat3(modelMatrix); vec4 at = modelMatrix * vec4(position, 1.0); vWorld = at.xyz; gl_Position = projectionMatrix * viewMatrix * at; }',
+        fragmentShader: /* glsl */ `
+          uniform samplerCube map;
+          varying vec3 p, vWorld;
+          varying mat3 toWorld;
+          float torn(vec2 q, float grain) {
+            float a = atan(q.y, q.x);
+            return length(q) + 0.07 * sin(a * 13.0 + grain) + 0.05 * sin(a * 29.0 - grain * 2.0) + 0.03 * sin(a * 61.0);
+          }
+          void main() {
+            vec3 way = normalize(vWorld - cameraPosition);
+            vec2 q = p.xz / vec2(1.2, 3.1);
+            vec2 turned = (inverse(mat3(toWorld)) * vec3(way.x, 0.0, way.z)).xz / max(way.y, 0.25);
+            // The roof is thick: its top edge slides against its underside as whoever looks up walks past.
+            vec2 above = (p.xz + turned * 0.34) / vec2(1.2, 3.1);
+            float open = smoothstep(0.86, 0.83, max(torn(above, 1.0), torn(q, 4.0)));
+            vec3 sky = textureCube(map, vec3(-way.z, way.y, way.x)).rgb * 0.95 + vec3(0.05, 0.04, 0.02);
+            float layer = torn(q, 2.0);
+            vec3 torn_ = mix(vec3(0.42, 0.34, 0.27), vec3(0.11, 0.09, 0.09), smoothstep(0.84, 1.0, layer)) * (0.75 + 0.25 * sin(layer * 60.0));
+            gl_FragColor = vec4(mix(torn_, sky, open), 1.0);
+          }`,
       }),
     );
-    this.hole.position.set(at.x, WALL_HEIGHT - 0.75, at.z);
+    this.hole.position.y = WALL_HEIGHT - 0.75;
 
     this.rubble = new THREE.InstancedMesh(new THREE.TetrahedronGeometry(1, 0), new THREE.MeshToonMaterial({ color: '#c4c9d4' }), CHUNKS);
     this.rubble.frustumCulled = false;
@@ -208,9 +242,8 @@ export class EndingCard {
             float out1 = 1.0 - exp(-3.2 * t);
             bool above = seed.w > 0.7;
             vec3 p = above ? vec3(cos(a) * 1.2, ${(WALL_HEIGHT - 1).toFixed(1)} - t * (0.8 + seed.y), sin(a) * 2.8) : vec3(cos(a) * (0.7 + 3.0 * seed.y) * out1 - 0.4, 0.2 + seed.z * 0.7 * out1, sin(a) * (2.2 + 3.0 * seed.y) * out1);
-            p += vec3(${at.x.toFixed(2)}, 0.0, ${at.z.toFixed(2)});
             vFade = smoothstep(0.0, 0.05, age) * exp(-t * (2.6 + seed.z)) * 0.34;
-            vec4 view = viewMatrix * vec4(p, 1.0);
+            vec4 view = modelViewMatrix * vec4(p, 1.0);
             view.xy += position.xy * (0.7 + 2.3 * out1 * (0.5 + seed.z));
             gl_Position = projectionMatrix * view;
           }`,
@@ -226,12 +259,15 @@ export class EndingCard {
     );
     this.dust.frustumCulled = false;
     this.dust.renderOrder = 4;
-    this.group.add(this.card, this.hole, this.rubble, this.dust);
+    this.group.add(this.card, this.hole, this.tin.mesh, this.rubble, this.dust);
   }
 
   private readonly pose = new THREE.Object3D();
-  /** `since` seconds from the instant it touches the floor; negative while it falls. */
-  show(since: number, light: THREE.Color) {
+  /** `since` seconds from the instant it touches the floor at `spot`; negative while it falls. `lift` is how far the floor has risen there, `head` where the owner's is while there is still a ceiling to come up through, and `lean` how far it has been pushed over. */
+  show(since: number, spot: Stand, light: THREE.Color, lift: number, head: THREE.Vector3 | null, lean = 0) {
+    this.group.position.set(spot.x, 0, spot.z);
+    // Built facing +x.
+    this.group.rotation.y = spot.yaw - Math.PI / 2;
     const fall = 0.17;
     this.group.visible = since > -fall;
     if (!this.group.visible) return;
@@ -239,9 +275,13 @@ export class EndingCard {
     const drop = Math.max(0, -since / fall);
     // Lands on a corner, rocks once and settles.
     const rock = Math.exp(-6.5 * t) * Math.cos(t * 19);
-    this.card.position.y = drop * WALL_HEIGHT;
+    this.hole.visible = this.tin.mesh.visible = head !== null;
+    if (head) this.tin.uniforms.head.value.copy(head);
+    this.tin.uniforms.light.value.copy(light);
+    this.card.position.y = drop * WALL_HEIGHT + lift;
     this.card.rotation.set(0, Math.PI / 2, rock * 0.055 + 0.012, 'YXZ');
-    this.card.rotateX(-0.05 + Math.exp(-5 * t) * Math.sin(t * 14) * 0.06);
+    this.card.rotateX(-lean + (lean ? 0 : -0.05 + Math.exp(-5 * t) * Math.sin(t * 14) * 0.06));
+    this.struts.rotation.x = Math.max(0, lean);
     const squash = Math.exp(-9 * t) * Math.sin(t * 34) * 0.05 * Number(since > 0);
     this.card.scale.set(1 + squash, 1 - squash, 1);
     this.gloss.sweep.value = -0.4 + ((since - 0.18) / 0.75) * 2.2;
@@ -256,7 +296,7 @@ export class EndingCard {
       const ground = 0.05;
       const rest = down < ground;
       const size = early > 0 ? 0.05 + hash(i, 6) ** 3 * 0.2 : 0;
-      this.pose.position.set(this.card.position.x + x * (1 + a * 1.6) + (x < 0 ? -0.5 : 0.5), Math.max(ground, down), this.card.position.z + z * (0.7 + 0.3 * Math.min(1, a)));
+      this.pose.position.set(x * (1 + a * 1.6) + (x < 0 ? -0.5 : 0.5), Math.max(ground, down), z * (0.7 + 0.3 * Math.min(1, a)));
       const spin = rest ? 0 : a * (4 + hash(i, 4) * 9);
       this.pose.rotation.set(hash(i, 5) * 6 + spin, hash(i, 7) * 6, spin * 0.7);
       this.pose.scale.set(size, size * 0.5, size * 0.8);

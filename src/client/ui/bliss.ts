@@ -1,23 +1,20 @@
 import { type Programme, sayStep } from './concert';
 import { h } from './dom';
 
-// One line per step of the build, in running order. The second pass compiles each act.
+// The kit first, then the places in running order.
 const BUILDING = [
   'Starting up',
   'Dusting your desktop',
-  'Blocking your ex',
-  'Emptying the bin, carefully',
+  'Teaching the icons to dance',
   'Straightening one piece of wire',
   'Opening every window, so there is something to close',
   'Growing the pipes',
   'Reading every line before saying yes',
   'Tucking in the night shift',
-  'Teaching two robots to glow',
   'Looking up “happy”',
   'Switching on a city',
   'Booking Yellowstone',
   'Planting the grass, one blade at a time',
-  'Finding the last window',
   'Checking that the hill is real',
   'Making it safe to turn off',
 ];
@@ -30,14 +27,13 @@ const PASSES = [5, 10, 20, 40, 80, 160, 320, 1200];
 /** The hill arrives the way pictures did in 2001: a blur of squares, then a finer pass from the top, and again. */
 function download() {
   const canvas = h('canvas', { width: 1200, height: 750 });
-  const bar = h('div.bl-progress', {}, h('i'));
   const small = h('canvas');
-  const picture = new Image();
+  let whole: ImageBitmap | null = null;
   let fraction = 0;
   const paint = () => {
     const screen = canvas.getContext('2d')!;
     const cell = small.getContext('2d')!;
-    if (!picture.naturalWidth) return;
+    if (!whole) return;
     screen.imageSmoothingEnabled = false;
     const at = Math.min(PASSES.length - 1e-6, fraction * PASSES.length);
     const pass = Math.floor(at);
@@ -45,21 +41,27 @@ function download() {
       small.width = across;
       small.height = Math.round((across * canvas.height) / canvas.width);
       cell.imageSmoothingQuality = 'high';
-      cell.drawImage(picture, 0, 0, small.width, small.height);
+      cell.drawImage(whole!, 0, 0, small.width, small.height);
       const rows = Math.ceil(small.height * down);
       screen.drawImage(small, 0, 0, across, rows, 0, 0, canvas.width, (rows / small.height) * canvas.height);
     };
     if (pass) draw(PASSES[pass - 1], 1);
     draw(PASSES[pass], at - pass);
   };
-  picture.addEventListener('load', paint);
-  picture.src = HILL;
-  const el = h('div.bl-boot', {}, h('div.bl-boot-title', {}, h('strong', {}, 'Bliss'), h('span', {}, 'hill.bmp')), h('div.bl-boot-picture', {}, canvas), bar);
+  void fetch(HILL)
+    .then(async (response) => createImageBitmap(await response.blob(), { resizeWidth: canvas.width, resizeHeight: canvas.height, resizeQuality: 'high' }))
+    .then(
+      (picture) => {
+        whole = picture;
+        paint();
+      },
+      () => undefined,
+    );
+  const el = h('div.bl-boot', {}, h('div.bl-boot-title'), h('div.bl-boot-picture', {}, canvas));
   return {
     el,
     fill(now: number) {
       fraction = now;
-      el.style.setProperty('--done', String(now));
       paint();
     },
   };
@@ -73,7 +75,8 @@ export function bliss(): Programme {
     art: download(),
     say: sayStep(BUILDING, REHEARSING),
     throws: 'a window',
-    afterglow: 'morning',
+    threw: (n) => (n === 1 ? 'You threw one window. It closed.' : `You threw ${n} windows. All of them closed.`),
+    card: (title) => h('div.bl-card', {}, h('i.bl-card-icon'), h('span', {}, title), h('i.bl-card-min'), h('i.bl-card-max'), h('i.bl-card-close')),
     captions: async (soft) => (await import('./bliss-lyrics')).blissLyrics(soft),
   };
 }

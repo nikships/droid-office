@@ -1,9 +1,11 @@
 import * as THREE from 'three';
-import { DESK_LAPTOP, DESKS, FLOOR, type DeskDef } from '../../../../shared/layout';
+import { BALCONY, DESK_LAPTOP, DESKS, FLOOR, type DeskDef } from '../../../../shared/layout';
 import { loadFonts } from '../../../fonts';
 import type { Host } from '../act';
+import { breathe } from '../turns';
 import { indoorLampColorSlots, indoorLampSlots, MAX_INDOOR_LAMPS, MAX_SCREENS, screenColorSlots, screenDirSlots, screenSlots, skyUniforms } from '../../sky/shaders';
 import { roomUniforms } from '../../sky/room-light';
+import { officeVenue, type Venue } from '../venue';
 import { Lease } from './lease';
 
 type Borrower = { host: Host };
@@ -27,12 +29,18 @@ export type Mood = {
   unlit?: number;
   /** Sun, sky and bounce light from outside. */
   daylight?: number;
+  /** What the office's own screens and lamps throw into the room, where `light` has not replaced it. */
+  thrown?: number;
 };
 
 export type OfficeSet = {
   scene: THREE.Scene;
   /** The office group: rooms, furniture, street. */
   room: THREE.Object3D;
+  /** The garage and the street under it. None of it shows while every window is covered, and it is a third of what there is to draw: hide it through the lease. */
+  street: readonly THREE.Object3D[];
+  /** The railing, the string of bulbs, the table and the stools. Whoever looks in through the balcony door from another place would have them in the way. */
+  balcony: readonly THREE.Object3D[];
   lease: Lease;
   sun: THREE.DirectionalLight;
   hemi: THREE.HemisphereLight;
@@ -40,12 +48,16 @@ export type OfficeSet = {
   desks: DeskSpot[];
   /** Where the owner's own laptop stands, up in the loft. */
   boss: THREE.Object3D;
+  /** The office's own floors, walls and furniture, for the owner to walk among. */
+  venue: Venue;
   /** Start a frame. Anything an earlier frame failed to return is returned first. */
   begin(): void;
   /** Up to sixteen directed glows and four round lamps. */
   light(spots: readonly Spot[], lamps?: readonly Lamp[]): void;
-  /** Replace the office's own light. Anything left out stays as the office has it. */
-  mood(m: Mood): void;
+  /** One more round lamp among the office's own. With no slot left it stands in for the one furthest from it. */
+  lit(lamp: Lamp): void;
+  /** Replace the office's own light. Anything left out stays as the office has it. `own` runs from 0, all of it as asked, to 1, all of it the office's own again. */
+  mood(m: Mood, own?: number): void;
   /** Run part of a frame. If it fails, the office is handed back before the error travels on. */
   guard(work: () => void): void;
   end(): void;
@@ -54,29 +66,33 @@ export type OfficeSet = {
 
 const box = { lo: new THREE.Vector3(), hi: new THREE.Vector3() };
 const fillAt = new THREE.Vector3();
+const mixed = new THREE.Color();
 
 /** Copies of the baked room light with the desk rows switched off one by one, from the east. */
-function rowsOff(source: THREE.Data3DTexture) {
+async function rowsOff(source: THREE.Data3DTexture) {
   const { data, width, height, depth } = source.image as { data: Uint8Array; width: number; height: number; depth: number };
-  return [0, 1, 2, 3, 4].map((rows) => {
+  const volumes: THREE.Data3DTexture[] = [];
+  for (const [rows, edge] of [-99, -13, -6, 2, -99].entries()) {
+    await breathe();
     const out = data.slice();
     // Rows go out at x = 2, -6 and -13.
-    const edge = [-99, -13, -6, 2, -99][rows];
     for (let i = 0; i < width; i++) {
       const x = FLOOR.minX + ((i + 0.5) / width) * (FLOOR.maxX - FLOOR.minX);
       const keep = 1 - THREE.MathUtils.smoothstep(x, edge - 1.2, edge + 1.2);
-      for (let k = 0; k < depth; k++)
-        for (let j = 0; j < height; j++) {
-          const o = (i + width * (j + height * k)) * 4;
-          for (const c of [0, 2, 3]) out[o + c] = Math.round(128 + (data[o + c] - 128) * keep);
-          if (!rows) out[o + 1] = 0;
-        }
+      if (keep === 1) continue;
+      for (let o = i * 4; o < out.length; o += width * 4) {
+        out[o] = Math.round(128 + (data[o] - 128) * keep);
+        out[o + 2] = Math.round(128 + (data[o + 2] - 128) * keep);
+        out[o + 3] = Math.round(128 + (data[o + 3] - 128) * keep);
+        if (!rows) out[o + 1] = 0;
+      }
     }
     const texture = new THREE.Data3DTexture(out, width, height, depth);
     texture.minFilter = texture.magFilter = THREE.LinearFilter;
     texture.needsUpdate = true;
-    return texture;
-  });
+    volumes.push(texture);
+  }
+  return volumes;
 }
 
 function findDesks(room: THREE.Object3D): DeskSpot[] {
@@ -94,6 +110,18 @@ function findDesks(room: THREE.Object3D): DeskSpot[] {
   });
 }
 
+/** All of the ground but the way out to it, which is in the wall. */
+const findStreet = (room: THREE.Object3D) => room.getObjectByName('parked-cars')?.parent?.children.filter((part) => !part.getObjectByName('exit-door-hardware')) ?? [];
+
+/** Whatever stands on its boards. */
+function findBalcony(room: THREE.Object3D) {
+  const box = new THREE.Box3();
+  return room.children.filter((part) => {
+    box.setFromObject(part);
+    return !box.isEmpty() && box.max.y > 0.1 && box.min.z > BALCONY.minZ - 0.1 && box.max.z < BALCONY.maxZ + 0.3 && box.min.x > BALCONY.minX - 0.3 && box.max.x < BALCONY.maxX + 0.3;
+  });
+}
+
 function findBoss(room: THREE.Object3D): THREE.Object3D {
   const taken = new Set(findDesks(room).map((d) => d.laptop));
   let found: THREE.Object3D | undefined;
@@ -107,6 +135,7 @@ function findBoss(room: THREE.Object3D): THREE.Object3D {
 /** The preview stage has no office, so it gets a real one with nobody in it. */
 async function standIn(renderer: THREE.WebGLRenderer) {
   const [{ buildOffice }, { loadOfficeModels }, { Sky }, { bakeRoomLight }] = await Promise.all([import('../../office'), import('../../../runtime/prop-models'), import('../../sky'), import('../../sky/room-light')]);
+  const { Laptop } = await import('../../laptop');
   const scene = new THREE.Scene();
   scene.fog = new THREE.Fog('#0a0720', 40, 90);
   const sun = new THREE.DirectionalLight('#8f9cff', 0.18);
@@ -115,6 +144,9 @@ async function standIn(renderer: THREE.WebGLRenderer) {
   const office = buildOffice();
   scene.add(sun, hemi, ambient, office.group);
   await loadOfficeModels({ office, roof: null });
+  const own = new Laptop();
+  own.update(10, undefined);
+  office.bossLaptopAnchor.add(own.root);
   office.update(0, 0, []);
   const sky = new Sky(scene, { sun, hemi, ambient }, office.night);
   office.freezeStatics();
@@ -123,7 +155,7 @@ async function standIn(renderer: THREE.WebGLRenderer) {
   eye.position.set(0, 2, 0);
   sky.update(0, 0, eye);
   sky.shading(false);
-  return { scene, room: office.group, sun, hemi, ambient };
+  return { scene, room: office.group, sun, hemi, ambient, colliders: office.colliders };
 }
 
 async function openSet(kit: Borrower): Promise<OfficeSet> {
@@ -131,40 +163,48 @@ async function openSet(kit: Borrower): Promise<OfficeSet> {
   await loadFonts();
   const live = office?.scene;
   const child = <T extends THREE.Object3D>(is: (o: THREE.Object3D) => o is T): T => live!.children.find(is)!;
-  const parts = live
+  const { colliders, ...parts } = office
     ? {
-        scene: live,
-        room: live.children.find((o) => o.type === 'Group' && findDesks(o).length > 0)!,
+        scene: office.scene,
+        room: office.scene.children.find((o) => o.type === 'Group' && findDesks(o).length > 0)!,
         sun: child((o): o is THREE.DirectionalLight => o instanceof THREE.DirectionalLight),
         hemi: child((o): o is THREE.HemisphereLight => o instanceof THREE.HemisphereLight),
         ambient: child((o): o is THREE.AmbientLight => o instanceof THREE.AmbientLight),
+        colliders: office.colliders,
       }
     : await standIn(renderer);
   const lease = new Lease();
-  const volumes = rowsOff(roomUniforms.roomVolume.value!);
+  const volumes = await rowsOff(roomUniforms.roomVolume.value!);
   const u = skyUniforms;
   const set: OfficeSet = {
     ...parts,
     lease,
+    venue: officeVenue(colliders),
     desks: findDesks(parts.room),
     boss: findBoss(parts.room),
+    street: findStreet(parts.room),
+    balcony: findBalcony(parts.room),
     begin() {
       lease.restore();
       lease.set(u.skyOn, 'value', 1);
       lease.set(u.skyInside, 'value', 1);
       lease.set(u.skyClearRooms, 'value', 1);
     },
-    mood({ overhead, rows, air, bulbs, glow, unlit, daylight }) {
+    mood({ overhead, rows, air, bulbs, glow, unlit, daylight, thrown }, own = 0) {
+      const scale = <K extends string>(target: Record<K, number>, key: K, share: number | undefined) => {
+        if (share !== undefined) lease.set(target, key, (target[key] * THREE.MathUtils.lerp(share, 1, own)) as Record<K, number>[K]);
+      };
       if (overhead !== undefined) {
-        lease.set(u.skyOverhead, 'value', overhead);
-        lease.set(u.rmGI, 'value', u.rmGI.value * Math.min(1, overhead));
+        lease.set(u.skyOverhead, 'value', THREE.MathUtils.lerp(overhead, u.skyOverhead.value, own));
+        scale(u.rmGI, 'value', Math.min(1, overhead));
       }
       if (rows !== undefined) lease.set(roomUniforms.roomVolume, 'value', volumes[rows === 'moon' ? 4 : rows]);
-      if (air) lease.copy(u.skyOffice.value, air);
-      if (bulbs !== undefined) lease.set(u.rmEmissive, 'value', u.rmEmissive.value * bulbs);
-      if (glow !== undefined) lease.set(u.rmGlow, 'value', u.rmGlow.value * glow);
-      if (unlit !== undefined) lease.set(u.rmBakeGlow, 'value', u.rmBakeGlow.value * unlit);
-      if (daylight !== undefined) for (const lamp of [parts.sun, parts.hemi, parts.ambient]) lease.set(lamp, 'intensity', lamp.intensity * daylight);
+      if (air) lease.copy(u.skyOffice.value, mixed.copy(air).lerp(u.skyOffice.value, own));
+      scale(u.rmEmissive, 'value', bulbs);
+      scale(u.rmGlow, 'value', glow);
+      scale(u.rmBakeGlow, 'value', unlit);
+      for (const lamp of [parts.sun, parts.hemi, parts.ambient]) scale(lamp, 'intensity', daylight);
+      for (const share of [u.rmScreens, u.rmLamps]) scale(share, 'value', thrown);
     },
     light(spots, lamps = []) {
       const n = Math.min(spots.length, MAX_SCREENS);
@@ -197,6 +237,22 @@ async function openSet(kit: Borrower): Promise<OfficeSet> {
       lease.set(u.rmLamps, 'value', 1);
       lease.set(u.rmScreens, 'value', 1);
       lease.set(u.rmFill, 'value', 1);
+    },
+    lit({ at, reach, color, power }) {
+      const { data } = indoorLampSlots;
+      const n = u.skyIndoorLampCount.value;
+      let slot = n;
+      if (n === MAX_INDOOR_LAMPS) {
+        const away = (i: number) => Math.hypot(data[i * 4] - at.x, data[i * 4 + 1] - at.y, data[i * 4 + 2] - at.z);
+        slot = 0;
+        for (let i = 1; i < n; i++) if (away(i) > away(slot)) slot = i;
+      } else lease.set(u.skyIndoorLampCount, 'value', n + 1);
+      // The office's own setting for its lamps is not for this one.
+      const share = power / Math.max(0.05, u.rmLamps.value);
+      lease.slot(indoorLampSlots, 4, slot, at.x, at.y, at.z, reach);
+      lease.slot(indoorLampColorSlots, 3, slot, color.r * share, color.g * share, color.b * share);
+      lease.copy(u.skyIndoorLampMin.value, box.lo.copy(at).subScalar(reach).min(u.skyIndoorLampMin.value));
+      lease.copy(u.skyIndoorLampMax.value, box.hi.copy(at).addScalar(reach).max(u.skyIndoorLampMax.value));
     },
     guard(work) {
       try {
