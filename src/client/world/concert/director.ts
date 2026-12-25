@@ -140,6 +140,9 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
   const foyer = host.office && lobby(host.office, opens);
   const office: Place<K> | null = foyer && { slot: { id: 'office', title: '', from: 0, make: () => foyer.act, seam: 'cut', lead: 0, tail: 0 }, act: foyer.act, owner: newOwner(body) };
 
+  /** `held` is where they wait for the office to reach them, unless they are standing in it. */
+  let leaving: { from: Place<K>; gone: number; held: THREE.Vector3 | null } | null = null;
+
   const dispose = () => {
     for (const { act } of places) act.dispose();
     self.dispose();
@@ -152,7 +155,12 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
   /** The friends keep up with the owner, wherever that is. */
   function gather({ act, owner, film }: Place<K>, cue: Cue) {
     const venue = act.venue(cue, owner);
-    squad.follow(act.instant?.(cue) ?? cue, owner, venue, act, act.squad?.(cue, owner));
+    // When it ends in the owner's own room, the friends are still where the last place has them until they duck out.
+    const last = leaving && !leaving.held && foyer ? leaving.from : null;
+    if (last && last !== office) {
+      const { focus, wide, instant } = last.act;
+      squad.follow(instant?.(cue) ?? cue, owner, last.act.venue(cue, last.owner), { focus, wide, joins: foyer!.act.joins }, last.act.squad?.(cue, last.owner));
+    } else squad.follow(act.instant?.(cue) ?? cue, owner, venue, act, act.squad?.(cue, owner));
     const held = act.grip?.(cue, owner);
     self.follow(cue, owner, venue, film ? AWAY : (act.self?.(cue, owner) ?? ((typeof held === 'object' ? held?.grip : held) === 'hang' ? SWINGS : null)));
     for (const place of [...places, office]) if (place) place.owner.friends = place.owner === owner ? squad.friends : [];
@@ -332,8 +340,6 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
   let joins: Place<K> | null = null;
   /** The owner has come in from the office, and the first place has not closed round them yet. */
   let entering = false;
-  /** `held` is where they wait for the office to reach them, unless they are standing in it. */
-  let leaving: { from: Place<K>; gone: number; held: THREE.Vector3 | null } | null = null;
   /** From the body's eyes to the ones they came in with. */
   const lag = { at: new THREE.Vector3(), left: 0 };
   let now = cueAt(clock.currentTime, soft);
@@ -396,7 +402,7 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       foyer!.lights(progress);
       if (from === office) return { from, to: null, home: office, progress: 0, seam: 'cut' };
       const home = progress < CROSSES ? from : office;
-      if (from.act.scene === office.act.scene) return { from, to: office, home, progress, seam: 'mix' };
+      if (!leaving.held) return { from, to: office, home, progress, seam: 'mix' };
       // It closes round them, so it is the show that is inside the ring, and the office that was there all along.
       return { from: office, to: from, home, progress: 1 - progress, seam: 'ring' };
     }
@@ -485,12 +491,12 @@ export async function direct<K>(production: Production<K>, given: Given, clock: 
       lag.at.copy(eyes).sub(body.eye(eye));
       lag.left = SETTLES;
     },
-    /** Starts the way back to a spot in the office, or to wherever they are when they already stand in it. Keep stepping until `left` is 1. */
+    /** Starts the way back to a spot in the office, or, given none, to where they are because they already stand in it. Keep stepping until `left` is 1. */
     exit(to: Pose | null) {
       if (!foyer || leaving) return;
       entering = false;
       leaving = { from: where ?? scene.home, gone: 0, held: to && body.pos.clone() };
-      foyer.close(to?.at ?? body.pos, to?.yaw ?? body.yaw, leaving.from === office);
+      foyer.close(to?.at ?? body.pos, to?.yaw ?? body.yaw, leaving.from === office ? 'here' : to ? 'away' : 'room');
       joined = null;
     },
     /** How much of the way back to the office is behind them. */
