@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { footprint, lately, type Owner } from '../../concert/owner';
 import { look, release, type MakeAct } from '../act';
 import { heightAt } from '../hill/shape';
+import { breathe } from '../../concert/turns';
 import { buildCountry } from '../render/country';
 import { BROW, Course, DOUBLINGS, FOOT, LIGHT, lightAt, spread, STOP } from '../render/course';
 import { buildField } from '../render/field';
@@ -15,12 +16,15 @@ const GREEN = DOUBLINGS[0] + 0.7;
 const COARSE = [0.2, 0.2, 0.13, 0.085, 0.05, 0.022] as const;
 const SHOVED = 0.42;
 
-export const render: MakeAct = ({ host, performer, crowd, hill }) => {
+export const render: MakeAct = async ({ host, performer, crowd, hill }) => {
   hill.useShadows(host.renderer);
   const world = new THREE.Scene();
   const field = buildField();
+  await breathe();
   const country = buildCountry(hill, field);
+  await breathe();
   const rough = unfinished(performer.group, country.light);
+  await breathe();
   const sun = buildSun();
   const course = new Course();
   const grade = look();

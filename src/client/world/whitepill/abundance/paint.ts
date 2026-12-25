@@ -90,7 +90,7 @@ function grainTexture(): THREE.DataTexture {
 }
 
 /** The colony's light seen by polished things: cyan above, golden land all round, one warm sun. */
-function skyRoom(renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
+export function skyRoom(renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
   const scene = new THREE.Scene();
   const dome = new THREE.Mesh(
     new THREE.SphereGeometry(50, 48, 32),

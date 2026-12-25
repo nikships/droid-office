@@ -1,3 +1,5 @@
+import { atOnce } from '../turns';
+
 export type Shape = 'ring' | 'field' | 'float' | 'tube' | 'lawn';
 
 /** Repeatable noise: the same show every night. */
@@ -19,7 +21,8 @@ const SPREAD = 1.12;
 const knots = (x: number, z: number) => 0.5 + 0.25 * Math.sin(x * 0.61 + 1.3 * Math.sin(z * 0.37)) + 0.25 * Math.sin(z * 0.53 - 1.7 * Math.sin(x * 0.29 + 2));
 
 /** Four numbers a droid: x, y, z from the centre and the yaw that faces it. Sorted from the front row back. */
-export function seat(shape: Shape, count: number, clear: number, escort = 0): Float32Array {
+export const seat = (shape: Shape, count: number, clear: number, escort = 0): Float32Array => atOnce(seatInTurns(shape, count, clear, escort));
+export function* seatInTurns(shape: Shape, count: number, clear: number, escort = 0): Generator<void, Float32Array> {
   const random = seeded(shape === 'ring' ? 7 : shape === 'field' ? 19 : shape === 'tube' ? 61 : 43);
   const out = new Float32Array(count * 4);
   // A tube one unit long about z, thickest near its wall, for a camera to fly down.
@@ -56,6 +59,7 @@ export function seat(shape: Shape, count: number, clear: number, escort = 0): Fl
   const spots: { x: number; z: number }[] = [];
   let r = clear;
   for (let i = 0; spots.length < count; i++) {
+    if (i % 512 === 0) yield;
     const depth = r - clear;
     const gap = 0.66 + 0.007 * depth;
     r += (gap * gap) / (2 * arc * r);
@@ -69,16 +73,17 @@ export function seat(shape: Shape, count: number, clear: number, escort = 0): Fl
     if (away < clear || random() > 0.5 + 1.1 * knots(x, z) - Math.min(0.32, depth * 0.008)) continue;
     spots.push({ x, z });
   }
-  settle(spots, clear);
+  yield* settle(spots, clear);
   spots.sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z));
   spots.forEach(({ x, z }, i) => void out.set([x, 0, z, Math.atan2(-x, -z) + (random() - 0.5) * 0.7], i * 4));
   return out;
 }
 
 /** Nudge apart droids that would stand inside each other. */
-function settle(spots: { x: number; z: number }[], clear: number) {
+function* settle(spots: { x: number; z: number }[], clear: number) {
   const apart = 0.56;
   for (let pass = 0; pass < 4; pass++) {
+    yield;
     const cells = new Map<number, number[]>();
     const key = (x: number, z: number) => (Math.floor(x / apart) + 4096) * 8192 + Math.floor(z / apart) + 4096;
     spots.forEach((s, i) => {
@@ -112,7 +117,7 @@ export type Knot = { from: number; to: number };
  * The audience past the near rows, thinning out to `reach` metres: seats as `seat` gives them, and the
  * knots they stand in, nearest first, so a whole knot can be culled or drawn at once.
  */
-export function sea(shape: 'ring' | 'field', count: number, near: Float32Array, clear: number, reach: number, first: number, barred?: (x: number, z: number) => boolean): { seats: Float32Array; knots: Knot[] } {
+export function* sea(shape: 'ring' | 'field', count: number, near: Float32Array, clear: number, reach: number, first: number, barred?: (x: number, z: number) => boolean): Generator<void, { seats: Float32Array; knots: Knot[] }> {
   const random = seeded(83);
   const edge = Math.hypot(near[near.length - 4], near[near.length - 2]);
   const wide = 13;
@@ -138,6 +143,7 @@ export function sea(shape: 'ring' | 'field', count: number, near: Float32Array, 
   let at = 0;
   let owed = 0;
   for (const { r, turn, arc, people } of cells) {
+    yield;
     owed += (people / total) * count;
     const from = at;
     for (let tries = 0; at < Math.min(count, Math.floor(owed)) && tries < 4000; tries++) {

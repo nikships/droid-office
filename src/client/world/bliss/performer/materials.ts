@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLASS, noiseTexture, PLACE, skyUniforms } from './globe';
+import { breathe } from '../../concert/turns';
 
 /** A product photographer's studio in 2001: a white sweep, one wide window overhead, a strip each side and cool blue corners. */
 function studio(): THREE.DataTexture {
@@ -73,8 +74,9 @@ const candyUniforms = () => ({
 });
 
 /** Textures and the studio, shared by every headliner on stage. */
-export function buildFinish() {
+export async function buildFinish() {
   const envMap = studio();
+  await breathe();
   const grain = noiseTexture();
   return {
     envMap,
@@ -85,7 +87,7 @@ export function buildFinish() {
     },
   };
 }
-export type Finish = ReturnType<typeof buildFinish>;
+export type Finish = Awaited<ReturnType<typeof buildFinish>>;
 
 export function buildMaterials({ envMap, grain }: Finish) {
   const candy = candyUniforms();

@@ -27,6 +27,7 @@ import { buildShaft, depths, HALL } from '../panes/shaft';
 import { type Break, buildShards } from '../panes/shards';
 import { buildBlade } from '../panes/touch';
 import { type Cue, ramp, sung, timeOfBar } from '../score';
+import { breathe } from '../../concert/turns';
 
 const GRASS = 'Go touch the grass';
 const T = {
@@ -74,6 +75,7 @@ export const windows: MakeAct = async (kit) => {
   const shaft = await buildShaft(foot, light, soft);
   const fallers = await buildFallers(foot, light, soft);
   const air = buildAir(light, soft);
+  await breathe();
   const shards = buildShards(light);
   const turf = buildDeadTurf(foot, hill.heightAt, host.renderer, mist);
   const seeds = buildSeeds(soft ? 40 : 110);
@@ -84,9 +86,11 @@ export const windows: MakeAct = async (kit) => {
   const colors = [...host.workers.map(({ color }) => unorange(color)).filter(colourful), ...STRANGERS];
   const hall = await buildHall(foot, light, people, colors);
   const last = await buildLast(foot, light, people);
+  await breathe();
   const conductor = buildConductor(performer, foot, hill.heightAt, soft);
   const fallen = await buildFallen(foot, hill.heightAt, light, { x: conductor.rest.x - foot.x, z: conductor.rest.z - foot.z, radius: 5 }, soft);
   const meadow = await buildMeadow(foot, hill.heightAt, droid, colors, quarry, fallen.stands);
+  await breathe();
   const mirrored = buildMirrored(droid, quarry, -28.6);
   const dust = buildDust(mist);
   const canyon = new THREE.Group();

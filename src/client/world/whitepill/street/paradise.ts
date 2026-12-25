@@ -10,6 +10,7 @@ import { Troupe } from '../monuments/troupe';
 import type { Owner } from '../../concert/owner';
 import { PARADISE, ROSES, SWING } from './shape';
 import { local, type Frame } from './plan';
+import { breathe } from '../../concert/turns';
 
 const BOWERS = 4;
 const HIDING = new THREE.Vector3(4.4, 0, 3.7);
@@ -36,7 +37,7 @@ const FEAR = "The Pope's";
 const FATHER = 'Father, you had';
 
 /** "The Pope's afraid of paradise": the gates were never locked. */
-export function buildParadise({ quarry, droid, model, shape }: Assets) {
+export async function buildParadise({ quarry, droid, model, shape }: Assets) {
   const outer = new THREE.Group();
   const group = new THREE.Group();
   group.name = 'paradise';
@@ -97,11 +98,14 @@ export function buildParadise({ quarry, droid, model, shape }: Assets) {
         spots.push({ rose, at: new THREE.Matrix4().compose(at, facing, new THREE.Vector3().setScalar(size * (0.65 + 0.7 * random()))).premultiply(move) });
       }
   };
+  await breathe();
   const move = (x: number, z: number, y = 0) => new THREE.Matrix4().makeTranslation(x, y, z);
   grow('Trellis', 560, 1300, [move(0, 0)], 1.2);
   // His hiding place is all leaf, so a white mitre shows against it.
+  await breathe();
   grow('Dome', 0, 150, [move(HIDING.x, HIDING.z).scale(new THREE.Vector3(0.86, 0.72, 0.86))], 0.8);
   grow('Dome', 30, 70, [move(-HIDING.x, HIDING.z)], 0.7);
+  await breathe();
   grow(
     'Bower',
     64,
@@ -117,6 +121,7 @@ export function buildParadise({ quarry, droid, model, shape }: Assets) {
     mesh.frustumCulled = false;
     group.add(mesh);
   };
+  await breathe();
   plant(true, shape('paradise', 'Rose'), petals);
   plant(false, shape('paradise', 'Sprig'), leaves);
   for (const side of [-1, 1]) {
