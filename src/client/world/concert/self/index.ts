@@ -155,6 +155,7 @@ function hem(shirt: THREE.ColorRepresentation) {
 export function buildSelf(shirt: THREE.ColorRepresentation, trim: THREE.ColorRepresentation) {
   const pose = new Pose();
   const group = new THREE.Group();
+  const lit = new THREE.Color(trim);
   const vectors = (count: number) => Array.from({ length: count }, () => new THREE.Vector3());
   const uniforms = {
     uSize: { value: 1 },
@@ -165,7 +166,7 @@ export function buildSelf(shirt: THREE.ColorRepresentation, trim: THREE.ColorRep
     uFoot: { value: [new THREE.Matrix4(), new THREE.Matrix4()] },
     uHips: { value: new THREE.Matrix4() },
     uRight: { value: new THREE.Vector3(1, 0, 0) },
-    uTrim: { value: new THREE.Color(trim) },
+    uTrim: { value: lit.clone() },
     uLight: { value: new THREE.Color(1, 1, 1) },
     uFrom: { value: new THREE.Vector3(0.3, 0.8, 0.5) },
     uKick: { value: 0 },
@@ -452,6 +453,8 @@ void main() {
       uniforms.uLight.value.copy(light);
       uniforms.uFrom.value.copy(from).normalize();
       uniforms.uKick.value = kick;
+      // In the dark a line this bright would be all there is to see of them.
+      uniforms.uTrim.value.copy(lit).multiplyScalar(0.16 + 0.84 * Math.min(1, 0.2126 * light.r + 0.7152 * light.g + 0.0722 * light.b));
       flown.uDust.value.copy(tint.set(DUST[who?.body.footing ?? 'floor'][0])).multiply(light);
       const { size, floor, up, slope, legs } = pose;
       const on = pose.shown && Number.isFinite(floor) && !!who && !!venue;
