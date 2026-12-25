@@ -1,14 +1,16 @@
 import * as THREE from 'three';
+import { buildGlobes } from './globes';
 import { makeSea } from './sea';
 import { type LandingPose, makeLanding } from './ship';
-import { makeTag } from './tag';
+import { makeSpray } from './spray';
 import { makeTree, type TreePose } from './tree';
 
-export { DECK, type LandingPose, makeLanding, NAME } from './ship';
+export type { Globe } from './globes';
+export { DECK, HATCH, LEG, type LandingPose, NAME } from './ship';
 export { makeKeepsakes } from './keepsakes';
 export { ENDINGS, makeTree, type TreePose } from './tree';
 
-/** One light that stays a light at any distance: the ending the act opens on, and later the engine that lands. */
+/** One light that stays a light at any distance: the ending that does not go out. */
 function makeBeacon() {
   const uniforms = { uHeight: { value: 720 }, uPower: { value: 1 }, uWide: { value: 1 }, uTone: { value: new THREE.Color(1, 0.8, 0.55) } };
   const geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(3), 3));
@@ -40,45 +42,50 @@ void main() {
   return { points, uniforms };
 }
 
-export type EndingsPose = { tree: TreePose; landing: LandingPose; beacon: { at: THREE.Vector3; power: number; wide: number }; dawn: number };
+export type EndingsPose = { tree: TreePose; landing: LandingPose; beacon: { at: THREE.Vector3; power: number; wide: number }; dawn: number; late: number; press: number };
 
-/** The tree of endings, the ocean it stands on and the ship that waits there. Reusable by any act; add `group` to its scene. */
-export async function buildEndings(berth = new THREE.Vector3(0, 0, 1330)) {
+/** The sea of endings: the tree, the ship that waits under it at 0, 0, and the balls of glass. Add `group` to a scene. */
+export async function buildEndings() {
   const tree = makeTree();
   const landing = await makeLanding();
+  const globes = await buildGlobes();
+  const spray = makeSpray();
+  /** What is not worth drawing twice. */
+  const dry: THREE.Object3D[] = [spray.mesh];
   const sea = makeSea((on) => {
     tree.thin(on);
+    globes.mirrored(on);
+    for (const item of dry) item.layers.set(on ? 1 : 0);
     landing.steam.layers.set(on ? 1 : 0);
   });
-  const tag = await makeTag();
   const beacon = makeBeacon();
-  landing.group.position.copy(berth);
-  tag.mesh.position.copy(tree.hero);
   const group = new THREE.Group();
-  group.add(sea.group, tree.group, landing.group, tag.mesh, beacon.points);
+  group.add(sea.group, tree.group, landing.group, globes.group, spray.mesh, beacon.points);
   return {
     group,
     tree,
     sea,
     landing,
-    tag,
-    /** Where the ship lies. */
-    berth,
+    globes,
+    dry,
     update(pose: EndingsPose) {
       tree.update(pose.tree);
       landing.update(pose.landing);
-      const { uTime, uDawn, uFire } = sea.uniforms;
-      uTime.value = pose.landing.soft ? 0 : pose.landing.time;
+      const { uTime, uDawn, uFire, uLate, uPress } = sea.uniforms;
+      const { height, burn, drift, time } = pose.landing;
+      uTime.value = time;
       uDawn.value = pose.dawn;
-      const { height, burn, drift } = pose.landing;
-      uFire.value.set(berth.x + drift[0], berth.z + drift[1], 0, burn * Math.exp(-height / 60));
+      uLate.value = pose.late;
+      uPress.value = pose.press;
+      uFire.value.set(drift[0], drift[1], 0, burn * Math.exp(-height / 60));
+      spray.update(time, burn);
       beacon.points.position.copy(pose.beacon.at);
       beacon.uniforms.uPower.value = pose.beacon.power;
       beacon.uniforms.uWide.value = pose.beacon.wide;
       beacon.points.visible = pose.beacon.power > 0.002;
     },
     dispose() {
-      for (const part of [tree, sea, landing, tag, beacon.points.geometry, beacon.points.material]) part.dispose();
+      for (const part of [tree, sea, landing, globes, spray, beacon.points.geometry, beacon.points.material]) part.dispose();
       group.clear();
     },
   };

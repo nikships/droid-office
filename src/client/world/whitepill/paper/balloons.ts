@@ -408,15 +408,26 @@ void main() {
   return {
     group,
     caster,
-    /** `ground` is where the sheet lies, `floor` the bottom of the basket. `curl` closes it over them, `up` makes an envelope of it. */
+    /** `ground` is where the sheet lies, `floor` the bottom of the basket. `curl` closes it over them, `up` makes an envelope of it, and `loose` is how far that has got from its basket. */
     update(
       x: number,
       z: number,
       yaw: number,
-      { ground, floor, sides, curl, up, burn, cord, sung, time }: { ground: number; floor: number; sides: number; curl: number; up: number; burn: number; cord: THREE.Vector3; sung: readonly number[]; time: number },
+      {
+        ground,
+        floor,
+        sides,
+        curl,
+        up,
+        burn,
+        cord,
+        sung,
+        time,
+        loose,
+      }: { ground: number; floor: number; sides: number; curl: number; up: number; burn: number; cord: THREE.Vector3; sung: readonly number[]; time: number; loose?: THREE.Vector3 },
     ) {
       group.visible = caster.visible = sides > 0;
-      own.uAt.value.set(x, ground + (floor - ground) * up, z, yaw);
+      own.uAt.value.set(x + (loose?.x ?? 0), ground + (floor - ground) * up + (loose?.y ?? 0), z + (loose?.z ?? 0), yaw);
       own.uCurl.value = curl;
       own.uUp.value = up;
       own.uBurn.value = burn;

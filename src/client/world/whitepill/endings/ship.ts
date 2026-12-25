@@ -1,11 +1,16 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { distances, distanceTexture, typeface } from '../paper/glyphs';
+import type { Swell } from './ride';
 
 export const DECK = { width: 94, depth: 56, height: 6, ring: 14 } as const;
 export const NAME = 'OF COURSE I STILL LOVE YOU';
 const TEXT = { inner: 16.6, outer: 22.6, half: 1.3, width: 4096, height: 256 } as const;
 export const LEG = { pivot: 3.7, length: 9.6, radius: 1.78, open: 1.968, brace: 10.5 } as const;
+/** The door in the side of the booster: metres over the deck to its sill and its top, and how far round it goes to each side. */
+export const HATCH = { sill: 4.1, top: 6.9, round: 0.62, radius: 1.86 } as const;
+/** Everybody who can throw a shadow on the deck. */
+export const STANDS = 12;
 const PUFFS = 96;
 /** Engine bells end this far above the feet. */
 const NOZZLE = 1.5;
@@ -15,18 +20,31 @@ export type LandingPose = {
   height: number;
   /** Offset from the middle of the deck while it is still coming down. */
   drift: readonly [x: number, z: number];
+  /** Radians it leans over on its way in, about x and z. */
+  tilt: readonly [x: number, z: number];
+  /** Which way its door faces, as 0 is +z. */
+  yaw: number;
   /** Engine, 0 to 1. */
   burn: number;
+  /** Its light from far up, before the fire itself reaches the deck. */
+  glare: number;
   /** Landing legs, 0 folded to 1 down. */
   legs: number;
+  /** Metres that the legs give under the weight. */
+  gives: number;
   /** Seconds since the exhaust first struck the deck; negative before. */
   steam: number;
   /** The glow that stays inside the steam. */
   ember: number;
+  /** Red-hot metal, 0 to 1. */
+  heat: number;
+  /** The door: 0 shut, 1 open on the morning behind it. */
+  hatch: number;
   /** Lamps along the deck. */
   lamps: number;
+  /** How the sea has the ship. */
+  swell: Swell;
   time: number;
-  soft: boolean;
 };
 
 const noiseChunk = /* glsl */ `
@@ -39,14 +57,20 @@ float noise(vec2 p) {
 float fbm(vec2 p) { return noise(p) * 0.5 + noise(p * 2.1 + 7.0) * 0.27 + noise(p * 4.3 + 3.0) * 0.15 + noise(p * 8.7) * 0.08; }`;
 
 const lightChunk = /* glsl */ `
-uniform vec4 uFlame;
-uniform float uEmber, uLamps;
-vec3 arriving(vec3 p, vec3 n, float wrap) {
+uniform vec4 uFlame, uDoor;
+uniform float uEmber, uLamps, uGlare;
+vec3 arriving(vec3 p, vec3 n, float wrap, float open) {
   vec3 c = vec3(0.016, 0.021, 0.040) * (0.75 + 0.25 * n.y);
   c += vec3(0.085, 0.120, 0.210) * max(dot(n, normalize(vec3(0.45, 0.55, -0.70))), 0.0);
   vec3 to = uFlame.xyz - p;
   float d = length(to);
-  c += vec3(1.0, 0.47, 0.17) * uFlame.w * 30.0 * max((dot(n, to / d) + wrap) / (1.0 + wrap), 0.0) / (16.0 + d * d * 0.16);
+  float faces = max((dot(n, to / d) + wrap) / (1.0 + wrap), 0.0) * open;
+  c += vec3(1.0, 0.47, 0.17) * uFlame.w * 30.0 * faces / (16.0 + d * d * 0.16) + vec3(1.0, 0.56, 0.26) * uGlare * faces;
+  if (uDoor.w > 0.0) {
+    to = uDoor.xyz - p;
+    d = length(to);
+    c += vec3(1.0, 0.72, 0.36) * uDoor.w * 20.0 * max((dot(n, to / d) + wrap) / (1.0 + wrap), 0.0) / (14.0 + d * d * 0.35);
+  }
   to = vec3(0.0, ${DECK.height + 3}.0, 0.0) - p;
   d = length(to);
   c += vec3(1.0, 0.60, 0.30) * uEmber * 26.0 * max((dot(n, to / d) + 0.35) / 1.35, 0.0) / (12.0 + d * d * 0.085);
@@ -102,6 +126,10 @@ export function vessel() {
     add(box(2.6, 2.7, 6.2, x * 43.6, top + 1.4, 0), x > 0 ? '#c4141c' : '#12325f');
     add(box(2.4, 2.2, 4.4, x * 43.6, top + 1.15, 8), '#8e979a');
     add(new THREE.SphereGeometry(1.35, 24, 14).translate(x * 43.6, top + 4, -8), '#efe9dc');
+  }
+  for (const z of [-1, 1]) {
+    for (let k = 0; k < 21; k++) add(box(0.07, 1.05, 0.07, -44 + k * 4.4, top + 0.52, z * (d / 2 - 0.3)), k % 2 ? '#c8b07a' : '#d8d2c4');
+    for (const y of [0.55, 1.02]) add(box(w - 5.6, 0.035, 0.035, 0, top + y, z * (d / 2 - 0.3)), '#8d8a84');
   }
   for (const z of [-1, 1]) for (let k = 0; k < 25; k++) add(new THREE.SphereGeometry(0.13, 8, 6).translate(-45 + k * 3.75, top + 0.18, z * (d / 2 - 0.45)), '#ffbf74', 0.75);
   return done();
@@ -208,6 +236,11 @@ export async function makeLanding() {
     uSteam: { value: -1 },
     uBurn: { value: 0 },
     uLong: { value: 30 },
+    uGlare: { value: 0 },
+    uHeat: { value: 0 },
+    /** Where the light of the open door comes from, and how much of it. */
+    uDoor: { value: new THREE.Vector4() },
+    uStands: { value: Array.from({ length: STANDS }, () => new THREE.Vector4(0, -99, 0, 0)) },
     uSwirl: { value: 1 },
     tName: { value: text },
     tPuff: { value: puff },
@@ -230,7 +263,7 @@ void main() {
     fragmentShader: /* glsl */ `
 varying vec3 vWorld, vNormal, vLocal;
 varying vec4 vTone;
-uniform float uSoot;
+uniform float uSoot, uHeat;
 uniform vec3 uEye;
 ${noiseChunk}
 ${lightChunk}
@@ -251,18 +284,19 @@ void main() {
     if (length(vLocal.xz) > 1.8 && vLocal.y > 38.8) colour = mix(colour, vec3(0.92, 0.89, 0.82), smoothstep(0.015, -0.015, mark));
     shine = 0.5 * (1.0 - soot);
   }
-  vec3 c = colour * arriving(vWorld, n, 0.12);
+  vec3 c = colour * arriving(vWorld, n, 0.12, 1.0);
   if (uSoot > 0.5) {
     // Floodlights at the deck's front corners, and the engine's own light climbing the hull.
     float up = vWorld.y - ${DECK.height}.0;
     float left = max(dot(n, normalize(vec3(-0.62, -0.12, 0.78))), 0.0), right = max(dot(n, normalize(vec3(0.80, -0.12, 0.60))), 0.0);
-    c += colour * vec3(1.0, 0.965, 0.91) * uLamps * (left * 1.15 + right * 0.42) * (1.0 - 0.42 * smoothstep(8.0, 48.0, up));
+    c += colour * vec3(1.0, 0.965, 0.91) * min(uLamps, 1.0) * (left * 0.5 + right * 0.2) * (1.0 - 0.42 * smoothstep(8.0, 48.0, up));
     c += colour * vec3(1.0, 0.60, 0.30) * uFlame.w * 1.3 * exp(-max(vLocal.y - 1.0, 0.0) * 0.075) * (0.55 + 0.45 * max(n.z, 0.0));
   }
   vec3 half1 = normalize(view + normalize(uFlame.xyz - vWorld));
   c += vec3(1.0, 0.55, 0.25) * uFlame.w * shine * pow(max(dot(n, half1), 0.0), 40.0) * 0.8 / (1.0 + distance(uFlame.xyz, vWorld) * 0.03);
   c += vec3(0.05, 0.075, 0.14) * pow(1.0 - max(dot(n, view), 0.0), 4.0) * (0.5 + shine);
   c += vTone.rgb * vTone.a * 5.0 * uLamps;
+  if (uSoot > 0.5) c += vec3(1.7, 0.3, 0.05) * uHeat * smoothstep(3.6, 1.3, vLocal.y) * (0.75 + 0.25 * noise(vLocal.xz * 4.0));
   gl_FragColor = vec4(c, 1.0);
 }`,
   });
@@ -285,8 +319,27 @@ varying vec3 vWorld;
 uniform sampler2D tName;
 uniform vec3 uEye;
 uniform float uSteam;
+uniform vec4 uStands[${STANDS}];
 ${noiseChunk}
 ${lightChunk}
+// Everybody on the deck stands between it and the fire: how much of that gets past them to here.
+float shaded(vec3 p) {
+  float open = 1.0;
+  vec3 to = uFlame.xyz - p;
+  float level = max(length(to.xz), 0.001);
+  vec2 way = to.xz / level;
+  for (int i = 0; i < ${STANDS}; i++) {
+    vec4 one = uStands[i];
+    if (one.y < -50.0) continue;
+    vec2 off = one.xz - p.xz;
+    float along = dot(off, way);
+    if (along < -0.25 || along > level) continue;
+    float high = p.y + along * to.y / level, aside = abs(off.x * way.y - off.y * way.x);
+    float soft = 0.05 + along * 0.05;
+    open *= 1.0 - (1.0 - smoothstep(0.26 - soft, 0.26 + soft, aside)) * smoothstep(one.y - 0.12 - soft, one.y + soft, high) * (1.0 - smoothstep(one.y + one.w - soft, one.y + one.w + soft, high)) * 0.92;
+  }
+  return open;
+}
 float line(float d, float w) { return clamp(0.5 + (w - abs(d)) / max(fwidth(d), 1e-4), 0.0, 1.0); }
 void main() {
   vec2 p = vWorld.xz;
@@ -319,12 +372,14 @@ void main() {
   colour *= 1.0 - soot * (1.0 - 0.75 * name);
   vec3 bump = normalize(vec3((noise(p * 2.2) - 0.5) * 0.10 + (grit - 0.5) * 0.08, 1.0, (noise(p * 2.2 + 40.0) - 0.5) * 0.10));
   vec3 view = normalize(uEye - vWorld);
-  vec3 c = colour * arriving(vWorld, bump, 0.0);
+  float open = shaded(vWorld);
+  vec3 c = colour * arriving(vWorld, bump, 0.0, open);
   // Sea water on steel: the deck carries a long soft streak of the fire and the lamps.
   float wet = 0.35 + 0.65 * smoothstep(0.35, 0.65, fbm(p * 0.16 + 5.0));
   vec3 mirror = reflect(-view, bump);
   vec3 fire = normalize(uFlame.xyz - vWorld), ember = normalize(vec3(0.0, ${DECK.height + 4}.0, 0.0) - vWorld);
-  c += vec3(1.0, 0.50, 0.20) * wet * (uFlame.w * pow(max(dot(mirror, fire), 0.0), 26.0) * 0.55 + uEmber * pow(max(dot(mirror, ember), 0.0), 14.0) * 0.10);
+  c += vec3(1.0, 0.50, 0.20) * wet * ((uFlame.w * 0.55 + uGlare * 0.4) * open * pow(max(dot(mirror, fire), 0.0), 26.0) + uEmber * pow(max(dot(mirror, ember), 0.0), 14.0) * 0.10);
+  if (uDoor.w > 0.0) c += vec3(1.0, 0.72, 0.36) * wet * uDoor.w * pow(max(dot(mirror, normalize(uDoor.xyz - vWorld)), 0.0), 18.0) * 0.6;
   gl_FragColor = vec4(c, 1.0);
 }`,
     }),
@@ -435,7 +490,9 @@ void main() {
   view.xyz += vec3(position.xy * size, 0.0);
   vWorld = at + vec3(0, position.y * size * up.y, 0);
   vFar = reach;
-  vLit = arriving(vWorld, vec3(0, 1, 0), 1.0);
+  vLit = arriving(vWorld, vec3(0, 1, 0), 1.0, 1.0);
+  // Nobody has a puff of it burst flat in their face.
+  vThick *= smoothstep(1.0, 7.0, -view.z);
   if (vThick <= 0.004) view.xyz = vec3(0, 0, 10);
   gl_Position = projectionMatrix * view;
 }`,
@@ -456,11 +513,57 @@ void main() {
 }`,
     }),
   );
-  steam.frustumCulled = fire.frustumCulled = false;
+  // The doorway: a sheet of morning on the hull, a door that slides up off it, and the light it throws out over the deck.
+  const curved = (r: number, extra: number) => new THREE.CylinderGeometry(r, r, HATCH.top - HATCH.sill + extra, 24, 1, true, -HATCH.round / 2 - extra / 2, HATCH.round + extra).translate(0, (HATCH.top + HATCH.sill) / 2, 0);
+  const morning = new THREE.Mesh(
+    curved(HATCH.radius + 0.015, 0),
+    new THREE.ShaderMaterial({
+      uniforms,
+      side: THREE.DoubleSide,
+      vertexShader: 'varying vec2 vAt; void main() { vAt = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `varying vec2 vAt; uniform vec4 uDoor; uniform float uTime;
+void main() {
+  // Wheat to the horizon, and the sun just over it.
+  vec2 at = (vAt - vec2(0.5, 0.36)) * vec2(1.0, 2.43);
+  float up = at.y;
+  vec3 sky = mix(vec3(1.5, 0.74, 0.3), vec3(0.42, 0.62, 0.78), smoothstep(0.0, 1.3, up));
+  vec3 land = mix(vec3(1.15, 0.52, 0.12), vec3(0.34, 0.13, 0.03), smoothstep(0.0, -0.8, up)) * (0.86 + 0.14 * sin(vAt.x * 60.0 / (0.25 - up)));
+  float d = length(at - vec2(0.0, 0.16));
+  vec3 c = mix(land, sky, smoothstep(-0.01, 0.01, up)) + vec3(4.2, 2.7, 1.2) * smoothstep(0.11, 0.095, d) + vec3(1.5, 0.75, 0.28) * exp(-d * 4.2);
+  gl_FragColor = vec4(c * (0.2 + 0.9 * uDoor.w), 1.0);
+}`,
+    }),
+  );
+  const lid = solids();
+  lid.add(curved(HATCH.radius + 0.05, 0.16), '#e6e1d6');
+  lid.add(box(0.5, 0.06, 0.1, 0, HATCH.sill + 0.5, HATCH.radius + 0.1), '#c4141c');
+  const door = new THREE.Mesh(lid.done(), rocketHull);
+  const rays = new THREE.Mesh(
+    new THREE.PlaneGeometry(1, 1).translate(0, 0, 0),
+    new THREE.ShaderMaterial({
+      uniforms,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      vertexShader: `varying vec2 vAt; void main() { vAt = position.xy * 2.0; vec4 view = viewMatrix * modelMatrix * vec4(0.0, 0.0, 0.0, 1.0); view.xyz += vec3(position.xy * 20.0, 1.2); gl_Position = projectionMatrix * view; }`,
+      fragmentShader: `varying vec2 vAt; uniform vec4 uDoor; uniform float uTime;
+void main() {
+  float d = length(vAt), a = atan(vAt.y, vAt.x);
+  float ray = 0.6 + 0.4 * sin(a * 9.0 + uTime * 0.7) * sin(a * 14.0 - uTime * 0.5);
+  vec3 c = vec3(1.0, 0.72, 0.38) * (exp(-d * 6.0) * 0.24 + exp(-d * 2.6) * 0.17 * ray) * smoothstep(1.0, 0.5, d);
+  gl_FragColor = vec4(c * uDoor.w, 1.0);
+}`,
+    }),
+  );
+  rays.position.set(0, (HATCH.sill + HATCH.top) / 2, HATCH.radius);
+  rays.renderOrder = 7;
+  rocket.add(morning, door, rays);
+  steam.frustumCulled = fire.frustumCulled = rays.frustumCulled = false;
   steam.renderOrder = 5;
   fire.renderOrder = 6;
   group.add(ship, deck, rocket, steam);
-  for (const mesh of [ship, deck, body, steam, ...feet.flatMap(({ blade, brace }) => [blade, brace])]) {
+  for (const mesh of [ship, deck, body, door, steam, ...feet.flatMap(({ blade, brace }) => [blade, brace])]) {
     mesh.onBeforeRender = (_r, _s, camera) => {
       unbase.copy(group.matrixWorld).invert();
       eye.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(unbase);
@@ -475,20 +578,26 @@ void main() {
     rocket,
     steam,
     update(pose: LandingPose) {
-      const { height, drift, burn, legs: open, time, soft } = pose;
-      const live = soft ? 1 : 0.94 + 0.06 * Math.sin(time * 41) * Math.sin(time * 17);
-      group.position.y = soft ? 0 : Math.sin(time * 0.7) * 0.09;
-      group.rotation.z = soft ? 0 : Math.sin(time * 0.53) * 0.0016;
-      rocket.position.set(drift[0], DECK.height + height, drift[1]);
+      const { height, drift, burn, legs: open, time, tilt, yaw, hatch, swell } = pose;
+      const live = 0.94 + 0.06 * Math.sin(time * 41) * Math.sin(time * 17);
+      group.position.y = swell.y;
+      group.rotation.set(swell.pitch, 0, swell.roll);
+      rocket.position.set(drift[0], DECK.height + height - pose.gives, drift[1]);
+      rocket.rotation.set(tilt[0], yaw, tilt[1], 'YXZ');
       const flameY = Math.max(DECK.height + 0.9, DECK.height + height - 5);
       uniforms.uFlame.value.set(drift[0], flameY, drift[1], burn * live);
       uniforms.uBurn.value = burn * live;
+      uniforms.uGlare.value = pose.glare * live;
+      uniforms.uHeat.value = pose.heat;
       uniforms.uLong.value = 30 * (0.55 + 0.45 * burn);
+      door.position.y = (HATCH.top - HATCH.sill + 0.1) * hatch;
+      door.visible = hatch < 0.995;
+      morning.visible = rays.visible = hatch > 0.002;
+      uniforms.uDoor.value.set(Math.sin(yaw) * (HATCH.radius + 1.2), DECK.height + (HATCH.sill + HATCH.top) / 2, Math.cos(yaw) * (HATCH.radius + 1.2), hatch);
       uniforms.uEmber.value = pose.ember;
       uniforms.uLamps.value = pose.lamps;
       uniforms.uSteam.value = pose.steam;
       uniforms.uTime.value = time;
-      uniforms.uSwirl.value = soft ? 0.25 : 1;
       fire.visible = burn > 0.002;
       steam.visible = pose.steam > 0;
       const angle = LEG.open * open;
@@ -501,8 +610,36 @@ void main() {
         brace.visible = open > 0.02;
       }
     },
+    /** Somebody between the fire and the deck, in the ship's own metres. */
+    shade(i: number, x: number, over: number, z: number, tall: number) {
+      if (i < STANDS) uniforms.uStands.value[i].set(x, DECK.height + over, z, tall);
+    },
+    unshade() {
+      for (const one of uniforms.uStands.value) one.y = -99;
+    },
     dispose() {
-      for (const item of [ship.geometry, deck.geometry, deck.material, body.geometry, leg, strut, fire.geometry, fire.material, cloud, steam.material, hull, rocketHull, text, puff]) item.dispose();
+      for (const item of [
+        morning.geometry,
+        morning.material,
+        door.geometry,
+        rays.geometry,
+        rays.material,
+        ship.geometry,
+        deck.geometry,
+        deck.material,
+        body.geometry,
+        leg,
+        strut,
+        fire.geometry,
+        fire.material,
+        cloud,
+        steam.material,
+        hull,
+        rocketHull,
+        text,
+        puff,
+      ])
+        item.dispose();
     },
   };
 }
