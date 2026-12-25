@@ -140,8 +140,12 @@ vec3 meet() {
   vec3 ray = forward + across * (vUv.x * 2.0 - 1.0) + upward * (vUv.y * 2.0 - 1.0);
   float a = metres(zFrom, clipFrom), b = metres(zTo, clipTo) / scaleTo;
   vec3 span = stretch(ray, a, b);
-  bool there = span.y > span.x && a >= span.x && !(a > span.y && b > span.y);
+  bool there = gateShut < 1.0 && span.y > span.x && a >= span.x && !(a > span.y && b > span.y);
   vec3 c = there ? frame(tTo, tBloomTo, vUv, to) : frame(tFrom, tBloomFrom, vUv, from);
+  if (seam == 3 && gateShut > 0.0 && span.y > span.x && a > span.x) {
+    float deep = clamp((span.y - span.x) * length(ray) / (2.0 * gateRadius), 0.0, 1.0);
+    c = mix(c, gateGlow * (0.35 + 1.5 * pow(deep, 6.0)) / outputExposure, gateShut * smoothstep(0.0, 0.8, deep));
+  }
   vec3 p = eye + ray * (there ? b : a) - gateAt;
   float close_ = seam == 3 ? abs(length(p) - gateRadius) : seam == 4 ? abs(dot(p, gateNormal)) : FAR;
   return c + gateGlow * (exp(-close_ / gateWidth) + 0.55 * exp(-close_ / (gateWidth * 5.0)) * 0.3 + span.z) / outputExposure;

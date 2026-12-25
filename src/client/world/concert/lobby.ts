@@ -72,8 +72,11 @@ export function lobby(office: NonNullable<Host['office']>, opens: number) {
       gate.at.y += 0.22 * Math.sin(Math.PI * flown);
       gate.radius = closing < 1 ? BALL * (HORIZON / BALL) ** (1 - closing) : BALL * (1 - 0.72 * flown) * (1 - ramp(gone, 0.9, 1));
       // Out there it is a wall of light. By the time it goes past their eyes it is a line, or it would be all they saw.
-      const clear = ramp(gate.at.distanceTo(eye.copy(stay.at).setY(stay.at.y + owner.eye.y - owner.at.y)), 0.55, 1.2);
+      const off = gate.at.distanceTo(eye.copy(stay.at).setY(stay.at.y + owner.eye.y - owner.at.y));
+      const clear = ramp(off, 0.55, 1.2);
       gate.width = closing < 1 ? 0.03 + 0.016 * gate.radius : (0.08 + 0.34 * clear) * gate.radius;
+      // Once it is too small to make anything out in, it is an ember. Left open, it would be a hole in the jukebox with some far wall behind it.
+      gate.shut = ramp(gate.radius / off, 0.36, 0.2);
       const far = ramp(gate.radius, 0.6, 5);
       gate.glow.copy(TUBES).multiplyScalar(closing < 1 ? ramp(gone, 0, 0.08) * (0.7 + 1.5 * far) : 0.55 + 1.7 * clear);
     },

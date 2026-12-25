@@ -117,6 +117,8 @@ test('the show closes in round the owner, crosses them as a ball, and ends in th
     assert.ok(gate.radius <= last + 1e-6, `it grew again at ${gone.toFixed(2)}`);
     last = gate.radius;
     if (Math.abs(gone - CROSSES) < 0.011) assert.ok(gate.radius < 0.45 && gate.at.distanceTo(at) < 1.2);
+    if (gate.at.distanceTo(owner.eye) < gate.radius) assert.equal(gate.shut, 0, 'they can see out while it is still round them');
+    if (gone > CROSSES && jukebox.x - JUKEBOX.depth / 2 - gate.at.x < gate.radius) assert.equal(gate.shut, 1, 'nothing but light goes into the jukebox');
   }
   assert.ok(last < 1e-3);
   assert.ok(gate.at.distanceTo(jukebox) < JUKEBOX.depth);
