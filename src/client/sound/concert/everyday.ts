@@ -13,8 +13,9 @@ export const FOOTED: ReadonlySet<string> = new Set(['step', 'land']);
 /** What the ground adds to a foot, `hard` 0 for a step to 1 for a landing. */
 const GROUND: Record<Footing, (take: Take, hard: number) => void> = {
   floor(take, hard) {
-    take.strike({ f: take.between(150, 190), body: BODIES.wood, gain: 0.5 + 0.3 * hard, hard: 0.35 });
-    take.hiss({ len: 0.03, band: [500, 2600], env: [0, 0, 0.002, 1, 0.026, 0], gain: 0.5 });
+    take.strike({ f: take.between(130, 170), body: BODIES.wood, gain: 0.25 + 0.5 * hard, hard: 0.5, loose: 0.08 });
+    take.hiss({ len: 0.045, band: [90, 700], env: [0, 1, 0.012, 0.5, 0.043, 0], gain: 1.1, dark: true });
+    take.hiss({ len: 0.03, band: [320, 2400], env: [0, 0, 0.002, 1, 0.026, 0], gain: 0.8 });
   },
   metal(take, hard) {
     take.strike({ f: take.between(260, 320), body: BODIES.steel, gain: 0.4 + 0.3 * hard, ring: 0.3 + 0.35 * hard, hard: 0.75, loose: 0.06 });
@@ -57,7 +58,7 @@ export const foot = (footing: Footing): Recipe => {
   return ({ take }) => {
     const t = take(0.4);
     const f = t.between(78, 96);
-    t.tone({ f: f * 1.15, to: f * 0.9, len: 0.075, over: 0.015, gain: dull ? 0.5 : 0.7 });
+    t.tone({ f: f * 1.15, to: f * 0.9, len: 0.075, over: 0.015, gain: dull ? 0.5 : 0.3 });
     if (!dull) t.hiss({ len: 0.012, band: [250, 1500], env: [0, 1, 0.011, 0], gain: 0.5 });
     GROUND[footing](t, 0);
     // The ball of the foot, after the heel.

@@ -132,7 +132,7 @@ export const bliss: Record<keyof typeof BLISS, Recipe> = {
     t.hiss({ len: 0.5, band: [90, 900], env: [0, 0, 0.16, 1, 0.24, 0.7, 0.5, 0], gain: 1.1, wide: 0.7 });
     t.tone({ at: 0.16, f: 110, to: 48, len: 0.6, over: 0.2, gain: 1.1 });
     t.hiss({ at: 0.2, len: 2.5, band: [150, 700], to: [240, 1100], env: [0, 0, 0.3, 1, 0.9, 0.35, 2.5, 0], gain: 0.32, wide: 1 });
-    for (const step of [0, 5, 7]) t.tone({ at: 0.3, f: note(step), len: 2.2, env: [0, 0, 0.8, 0.12, 2.2, 0], vibrato: [5, 0.003] });
+    for (const step of [0, 5, 7]) t.tone({ at: 0.3, f: note(step), len: 2.2, env: [0, 0, 0.5, 0.05, 2.2, 0], vibrato: [5, 0.003] });
     return t;
   },
   /** Over the top of the hill. */

@@ -124,9 +124,6 @@ export async function buildCards(rise: Rise) {
   mesh.geometry.setAttribute('face', new THREE.InstancedBufferAttribute(face, 2));
   mesh.castShadow = mesh.receiveShadow = true;
   mesh.frustumCulled = false;
-  mesh.onBeforeRender = () => {
-    map.value ??= soon(painting);
-  };
 
   const lands = (i: number) => springs(PERCH.x, PERCH.z) - 0.35 + i * APART + FLIGHT;
   const solids = steps.map(({ at: { x, y, z }, yaw }): Solid => ({ x, z, top: y, bottom: y - THICK, half: [WIDE / 2, LONG / 2], yaw, footing: 'soft' }));
@@ -136,6 +133,9 @@ export async function buildCards(rise: Rise) {
   const size = new THREE.Vector3(1, 1, 1);
   return {
     mesh,
+    paint() {
+      map.value ??= soon(painting);
+    },
     /** The ones that can be stood on by now, at the height the ground has them. */
     dealt(time: number): Solid[] {
       steps.forEach(({ at: { x, y, z } }, i) => {

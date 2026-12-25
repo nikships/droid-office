@@ -14,6 +14,7 @@ export const ROW = 128;
 export const poseGlsl = (ground: Ground) => /* glsl */ `${ground.lawn ? '#define LAWN\n' : ''}${ground.glsl}
 uniform sampler2D uPeople, uSeats;
 uniform vec4 uCrest;
+uniform vec3 uBehold;
 uniform float uBeat, uTime, uGroove, uHype, uWave, uLights, uPresent, uFloat, uSway;
 uniform vec3 uCenter, uEye;
 uniform vec2 uSurge;
@@ -206,6 +207,19 @@ vec3 pose(vec3 p, inout vec3 n, float joint, int who) {
     raise = mix(raise, 0.6, offers);
   }
   gRaise.y = mix(gRaise.y, 0.6, offers);
+  // Something enormous over there: they turn to it, each in their own time, and half of them point.
+  float amazed = clamp(uBehold.z * 1.6 - 0.6 * dice.z, 0.0, 1.0) * standing * (1.0 - copied);
+#ifdef LAWN
+  amazed *= still;
+#endif
+  float points = amazed * step(0.48, dice.y);
+  if (side > 0.0) {
+    shoulder = mix(shoulder, -1.95 - 0.1 * pulse, points);
+    spread = mix(spread, 0.1 * (dice.x - 0.5), points);
+    elbow = mix(elbow, -0.05, points);
+    raise = mix(raise, 0.75, points);
+  }
+  gRaise.y = mix(gRaise.y, 0.75, points);
   if (copied > 0.0) {
     // Shoulder, out to the side, elbow, and whether this arm has anything to do with it.
     vec4 told1 = vec4(0.0);
@@ -297,8 +311,9 @@ vec3 pose(vec3 p, inout vec3 n, float joint, int who) {
   if (role == 2) yaw += uTime * 0.7 * uSway;
   yaw += angleTo(atan(-from.x, -from.y) - yaw) * minds * step(0.001, uMe.w) * max(max(inRing, offers), 0.6 * (1.0 - smoothstep(1.4, 4.2, span)));
   if (copying == 5) yaw += angleTo(uGaze.w - yaw) * copied * 0.85;
+  vec2 toStage = mix(uCenter.xz, uBehold.xy, step(0.001, amazed)) - feet.xz;
+  yaw += angleTo(atan(toStage.x, toStage.y) - yaw) * amazed * (0.75 + 0.25 * dice.x);
   gYaw = yaw;
-  vec2 toStage = uCenter.xz - feet.xz;
   float gaze = clamp(angleTo(atan(toStage.x, toStage.y) - yaw), -1.1, 1.1);
   float look = -0.17 + 0.1 * pulse * uGroove * energy;
   float restless = noise1(floor(uTime * 0.31 + dice.x * 9.0) + dice.y * 77.0);

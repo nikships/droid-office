@@ -22,7 +22,7 @@ export type Checked = {
 };
 
 /** Nearer than this, somebody has not gone anywhere. */
-const STAYED = 0.35;
+export const SAME_SPOT = 0.35;
 
 /** Takes what the owner has in their hands and gets them out of their chair, to be given back after a show. */
 export function checkIn({ player, sidearm, world, me, stopWalking }: CloakroomHost): Checked {
@@ -38,7 +38,7 @@ export function checkIn({ player, sidearm, world, me, stopWalking }: CloakroomHo
     at,
     yaw: player.camYaw,
     back(stands, yaw, pitch) {
-      const stayed = stands.distanceTo(at) < STAYED;
+      const stayed = stands.distanceTo(at) < SAME_SPOT;
       player.pos.copy(stayed ? at : stands);
       player.vy = 0;
       if (stayed && seat) {

@@ -19,10 +19,35 @@ const { AIRTIME } = await import('../src/client/world/bliss/swing/ride.js');
 type Keys = (time: number) => Partial<Input>;
 type Frame = { time: number; at: THREE.Vector3; speed: number; hop: number };
 
-async function rider(soft: boolean) {
+async function swing(soft: boolean) {
   const hill = await buildHill(soft);
   const [performer, double, ex] = await Promise.all([buildPerformer(soft), buildPerformer(soft), buildEx(soft)]);
-  const { act, owner, body, enter, live } = await visit(happy, { host, soft, hill, performer, double, ex, crowd: buildCrowd(workers, hill.heightAt, soft) }, soft);
+  const place = await visit(happy, { host, soft, hill, performer, double, ex, crowd: buildCrowd(workers, hill.heightAt, soft) }, soft);
+  return { ...place, performer };
+}
+
+test('leaving the swing releases its scenery but not the headliner', async () => {
+  const { act, performer, owner, enter } = await swing(false);
+  const cue = cueAt(T.water, false);
+  enter(cue);
+  const scenery = new Set<THREE.BufferGeometry>();
+  act.scene.traverse((node) => {
+    if (!(node instanceof THREE.Mesh)) return;
+    scenery.add(node.geometry);
+    node.geometry.addEventListener('dispose', () => scenery.delete(node.geometry));
+  });
+  assert.ok(scenery.size);
+  act.update(cue, owner);
+  assert.equal(performer.group.parent, act.scene);
+  performer.group.traverse((node) => {
+    if (node instanceof THREE.Mesh) node.geometry.addEventListener('dispose', () => assert.fail('disposed a shared performer'));
+  });
+  act.dispose();
+  assert.equal(scenery.size, 0);
+});
+
+async function rider(soft: boolean) {
+  const { act, owner, body, enter, live } = await swing(soft);
   /** The whole place, from walking in to falling out of it, with somebody's hands on the keys. */
   return (keys: Keys, rate = 120): Frame[] => {
     const start = 89.1;

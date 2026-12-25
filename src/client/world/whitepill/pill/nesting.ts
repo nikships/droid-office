@@ -104,9 +104,24 @@ export function hullRound({ size, floor }: Room, at: THREE.Vector3, yaw: number)
   return { along, at: middle };
 }
 
+/** How far to the side of a pill that hangs in a room somebody can look and still see it, as a cosine. */
+const IN_SIGHT = 0.62;
 /** The way out for somebody standing at `at` in one room and looking along `yaw`, to where they come to rest in the next. */
 export function wayOut(room: Room, at: THREE.Vector3, looks: number, stand: Stand): Wall & { arrival: Arrival } {
-  const { shell, hull } = room;
+  const { shell } = room;
+  // Whoever has their back to the pill that hangs there cannot tell that theirs closes round them on the side they are looking to.
+  const missed = room.hull && Math.cos(looks - room.hull.yaw) < IN_SIGHT;
+  const hull = missed
+    ? {
+        ...room.hull!,
+        yaw: looks,
+        at: room
+          .hull!.at.clone()
+          .sub(at)
+          .applyAxisAngle(UP, looks - room.hull!.yaw)
+          .add(at),
+      }
+    : room.hull;
   // They leave by one round end or the other, whichever is behind them.
   const yaw = hull ? hull.yaw : !shell ? looks : Math.cos(looks - shell.yaw) < 0 ? shell.yaw + Math.PI : shell.yaw;
   const { at: middle, along } = hull ? { at: hull.at, along: across(yaw) } : shell ? { at: shell.at, along: new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)) } : hullRound(room, at, yaw);
