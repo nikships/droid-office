@@ -44,6 +44,7 @@ Polish means: contact shadows under everything that touches the ground, secondar
 - `play(cue, owner, dt)`: once a frame before the body moves, only while the owner is here. This is where a place carries them (`body.hold` every frame of a ride, with `body.wish` for what the owner asks of it: `ahead`, `right`, `run`, `jump`, and `way`, where their legs would go in the place's own axes), throws them (`body.launch`), shoves or shakes them, notes what they set off (`owner.deeds.note('lit', …)`) and makes sounds (`host.sound`).
 - `press(cue, owner)`: a click. Return false and they throw something instead. `prompt(cue, owner)`: three to five words, only when it is true right now.
 - `grip(cue, owner)`: what their hands do, when it is not what the body says. See [Hands](#hands).
+- `self(cue, owner)`: what they see of themselves when they look down, when it is not what the body does. See [The owner's own body](#the-owners-own-body).
 - `squad(cue, owner)`: only when the owner's friends can't find their own way. See below.
 - `update(cue, owner)`: pose everything. **A pure function of the cue and the owner**: `cue.time`, `owner.at`, `owner.deeds`, `owner.trail`. No velocity kept between frames, no `Math.random()`, no `dt`. The owner can seek anywhere, two places are drawn at once in a seam, and rehearsal calls it before they ever arrive. Derive an effect from a deed and the clock: `since(deed, cue)`.
 - `gate(cue, owner, progress, gate)`: reshapes the seam out of this place.
@@ -119,6 +120,17 @@ Return the name alone and the hands go to a good place in front of the eyes, whi
 
 `look.hands` is the light on them, from the side of `focus`. Set it to what the place is lit with, or they look pasted on.
 
+### The owner's own body
+
+Whoever looks down sees their own legs, boots and the hem of their jumper, in every place and through every seam. They walk in time with the footsteps, each foot on its own stair, tuck up on a jump, spread out in a fall, trail behind in flight, slide on their heels and stand on whatever carries them. Their shadow falls away from `focus`, moves its legs, slides off as they jump and stops where the ground does. A landing throws up dust and a ring, more of it the harder it is, in the colour of the `footing`. All of it is lit by `look.hands`.
+
+`self(cue, owner)` says otherwise, `null` for as usual:
+
+- `pose: 'sit'` puts their feet out in front, for a seat. `'hang'` lets them swing, and is what they do by themselves when `grip` is `'hang'`. `'away'` hides all of it, for a cockpit that has a body of its own or a camera that is nobody's.
+- `dust: false` where the ground answers a landing by itself.
+
+Their shadow lies on `venue.ground` and on the tops of solids, so the height you give has to be the height you draw, to a centimetre.
+
 ### Sounds
 
 The song is the music. Over it the owner hears only what they do themselves: short, dry sounds that sit just under the recording, through the office's own volume and mute.
@@ -145,7 +157,7 @@ Up to four of the owner's real workers come along, by colour and name (strangers
 They run at the owner's shoulders, a different moment late each, and gather round when the owner stops. **Nobody is within 2.5 of the owner's sizes and 25° of where the owner looks**, on foot, in the air or just arrived, and nobody fades to manage it while there is room: they stand further off, find room further round the owner in a tight place, and back away or slip aside when the owner turns to them close up. Only with an edge or a wall behind them and no room to either side does the owner see through them until there is some. Nobody stands between the owner and `focus` either: each friend keeps to their own side of it, 26° or more from the line to it (up to 38° where `wide` says it is big). Put `focus` on what matters right now, or they will stand in front of it. They jump when the owner jumps, cheer when they are launched, feel a landing in their knees, copy an emote, wave when they are looked at, point at `focus` now and then and dance while the drums are in. Where there is no room beside the owner (a wall, a ledge, a bridge) they follow in single file in the owner's own steps, and whoever has nowhere to stand waits out of sight. While the owner flies, falls or rides they fly in formation.
 
 - `owner.friends` says where they are right now, for a place that wants to answer them too: a tile that lights under them, a crowd that makes room.
-- Return spots from `squad(cue, owner)` to seat them on a ride or stand them on a stage: `{ at, yaw, size, pose, settled }` each, in order, `null` for whoever still runs along. Ramp `settled` from 0 to 1 and they climb in by themselves, round the view and not through it. Whoever sits, hangs, holds on or clings stays exactly where you say, so **keep those seats out of the owner's view yourself**; whoever stands or flies still backs out of it. `check` says who is in the way for longer than a third of a second. `pose` is `stand`, `sit`, `hang`, `hold`, `cling` or `fly`; whoever clings has both hands on `at` and streams out behind it like a flag. Return `'away'` while nobody can come.
+- Return spots from `squad(cue, owner)` to seat them on a ride or stand them on a stage: `{ at, yaw, size, pose, settled }` each, in order, `null` for whoever still runs along. Ramp `settled` from 0 to 1 and they climb in by themselves, round the view and not through it. Whoever sits, hangs, holds on or clings stays exactly where you say, so **keep those seats out of the owner's view yourself**; whoever stands or flies still backs out of it. `check` says who is in the way for longer than a third of a second. `pose` is `stand`, `sit` (on something), `floor` (cross-legged on the ground, and seen through when the owner is right in front of them), `hang`, `hold`, `cling` or `fly`; whoever clings has both hands on `at` and streams out behind it like a flag. Return `'away'` while nobody can come.
 - An owner who is thrown at a friend, or has them against a wall, is quicker than anyone can step aside. Within 2.5 m in the middle of the view a friend is seen through, more the nearer they are (`friend.solid`), and is all there again as soon as there is room. A seat is the exception: whoever sits, hangs, holds on or clings is always solid.
 - Indoors they stay on the owner's side of any box solid longer than 3.6 m, so give a room its walls as long boxes and not as rows of short ones. Furniture up to 1.25 m high is hopped over, not walked round. Both limits grow and shrink with the owner.
 - A fence (`bounds`) tighter than 3.8 m holds only the owner. If friends must stay in as well, say so with solids, ground or `keep`.

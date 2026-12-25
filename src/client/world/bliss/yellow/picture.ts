@@ -1,8 +1,11 @@
 import * as THREE from 'three';
 import { GRID, PICTURE } from '../desk/spring';
 
-/** The one pixel `render` begins as. */
+/** The one pixel `render` begins as, and how often the picture halves on its way there. */
 const PIXEL = '#2b6ae0';
+const HALVINGS = 8;
+/** How far the pixels go on behind the glass. */
+const DEEP = 4;
 
 type Shared = Record<string, THREE.IUniform>;
 
@@ -77,12 +80,14 @@ export function buildPicture(shared: Shared, glass: THREE.IUniform<THREE.Vector4
         c = mix(c, vec3(0.92, 0.95, 1.0) * power, grown * 0.26 * steam * smoothstep(0.95, 0.45, uv.y));
 
         // Its hand is on glass, and glass is pixels.
-        float shown = max(max(1.0 - grown, smoothstep(0.75, 0.12, length(vAt.xy - pane.xy)) * pane.z), step(1.5, coarse));
-        vec2 at = vUv * grid / coarse;
-        float wide = span / coarse;
+        float shown = max(max(1.0 - smoothstep(0.1, 0.45, grown), smoothstep(0.80, 0.42, length(vAt.xy - pane.xy)) * pane.z), step(1.5, coarse));
+        // So near and so big, its own pixels are too fine to be seen for what they are.
+        float fat = max(coarse, mix(1.0, 3.0, step(0.5, grown)));
+        vec2 at = vUv * grid / fat;
+        float wide = span / fat;
         shown *= smoothstep(0.42, 0.16, wide);
         if (shown > 0.0) {
-          vec3 cell = picture((floor(at) + 0.5) * coarse / grid, 2.0 + log2(coarse));
+          vec3 cell = picture((floor(at) + 0.5) * fat / grid, 2.0 + log2(fat));
           vec2 f = fract(at);
           float row = smoothstep(0.0, 0.16, f.y) * smoothstep(1.0, 0.84, f.y);
           vec3 lamps = smoothstep(0.30, 0.10, abs(vec3(f.x) - vec3(0.18, 0.5, 0.82)));
@@ -99,8 +104,26 @@ export function buildPicture(shared: Shared, glass: THREE.IUniform<THREE.Vector4
       transparent: true,
     }),
   );
-  // Inside the last pixel there is only its colour, whichever way anybody looks.
-  const inside = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0, -0.5), new THREE.MeshBasicMaterial({ color: PIXEL, side: THREE.DoubleSide }));
+  // Inside it there are only its pixels, a few of them on every side, whichever way anybody looks.
+  const inside = new THREE.Mesh(
+    new THREE.BoxGeometry(1, 1, 1).translate(0, 0, -0.5),
+    new THREE.ShaderMaterial({
+      uniforms,
+      side: THREE.DoubleSide,
+      vertexShader: 'varying vec3 vAt; void main() { vec4 p = modelMatrix * vec4(position, 1.0); vAt = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }',
+      fragmentShader: /* glsl */ `
+      varying vec3 vAt;
+      uniform vec4 glass;
+      uniform vec3 blue;
+      uniform float coarse, last;
+      ${PICTURE}
+      void main() {
+        vec2 grid = vec2(${GRID[0]}.0, ${GRID[1]}.0) / coarse;
+        vec2 uv = vec2((vAt.x + vAt.z - glass.w) / glass.x + 0.5, (vAt.y - glass.z) / glass.y + 0.5);
+        gl_FragColor = vec4(mix(picture(clamp((floor(uv * grid) + 0.5) / grid, 0.04, 0.96), min(8.0, 2.0 + log2(coarse))), blue, last), 1.0);
+      }`,
+    }),
+  );
   const group = new THREE.Group();
   group.add(face, inside);
   return {
@@ -112,12 +135,13 @@ export function buildPicture(shared: Shared, glass: THREE.IUniform<THREE.Vector4
       group.position.set(0, y, z);
       face.scale.set(wide, high, 1);
       inside.position.z = -0.02;
-      inside.scale.set(wide, high, 40);
+      inside.scale.set(wide, high, DEEP);
       inside.visible = over > 0;
       uniforms.grown.value = growth;
-      const step = Math.floor(over * 8);
+      // The next halving, to a single pixel, is the first frame of the next place.
+      const step = Math.min(HALVINGS - 1, Math.floor(over * HALVINGS));
       uniforms.coarse.value = 2 ** step;
-      uniforms.last.value = Math.min(1, (step / 6) ** 2);
+      uniforms.last.value = (step / HALVINGS) ** 2;
     },
   };
 }

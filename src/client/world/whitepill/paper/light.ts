@@ -109,6 +109,8 @@ vec2 sunlight(vec3 world, vec3 n) {
   }
   if (hits < 0.5) return vec2(1.0, 99.0);
   float gap = (p.z - blocker / hits) * DEPTH;
+  // Everything within a metre is in the dark, so this is nowhere near the edge of a shadow.
+  if (hits > 4.5) return vec2(0.0, gap);
   float wide = clamp(gap * 0.014, 0.05, 0.9) / ${(2 * REACH).toFixed(1)};
   float lit = 0.0;
   for (int i = 0; i < 9; i++) lit += step(p.z - 0.0006, textureLod(tSunDepth, p.xy + vogel(i, 9, turn) * wide, 0.0).r);

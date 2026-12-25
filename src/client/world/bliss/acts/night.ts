@@ -64,6 +64,9 @@ const DEEP = 2.4;
 const ARM = 0.66;
 /** From here on the two of them are dancing, and no longer in the office. */
 const DANCING = T.mirror - 0.3;
+const MOON = '#8fb4ff';
+const SCREENS = '#a9ccff';
+const WASH = '#5fa8ff';
 const MACHINE = { half: [3.95, 2.8], z: -2.8, high: 33 } as const;
 
 export const night: MakeAct = async (kit) => {
@@ -92,7 +95,6 @@ export const night: MakeAct = async (kit) => {
   bed.group.position.y = BED.y;
   bedside.add(slab, bed.group, quilt.mesh);
   const hat = hardHat();
-  const floor = polished(studio.texture);
   const desks = furniture(studio.texture);
   const spare = belongings(studio.texture);
   const world = outside(studio.texture);
@@ -100,6 +102,7 @@ export const night: MakeAct = async (kit) => {
   const home = new Homeward(15, colors, OFFICE.glass + 1.1, [OFFICE.far + 2, 14]);
   home.group.position.y = KERB;
   world.room.add(home.group);
+  const floor = polished(studio.texture, [cables, spare.group, home.group, performer.group, double.group]);
   const copies = await buildCopies(Math.max(DESKS.length, CROWD), ['type', 'groove']);
 
   const pair = [
@@ -121,24 +124,23 @@ export const night: MakeAct = async (kit) => {
   const pairs = new Pairs(strokes.steps);
   const way = doorway(DOOR);
 
-  // These light everything from the first frame to the last, so no shader changes in the middle of the song.
+  // Four lamps for the whole place, so no shader changes in the middle of the song and no pixel pays for one that is out.
+  // The one over the bed and the one on the machine come back as the light in the dancers' hands.
   const lamp = new THREE.SpotLight('#ffbe78', 0, 9, 1.12, 0.75, 1.6);
-  lamp.position.set(BED.x + 1.5, 2.8, BED.z + 1.2);
-  lamp.target.position.set(BED.x + 0.25, 0.3, BED.z - 0.2);
   lamp.castShadow = true;
   lamp.shadow.mapSize.set(1024, 1024);
   lamp.shadow.radius = 5;
   lamp.shadow.bias = -0.0008;
   lamp.shadow.normalBias = 0.02;
-  const moon = new THREE.DirectionalLight('#8fb4ff', 1);
-  moon.position.set(12, 14, 16);
-  const screens = new THREE.DirectionalLight('#a9ccff', 0);
-  screens.position.set(-2, 1.5, 30);
-  const wash = new THREE.SpotLight('#5fa8ff', 0, 60, 0.6, 1, 0.9);
-  wash.position.set(-3.5, 0.6, 9);
+  // The moon, and in the office what comes off all those screens.
+  const moon = new THREE.DirectionalLight(MOON, 1);
+  const wash = new THREE.SpotLight(WASH, 0, 60, 0.6, 1, 0.9);
   const sky = new THREE.HemisphereLight('#5f82d8', '#141a30', 0.6);
-  const lamps = [new THREE.PointLight('#ff8a3a', 0, 12, 1.6), new THREE.PointLight('#8fc4ff', 0, 12, 1.6)];
-  scene.add(tower.group, cables, bedside, hat, floor.mesh, desks.group, world.group, copies.mesh, strokes.mesh, pairs.mesh, way.mesh, lamp, lamp.target, spare.group, wash, wash.target, moon, screens, screens.target, sky, ...lamps);
+  const hands = [
+    { light: lamp, color: new THREE.Color('#ff8a3a') },
+    { light: wash, color: new THREE.Color('#8fc4ff') },
+  ];
+  scene.add(tower.group, cables, bedside, hat, floor.mesh, desks.group, world.group, copies.mesh, strokes.mesh, pairs.mesh, way.mesh, lamp, lamp.target, spare.group, wash, wash.target, moon, sky);
 
   const grade = look({ bloom: 0.55, bloomThreshold: 1, exposure: 1.15, vignette: 0.34, saturation: 1.12, grain: 0.02 });
   const m = new THREE.Matrix4();
@@ -329,11 +331,22 @@ export const night: MakeAct = async (kit) => {
       lamp.angle = mix(0.95, 1.25, close);
       lamp.distance = mix(8, 14, close);
       lamp.color.setRGB(1, mix(0.62, 0.5, dim), mix(0.3, 0.2, dim));
+      lamp.position.set(BED.x + 1.5, 2.8, BED.z + 1.2);
+      lamp.target.position.set(BED.x + 0.25, 0.3, BED.z - 0.2);
+      lamp.penumbra = 0.75;
       lamp.shadow.autoUpdate = t < T.shift;
-      wash.intensity = 150 * awake * Math.exp(-up / 30) * (1 - black);
+      lamp.shadow.intensity = t < DANCING ? 1 : 0;
+      wash.color.set(WASH);
+      wash.position.set(-3.5, 0.6, 9);
       wash.target.position.set(0, 17 + up, 0);
-      moon.intensity = mix(mix(0.1, 0.5, office), 0.12, black);
-      screens.intensity = 1.6 * office * (1 - black);
+      wash.angle = 0.6;
+      wash.distance = 60;
+      wash.decay = 0.9;
+      wash.intensity = 150 * awake * Math.exp(-up / 30) * (1 - black);
+      const lit = office * (1 - black);
+      moon.position.set(12, 14, 16).lerp(spot.set(-2, 3, 30), lit);
+      moon.color.set(MOON).lerp(drawn.set(SCREENS), lit);
+      moon.intensity = mix(mix(0.1, 1.95, office), 0.12, black);
       sky.intensity = mix(mix(0.16, 0.5, office), 0.06, black);
       tower.show(t, cue.beat, awake);
       tower.group.position.y = cables.position.y = up;
@@ -431,8 +444,16 @@ export const night: MakeAct = async (kit) => {
           who.update(cue, { ...act, gaze: t < T.dance ? owner.eye : undefined, glow: (act.glow ?? 0) + 2.5 * gone });
           who.group.visible = gone < 1;
         }
-        lamps[i].position.lerpVectors(who.hands.left, who.hands.right, 0.5).y += 0.3;
-        lamps[i].intensity = t < DANCING ? 0 : (1.2 + 1.6 * ramp(t, T.talking, T.glow) + (soft ? 0 : 0.8 * cue.kick)) * (1 - gone) * black;
+        if (t < DANCING) continue;
+        const { light, color } = hands[i];
+        light.color.copy(color);
+        light.target.position.lerpVectors(who.hands.left, who.hands.right, 0.5).y -= 0.35;
+        light.position.subVectors(owner.eye, light.target.position).setY(0).setLength(0.9).add(light.target.position).y += 0.9;
+        light.angle = 1.45;
+        light.penumbra = 1;
+        light.distance = 12;
+        light.decay = 1.6;
+        light.intensity = (4 + 5 * ramp(t, T.talking, T.glow) + (soft ? 0 : 2.4 * cue.kick)) * (1 - gone) * black;
       }
 
       const u = strokes.uniforms;
@@ -458,7 +479,7 @@ export const night: MakeAct = async (kit) => {
       way.mirrored(soft || burst < 0.02 ? null : floor.mesh.getRenderTarget());
 
       const f = floor.uniforms;
-      f.uBlack.value = black;
+      floor.show(black);
       f.uUnder.value = 0.9 * ramp(t, T.lift, T.lift + 0.2) * Math.exp(-up / 9) * (1 - black);
       f.uRing.value.set(strokes.centre.x, strokes.centre.z, cue.phase, cue.driving && !soft ? black * (1 - ramp(t, T.glow, T.mine)) : 0);
       fog.color.lerpColors(midnight, hazy, office).lerp(nothing, black);

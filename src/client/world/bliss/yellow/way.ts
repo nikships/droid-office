@@ -23,7 +23,7 @@ export const SIZE = 0.24;
 export const MONITOR = { wide: 5.2 * SIZE, y: 3.15 * SIZE, z: -1.42 } as const;
 /** What the picture grows to, and how near it comes to the two of them. */
 export const SPRING = { wide: 13, y: 2.1, z: -0.35 } as const;
-export const DOOR = new THREE.Vector3(0.15, 0, 4.2);
+export const DOOR = new THREE.Vector3(0.15, 0, 3.2);
 /** Where the soles of the owner's feet would be if the floor let them, sitting on the second cushion. A little behind its shoulder, so its face and the picture are in one look. */
 export const SEAT = new THREE.Vector3(0.12, -0.44, 0.85);
 export const CUSHION = 0.09;
@@ -33,7 +33,7 @@ export type Frame = { wide: number; high: number; y: number; z: number };
 /** How far the picture has grown out of its monitor, 0 to 1. */
 export const grown = (time: number) => smootherstep(time, T.grows, T.cant - 0.1);
 /** How far it has come over the two of them, 0 to 1. */
-export const coming = (time: number, soft: boolean) => (soft ? 0 : clamp((time - T.comes) / (T.end - 0.2 - T.comes), 0, 1));
+export const coming = (time: number, soft: boolean) => (soft ? 0 : clamp((time - T.comes) / (T.end - 0.1 - T.comes), 0, 1));
 export function frame(time: number, eye: number, soft: boolean, out: Frame): Frame {
   const k = grown(time);
   out.wide = MONITOR.wide * (SPRING.wide / MONITOR.wide) ** k;
@@ -73,7 +73,7 @@ const LEAN = 0.66;
 /** And away from its head, which is next to theirs. */
 const ASIDE = 0.2;
 /** The boards bring whoever is this near to the cushion, and after a while whoever is in the room at all. */
-const NEAR = 3;
+const NEAR = 2.2;
 const AWAY = 6;
 const patience = (time: number) => lerp(NEAR, AWAY, ramp(time, T.in + 2.8, T.in + 4));
 /** After getting up they have to come back to it, from far enough off to mean it. */
@@ -174,3 +174,11 @@ export function meets(owner: Owner, z: number, lean: number, out: THREE.Vector3)
 }
 /** How much further they could lean in, on the cushion. */
 export const slack = (time: number, owner: Owner) => (settled(time, owner) ? LEAN * (1 - reach(time, owner)) : 0);
+
+/** Where the owner's friends sit: behind whoever is on the cushion, and beside and behind whoever has just come in. */
+export const FLOOR = [
+  [-1.35, 3.05],
+  [1.5, 3.1],
+  [-2.45, 3.75],
+  [2.5, 3.9],
+] as const;

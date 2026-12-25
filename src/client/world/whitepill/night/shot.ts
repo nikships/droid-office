@@ -36,7 +36,7 @@ export const LETTERS = [...Array.from({ length: 9 }, (_, i) => timeOfBeat(Math.r
 export const FLIGHT = T.im + 0.19 - T.kick;
 
 /** Metres a second they leave the ground at, and metres above it that they stop. */
-const SPEED = 84;
+const SPEED = 82;
 const TOP = 172;
 const CALM = 104;
 export const topOf = (soft: boolean) => (soft ? CALM : TOP);

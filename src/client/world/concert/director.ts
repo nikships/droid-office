@@ -10,6 +10,7 @@ import { Post } from './post';
 import { drained, rehearsal } from './rehearsal';
 import { ramp, type Cue, type Score } from './score';
 import { link, newGate, shape, type Arrival, type Link, type Seam } from './seam';
+import { buildSelf } from './self';
 import { company, Squad, type Casting } from './squad';
 import { buildFigures } from './squad/figures';
 import { inFlight, RELEASE, toss, whereabouts, type Throwable } from './thrown';
@@ -68,6 +69,9 @@ type Scene<K> = { from: Place<K>; to: Place<K> | null; home: Place<K>; progress:
 export type Pose = { at: THREE.Vector3; yaw: number };
 
 const UP = new THREE.Vector3(0, 1, 0);
+/** A film camera has no legs. */
+const AWAY = { pose: 'away' } as const;
+const SWINGS = { pose: 'hang' } as const;
 /** Two throws closer than this take turns between the hands. */
 const QUICK = 0.5;
 /** Off the ground for longer than any jump, a body is falling, and its arms know. */
@@ -110,6 +114,9 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
   const kit = await production.kit(host, soft);
   const squad = new Squad(company(host.workers, production.squad), production.score, soft);
   const figures = buildFigures(squad.friends, squad.bones, production.squad?.trim ?? '#ee6018');
+  const self = buildSelf(host.shirt ?? '#35c6e6', production.squad?.trim ?? '#ee6018');
+  // Wherever the friends are drawn, so is the owner.
+  figures.group.add(self.group);
   /** When the lights go down, before the recording starts. */
   const opens = host.office ? timeOfBeat(-COUNT) : 0;
   const foyer = host.office && lobby(host.office, opens);
@@ -117,6 +124,7 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
 
   const dispose = () => {
     for (const { act } of places) act.dispose();
+    self.dispose();
     figures.dispose();
     kit.dispose();
     throwable.dispose();
@@ -124,8 +132,11 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
   };
 
   /** The friends keep up with the owner, wherever that is. */
-  function gather({ act, owner }: Place<K>, cue: Cue) {
-    squad.follow(cue, owner, act.venue(cue, owner), act, act.squad?.(cue, owner));
+  function gather({ act, owner, film }: Place<K>, cue: Cue) {
+    const venue = act.venue(cue, owner);
+    squad.follow(cue, owner, venue, act, act.squad?.(cue, owner));
+    const held = act.grip?.(cue, owner);
+    self.follow(cue, owner, venue, film ? AWAY : (act.self?.(cue, owner) ?? ((typeof held === 'object' ? held?.grip : held) === 'hang' ? SWINGS : null)));
     for (const place of [...places, office]) if (place) place.owner.friends = place.owner === owner ? squad.friends : [];
   }
   /** They were worked out where the body is. `into` takes them to a place that is only seen through a seam. */
@@ -145,6 +156,7 @@ export async function direct<K>(production: Production<K>, given: Host, clock: {
         .setY(1.1),
       cue.kick,
     );
+    self.show(act.look.hands, bright, cue.kick);
     act.scene.add(group);
   }
 

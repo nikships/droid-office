@@ -49,7 +49,7 @@ test('everyone is brought to the cushion and sat down on it, and nobody who is l
   assert.equal(sits(T.in + 2.5, owner), false, 'they get to come by themselves');
   assert.equal(sits(T.in + 2.5, owner, true), true, 'or to ask');
   assert.equal(sits(T.in + 4, owner), true, 'and are fetched if they never do');
-  put(new THREE.Vector3(SEAT.x, 0, SEAT.z + 2.8), T.in + 2.5);
+  put(new THREE.Vector3(SEAT.x, 0, SEAT.z + 2), T.in + 2.5);
   assert.equal(sits(T.in + 2.5, owner), true);
   owner.velocity.set(0, 0, 2);
   assert.equal(sits(T.in + 2.5, owner), false);
@@ -141,9 +141,9 @@ test('from the cushion a hand gets into the picture, wherever about it they look
 
 test('the picture comes over whoever is there before the next place begins, and stays put for reduced motion', () => {
   const pane = { wide: 0, high: 0, y: 0, z: 0 };
-  for (const eye of [0.3, 0.7, 7.4]) {
+  for (const eye of [0.3, 0.7, 6.2]) {
     assert.equal(frame(T.comes, eye, false, pane).z, SPRING.z);
-    assert.ok(frame(T.end - 0.15, eye, false, pane).z > eye + 1, `over somebody at ${eye}`);
+    assert.ok(frame(T.end - 0.09, eye, false, pane).z > eye + 1, `over somebody at ${eye}`);
     assert.equal(frame(T.end, eye, true, pane).z, SPRING.z);
   }
   assert.equal(coming(T.end, true), 0);

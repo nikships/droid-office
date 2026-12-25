@@ -6,7 +6,7 @@ import { CUSHION } from './way';
 
 type Shared = Record<string, THREE.IUniform>;
 
-const WALL = -4.4;
+const WALL = -3.4;
 const RIGHT = 4.9;
 const BACK = 6.4;
 const PANE = { y: [1.25, 2.35], z: [-2.7, -1.3] } as const;
@@ -19,6 +19,20 @@ export const FURNITURE: readonly Solid[] = [
   { x: RIGHT + 0.2, z: 4, half: [0.2, 9], top: 9 },
   { x: 0, z: BACK + 0.2, half: [9, 0.2], top: 9 },
 ];
+
+/** For every metre in from the window the moonlight has come down this much, and this much towards the owner: on to him, and on to the cushion next to him. */
+const FALLS = [0.5, 0.7] as const;
+const MOON = new THREE.Vector3(-1, FALLS[0], -FALLS[1]).normalize();
+const MIDDLE = [(PANE.y[0] + PANE.y[1]) / 2, (PANE.z[0] + PANE.z[1]) / 2] as const;
+const LANDS = new THREE.Vector3(WALL + MIDDLE[0] / FALLS[0], 0, MIDDLE[1] + (MIDDLE[0] / FALLS[0]) * FALLS[1]);
+const vec = (v: THREE.Vector3) =>
+  `vec3(${v
+    .toArray()
+    .map((n) => n.toFixed(4))
+    .join(', ')})`;
+/** Which part of the window the moonlight at a point has come through. */
+const THROUGH = /* glsl */ `
+vec2 through(vec3 p) { float t = p.x - (${WALL.toFixed(2)}); return vec2(p.y + ${FALLS[0].toFixed(2)} * t, p.z - ${FALLS[1].toFixed(2)} * t); }`;
 
 /** Where a ray from p along d meets the glass, as a place in the picture and the distance to it. */
 export const ONTO = /* glsl */ `
@@ -44,10 +58,11 @@ ${SPAN}
 varying vec3 vAt;
 flat varying vec4 vLamp[9];
 uniform vec3 globe, body, head, trunk;
-uniform float bright, moon;
+uniform float bright, moon, beam;
 ${ONTO}
 ${PICTURE}
 ${STARS}
+${THROUGH}
 float past(vec3 p, vec3 d, vec3 c, vec3 r, float soft) {
   vec3 a = (p - c) / r, b = d / r;
   float t = max(0.0, -dot(a, b) / dot(b, b));
@@ -68,9 +83,9 @@ vec3 lit(vec3 p, vec3 n, float soft) {
   // Most of it comes from the middle, so whoever sits there throws a shadow with an edge to it.
   vec3 middle = normalize(vec3(0.0, min(glass.z, 1.5), glass.w) - p);
   // The moon's patch on the boards lights the rest of the room a very little.
-  vec3 patch_ = vec3(-2.3, 0.0, -1.5) - p;
+  vec3 patch_ = ${vec(LANDS)} - p;
   float off = length(patch_);
-  vec3 moonlit = vec3(0.045, 0.080, 0.170) * moon * (0.25 + 0.75 * max(0.0, dot(patch_ / off, n))) / (1.5 + off * off);
+  vec3 moonlit = vec3(0.045, 0.080, 0.170) * moon * beam * (0.25 + 0.75 * max(0.0, dot(patch_ / off, n))) / (1.5 + off * off);
   return moonlit + c * bright * mix(vec3(1.0), vec3(1.45, 1.0, 0.66), smoothstep(2.0, 10.0, glass.x)) * mix(0.3, 1.0, open(p, middle, soft * 0.6));
 }`;
 // The colour and the height of each of the nine, once for a whole wall.
@@ -116,6 +131,8 @@ export function buildRoom(shared: Shared, glass: THREE.IUniform<THREE.Vector4>) 
     trunk: { value: new THREE.Vector3() },
     bright: { value: 1 },
     moon: { value: 2.2 },
+    /** How much of the moonlight gets past the picture. */
+    beam: { value: 1 },
   };
   const surface = (geometry: THREE.BufferGeometry, main: string) =>
     new THREE.Mesh(
@@ -154,25 +171,23 @@ export function buildRoom(shared: Shared, glass: THREE.IUniform<THREE.Vector4>) 
     }
     c += lit(vAt, vec3(0.0, 1.0, 0.0), 0.25) * mix(vec3(0.34, 0.22, 0.15), vec3(0.62, 0.45, 0.32), wood) * gap;
     // The moon, through the window and down across the boards.
-    float t = vAt.x + ${(-WALL).toFixed(2)};
-    vec2 w = vec2(t * 0.85, vAt.z - 0.2 * t);
-    float through = ${pane};
-    c += vec3(0.034, 0.060, 0.125) * through * ${bars} * (0.4 + wood) * gap * moon;
+    vec2 w = through(vAt);
+    c += vec3(0.040, 0.068, 0.135) * ${pane} * ${bars} * (0.4 + wood) * gap * moon * beam * open(vAt, ${vec(MOON)}, 0.10);
     gl_FragColor = vec4(c, 1.0);`,
   );
   const left = surface(
     new THREE.PlaneGeometry(13, 4.4).rotateY(Math.PI / 2).translate(WALL, 2.2, 1.5),
     /* glsl */ `
     vec2 w = vAt.yz;
-    float through = ${pane};
+    float opening = ${pane};
     float sash = ${bars};
     vec3 night = mix(vec3(0.022, 0.044, 0.115), vec3(0.008, 0.017, 0.055), smoothstep(${PANE.y[0].toFixed(3)}, ${PANE.y[1].toFixed(3)}, w.x));
     vec3 to = normalize(vAt - cameraPosition);
-    float disc = dot(to, normalize(vec3(-1.0, 0.55, 0.12)));
+    float disc = dot(to, ${vec(MOON)});
     night += vec3(0.85, 0.90, 1.0) * smoothstep(0.9990, 0.9993, disc) + vec3(0.05, 0.08, 0.16) * pow(max(0.0, disc), 60.0);
     night += vec3(0.45, 0.55, 0.8) * stars(to);
     vec3 c = lit(vAt, vec3(1.0, 0.0, 0.0), 0.35) * 0.30 * DARK * (0.8 + 0.3 * texture2D(grain, vAt.zy * 0.4).r);
-    c = mix(c, mix(vec3(0.003, 0.004, 0.008), night * moon, sash), through);
+    c = mix(c, mix(vec3(0.003, 0.004, 0.008), night * moon, sash), opening);
     gl_FragColor = vec4(c, 1.0);`,
   );
   const right = surface(
@@ -180,7 +195,7 @@ export function buildRoom(shared: Shared, glass: THREE.IUniform<THREE.Vector4>) 
     'gl_FragColor = vec4(lit(vAt, vec3(-1.0, 0.0, 0.0), 0.35) * 0.30 * DARK * (0.8 + 0.3 * texture2D(grain, vAt.zy * 0.4 + 0.5).r), 1.0);',
   );
   const back = surface(
-    new THREE.PlaneGeometry(9.3, 4.4).rotateY(Math.PI).translate(0.25, 2.2, BACK),
+    new THREE.PlaneGeometry(RIGHT - WALL, 4.4).rotateY(Math.PI).translate((RIGHT + WALL) / 2, 2.2, BACK),
     /* glsl */ `
     float door = step(abs(vAt.x - 0.15), 0.5) * step(vAt.y, 2.1);
     float trim = step(abs(vAt.x - 0.15), 0.58) * step(vAt.y, 2.18) - door;
@@ -234,6 +249,51 @@ export function buildRoom(shared: Shared, glass: THREE.IUniform<THREE.Vector4>) 
   const cushions = { its: cushion('#3f78d8'), ours: cushion('#e8b23a') };
   group.add(desk, chair, cushions.its, cushions.ours);
 
+  // The same light on everybody who sits in it.
+  const lamp = new THREE.SpotLight('#9dbcff', 0, 0, 0.13, 0.5, 0);
+  lamp.position.copy(LANDS).addScaledVector(MOON, 7);
+  lamp.target.position.copy(LANDS);
+  // And in the air on its way there. It is as bright as it is deep from here.
+  const corners = new THREE.BoxGeometry(1, 1, 1).translate(0.5, 0, 0);
+  const corner = corners.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < corner.count; i++) {
+    const y = PANE.y[corner.getY(i) > 0 ? 1 : 0];
+    const z = PANE.z[corner.getZ(i) > 0 ? 1 : 0];
+    const t = corner.getX(i) * (y / FALLS[0]);
+    corner.setXYZ(i, WALL + t, y - t * FALLS[0], z + t * FALLS[1]);
+  }
+  const shaft = new THREE.Mesh(
+    corners,
+    new THREE.ShaderMaterial({
+      uniforms,
+      side: THREE.BackSide,
+      transparent: true,
+      depthWrite: false,
+      depthTest: false,
+      blending: THREE.AdditiveBlending,
+      vertexShader: 'varying vec3 vAt; void main() { vec4 p = modelMatrix * vec4(position, 1.0); vAt = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }',
+      fragmentShader: /* glsl */ `
+      varying vec3 vAt;
+      uniform sampler2D grain;
+      uniform float clock, moon, beam;
+      ${THROUGH}
+      void main() {
+        vec3 d = normalize(vAt - cameraPosition);
+        vec2 from = through(cameraPosition), way = through(cameraPosition + d) - from;
+        way += step(abs(way), vec2(1e-5)) * 1e-5;
+        vec2 a = (vec2(${PANE.y[0].toFixed(3)}, ${PANE.z[0].toFixed(3)}) - from) / way, b = (vec2(${PANE.y[1].toFixed(3)}, ${PANE.z[1].toFixed(3)}) - from) / way;
+        vec2 near = min(a, b), far = max(a, b);
+        float begins = max(0.0, max(near.x, near.y)), ends = min(length(vAt - cameraPosition), min(far.x, far.y));
+        float deep = max(0.0, ends - begins);
+        vec3 mid = cameraPosition + d * (begins + ends) * 0.5;
+        float drift = texture2D(grain, through(mid) * 0.35 + vec2(clock * 0.006, -clock * 0.004)).r;
+        gl_FragColor = vec4(vec3(0.030, 0.050, 0.100) * (1.0 - exp(-deep * 0.7)) * (0.4 + 1.1 * drift) * moon * beam, 1.0);
+      }`,
+    }),
+  );
+  shaft.renderOrder = 5;
+  group.add(lamp, lamp.target, shaft);
+
   // Dust, only where there is light to see it by.
   const motes = 420;
   const seeds = Float32Array.from({ length: motes * 3 }, (_, i) => Math.abs((Math.sin((i + 1) * 78.233) * 43758.5453) % 1));
@@ -248,14 +308,18 @@ export function buildRoom(shared: Shared, glass: THREE.IUniform<THREE.Vector4>) 
       blending: THREE.AdditiveBlending,
       vertexShader: /* glsl */ `
       varying vec3 vC;
+      uniform float moon, beam;
       ${ONTO}
       ${PICTURE}
+      ${THROUGH}
       void main() {
         vec3 p = vec3((position.x - 0.5) * 5.0, position.y * 2.4, -1.2 + position.z * 6.0);
         p += 0.12 * vec3(sin(clock * 0.21 + position.y * 40.0), sin(clock * 0.17 + position.z * 50.0), cos(clock * 0.19 + position.x * 60.0));
         vec3 to = p - vec3(0.0, glass.z, glass.w);
         float l = length(to);
         vC = picture(vec2(0.5, 0.45), 7.0) * smoothstep(0.35, 0.95, to.z / l) / (0.5 + l * l) * 0.9;
+        vec2 w = through(p);
+        vC += vec3(0.16, 0.24, 0.42) * moon * beam * ${pane};
         vec4 view = viewMatrix * vec4(p, 1.0);
         vC *= smoothstep(0.25, 0.8, -view.z) * step(glass.w, p.z);
         gl_Position = projectionMatrix * view;
@@ -267,5 +331,15 @@ export function buildRoom(shared: Shared, glass: THREE.IUniform<THREE.Vector4>) 
   dust.frustumCulled = false;
   dust.renderOrder = 7;
   group.add(dust);
-  return { group, uniforms, cushions };
+  return {
+    group,
+    uniforms,
+    cushions,
+    /** The window is behind the picture once that is wider than the room, and then the moon is shut out. */
+    moonlight(share: number) {
+      uniforms.beam.value = share;
+      lamp.intensity = 2.2 * share;
+      shaft.visible = share > 0;
+    },
+  };
 }

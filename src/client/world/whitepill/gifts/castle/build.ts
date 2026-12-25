@@ -10,7 +10,7 @@ import { clamp01, painted as canvas, pop, seeded, thud } from '../../stage/kit';
 import { buildBricks, type Brick, type Site } from '../bricks';
 import { about, facing, TAU, type People, type Person } from '../people';
 import { beside, boarded, kerb, wayOut } from '../ride/shape';
-import { ON } from '../times';
+import { CALLED, ON } from '../times';
 import { ARCH, built, CASTLE, floorAt, knocks, lateOf, markAt, paving, risen, ROOF, ROOFS, stacked, stands, TOP, type Tower } from './shape';
 
 const { sin, cos, PI, hypot, max, min, round, abs, exp } = Math;
@@ -289,7 +289,7 @@ export function buildCastle(box: PaintBox, model: Model, colors: readonly (reado
       const now = floorAt(owner, time, soft);
       const level = risen(time, soft);
       const leaves = boarded(owner);
-      const from = leaves ?? (time > ON.drive ? kerb(owner) : null);
+      const from = leaves ?? (time > CALLED ? kerb(owner) : null);
       const road = from ? (x: number, z: number) => beside(from, x, z) : null;
       const { towers, arch, keep } = built(owner, time);
 
@@ -424,7 +424,7 @@ export function buildCastle(box: PaintBox, model: Model, colors: readonly (reado
           const gap = road(spot.x, spot.z);
           if (gap < 4) {
             const side = spot.x >= from!.x ? 1 : -1;
-            spot.x += side * (4 - gap) * ease(time, ON.drive - 0.2, 0.5);
+            spot.x += side * (4 - gap) * ease(time, CALLED, 0.5);
           }
         }
         return spot;
@@ -432,8 +432,8 @@ export function buildCastle(box: PaintBox, model: Model, colors: readonly (reado
 
       for (const { angle, late, size, coat } of wall) {
         const [x, z] = [sin(angle) * (CASTLE.radius - 2.1), cos(angle) * (CASTLE.radius - 2.1)];
-        if (road && road(x, z) < 3.6) continue;
-        const up = ease(time, ON.courses[0] + 0.3 + late * 0.4, 0.3);
+        const ducks = road && road(x, z) < 3.6 ? ease(time, CALLED, 0.4) : 0;
+        const up = ease(time, ON.courses[0] + 0.3 + late * 0.4, 0.3) * (1 - ducks);
         if (up <= 0 || hypot(x - ox, z - oz) < 2.4) continue;
         const throwing = (((beat + late * 0.4) % 1) + 1) % 1;
         const works = 1 - ease(time, ON.crown - 0.2, 0.3);

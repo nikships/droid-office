@@ -14,11 +14,12 @@ const { makeKeepsakes } = await import('../src/client/world/whitepill/endings/ke
 const { grow } = await import('../src/client/world/whitepill/endings/tree.js');
 const { seeded } = await import('../src/client/world/whitepill/stage/kit.js');
 const { Lease } = await import('../src/client/world/concert/office/lease.js');
-const { ACROSS, DOWN, FORMS, makeForms } = await import('../src/client/world/whitepill/paper/forms.js');
+const { Page } = await import('../src/client/world/whitepill/paper/page.js');
 const { poseAt } = await import('../src/client/world/whitepill/performer/moves.js');
 const { cueAt, timeOfBar } = await import('../src/client/world/whitepill/score.js');
 const rail = await import('../src/client/world/whitepill/timeline/rail.js');
-const { Deeds } = await import('../src/client/world/concert/owner.js');
+const { Deeds, newOwner } = await import('../src/client/world/concert/owner.js');
+const { Body } = await import('../src/client/world/concert/body.js');
 
 const MOVES = ['idle', 'groove', 'point', 'spin', 'jump', 'float', 'present', 'reach', 'sleep', 'walk', 'kneel', 'crouch', 'stomp', 'conduct', 'hoist', 'carry', 'cup', 'raise'] as const;
 type Pose = ReturnType<typeof poseAt>;
@@ -77,30 +78,28 @@ test('holding a pill pinches the hand whatever the move', () => {
   for (const move of MOVES) assert.equal(poseAt(90, { move, blend: 1, energy: 0.7, soft: false, pinch: true }).right.pinch, 1);
 });
 
-test('the sheet of paper stays in one piece in every shape it folds into', () => {
-  const forms = makeForms();
-  const p = new THREE.Vector3();
-  const row = Array.from({ length: ACROSS + 1 }, () => new THREE.Vector3());
-  for (const name of FORMS) {
-    if (name === 'clouds') continue; // A landscape seen from one place, stretched towards the horizon.
-    const box = new THREE.Box3();
-    let tear = 0;
-    const pinched = new Set<number>();
-    for (let j = 0; j <= DOWN; j += 2) {
-      for (let i = 0; i <= ACROSS; i++) {
-        forms[name](i, j, p);
-        assert.ok(Number.isFinite(p.x + p.y + p.z), `${name} at ${i}, ${j}`);
-        box.expandByPoint(p);
-        if (i && p.distanceTo(row[i - 1]) > 0.4) pinched.add(i);
-        if (j) tear = Math.max(tear, p.distanceTo(row[i]));
-        row[i].copy(p);
-      }
-    }
-    const size = box.getSize(new THREE.Vector3()).length();
-    assert.ok(size > 1 && size < 40, `${name} is ${size} m across`);
-    assert.ok(tear < 0.4, `${name} is stretched ${tear} m between neighbouring points`);
-    // The laundry and the 42 are several things joined by a hidden thread, so a few columns gather to a point.
-    assert.ok(pinched.size <= 6, `${name} is torn along ${[...pinched]}`);
+test('the paper town folds the same way however a moment is come to, and never throws up whoever stands on it', () => {
+  const body = new Body(false);
+  const owner = newOwner(body);
+  const page = new Page();
+  const [from, to] = [timeOfBar(82.9), timeOfBar(90)];
+  const still = { yaw: 0.4, pitch: 0, size: 1, grounded: true };
+  for (let time = from; time < to; time += 1 / 60) owner.trail.note({ time, at: new THREE.Vector3(3, 0, -2), ...still });
+  const drawn = () => (page.texture.image.data as Float32Array).slice();
+  const seen = new Map<number, Float32Array>();
+  let under = Number.NaN;
+  for (let time = from; time < to; time += 1 / 60) {
+    page.pose(time, owner);
+    const high = page.height(3, -2);
+    assert.ok(Number.isFinite(high), `nothing underfoot at ${time}`);
+    // Faster than this a fold would be a kick, and those are asked for in `play`.
+    if (!Number.isNaN(under)) assert.ok(high - under < 0.5, `up ${high - under} m in a frame at ${time}`);
+    under = high;
+    if (Math.round((time - from) * 60) % 37 === 0) seen.set(time, drawn());
+  }
+  for (const [time, before] of [...seen].reverse()) {
+    page.pose(time, owner);
+    assert.deepEqual(drawn(), before, `another shape at ${time}`);
   }
 });
 

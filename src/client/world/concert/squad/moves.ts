@@ -36,6 +36,8 @@ const JOINTS = {
   roll: 22,
   /** Above 1 stretched, below 1 squashed. */
   stretch: 23,
+  /** Both legs laid down outwards about the line from hip to foot, and drawn in, until they are crossed. */
+  fold: 24,
 } as const;
 type Joint = keyof typeof JOINTS;
 const COUNT = Object.keys(JOINTS).length;
@@ -101,7 +103,7 @@ export type Mood = {
   /** A landing they feel in their knees. */
   braced: number;
   emote: { what: string; amount: number; since: number } | null;
-  pose: 'stand' | 'sit' | 'hang' | 'hold' | 'cling' | 'fly';
+  pose: 'stand' | 'sit' | 'floor' | 'hang' | 'hold' | 'cling' | 'fly';
   posed: number;
   /** Feet above hands, for somebody clinging. */
   tip?: number;
@@ -287,6 +289,24 @@ const SEATS: Record<Exclude<Mood['pose'], 'stand' | 'fly'>, (s: Stance, m: Mood)
       lean: -0.04,
     });
   },
+  floor(s, m) {
+    const sway = m.soft ? 0 : sin(PI * m.beat * 0.5 + m.dice * 6);
+    s.set({
+      dip: 0.52,
+      fold: 1,
+      footOnL: 0.24,
+      footOnR: 0.33,
+      liftL: -0.5,
+      liftR: -0.5,
+      wideL: 0.3,
+      wideR: 0.3,
+      bendL: -0.75,
+      bendR: -0.75,
+      lean: 0.06 + 0.015 * sway,
+      tilt: 0.035 * sway,
+      headRoll: 0.04 * sway,
+    });
+  },
   hang(s, m) {
     const swing = m.soft ? 0.05 : 0.16;
     const t = m.time * 2.3 + m.dice * 4;
@@ -369,6 +389,11 @@ const root = new THREE.Matrix4();
 const trunk = new THREE.Matrix4();
 const limb = new THREE.Matrix4();
 const joint = new THREE.Matrix4();
+const leg = new THREE.Matrix4();
+const UP = new THREE.Vector3(0, 1, 0);
+const along = new THREE.Vector3();
+const lying = new THREE.Quaternion();
+const inward = new THREE.Quaternion();
 
 /** Turns a part about its own joint, on top of whatever it hangs from. */
 function about(out: THREE.Matrix4, parent: THREE.Matrix4, pivot: THREE.Vector3, x: number, y: number, z: number, order: THREE.EulerOrder = 'YXZ', tall = 1) {
@@ -433,6 +458,7 @@ export function bones(s: Stance, at: THREE.Vector3, yaw: number, size: number, b
   write(out, who, BONE.eye, about(joint, joint, EYES, 0, 0, 0, 'YXZ', 0.08 + 0.92 * blink));
 
   const hips = limb.clone();
+  const fold = s.get('fold');
   for (const side of [-1, 1] as const) {
     const right = side > 0;
     const arm = right ? BONE.armR : BONE.armL;
@@ -453,7 +479,13 @@ export function bones(s: Stance, at: THREE.Vector3, yaw: number, size: number, b
     const hip = Math.atan2(-dz, -dy) - Math.atan2(SHIN * sin(knee), THIGH + SHIN * cos(knee)) - THIGH_REST;
     const shin = knee + THIGH_REST - SHIN_REST;
     const over = Math.atan2(shift, reach);
-    about(joint, hips, thigh, hip, 0, -over, 'ZYX');
+    let from = hips;
+    if (fold) {
+      lying.setFromAxisAngle(along.set(0, dy, dz).normalize(), -side * 1.35 * fold).premultiply(inward.setFromAxisAngle(UP, -side * 0.42 * fold));
+      const { x, y, z } = euler.setFromQuaternion(lying, 'YXZ');
+      from = about(leg, hips, thigh, x, y, z);
+    }
+    about(joint, from, thigh, hip, 0, -over, 'ZYX');
     write(out, who, right ? BONE.thighR : BONE.thighL, joint);
     about(joint, joint, right ? PIVOT.shinR : PIVOT.shinL, shin, 0, 0);
     write(out, who, right ? BONE.shinR : BONE.shinL, joint);
