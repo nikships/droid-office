@@ -15,6 +15,13 @@ export type PromptImages = {
   dropZone(zone: HTMLElement, mark?: HTMLElement): void;
 };
 const dropped = new WeakSet<Event>();
+const pending = new Set<Promise<unknown>>();
+function track(request: Promise<unknown>) {
+  pending.add(request);
+  const done = () => pending.delete(request);
+  void request.then(done, done);
+}
+export const settlePromptImages = () => Promise.allSettled(pending);
 type Item = { file: File; url: string; id?: string; removed?: boolean };
 export function promptImages(textarea: HTMLTextAreaElement, worker?: string): PromptImages {
   const floor = store.floor ?? '';
@@ -30,7 +37,7 @@ export function promptImages(textarea: HTMLTextAreaElement, worker?: string): Pr
     if (!res.ok || !r.id) throw new Error(r.error ?? `${name} could not be attached`);
     return r.id;
   };
-  const forget = (id: string) => void void fetch(withToken(`/api/prompt/image?${query({ id })}`), { method: 'DELETE' }).catch(() => {});
+  const forget = (id: string) => fetch(withToken(`/api/prompt/image?${query({ id })}`), { method: 'DELETE' }).catch(() => {});
   const ids = () => items.flatMap((i) => (i.id ? [i.id] : []));
   const busy = () => items.some((i) => !i.id);
   const settle = () => {
@@ -51,7 +58,7 @@ export function promptImages(textarea: HTMLTextAreaElement, worker?: string): Pr
   };
   const remove = (item: Item) => {
     void (items.splice(items.indexOf(item), 1), (item.removed = true), URL.revokeObjectURL(item.url));
-    if (item.id) forget(item.id);
+    if (item.id) track(forget(item.id));
     void (render(), settle(), textarea.focus());
   };
   const add = (files: File[]) => {
@@ -71,7 +78,7 @@ export function promptImages(textarea: HTMLTextAreaElement, worker?: string): Pr
       }
       const item: Item = { file, url: URL.createObjectURL(file) };
       items.push(item);
-      upload(file).then(
+      const staged = upload(file).then(
         (id) => {
           if (item.removed) return forget(id);
           void ((item.id = id), render(), settle());
@@ -83,6 +90,7 @@ export function promptImages(textarea: HTMLTextAreaElement, worker?: string): Pr
           void (URL.revokeObjectURL(item.url), toast(err.message, 'warn'), render(), settle());
         },
       );
+      track(staged);
     }
     render();
   };
@@ -109,7 +117,7 @@ export function promptImages(textarea: HTMLTextAreaElement, worker?: string): Pr
     discard() {
       for (const item of items) {
         item.removed = true;
-        if (item.id) forget(item.id);
+        if (item.id) track(forget(item.id));
       }
       release();
     },

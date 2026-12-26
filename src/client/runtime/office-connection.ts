@@ -5,7 +5,8 @@ import { removedFloorNotice, standSpot } from '../arrival';
 import { type store, connectWhiteboard, lastFloor, lastSpot } from '../state';
 import type { PlayerController } from '../player';
 import type { OfficeSound } from '../sound';
-import { $, toast } from '../ui/dom';
+import { $, closeAllModals, toast } from '../ui/dom';
+import { settlePromptImages } from '../ui/images';
 import { runCommand } from '../automation';
 import { openTerminalFor, routeTerminalMessage } from '../ui/terminal';
 import { openChangesFor, routeChangesMessage } from '../ui/changes';
@@ -127,7 +128,11 @@ export function mountOfficeConnection(host: OfficeConnectionHost) {
         if (watching && store.workers.has(watching.workerId)) net.send({ t: 'changes.watch', ...watching });
         void (host.hud.renderProject(), host.hud.refresh());
         if (!bootVersion) bootVersion = msg.version;
-        else if (msg.version !== bootVersion) reloadPage();
+        else if (msg.version !== bootVersion) {
+          closeAllModals();
+          // A discarded upload may still be waiting for the ID needed to delete it.
+          return void settlePromptImages().then(reloadPage);
+        }
         followWorkerLink();
         break;
       }
