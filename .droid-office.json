@@ -1,1 +1,6 @@
-{ "worktree": { "setup": "npm ci", "copy": ["/android/local.properties"] } }
+{
+  "worktree": {
+    "setup": "npm ci --ignore-scripts --prefer-offline --no-audit --no-fund && npm rebuild bun && npm run build:client && node --import tsx src/server/whiteboard-app-template.ts",
+    "copy": ["/android/local.properties"]
+  }
+}
