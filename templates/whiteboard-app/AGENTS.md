@@ -2,9 +2,9 @@
 
 Edit `src/App.tsx` and `src/app.css`. The office installs dependencies and rebuilds on save. Add packages here with `npm install <pkg>`. Keep `build` ending in `vite build`: the office appends its own output directory and ignores `dist/`.
 
-- Keep the transparent `src/factory.css` page unless a solid background is essential. Wrap controls, stack columns and scale canvases to the pane. A 1280px PNG isn't the live pane width.
-- Give comment targets stable `data-wb-id` values. Use `src/whiteboard.ts` for shared card state. Skip side effects when `rendering()` is true. Keep secrets out.
-- For keyboard controls, make the play area focusable, show a click-to-focus hint and handle keys only while focused.
+- `src/factory.css` provides a transparent background. The live pane can be narrower than the 1280px PNG.
+- Give comment targets stable `data-wb-id` values. `src/whiteboard.ts` handles shared card state. Skip side effects when `rendering()` is true. Keep secrets out.
+- For keyboard controls, the play area needs focus to receive keys without interfering with the rest of the office.
 
 Before handoff:
 
