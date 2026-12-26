@@ -49,7 +49,7 @@ Run from the repository root with npm (`package-lock.json` is the sole lockfile)
 - `npm run dev`: Vite on `:5173` proxying to the watched server on `:4600`.
 - `node bin/droid-office.js <project>`: runs built `dist/` (run `npm run build` after source edits).
 - `node --import tsx --test tests/<name>.test.ts`: runs a single test file.
-- `.droid-office.json` configures fresh worktree setup (`npm ci` after copying `/android/local.properties` when present); update it whenever a fresh clone needs another step or local file. Verify the [starting branch, floor overrides and setup hires](.agents/skills/verify-droid-office/features/worktree-setup.md) on a clone.
+- `.droid-office.json` copies `/android/local.properties` when present, installs locked root and website dependencies, rebuilds Bun, builds the client for server tests, and generates the Whiteboard template without running Husky or the Mac build. Update it when setup requirements change. Verify the [starting branch, floor overrides and setup hires](.agents/skills/verify-droid-office/features/worktree-setup.md) on a clone.
 
 ## Conventions
 
