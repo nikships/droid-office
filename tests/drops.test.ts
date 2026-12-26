@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DropStore, dropName, pictureExt } from '../src/server/drops.js';
@@ -74,7 +74,21 @@ test('staged pictures wait for a prompt, are copied to a worker when it is sent,
   void (assert.deepEqual(readFileSync(paths[0]), PNG), assert.ok(paths[0].includes(`${path.sep}w1${path.sep}`)), assert.equal(store.adopt('w2', [a]).length, 1), store.unstage([a, b, '../etc']));
   void (assert.deepEqual(store.adopt('w3', [a, b]), []), assert.ok(existsSync(paths[0]), 'what a worker adopted stays with it'));
 });
-test('pruning leaves staged pictures alone and still clears the workers that left', (t) => {
+test('a new upload reclaims abandoned stages without deleting recent stages or adopted copies', (t) => {
+  const dir = dataDir(t);
+  const store = new DropStore(dir);
+  const stale = store.stage('old.png', PNG)!;
+  const fresh = store.stage('draft.png', PNG)!;
+  const [copy] = store.adopt('worker', [stale]);
+  const old = new Date(Date.now() - 8 * 86_400_000);
+  utimesSync(path.join(dir, 'drops', 'staged', stale), old, old);
+  const reopened = new DropStore(dir);
+  assert.ok(reopened.stage('next.png', PNG));
+  assert.equal(reopened.hasImage(stale), false);
+  assert.ok(reopened.hasImage(fresh));
+  assert.deepEqual(readFileSync(copy), PNG);
+});
+test('pruning leaves recent staged pictures alone and still clears the workers that left', (t) => {
   const store = new DropStore(dataDir(t));
   const id = store.stage('shot.png', PNG)!;
   const kept = store.save('gone', 'x.png', 'image/png', PNG)!;

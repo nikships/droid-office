@@ -5,7 +5,7 @@ import { removedFloorNotice, standSpot } from '../arrival';
 import { type store, connectWhiteboard, lastFloor, lastSpot } from '../state';
 import type { PlayerController } from '../player';
 import type { OfficeSound } from '../sound';
-import { $, closeAllModals, toast } from '../ui/dom';
+import { $, closeAllModals, h, openModal, toast } from '../ui/dom';
 import { settlePromptImages } from '../ui/images';
 import { runCommand } from '../automation';
 import { openTerminalFor, routeTerminalMessage } from '../ui/terminal';
@@ -48,6 +48,7 @@ export function mountOfficeConnection(host: OfficeConnectionHost) {
   const { setCarrying, gongRang } = world;
   let firstWelcome = true;
   let bootVersion = '';
+  let reloading = false;
   void (connectWhiteboard((msg) => net.send(msg)), net.onStatus((up) => void ($('conn').classList.toggle('hidden', up), store.whiteboard.status(up))));
   const NO_SCENE_WAKE = new Set<ServerMsg['t']>([
     'term.data',
@@ -94,6 +95,16 @@ export function mountOfficeConnection(host: OfficeConnectionHost) {
     if (!navigation.upTop && workerId && (workerId === OFFICE_SHELL_ID || workerViews.has(workerId))) renderWake();
   });
   net.onMessage((msg) => {
+    if (reloading) return;
+    if (msg.t === 'welcome' && bootVersion && msg.version !== bootVersion) {
+      reloading = true;
+      closeAllModals();
+      const dialog = h('div.modal.sm', { role: 'alertdialog', 'aria-label': 'Reloading office' }, h('div.body.row', {}, h('span.spinner'), 'Reloading office…'));
+      openModal(dialog, { escCloses: false, backdropCloses: false });
+      // A discarded upload may still be waiting for its ID. A stalled request must not block the new client.
+      const deadline = new Promise<void>((resolve) => setTimeout(resolve, 3000));
+      return void Promise.race([settlePromptImages(), deadline]).then(reloadPage);
+    }
     const wasOn = msg.t === 'welcome' ? (store.floor ?? lastFloor()) : null;
     if (msg.t === 'welcome' || msg.t === 'floor.enter') void (departures.clear(), casualties.clear(), visitors.clear());
     if (msg.t === 'worker.remove') (msg.shot ? shotWorkers : sentHome).add(msg.workerId);
@@ -127,12 +138,7 @@ export function mountOfficeConnection(host: OfficeConnectionHost) {
         const watching = openChangesFor();
         if (watching && store.workers.has(watching.workerId)) net.send({ t: 'changes.watch', ...watching });
         void (host.hud.renderProject(), host.hud.refresh());
-        if (!bootVersion) bootVersion = msg.version;
-        else if (msg.version !== bootVersion) {
-          closeAllModals();
-          // A discarded upload may still be waiting for the ID needed to delete it.
-          return void settlePromptImages().then(reloadPage);
-        }
+        bootVersion = msg.version;
         followWorkerLink();
         break;
       }
