@@ -18,7 +18,6 @@ export class Net {
   private statusHandlers: ((up: boolean) => void)[] = [];
   private retry = 0;
   private closedByUs = false;
-  private restartExpected = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private connecting: number | undefined;
   private authorizing?: AbortController;
@@ -134,7 +133,7 @@ export class Net {
   private schedule() {
     if (this.closedByUs) return;
     clearTimeout(this.timer);
-    const delay = this.restartExpected ? 1000 : Math.min(8000, 500 * 2 ** this.retry++);
+    const delay = Math.min(8000, 500 * 2 ** this.retry++);
     this.timer = setTimeout(() => void this.connect(), delay);
   }
   private unauthorized() {
@@ -177,9 +176,6 @@ export class Net {
       const floor = this.options.floor ? this.options.floor() : (store.floor ?? null);
       if (!this.send({ ...msg, requestId, requestFloor: msg.requestFloor ?? floor ?? undefined })) done({ t: 'action.result', requestId, ok: false, error: 'Disconnected. Nothing was sent.' });
     });
-  }
-  expectRestart() {
-    this.restartExpected = true;
   }
   debugDrop() {
     this.stopCapture();

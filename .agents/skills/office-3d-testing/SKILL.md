@@ -34,7 +34,7 @@ export default async ({ js, shot, log }) => {
 | `office.list()` | Live `goTo` targets on the current floor: `{id, kind, label, deskId?, worker?, here?}` |
 | `office.goTo(target, {walk?, timeout?})` | Moves to a `list()` id (`desk-3`, `issues`, `pulls`, `actions`, `ci`, `whiteboard`, `computers`, `elevator`, `gong`, `jukebox`, `bookshelf`, `ladder`, `orchestrator`, or a bot id), worker id/name, desk label, floor id/name, or `roof` (`{walk: true}` pathfinds instead of teleporting) |
 | `office.interact(key = 'E')` | Presses `E`, `P`, `R`, `X`, `B`, `C` or `O` at the `goTo` target or nearest spot (`E`: worker terminal, board, Orchestrator prompt, bot card, ladder dismount; `O`: Orchestrator terminal; `X`: Stop/dismiss) |
-| `office.open(id)` / `office.commands()` | Runs or lists ☰ menu commands (`issues`, `pulls`, `pipelines`, `ci`, `whiteboard`, `computers`, `environments`, `search`, `autowiki`, `elevator`, `roof`, `decor`, `settings`, `welcome`, `phone`, `companion`, `help`, `upgrade`, `orchestrator`, `waiting`) with availability reasons |
+| `office.open(id)` / `office.commands()` | Runs or lists ☰ menu commands (`issues`, `pulls`, `pipelines`, `ci`, `whiteboard`, `computers`, `environments`, `search`, `autowiki`, `elevator`, `roof`, `decor`, `settings`, `welcome`, `phone`, `companion`, `help`, `orchestrator`, `waiting`) with availability reasons |
 | `office.closeAll()` | Closes all open windows |
 | `office.ride(floor)` / `office.teleport(floor)` | Elevator ride (including `roof`) vs instant floor switch keeping pose (numbered floors only) |
 | `office.camera('first')` / `office.height(scale)` | Level straight-ahead camera preset for repeatable shots; smooth eye-height scale (`1`–`3`) |

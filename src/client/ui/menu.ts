@@ -177,6 +177,6 @@ export function mountHud(actions: HudAction[], settings: Settings, save: () => v
     },
     true,
   );
-  for (const t of ['workers', 'issues', 'pulls', 'pipelines', 'upgrade', 'floors', 'factory', 'whiteboard', 'setup', 'missionControl'] as Topic[]) store.on(t, render);
+  for (const t of ['workers', 'issues', 'pulls', 'pipelines', 'floors', 'factory', 'whiteboard', 'setup', 'missionControl'] as Topic[]) store.on(t, render);
   return applyPanels(), render(), { refresh: render, toggleMenu };
 }

@@ -12,7 +12,7 @@ import { openChangesFor, routeChangesMessage } from '../ui/changes';
 import { routeWorktreeMessage } from '../ui/prompt';
 import { routePullMessage } from '../ui/pull';
 import { routePipelinesMessage } from '../ui/pipelines';
-import { restarting, showRestarting, showUpgraded } from '../ui/upgrade';
+import { reloadPage } from '../leave';
 import { routeElevatorMessage } from '../ui/elevator';
 import { routeFolderMessage } from '../ui/folder-browser';
 import { routeFloorMenuMessage } from '../ui/floormenu';
@@ -47,7 +47,6 @@ export function mountOfficeConnection(host: OfficeConnectionHost) {
   const { setCarrying, gongRang } = world;
   let firstWelcome = true;
   let bootVersion = '';
-  let upgradePhase = '';
   void (connectWhiteboard((msg) => net.send(msg)), net.onStatus((up) => void ($('conn').classList.toggle('hidden', up), store.whiteboard.status(up))));
   const NO_SCENE_WAKE = new Set<ServerMsg['t']>([
     'term.data',
@@ -82,7 +81,6 @@ export function mountOfficeConnection(host: OfficeConnectionHost) {
     'whiteboard.pinged',
     'whiteboard.renderer',
     'toast',
-    'upgrade',
     'leaveOnMerge',
     'limitAutoContinue',
     'subagents',
@@ -129,8 +127,8 @@ export function mountOfficeConnection(host: OfficeConnectionHost) {
         if (watching && store.workers.has(watching.workerId)) net.send({ t: 'changes.watch', ...watching });
         void (host.hud.renderProject(), host.hud.refresh());
         if (!bootVersion) bootVersion = msg.version;
-        else if (msg.version !== bootVersion || restarting()) showUpgraded(msg.upgrade);
-        void ((upgradePhase = msg.upgrade.phase), followWorkerLink());
+        else if (msg.version !== bootVersion) reloadPage();
+        followWorkerLink();
         break;
       }
       case 'floor.enter':
@@ -157,11 +155,6 @@ export function mountOfficeConnection(host: OfficeConnectionHost) {
         if (id && anyWorker(id)) void (el.classList.add('link'), (el.title = 'Open its terminal'), el.addEventListener('click', () => openWorkerTerminal(id)));
         break;
       }
-      case 'upgrade':
-        if (msg.state.phase === 'restarting') showRestarting(msg.state, net);
-        if (msg.state.phase === 'failed' && upgradePhase === 'building') void (toast(`The upgrade failed, so the office stays on ${msg.state.current?.sha ?? 'this version'}`, 'error'), sound.ding('error'));
-        upgradePhase = msg.state.phase;
-        break;
       case 'gong':
         gongRang(msg.why, msg.pr);
         break;

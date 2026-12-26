@@ -145,8 +145,6 @@ export const GUEST_INBOUND: { readonly [K in ClientMsg['t']]: GuestInbound<Msg<K
   'changes.commit': write(WORKER, 'git'),
   'changes.discard': write(WORKER, 'git'),
   'changes.pr': write(WORKER, 'git'),
-  'upgrade.check': NEVER,
-  'upgrade.start': NEVER,
   'decor.add': NEVER,
   'decor.update': NEVER,
   'decor.remove': NEVER,
@@ -367,7 +365,6 @@ export const GUEST_OUTBOUND: { readonly [K in ServerMsg['t']]: GuestOutbound<Out
     if (ctx.about?.some((w) => !seesNamed(grant, world, w, ctx.floor))) return undefined;
     return m.workerId !== undefined ? (seesNamed(grant, world, { id: m.workerId }, ctx.floor) ? m : undefined) : ctx.via === 'direct' ? m : ctx.via === 'floor' && guestSeesFloor(grant, ctx.floor) ? m : undefined;
   }),
-  upgrade: DROP,
   decor: DROP,
   jukebox: DROP,
   pipelines: FLOOR_CONTENT,
