@@ -4,7 +4,7 @@ DOM windows and panels (`../world` owns the three.js scene).
 
 - `h()` (`dom.ts`) builds elements. `openModal` handles Esc, stacking, the ✕ button, `doing` and `reading`. Test open, update, close and Esc at `1440×900` and `1024×700`, including long names, branches and paths.
 - Render issue, pull-request and doc Markdown exclusively through `markdown.ts` (`marked` + DOMPurify); insert forge or doc strings as plain text everywhere else.
-- `/api/*` handlers live in `src/server/server-runtime/` (wired by `src/server/server.ts`).
+- Pair any new `/api/*` fetch with its handler in `src/server/server-runtime/` (wired by `src/server/server.ts`) in the same change.
 - `../style.css` orders `../styles/*.css` (Biome skips CSS). `colorDot` in `kit.ts` shows dynamic colors.
 - Vector icons, illustrations and theme side-card art live in `svg/` (built via `svg/dom.ts`; CSS icons as standalone files in `../public/icons/`) and per-theme GLSL in `theme-shaders/`.
 

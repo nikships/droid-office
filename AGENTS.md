@@ -53,18 +53,19 @@ Run from the repository root with npm (`package-lock.json` is the sole lockfile)
 
 ## Runtime and release context
 
+- Assume users update to the latest versions. Never add backward compatibility for older clients, servers, or releases.
 - The owner runs Droid Office with full permission bypass, so tool permission prompts never appear; AskUser-style questions wait on the owner.
 - Keep `.droid-office/` (runtime config, workers, scrollback, worktrees) and `.env*` files untracked. `tests/env-example.test.ts` checks env vars against `.env.example`.
 - The signed Mac app release (with the paired Android APK) is the production distribution. `package.json` is private.
 - The Mac app ships unpacked (`asar: false`) and runs the office, PTY host and worker hooks on `process.execPath` with `ELECTRON_RUN_AS_NODE=1`. `runAsNode` in `src/server/workers.ts` runs scripts from disk.
 - `version` in `package.json` sets the release series; CI releases every `main` merge as `v<major>.<minor>.<commit count>`.
-- `.husky/pre-commit` runs `lint-staged` and `npm run typecheck`.
+- Prefix commit subjects with `feat:`, `fix:`, `docs:` or `chore:`. Fix everything `.husky/pre-commit` (`lint-staged` + `npm run typecheck`) reports rather than bypassing with `--no-verify`.
 - `npm run lint` runs Oxlint (`.oxlintrc.json`) and Biome (`biome.jsonc`).
 - `npm run typecheck` uses the npm-locked `bun` binary across all five projects. After `npm ci --ignore-scripts`, run `npm rebuild bun` first.
 
-## Companion code
+## Companion parity
 
-The web companion (`/dashboard`) and mobile apps share features. Web and server code share `src/shared/`; Android and iOS share Kotlin `core/`.
+When a web companion (`/dashboard`) fix or feature applies to mobile, implement and verify the matching Android change in the same work. Centralize shared logic in `src/shared/` where practical; where platform boundaries prevent sharing, keep behavior aligned and tested on both sides.
 
 ## Testing the running office
 
