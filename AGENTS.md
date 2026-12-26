@@ -6,8 +6,8 @@ A 3D browser and Mac office where one owner hires Droid workers at desks and wor
 
 ## Subsystem and design references
 
-- **Subsystems** (status hooks, PTY host, worktrees, pipelines, floors, `.droid-office/` state files): read and update the matching bullet in [docs/guide/how-it-works.md](docs/guide/how-it-works.md) in the same change.
-- **Implemented design specs** (follow and keep current when changing their area):
+- **Subsystems** (status hooks, PTY host, worktrees, pipelines, floors, `.droid-office/` state files): see [docs/guide/how-it-works.md](docs/guide/how-it-works.md).
+- **Implemented design specs**:
 
 | Area | Spec |
 | --- | --- |
@@ -28,7 +28,7 @@ A 3D browser and Mac office where one owner hires Droid workers at desks and wor
 
 ## Repository map
 
-Each directory with local rules carries its own `AGENTS.md`:
+Each directory with local context carries its own `AGENTS.md`:
 
 | Path | Role |
 | --- | --- |
@@ -39,7 +39,7 @@ Each directory with local rules carries its own `AGENTS.md`:
 | `android/` | Kotlin/Compose phone and tablet companion (independent Gradle build) |
 | `ios/` | Xcode host for the Android companion’s Compose screens; [simulator and TestFlight builds](ios/README.md) |
 | `website/` | Public React/Vite marketing site workspace (`firebase.json`) |
-| `bin/`, `tests/`, `tools/`, `deploy/`, `docs/` | CLI entry, `node:test` suites, asset generators and frame benchmarks, AWS EC2 scripts, user guide and specs |
+| `bin/`, `tests/`, `tools/`, `docs/` | CLI entry, `node:test` suites, asset generators and frame benchmarks, user guide and specs |
 
 ## Commands
 
@@ -49,18 +49,18 @@ Run from the repository root with npm (`package-lock.json` is the sole lockfile)
 - `npm run dev`: Vite on `:5173` proxying to the watched server on `:4600`.
 - `node bin/droid-office.js <project>`: runs built `dist/` (run `npm run build` after source edits).
 - `node --import tsx --test tests/<name>.test.ts`: runs a single test file.
-- `.droid-office.json` copies `/android/local.properties` when present, installs locked root and website dependencies, rebuilds Bun, builds the client for server tests, and generates the Whiteboard template without running Husky or the Mac build. Update it when setup requirements change. Verify the [starting branch, floor overrides and setup hires](.agents/skills/verify-droid-office/features/worktree-setup.md) on a clone.
+- `.droid-office.json` copies `/android/local.properties` when present, installs locked root and website dependencies, rebuilds Bun, builds the client for server tests, and generates the Whiteboard template without running Husky or the Mac build. Verify the [starting branch, floor overrides and setup hires](.agents/skills/verify-droid-office/features/worktree-setup.md) on a clone.
 
-## Conventions
+## Runtime and release context
 
 - Assume users update to the latest versions. Never add backward compatibility for older clients, servers, or releases.
-- The owner runs Droid Office with full permission bypass, so tool permission prompts never appear; only AskUser-style questions wait on the owner. Never claim an action is waiting on a permission prompt.
-- Keep `.droid-office/` (runtime config, workers, scrollback, worktrees) and `.env*` files untracked. Update `.env.example` whenever adding, renaming or removing an env var (`tests/env-example.test.ts` enforces parity).
-- The signed Mac app release (with the paired Android APK) is the only supported production distribution, and `package.json` stays `"private": true` (no standalone tarballs, installers or npm publishing).
-- The Mac app ships unpacked (`asar: false`) and runs the office, PTY host and worker hooks on `process.execPath` with `ELECTRON_RUN_AS_NODE=1`. Route any new `process.execPath` script through `runAsNode` in `src/server/workers.ts` as a file on disk.
-- Bump `version` in `package.json` only to start a new minor; CI releases every `main` merge as `v<major>.<minor>.<commit count>`.
+- The owner runs Droid Office with full permission bypass, so tool permission prompts never appear; AskUser-style questions wait on the owner.
+- Keep `.droid-office/` (runtime config, workers, scrollback, worktrees) and `.env*` files untracked. `tests/env-example.test.ts` checks env vars against `.env.example`.
+- The signed Mac app release (with the paired Android APK) is the production distribution. `package.json` is private.
+- The Mac app ships unpacked (`asar: false`) and runs the office, PTY host and worker hooks on `process.execPath` with `ELECTRON_RUN_AS_NODE=1`. `runAsNode` in `src/server/workers.ts` runs scripts from disk.
+- `version` in `package.json` sets the release series; CI releases every `main` merge as `v<major>.<minor>.<commit count>`.
 - Prefix commit subjects with `feat:`, `fix:`, `docs:` or `chore:`. Fix everything `.husky/pre-commit` (`lint-staged` + `npm run typecheck`) reports rather than bypassing with `--no-verify`.
-- `npm run lint` runs Oxlint (`.oxlintrc.json`) and Biome (`biome.jsonc`). Fix findings in source code; linter suppressions and rule-config edits are off the table.
+- `npm run lint` runs Oxlint (`.oxlintrc.json`) and Biome (`biome.jsonc`).
 - `npm run typecheck` uses the npm-locked `bun` binary across all five projects. After `npm ci --ignore-scripts`, run `npm rebuild bun` first.
 
 ## Companion parity
@@ -96,8 +96,8 @@ gh pr create --repo nikships/droid-office --base main
 
 ## Validation before a PR
 
-Build from the lockfile (`npm ci`), lint, typecheck, and run `npm run test:coverage` (or `npm test`) locally. Record the commands and results in the PR. `npm run test:coverage` runs in CI on PRs, `main` pushes, and manual releases.
+Local checks: `npm ci`, `npm run lint`, `npm run typecheck`, and `npm run test:coverage` (or `npm test`). CI runs coverage on PRs, `main` pushes, and manual releases.
 
 - **Server startup changes**: run the "Start the office from the checkout" smoke step from `.github/workflows/release.yml` locally.
 - **Packaging or Mac app startup changes**: package and run the Electron startup smoke check locally before merging (packaging and notarization run only on `main` on the self-hosted Mac Mini runner; see [docs/guide/development.md](docs/guide/development.md#ci-on-the-mac-mini)).
-- **New CI checks or platform inputs**: add the step in `.github/workflows/release.yml`, list its paths in both `push.paths` and `pull_request.paths`, and wire job routing in `.github/scripts/release-changes.mjs` (`checksFor`).
+- **CI routing**: `.github/workflows/release.yml` filters `push.paths` and `pull_request.paths`; `checksFor` in `.github/scripts/release-changes.mjs` selects jobs.

@@ -1,14 +1,16 @@
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { DROP_MAX_BYTES, PROMPT_IMAGE_ID } from '../shared/drops.js';
 import type { ThreadImage } from '../shared/worker-thread.js';
 const STAGED = 'staged';
+const STAGE_RETENTION_MS = 7 * 24 * 60 * 60_000;
 const PICTURE_EXT: Record<string, string> = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/gif': '.gif', 'image/webp': '.webp' };
 export const DROP_NAME = '[0-9a-f]{8}-[\\w.-]{1,120}';
 const DROP_NAME_ONLY = new RegExp(`^${DROP_NAME}$`);
 export type SharedDropImages = { get(id: string): { body: Buffer; name: string; mimeType: string; ext: string } | undefined };
 export class DropStore {
+  private nextStageSweep = 0;
   private dir: string;
   private shared?: SharedDropImages;
   constructor(dataDir: string, shared?: SharedDropImages) {
@@ -40,15 +42,32 @@ export class DropStore {
     }
   }
   prune(keep: Set<string>) {
+    this.pruneStages();
     try {
       for (const id of readdirSync(this.dir)) if (id !== STAGED && !keep.has(id)) this.remove(id);
     } catch {
       // no folder yet
     }
   }
+  private pruneStages() {
+    // An upload can reach disk even if the page never receives the ID needed to discard it.
+    const now = Date.now();
+    this.nextStageSweep = now + 60 * 60_000;
+    const dir = path.join(this.dir, STAGED);
+    try {
+      for (const id of readdirSync(dir)) {
+        if (!PROMPT_IMAGE_ID.test(id)) continue;
+        const stat = statSync(path.join(dir, id), { throwIfNoEntry: false });
+        if (stat && now - stat.mtimeMs > STAGE_RETENTION_MS) this.unstage([id]);
+      }
+    } catch {
+      // Staging may not exist yet or may be unavailable.
+    }
+  }
   stage(name: string, body: Buffer): string | undefined {
     const ext = pictureExt(body);
     if (!ext) return undefined;
+    if (Date.now() >= this.nextStageSweep) this.pruneStages();
     const id = randomBytes(8).toString('hex');
     const dir = path.join(this.dir, STAGED, id);
     try {

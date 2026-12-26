@@ -21,7 +21,6 @@ import type {
   SkyState,
   SubagentsState,
   TelemetryState,
-  UpgradeState,
   WorkerInfo,
   ClientMsg,
 } from '../shared/protocol';
@@ -56,7 +55,6 @@ export type Topic =
   | 'pulls'
   | 'project'
   | 'screens'
-  | 'upgrade'
   | 'decor'
   | 'pipelines'
   | 'machine'
@@ -241,7 +239,6 @@ export class Store {
   repos: { list: RepoChoice[]; error?: string; loading: boolean; at: number } = { list: [], loading: false, at: 0 };
   issues: GhState<GhIssue> = { items: [], fetchedAt: 0, loading: true };
   pulls: GhState<GhPull> = { items: [], fetchedAt: 0, loading: true };
-  upgrade: UpgradeState = { available: false, phase: 'idle' };
   decor: Decoration[] = [];
   jukebox: JukeboxState & { since: number } = { on: false, track: JUKEBOX_TUNES[0].id, startedAt: 0, elapsed: 0, since: 0 };
   private clock?: { offset: number; rtt: number };
@@ -323,7 +320,6 @@ export class Store {
         this.arrival = msg.arrival;
         this.floors = msg.floors;
         this.projectsDir = msg.projectsDir ?? { dir: '', custom: false };
-        this.upgrade = msg.upgrade ?? { available: false, phase: 'idle' };
         this.machine = msg.machine ?? { cpu: 0, cores: 0, memUsed: 0, memTotal: 0, history: [], workers: 0 };
         this.clock = undefined;
         this.sky = msg.sky ?? null;
@@ -350,7 +346,6 @@ export class Store {
         this.building = new Map((msg.building ?? []).map((r) => [r.floor, { floor: r.floor, workers: [...r.workers], pulls: [...r.pulls] }]));
         this.enter(msg);
         for (const t of [
-          'upgrade',
           'machine',
           'floors',
           'building',
@@ -507,10 +502,6 @@ export class Store {
       case 'gh.pulls':
         this.pulls = msg.state;
         this.emit('pulls');
-        break;
-      case 'upgrade':
-        this.upgrade = msg.state;
-        this.emit('upgrade');
         break;
       case 'decor':
         this.decor = msg.items;

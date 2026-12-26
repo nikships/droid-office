@@ -232,19 +232,6 @@ export type ChangesState = {
   error?: string;
   at: number;
 };
-export type VersionInfo = { sha: string; subject: string; date: string };
-export type UpgradeState = {
-  available: boolean;
-  current?: VersionInfo;
-  latest?: VersionInfo;
-  changes?: { sha: string; subject: string }[];
-  behind?: number;
-  checking?: boolean;
-  checkedAt?: number;
-  phase: 'idle' | 'building' | 'restarting' | 'failed';
-  by?: string;
-  error?: string;
-};
 export type Weather = 'clear' | 'cloudy' | 'rain' | 'storm' | 'snow' | 'fog';
 export const WEATHERS: readonly Weather[] = ['clear', 'cloudy', 'rain', 'storm', 'snow', 'fog'];
 export type SkyState = { lat: number; lon: number; utcOffset: number; weather: Weather; intensity: number; city?: string; temp?: number };
@@ -391,8 +378,6 @@ type ClientMessage =
   | { t: 'changes.commit'; workerId: string; message: string; repo?: string }
   | { t: 'changes.discard'; workerId: string; path?: string; repo?: string }
   | { t: 'changes.pr'; workerId: string; title: string; body: string; repo?: string }
-  | { t: 'upgrade.check' }
-  | { t: 'upgrade.start' }
   | { t: 'decor.add'; decor: DecorPlacement }
   | { t: 'decor.update'; id: string; decor: Partial<DecorPlacement> }
   | { t: 'decor.remove'; id: string }
@@ -467,7 +452,6 @@ export type ServerMsg =
       floors: FloorInfo[];
       projectsDir: ProjectsDirState;
       version: string;
-      upgrade: UpgradeState;
       machine: MachineState;
       sky: SkyState;
       jukebox: JukeboxState;
@@ -520,7 +504,6 @@ export type ServerMsg =
   | { t: 'gh.closed'; kind: 'issue' | 'pull'; number: number; error?: string }
   | { t: 'gh.labeled'; kind: 'issue' | 'pull'; number: number; labels?: GhLabel[]; error?: string }
   | { t: 'toast'; text: string; level: 'info' | 'warn' | 'error'; workerId?: string }
-  | { t: 'upgrade'; state: UpgradeState }
   | { t: 'decor'; items: Decoration[] }
   | { t: 'jukebox'; state: JukeboxState }
   | { t: 'pipelines'; state: PipelinesState }

@@ -19,7 +19,6 @@ import { $, h, closeAllModals, modalOpen, toast } from '../ui/dom';
 import { orchestratorIcon } from '../ui/icons';
 import { openBoard } from '../ui/boards';
 import { isLive, pipelinePolicy } from '../../shared/pipelines';
-import { openUpgrade } from '../ui/upgrade';
 import { openHelp } from '../ui/hud';
 import { Compass, type Bearing } from '../ui/compass';
 import type { SettingsPane } from '../ui/settings';
@@ -67,12 +66,6 @@ export function createHudDock(host: HudDockHost) {
   const workerPos = new THREE.Vector3();
   const setup = worktreeWarning(net, host.workers.hireForWorktreeSetup, () => net.up);
   $('project').after(setup.button);
-  function renderUpgrade() {
-    const u = store.upgrade;
-    const banner = $('upgrade-banner');
-    void (banner.classList.toggle('hidden', u.phase !== 'building'), (banner.textContent = `🛠️ ${u.by ?? 'Someone'} is upgrading the office. It restarts on the new version in a minute or two.`));
-  }
-  store.on('upgrade', renderUpgrade);
   function renderProject() {
     const p = store.project;
     const floor = store.floors.find((f) => f.id === store.floor);
@@ -266,18 +259,6 @@ export function createHudDock(host: HudDockHost) {
     { id: 'phone', icon: '📱', label: 'Pair a phone', section: 'Office', title: () => 'Pair Droid Office for Android with the QR code', run: () => openPhone() },
     { id: 'companion', icon: '🌐', label: 'Web companion', section: 'Office', title: () => 'Open the office here or over Tailscale HTTPS, and manage remote access', run: () => openCompanion() },
     { id: 'help', icon: '❓', label: 'Controls', section: 'Office', key: 'H', run: () => openHelp(settings.sidearm) },
-    {
-      id: 'upgrade',
-      icon: '⬆️',
-      label: () => (store.upgrade.phase === 'building' ? 'Upgrading…' : store.upgrade.latest ? 'Update the office' : 'Upgrade the office'),
-      section: 'Office',
-      shown: () => store.upgrade.available,
-      status: () => !!store.upgrade.latest || store.upgrade.phase === 'building',
-      chip: () => (store.upgrade.phase === 'building' ? 'Upgrading…' : 'Update'),
-      tone: () => (store.upgrade.latest && store.upgrade.phase !== 'building' ? 'primary' : undefined),
-      title: () => (store.upgrade.latest ? `New version: ${store.upgrade.latest.subject}` : 'Upgrade the office'),
-      run: () => openUpgrade(net),
-    },
     {
       id: 'orchestrator',
       icon: () => {

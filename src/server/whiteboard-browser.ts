@@ -66,7 +66,7 @@ export function classifyLaunchError(message: string, { platform = process.platfo
     return {
       kind: 'sandbox-blocked',
       summary: "Chromium's sandbox is blocked: this Linux restricts unprivileged user namespaces (Ubuntu 23.10 and later do, through AppArmor). The office never turns the sandbox off.",
-      fix: `With admin rights, install an AppArmor profile for the browser (deploy/provision.sh does this on an AWS box):\n  ${apparmorCommand().split('\n').join('\n  ')}`,
+      fix: `With admin rights, install an AppArmor profile for the browser:\n  ${apparmorCommand().split('\n').join('\n  ')}`,
       detail,
     };
   if (/Running as root without --no-sandbox/i.test(detail)) return { kind: 'sandbox-root', summary: "Chromium's sandbox doesn't run as root, and the office never turns the sandbox off.", fix: 'Run the office as a regular user.', detail };

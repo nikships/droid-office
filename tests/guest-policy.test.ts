@@ -70,7 +70,6 @@ test('every guest refusal is the same for owner-only types, unknown types and ju
     'gemini.connect',
     'subscriptions.connect',
     'setup.droid.install',
-    'upgrade.start',
     'decor.add',
     'jukebox.play',
     'gong',
@@ -202,7 +201,7 @@ test('outbound: owner-only messages never reach a guest, worker and floor messag
   const dropped = Object.entries(GUEST_OUTBOUND)
     .filter(([, r]) => r.pass === 'drop')
     .map(([t]) => t);
-  for (const t of ['guestLinks.changed', 'factory', 'setup', 'subscriptions', 'prompts', 'automation.run', 'upgrade', 'machine', 'projectsDir', 'floor.added', 'jira', 'gemini', 'decor']) assert.ok(dropped.includes(t), t);
+  for (const t of ['guestLinks.changed', 'factory', 'setup', 'subscriptions', 'prompts', 'automation.run', 'machine', 'projectsDir', 'floor.added', 'jira', 'gemini', 'decor']) assert.ok(dropped.includes(t), t);
   for (const preset of GUEST_PRESETS) {
     for (const t of dropped) assert.equal(out(preset, { t }), undefined, `${preset} ${t}`);
     void (assert.equal(out(preset, { t: 'no.such.message' }), undefined), assert.ok(out(preset, { t: 'pong', at: 1 })), assert.ok(out(preset, { t: 'action.result', requestId: 'r', ok: false })));

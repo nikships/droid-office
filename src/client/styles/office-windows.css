@@ -184,16 +184,7 @@
 .modal.picture { width: min(980px, 100%); } .picture-stage { display: grid; place-items: center; min-height: 200px; padding: 16px; background: var(--surface-raised); border: 1px solid var(--border); border-radius: var(--radius); }
 .picture-stage img { display: block; max-width: 100%; max-height: calc(100vh - 260px); object-fit: contain; } .picture-stage .spinner { border-color: rgba(255, 255, 255, .2); border-top-color: #fff; }
 .picture-meta { margin: 10px 0 0; font: 400 11px var(--font-mono); color: var(--text-secondary); } .picture-meta a { color: var(--info); }
-.conn.upgrading { background: rgba(242, 184, 75, .1); border-color: rgba(242, 184, 75, .5); color: var(--warning); } .upgrade .version { display: block; font-weight: 500; } .upgrade .version small { color: var(--text-secondary); }
-.upgrade code, .restart code { font: 12px var(--font-mono); background: var(--surface-hover); border-radius: var(--radius-xs); padding: 1px 5px; }
-.upgrade .note { margin: 12px 0 0; font-size: 13px; color: var(--text-secondary); line-height: 1.45; }
-.upgrade-status { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; padding: 8px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius); font-size: 13px; background: var(--surface-raised); }
-.upgrade-status.ok { border-color: rgba(60, 207, 145, .4); color: var(--success); background: rgba(60, 207, 145, .06); }
-.upgrade-status.error { border-color: rgba(239, 68, 68, .45); color: var(--danger); background: rgba(239, 68, 68, .06); }
-.upgrade-error { margin: 12px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.45 var(--font-mono); color: var(--danger); background: rgba(239, 68, 68, .08); border: 1px solid rgba(239, 68, 68, .45); border-radius: var(--radius); padding: 10px; max-height: 240px; overflow: auto; }
-.changes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; max-height: 220px; overflow: auto; } .modal.restart { width: min(480px, 100%); text-align: center; }
-.modal.restart .body p { margin: 10px 0 0; font-weight: 500; } .modal.restart .upgrade-status { justify-content: center; } .modal.restart .note { font-size: 13px; color: var(--text-secondary); }
-.restart-art { font-size: 64px; line-height: 1; } .volume { display: flex; align-items: center; gap: 12px; } .volume .btn { flex: none; min-width: 112px; justify-content: center; }
+.volume { display: flex; align-items: center; gap: 12px; } .volume .btn { flex: none; min-width: 112px; justify-content: center; }
 .vol-pct { flex: none; min-width: 52px; text-align: right; font: 600 13px var(--font-mono); font-variant-numeric: tabular-nums; }
 .volume input[type=range] { flex: 1; min-width: 0; height: 28px; margin: 0; background: transparent; cursor: pointer; -webkit-appearance: none; appearance: none; --fill: 70%; } .volume input[type=range]:focus { outline: none; }
 .volume input[type=range]::-webkit-slider-runnable-track { height: 4px; border: 1px solid var(--border-strong); border-radius: var(--radius-xs); background: linear-gradient(to right, var(--accent) var(--fill), var(--surface-hover) var(--fill)); }

@@ -17,7 +17,7 @@ Every link has exactly one preset. All five can chat; only write presets can cha
 | `edit-floor` Selected floors (full read & write) | one or more selected floors | yes | hidden |
 | `edit-office` Complete access overall | every open floor | yes | watch and drive |
 
-Settings and their actions (connections, prompts, models, setup, limits, upgrades), pairing and devices,
+Settings and their actions (connections, prompts, models, setup, limits), pairing and devices,
 remote MCP, share-link management and the sharing toggle, floor management, the office shell, automation,
 decor and the jukebox stay owner-only for every preset, including `edit-office`. The presets and their
 words are in `src/shared/guest-links.ts`.

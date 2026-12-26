@@ -62,7 +62,7 @@ import { TailscaleWatch, useTailscaleBinary } from '../tailscale.js';
 import { Telemetry } from '../telemetry.js';
 import { ThreadLiveTracker } from '../thread-live.js';
 import { ThreadWatchHub } from '../thread-watch.js';
-import { Upgrader } from '../upgrade.js';
+import { officeVersion } from '../version.js';
 import { VoiceProviders, synthVoice } from '../voice-providers.js';
 import { voiceRewriter } from '../voice-rewrite.js';
 import { VoiceCalls } from '../voice-session.js';
@@ -232,14 +232,11 @@ export async function startServer(cfg: Config) {
   let closed = false;
   const transport = createClientTransport({ clients, floors, sent: (c, msg) => telemetry.out(c, msg) });
   const { sendTo, broadcast, toFloor, termData, termGeometry, clearOffFloorThrottle, broadcastOffFloorScreen } = transport;
-  const upgrader = new Upgrader(
-    (state) => broadcast({ t: 'upgrade', state }),
-    () => process.kill(process.pid, 'SIGTERM'),
-  );
+  const version = officeVersion();
   const telemetry = await Telemetry.start({
     dataDir: cfg.dataDir,
     override: cfg.telemetry,
-    version: upgrader.version,
+    version,
     changed: (state) => broadcast({ t: 'telemetry', state }),
     clients: () => clients.size,
     workers: () => allWorkers(),
@@ -982,7 +979,7 @@ export async function startServer(cfg: Config) {
     return reboundLoopback(req) && !lanTokenOk(url.searchParams.get('t'), lanToken) ? { ok: false, rebound: true } : { ok: lanAllowed(req, url, lanToken) };
   };
   const ownPage = (req: http.IncomingMessage) => isLocalRequest(req) && loopbackHost(hostHeader(req)) && !bearerToken(req) && (sameOrigin(req, cfg) || (!req.headers.origin && req.headers['sec-fetch-site'] === 'same-origin'));
-  const officeCard = () => ({ name: machineName(), version: upgrader.version });
+  const officeCard = () => ({ name: machineName(), version });
   const pairingState = async (): Promise<PairingState> => {
     const port = (server.address() as AddressInfo | null)?.port ?? cfg.port;
     const tailnet = await tailscale.get();
@@ -1165,8 +1162,7 @@ export async function startServer(cfg: Config) {
       arrival,
       floors: floorInfos(),
       projectsDir: building.projectsDirState(),
-      version: upgrader.version,
-      upgrade: upgrader.state,
+      version,
       machine: machine.state(),
       sky: sky.state,
       jukebox: jukebox.state(),
@@ -2446,19 +2442,6 @@ export async function startServer(cfg: Config) {
       case 'subscriptions.refresh':
         subscriptions.message(who, msg);
         break;
-      case 'upgrade.check':
-        void upgrader.check();
-        break;
-      case 'upgrade.start':
-        defer();
-        void upgrader.start(who).then(
-          (err) => {
-            if (err) return refuse(err);
-            void (toastAll(`${who} is upgrading the office — it restarts when the new version is built`), done());
-          },
-          (e: unknown) => refuse(e instanceof Error ? e.message : 'The upgrade could not start.'),
-        );
-        break;
       case 'chat.send':
       case 'chat.typing': {
         const room = floorOf(c)?.chat;
@@ -2600,7 +2583,7 @@ export async function startServer(cfg: Config) {
     memoryChecks?.setMode('off');
     void ((closed = true), threadWatches.close(), voiceSessions.closeAll('The office is shutting down.'));
     const labelsStopped = workerLabels.stop();
-    void (hostUpdates.dispose(), stopClientTimers(), clearTimeout(floorsTimer), transport.clearOffFloorScreens(), upgrader.stop());
+    void (hostUpdates.dispose(), stopClientTimers(), clearTimeout(floorsTimer), transport.clearOffFloorScreens());
     void (void hotReload.stop().catch((err) => console.error('droid-office: source reload cleanup:', err)),
     machine.stop(),
     sky.stop(),
