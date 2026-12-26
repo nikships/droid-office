@@ -36,7 +36,7 @@ body:
         - Floors (GitHub or GitLab projects)
         - Issues, PR and Pipelines boards
         - The 3D office and its furniture
-        - Install, upgrade and deployment
+        - Install and upgrade
         - Other
 
   - type: textarea

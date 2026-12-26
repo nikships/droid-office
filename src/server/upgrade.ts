@@ -123,7 +123,7 @@ export class Upgrader {
     }
   }
   async start(by: string): Promise<string | undefined> {
-    if (!this.branch) return "This office can't upgrade itself (it wasn't installed by deploy/aws.sh)";
+    if (!this.branch) return 'Self-update is unavailable for this office.';
     if (this.busy) return 'An upgrade is already running';
     await this.check();
     if (this.busy) return 'An upgrade is already running';

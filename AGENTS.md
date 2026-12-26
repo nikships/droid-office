@@ -39,7 +39,7 @@ Each directory with local context carries its own `AGENTS.md`:
 | `android/` | Kotlin/Compose phone and tablet companion (independent Gradle build) |
 | `ios/` | Xcode host for the Android companion’s Compose screens; [simulator and TestFlight builds](ios/README.md) |
 | `website/` | Public React/Vite marketing site workspace (`firebase.json`) |
-| `bin/`, `tests/`, `tools/`, `deploy/`, `docs/` | CLI entry, `node:test` suites, asset generators and frame benchmarks, AWS EC2 scripts, user guide and specs |
+| `bin/`, `tests/`, `tools/`, `docs/` | CLI entry, `node:test` suites, asset generators and frame benchmarks, user guide and specs |
 
 ## Commands
 
