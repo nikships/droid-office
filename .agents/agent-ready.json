@@ -75,7 +75,7 @@
     {
       "id": "ci_parity",
       "status": "pass",
-      "notes": ".github/workflows/release.yml runs npm ci (prepare builds), npm run lint, npm run typecheck and npm run test:coverage on pull requests and main, then packs and install-smokes the release. No continue-on-error.",
+      "notes": ".github/workflows/release.yml runs npm ci (prepare builds), npm run lint, npm run typecheck and npm run test:coverage on pull requests and main, then smoke-tests the office from the checkout. No continue-on-error.",
       "measurement": {
         "command": "npm ci && npm run lint && npm run typecheck && npm run test:coverage"
       }
@@ -93,7 +93,7 @@
     {
       "id": "coverage",
       "status": "pass",
-      "notes": "package.json \"test:coverage\" runs node:test with --experimental-test-coverage and --test-coverage-lines=78 / --test-coverage-functions=61; release.yml runs it. Measured on Node 22: 80.22% lines, 71.95% functions.",
+      "notes": "package.json \"test:coverage\" runs node:test with --experimental-test-coverage and --test-coverage-lines=78 / --test-coverage-functions=61; release.yml runs it. Measured on Node 26: 84.04% lines, 79.64% functions.",
       "measurement": {
         "command": "npm run test:coverage"
       }

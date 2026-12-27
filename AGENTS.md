@@ -99,5 +99,5 @@ gh pr create --repo nikships/droid-office --base main
 Local checks: `npm ci`, `npm run lint`, `npm run typecheck`, and `npm run test:coverage` (or `npm test`). CI runs coverage on PRs, `main` pushes, and manual releases.
 
 - **Server startup changes**: run the "Start the office from the checkout" smoke step from `.github/workflows/release.yml` locally.
-- **Packaging or Mac app startup changes**: package and run the Electron startup smoke check locally before merging (packaging and notarization run only on `main` on the self-hosted Mac Mini runner; see [docs/guide/development.md](docs/guide/development.md#ci-on-the-mac-mini)).
+- **Packaging or Mac app startup changes**: package and run the Electron startup smoke check locally before merging (packaging and notarization run only on `main`; see [docs/guide/development.md](docs/guide/development.md#releases)).
 - **CI routing**: `.github/workflows/release.yml` filters `push.paths` and `pull_request.paths`; `checksFor` in `.github/scripts/release-changes.mjs` selects jobs.

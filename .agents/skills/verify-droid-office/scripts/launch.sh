@@ -4,7 +4,7 @@
 #   .agents/skills/verify-droid-office/scripts/launch.sh [--fresh] [--office DIR] [--port N] [--companion]
 #
 # Default: a clone of the owner's installed office (office-clone's clone-office.sh).
-# --fresh: no owner office on this machine (the Mac Mini runner). A new office whose one floor is a
+# --fresh: no owner office on this machine (a CI runner). A new office whose one floor is a
 #          local git clone of this checkout, with its real origin.
 # --companion: ready once / and /dashboard answer, without waiting for the 3D scene (Thread and other
 #              web companion checks; scripts/thread.mjs).

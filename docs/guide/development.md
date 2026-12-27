@@ -30,7 +30,7 @@ A worktree the office cuts of this repository sets itself up from [`.droid-offic
 
 **Pre-commit hook.** `npm ci` or `npm install` in a clone points git at [`.husky/`](../../.husky) (through the `prepare` script), and every commit then runs [lint-staged](https://github.com/lint-staged/lint-staged) and `npm run typecheck`. lint-staged runs `oxlint --deny-warnings` and `biome check --write --error-on-warnings` on the staged files, so formatting is fixed and added to the commit, and a lint finding stops it. The hook is a convenience; CI runs the same `npm run lint` and `npm run typecheck`. `git commit --no-verify` skips it, and `HUSKY=0` skips installing it. It isn't installed in CI (`CI=true`) or where dev dependencies aren't.
 
-**Test suite and coverage.** `npm test` runs all files in `tests/*.test.ts` in parallel, and `npm run test:coverage` enforces the line and function coverage thresholds in `package.json`. GitHub Actions runs `npm run test:coverage` on PRs, `main` pushes, and manual releases, alongside checkout startup, sandboxed Chromium rendering, and signed-app startup checks. For interactive UI, 3D rendering, or live workflow changes, also verify against a running clone (`office-clone` / `verify-droid-office`).
+**Test suite and coverage.** `npm test` runs all files in `tests/*.test.ts` in parallel, and `npm run test:coverage` enforces the line and function coverage thresholds in `package.json`. GitHub Actions runs `npm run test:coverage` on PRs, `main` pushes, and manual releases, alongside checkout startup, sandboxed Chromium rendering, and signed-app startup checks. CI does not test concert choreography, character animation or page styling, so for interactive UI, 3D rendering, or live workflow changes, verify against a running clone (`office-clone` / `verify-droid-office`).
 
 
 **An intermittent failure.** Keep the failing assertion, commit, and environment. Repeat just that file in fresh processes on the same revision and record every outcome; a green rerun doesn't erase the first failure. Verify the fix also rejects a deliberately broken outcome. If you can't reproduce the failure, say so rather than labelling it a flake.
@@ -103,51 +103,12 @@ Rules for changing the code are in [`AGENTS.md`](../../AGENTS.md). A directory w
 
 Every change to the app that lands on `main` is published as a GitHub release by [`.github/workflows/release.yml`](../../.github/workflows/release.yml). The Mac app is the only supported production installation; there is no standalone server tarball or npm publication, and `package.json` marks the package private.
 
-The checked-in workflow runs the Node job (`release`) on the owner's Mac Mini for pull requests from branches in this repository, except those opened by Dependabot. Fork and Dependabot pull requests run that job on GitHub-hosted `macos-26`. All pull requests use GitHub-hosted `macos-26` for native Mac presenter and shared-core iOS checks and `ubuntu-latest` for change detection, website and Android checks. Pushes to `main` and manual runs use the Mac Mini. See [CI on the Mac Mini](#ci-on-the-mac-mini) for its toolchain and repair instructions.
+Every job runs on a GitHub-hosted runner: `ubuntu-latest` for change detection, the Node checks (`release`), the website, Android and publishing, and `macos-26` for the Mac app and the shared iPhone core. The few Node tests that need macOS (zsh prompt marks and Quick Send) are skipped on Linux and run in the Mac job.
 
-Same-repository PRs from any author except Dependabot, including other GitHub Apps and bots, run their install scripts and checks under the login that signs releases when the workflow runs. The checkout startup check uses a temporary home directory so bundled skills do not land in the signing login's home. The publishing steps stay off, but the processes are not isolated from that login or from `main` jobs on the Mini's three shared runner instances.
+Pull requests run only the checks affected by their paths: the office build, lint, typecheck and checkout startup smoke test; the website build and checks; Mac source and native presenter compilation; Android app and core JVM tests and lint; and the shared Kotlin library build for iPhone with its common tests on an iOS simulator. They never set release versions, download Electron, package an unsigned Mac app, build a release APK or upload release artifacts. Website lint and typecheck run only once when the repository-wide Node checks also run. Only the change-detection job fetches git history to compare the complete change and count commits for release versions. New pushes to a PR cancel its older run.
 
-On each instance, checkout removes untracked and ignored files and resets tracked files. It can reuse the repository's `.git` directory, including its config and hooks. A PR can therefore leave a hook that runs during a later `main` job's checkout on that instance. The `publish` job does not check out the repository or run workspace code.
-
-A fork can change the workflow, including its runner labels. The repository's fork pull-request approval setting (**Settings → Actions → General**) controls which runs need approval. Review workflow changes before approving a run: an approved or exempt run can target the Mac Mini.
-
-Pull requests run only the checks affected by their paths: the office build, lint, typecheck and checkout startup smoke test; the website build and checks; Mac source and native presenter compilation; Android app and core JVM tests and lint; and the shared Kotlin library build for iPhone with its common tests on an iOS simulator. The iOS check needs Xcode and an installed iOS simulator runtime (`xcodebuild -downloadPlatform iOS` on the Mac Mini). They never set release versions, download Electron, package an unsigned Mac app, build a release APK or upload release artifacts. Website lint and typecheck run only once when the repository-wide Node checks also run. Only the change-detection job fetches git history to compare the complete change and count commits for release versions. New pushes to a PR cancel its older run.
-
-The Node job caches the pinned Chromium headless shell with GitHub Actions on hosted runners. Mac Mini PRs install it in the runner's temporary folder so different PR revisions cannot replace or prune the browser used by another job. Main and manual runs reuse the Mini's persistent browser folder. On both types of runner, the job launches Chromium with the sandbox enabled and renders a page. A failed render or a smoke check that exceeds one minute fails the job.
+The Node job caches the pinned Chromium headless shell, launches it with the sandbox enabled and renders a page. A failed render or a check that exceeds one minute fails the job.
 
 On `main`, the affected platforms also build release artifacts. The Mac job signs the app with the Developer ID from the repository's secrets (`MAC_CERTS`, `CERT_PASSWORD`), notarizes the app and its disk image with Apple (`APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`), starts the office on the app's own Electron from a copy outside the checkout (so it can load only the packages the app ships), and checks that the native presenter (`presenter.node`, built for arm64 and macOS 14) is bundled and signed under the hardened runtime with the app's Developer ID. The app's startup check loads the presenter, runs its Metal probe, and tests its macOS 14 and Apple silicon gates (`--startup-check`). The release's `latest-mac.yml` carries `minimumSystemVersion: 23.0.0`, so Macs on macOS 13 or earlier are not offered it. The Android job builds the signed companion APK.
 
 Only once all affected checks and builds pass does the release go up, marked Latest, with the dmg, zip, update metadata and companion APK. Unchanged platforms retain their existing signed assets and versions, so both installed apps can keep reading Latest. Test/docs-only changes publish nothing. A manual workflow run checks every platform, but builds and publishes release artifacts only when run on `main`. A release is named after `package.json`'s major.minor and the number of commits on `main` (`v0.1.68`), so every release is a new version the app updates to; bump `package.json` to start a new minor version.
-
-### CI on the Mac Mini
-
-The runner is the repository's own, registered in **Settings → Actions → Runners** as `mac-mini-droid-office`, `mac-mini-droid-office-2` and `mac-mini-droid-office-3`, all with the labels `self-hosted, macOS, ARM64, droid-office`, and started by launchd agents at login (`~/Library/LaunchAgents/actions.runner.nikships-droid-office.*.plist`). Their files are in `~/actions-runner-droid-office`, `-2` and `-3` on the internal disk. Three instances mean three jobs at a time, where one meant the Mac build, the Node checks, Android and the website ran one after another.
-
-Three rather than two because GitHub decides which idle runner a queued job lands on. `release`, `website`, `mac` and `android` all become ready together, so four jobs can want three runners, and the third makes the 6-minute Mac build wait far less often than it did with two. It doesn't guarantee it never waits: a fourth runner would. All three share the machine's 10 cores and 16 GB, and the Mac build finishing sooner is usually worth more than running a fourth heavy job.
-
-Because the jobs share one machine, the workflow is written so they can run side by side:
-
-- An office the workflow starts listens on a free port picked at run time (`.github/scripts/free-port.mjs`), not on 4700.
-- Gradle's build cache in `~/.gradle` carries over between runs. Its daemon doesn't: the runner kills what it spawned when a job ends.
-- The `publish` job runs from the runner's temp folder. The built app and APK go from the platform jobs to `publish` through `~/ci-artifacts/run-<run id>` on the machine's disk, instead of being uploaded to and downloaded from GitHub's artifact service. The last published set is kept in `~/ci-artifacts/latest-release`, so a release that rebuilt only one platform reuses the other's assets instead of downloading 400 MB. `publish` clears the run's folder in a final `always()` step, and the `changes` job sweeps folders older than two days.
-
-The machine, not the workflow, provides the toolchain. A job that needs another tool adds it here rather than to the workflow:
-
-| Tool | Where |
-| --- | --- |
-| Node 22 or later | `/opt/homebrew/bin/node`, on the runner's `PATH` (26 today; a newer major passes the check, an older one fails it) |
-| Xcode and the macOS SDK | `/Volumes/NVMe/Xcode.app`, through `DEVELOPER_DIR` in the launch agent. The Node job compiles the native presenter during `npm ci`; the Mac job also uses Xcode to build the app. |
-| JDK 21 | `/opt/homebrew/opt/openjdk@21`, through `JAVA_HOME` |
-| Android SDK | `~/Library/Android/sdk`, through `ANDROID_HOME` and `ANDROID_SDK_ROOT` |
-| GitHub CLI | `/opt/homebrew/bin/gh`, which `publish` makes the release with |
-| Chromium for the Whiteboard tests | `~/Library/Caches/droid-office/ci-browsers`, downloaded by `droid-office browser install` |
-
-Jobs that check out code run `.github/scripts/runner-toolchain.sh` to check only the tools they use (for example, `runner-toolchain.sh node java android`). `publish` checks `gh --version` directly. A missing tool fails the job that needs it.
-
-Because the jobs run as the owner, in their session, on their Mac:
-
-- The signing keychain is temporary. The Mac job imports the Developer ID into a keychain under the runner's temp folder, and a final step marked `always()` puts the previous default keychain and search list back and deletes it, even when the run failed or was cancelled. A run killed outright can leave that temp keychain as the default, so the next Mac job puts the login keychain back before it builds.
-- The runner empties its temp folder between jobs. Builds keep reusable artifacts outside both that folder and the checkout, like the persistent Chromium folder above.
-- Signing, notarizing and the app's startup check run against the real Mac, so they run exactly as they do for the owner.
-
-The machine is reachable only over the owner's tailnet, and the runner makes an outbound connection to GitHub, so nothing is exposed to the internet.
