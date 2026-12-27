@@ -31,4 +31,4 @@ plugins {
 }
 
 rootProject.name = "droid-office-android"
-include(":app", ":core", ":mobile", ":stage")
+include(":app", ":core", ":mobile")

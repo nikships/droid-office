@@ -28,7 +28,7 @@ Preconditions:
 
 Below, `UI="node .agents/skills/android-testing/scripts/ui.mjs --state $STATE"`.
 
-- **Unit tests and lint.** Run `cd android && ./gradlew testDebugUnitTest :core:testAndroidHostTest :stage:jvmTest lintDebug :core:lint`. Exit code `0`. Save the console to `$EVIDENCE/android/gradle.txt`.
+- **Unit tests and lint.** Run `cd android && ./gradlew testDebugUnitTest :core:testAndroidHostTest lintDebug :core:lint`. Exit code `0`. Save the console to `$EVIDENCE/android/gradle.txt`.
 - **Pair on loopback.** `connect` opens `droidoffice://pair?v=1&name=Office%20clone&t=loopback-verification&u=http://127.0.0.1:$PORT` and taps `pair.open`. DroidSim shares the Mac's loopback, so the app reaches the office with no `adb reverse`. The placeholder is not a real LAN token: the isolated server trusts loopback connections. Do not use this outside the isolated run.
 - **Open the list.** `$UI wait screen.home`, then `$UI dump --filter home.` lists `screen.home` and a `home.worker/<id>` whose id matches the office's worker.
 - **Status.** The same dump has `home.worker.status` with desc `Ready` for an idle Shell.

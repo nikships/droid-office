@@ -110,7 +110,7 @@ Run from `android/`:
 
 | Task | Command |
 | --- | --- |
-| Android app and shared core tests (JVM) | `./gradlew testDebugUnitTest :core:testAndroidHostTest :stage:jvmTest` |
+| Android app and shared core tests (JVM) | `./gradlew testDebugUnitTest :core:testAndroidHostTest` |
 | iPhone device library and shared tests (Mac with Xcode and an iOS simulator runtime) | `./gradlew :core:compileKotlinIosArm64 :core:iosSimulatorArm64Test` |
 | Lint (any error fails) | `./gradlew lintDebug :core:lint` |
 | Debug APK (`ai.factory.droidoffice.debug`, installs next to a release build) | `./gradlew assembleDebug` |
