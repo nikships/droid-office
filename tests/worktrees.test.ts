@@ -863,6 +863,10 @@ for (const [name, command] of [
     assert.equal(state.unpushed, 1);
     assert.ok(existsSync(asked));
     assert.ok(Date.now() - started < 7000, `took ${Date.now() - started}ms`);
+    rmSync(asked);
+    assert.equal((await trees.inspect(wt)).unpushed, 1);
+    // Only a remote that hung is left alone for a while.
+    assert.equal(existsSync(asked), name === 'fails');
   });
 }
 
