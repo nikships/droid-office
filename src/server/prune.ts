@@ -68,6 +68,7 @@ export async function prune(argv: string[]): Promise<number> {
     if (w.repos?.length) ownerOfPath.set(path.normalize(path.dirname(w.worktree.path)), w.name ?? 'a worker');
   }
   const trees = new Worktrees(dir);
+  trees.hungRemotes = new Set();
   const { worktrees, branches, strays, elsewhere } = await trees.list();
   const emptied = new Set<string>();
   let removed = 0;

@@ -865,7 +865,12 @@ for (const [name, command] of [
     assert.ok(Date.now() - started < 7000, `took ${Date.now() - started}ms`);
     rmSync(asked);
     assert.equal((await trees.inspect(wt)).unpushed, 1);
-    // Only a remote that hung is left alone for a while.
+    assert.ok(existsSync(asked));
+    // A one-off run such as prune waits for a hung remote only once.
+    trees.hungRemotes = new Set();
+    await trees.inspect(wt);
+    rmSync(asked);
+    assert.equal((await trees.inspect(wt)).unpushed, 1);
     assert.equal(existsSync(asked), name === 'fails');
   });
 }
