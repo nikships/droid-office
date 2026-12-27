@@ -2,6 +2,14 @@
 
 The Android `app` and iOS `mobile` targets compile the same Compose screens and session code against `core`. See [iOS build and simulation](../ios/README.md) and [Android features and adb tags](README.md).
 
+## The one target phone
+
+The owner is the only user of the Android app, on a **Pixel 11 Pro XL running Android 18 Beta 2** (`DP21.261204.009`). Design, tune and verify every screen exclusively for it:
+
+- **Screen**: 6.8", 1344 × 2992 at 480 dpi (448 × 997 dp), 20:9, 1–120 Hz OLED, portrait.
+- **API level**: this beta still reports `SDK_INT` 37 with codename `DEV`, so gate Android 18 features on the preview (`SDK_INT_FULL` 37.2), not `SDK_INT >= 38`.
+- **Test targets**: DroidSim's default profile and the `Pixel_11_Pro_XL` emulator both match this screen and its system bars; only the emulator runs Android 18 and has the camera cutout (borrowed from the Pixel 10 Pro XL). The emulator uses 16 KB memory pages, the phone 4 KB.
+
 ## Commands
 
 Run from `android/` with JDK 17+ (CI uses 21; SDK from `ANDROID_HOME` or `local.properties`). Before a PR touching Android, run `./gradlew testDebugUnitTest :core:testAndroidHostTest lintDebug :core:lint assembleRelease` (`assembleRelease` exercises R8, which CI runs only on `main`; root `npm test` covers the WebView JS assets):

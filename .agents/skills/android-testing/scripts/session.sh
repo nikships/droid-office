@@ -82,13 +82,8 @@ pick_avd() {
     echo "$wanted"
     return
   fi
-  for preferred in Pixel_9_Pro_XL asks35; do
-    if echo "$avds" | grep -Fxq "$preferred"; then
-      echo "$preferred"
-      return
-    fi
-  done
-  echo "$avds" | head -n 1
+  echo "$avds" | grep -Fxq Pixel_11_Pro_XL || die "AVD 'Pixel_11_Pro_XL' not found; create it (see SKILL.md) or pass --avd. Available: $(echo "$avds" | tr '\n' ' ')"
+  echo Pixel_11_Pro_XL
 }
 
 build_apk() {
@@ -139,7 +134,7 @@ load_state() {
 }
 
 cmd_prepare() {
-  local backend=sim avd="" serial="" profile=phone clone_dir="" port="" fresh=false build_server=false
+  local backend=sim avd="" serial="" profile="$SCRIPT_DIR/../profiles/pixel-11-pro-xl.json" clone_dir="" port="" fresh=false build_server=false
   local window=false skip_apk=false keep_app=false state=""
   while [[ $# -gt 0 ]]; do
     case "$1" in

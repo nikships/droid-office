@@ -9,20 +9,29 @@ Pairs `ai.factory.droidoffice.debug` with an isolated [`office-clone`](../office
 
 **DroidSim is the default target.** The Android CLI's `android apksim` (aka DroidSim, enabled by `ANDROID_CLI_APKSIM=1`) runs the APK as one native process on Android 17 (API 37): no VM, no boot, about 0.5 GB of memory, on screen within a couple of seconds. The app shares this machine's network, so `127.0.0.1:$PORT` is the clone itself and no `adb reverse` is needed. It runs on Apple silicon Macs and Linux x86_64.
 
-**Use `--emulator` only for what DroidSim lacks:** the notification shade and system UI, other apps (camera/QR scanner, browser, document picker, APK installer and self-update), `uiautomator`-only checks, a non-UTC time zone, or a specific device image. Name the reason in the evidence.
+**Use `--emulator` only for what DroidSim lacks:** the notification shade and system UI, other apps (camera/QR scanner, browser, document picker, APK installer and self-update), video playback (DroidSim has no video decoder), Android 18 behavior, `uiautomator`-only checks, a non-UTC time zone, or a specific device image. Name the reason in the evidence.
 
 Never targets `:4600`, physical owner phones, or the release package `ai.factory.droidoffice`.
 
 ## 1. Prepare
 
 ```bash
-.agents/skills/android-testing/scripts/session.sh prepare [--profile phone|tablet|foldable|...] [--window] [--fresh] [--build-server] [--skip-apk] [--keep-app]
+.agents/skills/android-testing/scripts/session.sh prepare [--profile NAME|FILE] [--window] [--fresh] [--build-server] [--skip-apk] [--keep-app]
 .agents/skills/android-testing/scripts/session.sh prepare --emulator [--avd NAME | --serial ID] [--window] [--fresh] [--build-server]
 ```
 
 DroidSim: runs `android update` and `android apksim -- version` (keeping the CLI and its apksim pack current; the first run downloads about 280 MB), builds the debug APK, wipes this run's instance (`--keep-app` keeps it), and writes `SIM_CMD`. A missing CLI fails with its install command. `--window` shows a Mac window instead of running headless.
 
-Emulator: resolves `adb` and `emulator` (from `$ANDROID_HOME`, `android/local.properties`, or `~/Library/Android/sdk`) and selects a running `emulator-*` or an AVD (`Pixel_9_Pro_XL`, then `asks35`, then the first listed).
+Emulator: resolves `adb` and `emulator` (from `$ANDROID_HOME`, `android/local.properties`, or `~/Library/Android/sdk`) and selects a running `emulator-*` or an AVD (`Pixel_11_Pro_XL` unless `--avd` names another). If that AVD is missing, recreate the owner's phone:
+
+```bash
+export ANDROID_HOME=~/Library/Android/sdk
+android sdk install --beta system-images/android-38.0-beta2/google_apis_playstore_ps16k/arm64-v8a
+echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n Pixel_11_Pro_XL -d pixel_10_pro_xl \
+  -k 'system-images;android-38.0-beta2;google_apis_playstore_ps16k;arm64-v8a'
+```
+
+Then set these in `~/.android/avd/Pixel_11_Pro_XL.avd/config.ini`: `hw.lcd.vsync=120`, `hw.ramSize=6G`, `skin.name=pixel_10_pro_xl` and `skin.path=<SDK>/skins/pixel_10_pro_xl` (absolute). The SDK has no Pixel 11 Pro XL profile or skin; the Pixel 10 Pro XL ones have the same 1344 × 2992 screen, and the skin turns on the camera cutout and its 52 dp status bar.
 
 Both build `dist/` if absent, run `clone-office.sh`, and write a state file (`STATE=/tmp/android-test-XXXXXX`).
 
@@ -35,7 +44,7 @@ Start each printed command as its own **`fireAndForget: true`** shell call so Dr
 ```bash
 /tmp/office-clone-XXXX/start.sh              # START_CMD
 /tmp/android-test-XXXXXX.sim.sh > /tmp/android-test-XXXXXX.sim.log 2>&1   # SIM_CMD: runs until the app quits; the file is the app's log (crashes, ANRs)
-~/Library/Android/sdk/emulator/emulator -avd Pixel_9_Pro_XL -no-snapshot-load -no-audio -no-boot-anim -no-window   # EMULATOR_CMD
+~/Library/Android/sdk/emulator/emulator -avd Pixel_11_Pro_XL -no-snapshot-load -no-audio -no-boot-anim -no-window   # EMULATOR_CMD
 ```
 
 Send `SIM_CMD` output to a file as shown: DroidSim logs heavily and dies with `Fatal signal 13 (SIGPIPE)` when a captured output pipe closes. After that signal, relaunch it and run `connect "$STATE" --no-pair`; it is not an app crash.
@@ -77,7 +86,7 @@ $UI back | $UI key 4 | $UI swipe 540 1600 540 600
 
 - **Tags:** every name in `Tags.kt` (summarized in `android/README.md`). DroidSim reads them from `android apksim -- ctl <instance> dump-views`, the emulator from `uiautomator dump`; `ui.mjs` gives both the same output. `worker.terminal`'s `text` holds the visible terminal, so a dump reads output without a screenshot.
 - **Prefix taps:** a prefix matches the first tag that starts with it (`worker.input` hits `worker.input.direct`); use full tags for controls with long-named siblings.
-- **Profiles:** `--profile tablet` (2560×1600) exercises the side-by-side layouts; `android apksim -- profiles` lists the rest. Each prepared run has its own instance, so runs can go in parallel.
+- **Profiles:** the default is the owner's Pixel 11 Pro XL ([`profiles/pixel-11-pro-xl.json`](profiles/pixel-11-pro-xl.json)); check other sizes only when asked. Each prepared run has its own instance, so runs can go in parallel.
 - **Hiring test workers:** follow [`office-clone`](../office-clone/SKILL.md) section 4 (cheap models like `claude-haiku-5-5`, or a Shell worker when no LLM turn is needed).
 - **Secrets:** never commit or log pairing links or device tokens.
 
