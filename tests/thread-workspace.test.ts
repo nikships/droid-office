@@ -283,6 +283,7 @@ test('ThreadWorkspace.readPreview allows non-private absolute and ~/ paths outsi
   assert.equal(guestRes.status, 403);
 });
 test('embeddedMedia lists the absolute paths a reply embeds, not the ones it only names', () => {
-  const reply = '![a](/tmp/a.png) ![b](</tmp/b c.png> "after") <video src="/tmp/d.mp4" poster=\'/tmp/e.jpg\' controls></video> [log](/tmp/f.png) `/tmp/g.png` ![h](https://example.com/h.png) ![i](docs/i.png) ![j](/tmp/notes.md)';
-  assert.deepEqual(embeddedMedia(reply), ['/tmp/a.png', '/tmp/b c.png', '/tmp/d.mp4', '/tmp/e.jpg']);
+  const reply =
+    '![a](/tmp/a.png) ![b](</tmp/b c.png> "after") <video src="/tmp/d.mp4" poster=\'/tmp/e.jpg\' controls></video> [log](/tmp/f.png) `/tmp/g.png` ![h](https://example.com/h.png) ![i](docs/i.png) ![j](/tmp/notes.md) <video src=/tmp/k.mp4 controls></video>';
+  assert.deepEqual(embeddedMedia(reply), ['/tmp/a.png', '/tmp/b c.png', '/tmp/d.mp4', '/tmp/e.jpg', '/tmp/k.mp4']);
 });

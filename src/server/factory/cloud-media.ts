@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { existsSync, rmSync, statSync } from 'node:fs';
-import { mkdir, rename, writeFile } from 'node:fs/promises';
+import { mkdir, rename, rmdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 export function removeMedia(dir: string): void {
@@ -46,9 +46,9 @@ export class CloudMediaStore {
       const body = await read();
       if (!body) return false;
       await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
-      // Sent home while this was under way: its copies are gone, and stay gone.
+      // Sent home or closed while this was under way. Only the empty folder mkdir put back goes: a closing office keeps its copies.
       if (!kept()) {
-        removeMedia(path.dirname(file));
+        await rmdir(path.dirname(file)).catch(() => {});
         return false;
       }
       await writeFile(`${file}.tmp`, body, { mode: 0o600 });

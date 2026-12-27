@@ -10,7 +10,7 @@ import { NEW_SESSION_GRACE_MS, mergeMessages, messageOf, type FactoryMessage } f
 import { forgeOf, forgeWords, repoWebUrl } from '../../shared/floors.js';
 import { PROMPTS, fillPrompt, forgeVars, type PromptId, type PromptVars } from '../../shared/prompts.js';
 import { isAgentEffort, type ClientMsg, type WorkerInfo, type WorkerStatus } from '../../shared/protocol.js';
-import { embeddedMedia } from '../../shared/worker-thread.js';
+import { embeddedMedia, localMedia } from '../../shared/worker-thread.js';
 import type { CloudWorkers } from '../cloud-workers.js';
 import { fallbackTask } from '../tasks.js';
 import type { ThreadLiveInputs } from '../thread-live.js';
@@ -239,7 +239,8 @@ export class CloudFeature extends SliceFeature<'cloud'> {
   /** The office's copy of a picture or video a cloud worker's reply embeds, fetched from its computer when there's none older than `since`. */
   async mediaFile(id: string, filePath: string, since = 0): Promise<string | undefined> {
     const found = this.find(id);
-    if (!found) return undefined;
+    // The path comes from a request: only a picture's or a video's is copied off the computer.
+    if (!found || !localMedia(filePath)) return undefined;
     const { floor, info } = found;
     const read = async () => {
       if (!info.sessionId || !info.cloud) return undefined;

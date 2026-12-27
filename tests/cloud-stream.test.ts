@@ -403,6 +403,8 @@ test("a cloud reply's pictures are copied while its computer is awake, served on
   assert.equal(readFileSync(copy!, 'utf8'), 'picture');
   assert.equal(await r.feature.mediaFile(r.worker.id, '/never/copied.png'), undefined);
   awake = true;
+  assert.equal(await r.feature.mediaFile(r.worker.id, '/home/factory-user/notes.txt'), undefined);
+  assert.equal(asked.includes('/home/factory-user/notes.txt'), false);
   picture = 'newer';
   r.client.notify({ type: 'create_message', message: { ...ASSISTANT, id: 'later', seq: 10, createdAt: Date.now() + 1_000, content: [{ type: 'text', text }] } });
   assert.equal(readFileSync((await r.feature.mediaFile(r.worker.id, shot))!, 'utf8'), 'newer');
@@ -443,6 +445,14 @@ test('one read serves a reply however often it is asked for, a newer reply reads
   // A newer reply's read that fails is tried again, though the earlier copy is still there.
   await ask(3_000, async () => undefined);
   assert.equal(readFileSync((await ask(0, async () => Buffer.from('newest')))!, 'utf8'), 'newest');
+  // A read still under way when the office closes writes nothing and leaves the copies there are.
+  await store.keep(
+    dir,
+    '/tmp/late.png',
+    async () => Buffer.from('late'),
+    () => false,
+  );
+  assert.equal(readFileSync((await ask(0, async () => undefined))!, 'utf8'), 'newest');
 
   const messages = new CloudStreamMessages();
   messages.event({ ...DELTA, blockIndex: 1, textDelta: 'Hello ![shot](/tmp/shot.png)' });
