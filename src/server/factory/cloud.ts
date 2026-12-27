@@ -10,7 +10,7 @@ import { NEW_SESSION_GRACE_MS, mergeMessages, messageOf, type FactoryMessage } f
 import { forgeOf, forgeWords, repoWebUrl } from '../../shared/floors.js';
 import { PROMPTS, fillPrompt, forgeVars, type PromptId, type PromptVars } from '../../shared/prompts.js';
 import { isAgentEffort, type ClientMsg, type WorkerInfo, type WorkerStatus } from '../../shared/protocol.js';
-import { embeddedMedia, localMedia } from '../../shared/worker-thread.js';
+import { MEDIA_FILE, embeddedMedia } from '../../shared/worker-thread.js';
 import type { CloudWorkers } from '../cloud-workers.js';
 import { fallbackTask } from '../tasks.js';
 import type { ThreadLiveInputs } from '../thread-live.js';
@@ -240,13 +240,13 @@ export class CloudFeature extends SliceFeature<'cloud'> {
   async mediaFile(id: string, filePath: string, since = 0): Promise<string | undefined> {
     const found = this.find(id);
     // The path comes from a request: only a picture's or a video's is copied off the computer.
-    if (!found || !localMedia(filePath)) return undefined;
+    if (!found || !MEDIA_FILE.test(filePath)) return undefined;
     const { floor, info } = found;
     const read = async () => {
       if (!info.sessionId || !info.cloud) return undefined;
       return this.stream?.media({ computerId: info.cloud.computerId, sessionId: info.sessionId }, filePath, since > 0 && this.now() - since < JUST_WRITTEN_MS);
     };
-    return this.media.keep(floor.cloud.mediaDir(info.id), filePath, read, () => !!floor.cloud.get(info.id), since);
+    return this.media.keep(floor.cloud.mediaDir(info.id), filePath, read, () => floor.cloud.standing(info.id), since);
   }
   /** Copies what replies embed while the computer that has it is still awake. A later reply can reuse a path, so it reads it again. */
   private keepMedia(sessionId: string, messages: readonly (FactoryMessage | undefined)[]): void {

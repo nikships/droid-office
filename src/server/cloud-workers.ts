@@ -9,7 +9,7 @@ import { DESK_BY_ID } from '../shared/layout.js';
 import { DropStore } from './drops.js';
 import { pickUniqueWorkerName } from './floor-watch.js';
 import { clockWork } from './workers.js';
-import { removeMedia } from './factory/cloud-media.js';
+import { removeMedia, type Standing } from './factory/cloud-media.js';
 const FILE = 'cloud-workers.json';
 const LIVE: readonly (keyof WorkerInfo)[] = ['open', 'contextPercent'];
 
@@ -133,6 +133,9 @@ export class CloudWorkers {
     if (status === 'done' || status === 'needs_input') void ((w.info.acked = status === 'done' && w.info.open), (w.info.waitingSince = Date.now()));
     else w.info.acked = true;
     this.emit(w);
+  }
+  standing(id: string): Standing {
+    return this.stopped ? 'closed' : this.workers.has(id) ? 'hired' : 'sent home';
   }
   /** Where the office keeps the pictures and videos its replies embed. */
   mediaDir(id: string): string {

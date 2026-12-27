@@ -433,7 +433,7 @@ test('one read serves a reply however often it is asked for, a newer reply reads
       dir,
       '/tmp/shot.png',
       () => (reads++, body()),
-      () => true,
+      () => 'hired',
       since,
     );
   const old = Array.from({ length: 12 }, () => ask(1_000, async () => (await first.promise, Buffer.from('old'))));
@@ -450,9 +450,19 @@ test('one read serves a reply however often it is asked for, a newer reply reads
     dir,
     '/tmp/late.png',
     async () => Buffer.from('late'),
-    () => false,
+    () => 'closed',
   );
   assert.equal(readFileSync((await ask(0, async () => undefined))!, 'utf8'), 'newest');
+  // Sent home while its file was being written: nothing of the worker's stays.
+  let checks = 0;
+  const gone = path.join(dir, 'sent-home');
+  await store.keep(
+    gone,
+    '/tmp/shot.png',
+    async () => Buffer.from('x'),
+    () => (checks++ ? 'sent home' : 'hired'),
+  );
+  assert.equal(existsSync(gone), false);
 
   const messages = new CloudStreamMessages();
   messages.event({ ...DELTA, blockIndex: 1, textDelta: 'Hello ![shot](/tmp/shot.png)' });
