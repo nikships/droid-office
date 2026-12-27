@@ -14,11 +14,13 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
+/** Leaves the message box and a line of the conversation in view above an open keyboard. */
+private val QUEUE_MAX_HEIGHT = 240.dp
 @Composable internal fun ComposerQueue(panel: ThreadQueue.Panel, connected: Boolean, onClear: () -> Unit, onAction: ((action: String, item: ThreadQueue.Panel.Item) -> Unit)?) {
     val hasSteering = panel.steeringTotal > 0
     val hasQueued = panel.queuedTotal > 0
     val hasBoth = hasSteering && hasQueued
-    Column(Modifier.fillMaxWidth().tagged(Tags.Worker.COMPOSER_QUEUE)) {
+    Column(Modifier.fillMaxWidth().heightIn(max = QUEUE_MAX_HEIGHT).verticalScroll(rememberScrollState()).tagged(Tags.Worker.COMPOSER_QUEUE)) {
         if (hasSteering) { QueueGroup(group = DroidQueue.Group.Steering, items = panel.steering, more = panel.moreSteering, connected = connected, onAction = onAction, onClear = if (!hasBoth) onClear else null, offset = 0) }
         if (hasBoth) { Box(Modifier.fillMaxWidth().height(1.dp).background(ThreadPalette.Border)) }
         if (hasQueued) { QueueGroup(group = DroidQueue.Group.Queued, items = panel.queued, more = panel.moreQueued, connected = connected, onAction = onAction, onClear = if (!hasBoth) onClear else null, offset = panel.steering.size) }

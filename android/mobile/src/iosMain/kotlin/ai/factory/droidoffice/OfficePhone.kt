@@ -14,7 +14,7 @@ import platform.Foundation.NSBundle
 import platform.UIKit.*
 class AppVisibility {
     val foreground = MutableStateFlow(false)
-    val viewing = MutableStateFlow<String?>(null)
+    val viewing = ai.factory.droidoffice.core.Viewing()
 }
 class AppGraph internal constructor(incoming: MutableStateFlow<Incoming?>) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)

@@ -83,7 +83,9 @@ import { splitImages } from '../../shared/drops.js';
 import { factoryModelGate, factoryModelTier } from '../../shared/factory-limits.js';
 import { MAX_FLOORS, forgeWords, returnLanding } from '../../shared/floors.js';
 import { GUEST_WS_PROTOCOL, guestFloorIds } from '../../shared/guest-links.js';
-import { GUEST_ORCHESTRATOR_BLOCKED, guestSeesChat, guestSeesFloor, type GuestNamed } from '../../shared/guest-policy.js';
+import { GUEST_ORCHESTRATOR_BLOCKED, guestAdmit, guestSeesChat, guestSeesFloor, type GuestNamed } from '../../shared/guest-policy.js';
+import { ReturnedMessages } from './returned-messages.js';
+import type { StoppedTurn } from '../worker-runtime/state.js';
 import { STREAM } from '../../shared/jukebox.js';
 import { elevatorSpot, nextFreeSeat, streetBelow } from '../../shared/layout.js';
 import { normalizeLimitAutoContinueSettings } from '../../shared/limit-auto-continue.js';
@@ -577,6 +579,7 @@ export async function startServer(cfg: Config) {
   const attachLimitManager = (key: string, floorId: string | null, mgr: WorkerManager) => {
     mgr.onTurnStart = (info) => limitAutoContinue?.onTurnStart(key, info);
     mgr.onTurnProgress = (info) => limitAutoContinue?.onTurnProgress(key, info);
+    mgr.onReturned = (id) => returned.arrived(id);
     mgr.onManualInput = (info) => limitAutoContinue?.onManualInput(key, info);
     mgr.onManualModelSwitch = (info, modelId, effort) => limitAutoContinue?.onManualModelSwitch(key, info, modelId, effort);
     mgr.onObserve = () => limitAutoContinue?.observeManager(key);
@@ -628,18 +631,32 @@ export async function startServer(cfg: Config) {
       return f && info?.kind === 'agent' ? { kind: 'local', floorId: f.id, busy: f.workers.threadBusy(workerId), local: f.workers.threadSession(workerId) } : undefined;
     },
     readCloud: (workerId) => cloud.thread(workerId),
-    live: async (workerId, entries, session) => {
-      if (!session) {
-        const inputs = cloud.feature.threadLive(workerId);
-        return inputs ? (await threadLive.compute(workerId, inputs, entries)).live : undefined;
-      }
+    live: async (workerId, page, session) => {
+      const remote = cloud.feature.threadLive(workerId);
+      if (remote) return threadLive.compute(workerId, remote, page);
       const manager = workerId === ORCHESTRATOR_ID ? orchestrator.workers : workerFloor(workerId)?.workers;
       const inputs = manager?.threadLive(workerId);
       if (!inputs) return undefined;
       void ((inputs.modelName = (id) => droidModels.peek()?.models.find((m) => m.id === id)?.displayName), (inputs.modelId = (name) => droidModels.peek()?.models.find((m) => m.displayName === name)?.id));
-      const file = session.transcript ?? (await workerThreads.sessionPaths(session))?.file;
-      return (await threadLive.compute(workerId, inputs, entries, file)).live;
+      const file = session && (session.transcript ?? (await workerThreads.sessionPaths(session))?.file);
+      if (!threadWatches.watchers(workerId).length) return undefined;
+      return threadLive.compute(workerId, inputs, page, file);
     },
+    send: (clientId, msg) => {
+      const target = clients.get(clientId);
+      if (target) sendTo(target, msg);
+    },
+    unwatch: (workerId) => threadLive.rest(workerId),
+    left: (clientId, workerId) => returned.left(clientId, workerId),
+  });
+  const returned = new ReturnedMessages({
+    watchers: (workerId) => threadWatches.watchers(workerId),
+    mayMessage: (clientId, workerId) => {
+      const c = clients.get(clientId);
+      return !!c && !c.owner && (!c.guest || !!guestAdmit(c.guest, { t: 'worker.prompt', workerId, prompt: '' }, c.floor, guestGate.world));
+    },
+    messages: (workerId) => workersOf(workerId)?.returnedMessages(workerId) ?? [],
+    forget: (workerId, ids) => workersOf(workerId)?.forgetReturned(workerId, ids),
     send: (clientId, msg) => {
       const target = clients.get(clientId);
       if (target) sendTo(target, msg);
@@ -773,6 +790,7 @@ export async function startServer(cfg: Config) {
       answers.changed(wid, typeof w === 'string' ? undefined : w.status);
       if (typeof w === 'string') {
         threadWatches.unwatchWorker(w);
+        returned.gone(w);
         threadLive.forget(w);
         for (const c of clients.values()) if (c.guest?.workerId === w) floor.chat.leave(c);
       } else threadWatches.notifyWorker(w.id);
@@ -963,7 +981,7 @@ export async function startServer(cfg: Config) {
         sendTo(c, { t: 'toast', text: next ? `🛗 ${who} took ${name} off the building, so you rode the elevator to ${next.def.name}` : `🛗 ${who} took ${name}, the last floor, off the building`, level: 'warn' });
       } else sendTo(c, { t: 'toast', text: `🛗 ${who} took ${name} off the building`, level: 'info' });
     }
-    for (const w of floor.everyone()) threadWatches.unwatchWorker(w.id);
+    for (const w of floor.everyone()) void (threadWatches.unwatchWorker(w.id), returned.gone(w.id), threadLive.forget(w.id));
     void (limitAutoContinue?.detachManager(floor.id), floors.delete(floor.id), floorActivity.forget(floor.id), whiteboardPresent.dropFloor(floor.id), remoteOffice.syncWatches(), floor.shutdown(), floorsChanged(), missionChanged());
   };
   const images = new ImageProxy();
@@ -1407,6 +1425,34 @@ export async function startServer(cfg: Config) {
           () => done('The answer could not be verified. Check the terminal.'),
         );
     };
+    const stopTurn = (workerId: string, name: string, work: () => Promise<StoppedTurn>) => {
+      void (defer(), returned.stopping(c.id, workerId));
+      const count = (n: number) => `${n} message${n === 1 ? '' : 's'}`;
+      const settle = ({ error, returned: back, kept }: StoppedTurn) => {
+        returned.settled(workerId);
+        const waiting = `${back.length === 1 ? 'It waits' : 'They wait'} in ${name}’s Thread.`;
+        if (back.length && c.owner)
+          sendTo(c, { t: 'toast', level: 'info', text: `Droid had not taken ${count(back.length)}, so nothing in ${back.length === 1 ? 'it' : 'them'} was delivered. ${waiting}\n${back.map((one) => one.text || 'A picture').join('\n')}` });
+        else if (back.length && !returned.offered(workerId)) sendTo(c, { t: 'toast', level: 'info', text: `Droid had not taken ${count(back.length)}. ${waiting}` });
+        if (kept) sendTo(c, { t: 'toast', level: 'warn', text: `Droid still holds ${count(kept)} for ${name}. The office could not match every one, so it left them there. Its terminal can send or clear them.` });
+        done(error, workerId);
+      };
+      void work().then(settle, () => void (returned.settled(workerId), done('The office could not confirm the stop. Check the terminal.')));
+    };
+    const stopOrchestrator = () => stopTurn(ORCHESTRATOR_ID, 'the Orchestrator', () => orchestrator.stop());
+    const watchThread = (m: Extract<ClientMsg, { t: 'thread.watch' }>, workerId: string) => {
+      const child = str(m.child, 160) || undefined;
+      if (threadWatches.watch(c.id, workerId, m.on, child, { have: str(m.have, 64) || undefined }) && m.on && !child) returned.watching(c.id, workerId);
+    };
+    const takenBack = (m: Extract<ClientMsg, { t: 'worker.returned.taken' }>, workerId: string) => {
+      if (!Array.isArray(m.ids)) return stop('Send the ids of the returned messages.');
+      returned.taken(
+        c.id,
+        workerId,
+        m.ids.filter((id) => typeof id === 'string'),
+      );
+      return done(undefined, workerId);
+    };
     const doQueue = (target: { wid: string; workers: WorkerManager } | undefined, m: Extract<ClientMsg, { t: 'worker.queue' }>) => {
       if (!target) return done('No such worker');
       const { action } = m;
@@ -1522,7 +1568,9 @@ export async function startServer(cfg: Config) {
         case 'worker.prompt':
           return promptOrchestrator(msg);
         case 'worker.interrupt':
-          return done(orchestrator.interrupt() ? undefined : 'The Orchestrator isn’t in the middle of a turn. Nothing was stopped.');
+          return stopOrchestrator();
+        case 'worker.returned.taken':
+          return takenBack(msg, ORCHESTRATOR_ID);
         case 'worker.answer':
           return doAnswer(ORCHESTRATOR_ID, orch, msg, () => c.ws.readyState === WebSocket.OPEN);
         case 'term.input':
@@ -1559,7 +1607,7 @@ export async function startServer(cfg: Config) {
         }
         case 'thread.watch':
           if (typeof msg.on !== 'boolean') return stop('Send {"on": true} or {"on": false}.');
-          threadWatches.watch(c.id, ORCHESTRATOR_ID, msg.on, str(msg.child, 160) || undefined, { have: str(msg.have, 64) || undefined });
+          watchThread(msg, ORCHESTRATOR_ID);
           return done(undefined, ORCHESTRATOR_ID);
         case 'worker.queue':
           return doQueue(target, msg);
@@ -1901,7 +1949,11 @@ export async function startServer(cfg: Config) {
           break;
         }
         const blocking = w && msg.queue !== true && w.info.status === 'working' ? w.floor.workers.blockingTool(w.wid) : undefined;
-        finishPrompt(w, w ? w.floor.workers.prompt(w.wid, str(msg.prompt, 20000), images, msg.queue === true) : 'No such worker', blocking && w ? formatBlockingSteerWarning(w.info.name, blocking) : undefined);
+        finishPrompt(
+          w,
+          w ? w.floor.workers.prompt(w.wid, str(msg.prompt, 20000), images, msg.queue === true) : 'No such worker',
+          blocking && w ? (c.owner ? formatBlockingSteerWarning(w.info.name, blocking) : `${w.info.name} is running a command and reads your message when it ends. Stop interrupts it now.`) : undefined,
+        );
         break;
       }
       case 'worker.answer': {
@@ -1980,7 +2032,7 @@ export async function startServer(cfg: Config) {
       case 'thread.watch': {
         if (typeof msg.on !== 'boolean') return stop('Send {"on": true} or {"on": false}.');
         const workerId = str(msg.workerId, 32);
-        if (workerId) threadWatches.watch(c.id, workerId, msg.on, str(msg.child, 160) || undefined, { have: str(msg.have, 64) || undefined });
+        if (workerId) watchThread(msg, workerId);
         done(undefined, workerId || undefined);
         break;
       }
@@ -2007,7 +2059,12 @@ export async function startServer(cfg: Config) {
       case 'worker.interrupt': {
         const w = worker(msg.workerId);
         if (!w) return done('No such worker');
-        return w.info.kind !== 'agent' ? done(`${w.info.name} is a shell: there is no turn to stop`) : done(w.floor.workers.write(w.wid, '\u001b') ? undefined : `${w.info.name} is not running. Nothing was stopped.`);
+        if (w.info.kind !== 'agent') return done(`${w.info.name} is a shell: there is no turn to stop`);
+        return stopTurn(w.wid, w.info.name, () => w.floor.workers.stopTurn(w.wid));
+      }
+      case 'worker.returned.taken': {
+        const w = worker(msg.workerId);
+        return w ? takenBack(msg, w.wid) : done('No such worker');
       }
       case 'term.input': {
         const f = c.attached.has(msg.workerId) ? workerFloor(msg.workerId) : undefined;
@@ -2518,7 +2575,7 @@ export async function startServer(cfg: Config) {
         promptOrchestrator(msg);
         break;
       case 'orchestrator.interrupt':
-        done(orchestrator.interrupt() ? undefined : 'The Orchestrator isn’t in the middle of a turn. Nothing was stopped.');
+        stopOrchestrator();
         break;
 
       case 'orchestrator.reset':

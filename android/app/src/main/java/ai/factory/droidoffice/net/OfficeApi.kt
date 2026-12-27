@@ -74,6 +74,7 @@ class OfficeApi internal constructor(private val transport: OfficeTransport) {
     }
     suspend fun stageImage(base: String, auth: OfficeAuth, floor: String?, name: String, type: String, bytes: ByteArray, worker: String? = null): Result<String> =
         call(OfficeRequest(base, "api/prompt/image", auth, params("floor" to floor, "worker" to worker, "name" to name), "POST", bytes, type)).mapCatching { it.requireOk().field("id") ?: error("The office didn't return an image ID") }
+    suspend fun stagedImage(base: String, auth: OfficeAuth, floor: String?, worker: String, id: String): ByteArray? = read(OfficeRequest(base, "api/prompt/image", auth, params("floor" to floor, "worker" to worker, "id" to id)))?.body
     suspend fun unstageImage(base: String, auth: OfficeAuth, floor: String?, id: String, worker: String? = null) { call(OfficeRequest(base, "api/prompt/image", auth, params("floor" to floor, "worker" to worker, "id" to id), "DELETE")) }
     suspend fun boardRenderStatus(base: String, auth: OfficeAuth, floor: String, card: String): WbRenderStatus? = read(OfficeRequest(base, "api/whiteboard/render/status", auth, params("floor" to floor, "card" to card)))?.decode<WbRenderStatus>()
     suspend fun threadFiles(base: String, auth: OfficeAuth, floor: String?, worker: String?, query: String): ThreadFiles? = read(OfficeRequest(base, "api/thread/files", auth, params("floor" to floor, "worker" to worker, "q" to query.ifEmpty { null }), noStore = true))?.decode<ThreadFiles>()

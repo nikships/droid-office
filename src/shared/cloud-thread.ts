@@ -22,6 +22,17 @@ const resultText = (r: ToolResult) => r.text.trim() || (r.images ? `${r.images} 
 export function cloudEntries(messages: readonly FactoryMessage[]): ThreadEntry[] {
   const out: ThreadEntry[] = [];
   const tools = new Map<string, ThreadEntry>();
+  /** The calls since the last prompt, and the prompts that came before the call's result. */
+  let calls: ThreadEntry[] = [];
+  const overtaken = new Map<ThreadEntry, ThreadEntry[]>();
+  // The cloud keeps no turn outcomes. A call that never got its result was cut off, so the prompt after it starts a turn;
+  // a result that comes in later shows that the call went on and the prompt steered it.
+  const prompted = (prompt: ThreadEntry) => {
+    const open = calls.filter((call) => call.resultSeq === undefined);
+    if (open.length) prompt.steer = false;
+    for (const call of open) overtaken.set(call, [...(overtaken.get(call) ?? []), prompt]);
+    calls = [];
+  };
   const numbered = messages.every((m) => m.seq !== undefined);
   messages.forEach((m, index) => {
     const base = (numbered ? (m.seq as number) : index) * SEQ_STRIDE;
@@ -34,6 +45,7 @@ export function cloudEntries(messages: readonly FactoryMessage[]): ThreadEntry[]
         const call = tools.get(b.toolUseId);
         if (!call) return;
         void ((call.output = resultText(b)), (call.error = b.isError), (call.resultSeq = (out.at(-1)?.seq ?? seq) + 1));
+        for (const prompt of overtaken.get(call) ?? []) prompt.steer = true;
         return;
       }
       switch (b.type) {
@@ -41,7 +53,11 @@ export function cloudEntries(messages: readonly FactoryMessage[]): ThreadEntry[]
           const text = clean(b.text, role === 'user');
           if (!text) return;
           if (m.isError && role === 'assistant') out.push({ id, seq, role: 'system', kind: 'notice', text, error: true });
-          else out.push({ id, seq, role, kind: 'text', text });
+          else {
+            const entry: ThreadEntry = { id, seq, role, kind: 'text', text };
+            out.push(entry);
+            if (role === 'user') prompted(entry);
+          }
           return;
         }
         case 'thinking': {
@@ -52,7 +68,7 @@ export function cloudEntries(messages: readonly FactoryMessage[]): ThreadEntry[]
         case 'tool_use': {
           if (!b.id) return;
           const entry: ThreadEntry = { id: `tool:${b.id}`, seq, role: 'assistant', kind: 'tool', name: b.name, input: JSON.stringify(b.input, null, 2) };
-          void (out.push(entry), tools.set(b.id, entry));
+          void (out.push(entry), tools.set(b.id, entry), calls.push(entry));
           if (b.name === 'TodoWrite') {
             const text = todoText(b.input);
             if (text) out.push({ id: `${id}:todo`, seq: seq + 1, role: 'system', kind: 'todo', text });

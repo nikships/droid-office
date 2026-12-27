@@ -34,15 +34,13 @@ class ThreadTeamTest {
     }
 
     @Test fun teamSurvivesRestButYieldsToHigherPriorityPhases() {
-        fun phase(working: String, label: String? = null) = ThreadLive(1, 1, ThreadLive.Status.Pondering, working, label).phase()
+        fun phase(kind: ThreadLive.PhaseKind, label: String = "Working") = ThreadLive.Phase(kind, label)
         assertTrue(ThreadTeam.visible(true, false, null))
-        assertTrue(ThreadTeam.visible(true, false, phase("idle")))
-        assertTrue(ThreadTeam.visible(true, false, phase("working")))
-        assertTrue(ThreadTeam.visible(true, false, phase("awaiting_background_work")))
+        assertTrue(ThreadTeam.visible(true, false, phase(ThreadLive.PhaseKind.Working)))
+        assertTrue(ThreadTeam.visible(true, false, phase(ThreadLive.PhaseKind.Operation, "Waiting for background work")))
         assertFalse(ThreadTeam.visible(false, false, null))
         assertFalse(ThreadTeam.visible(true, true, null))
-        assertFalse(ThreadTeam.visible(true, false, phase("waiting_for_tool_confirmation")))
-        assertFalse(ThreadTeam.visible(true, false, phase("compacting_conversation")))
-        assertFalse(ThreadTeam.visible(true, false, phase("working", "Retrying")))
+        assertFalse(ThreadTeam.visible(true, false, phase(ThreadLive.PhaseKind.Blocked, "Needs approval")))
+        assertFalse(ThreadTeam.visible(true, false, phase(ThreadLive.PhaseKind.Operation, "Compacting conversation")))
     }
 }

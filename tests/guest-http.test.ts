@@ -347,6 +347,8 @@ test('in a running office, guest tokens work only on the guest backend and manag
   });
   const upload = await g(`/api/prompt/image?floor=${encodeURIComponent(floorId)}&name=shot.png`, { method: 'POST', headers: { ...bearer, origin: ORIGIN }, body: PNG });
   void (assert.equal(upload.status, 200), assert.match(upload.json().id, /^[0-9a-f]{16}$/));
+  const preview = await g(`/api/prompt/image?floor=${encodeURIComponent(floorId)}&id=${upload.json().id}`, { headers: bearer });
+  assert.deepEqual([preview.status, preview.headers['content-type']], [200, 'image/png']);
   const entry = audit.read().entries[0];
   void (assert.equal(entry.linkLabel, 'Alex - PR review'), assert.equal(entry.action, 'upload'), assert.equal(entry.target.floorId, floorId));
   const listed = (await call(local, '/api/guest-links', { headers: own })).json() as GuestLinksState;

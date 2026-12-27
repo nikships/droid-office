@@ -55,7 +55,8 @@ sealed interface ThreadSegment {
 }
 data class ThreadFailure(val id: String, val title: String, val preview: String)
 data class ThreadToolGroup(val id: String, val blockIds: List<String>, val label: String, val state: ActivityState, val live: Boolean, val open: Boolean = false, val files: Int = 0, val additions: Int = 0, val deletions: Int = 0)
-data class ThreadTurnFold(val id: String, val first: Boolean, val current: Boolean, val outcome: TurnOutcome? = null, val durationMs: Long? = null, val label: String, val pinned: List<String> = emptyList())
+/** Whose turn a stretch of work belongs to: [id] is the turn row's `turnId`. */
+data class ThreadTurnRef(val id: String, val current: Boolean, val pinned: List<String> = emptyList())
 data class PlanStep(val done: Boolean, val active: Boolean, val text: String)
 data class ActivePlan(val steps: List<PlanStep>, val done: Int, val total: Int, val current: String? = null, val allDone: Boolean, val stale: Boolean)
 sealed interface ThreadBlock {
@@ -67,18 +68,22 @@ sealed interface ThreadRow {
     val id: String; val from: Long; val to: Long; val sourceIds: List<String>
     data class Message(override val id: String, override val from: Long, override val to: Long, val role: ThreadRole, val startsTurn: Boolean) : ThreadRow { override val sourceIds get() = listOf(id) }
     data class Notice(override val id: String, override val from: Long, override val to: Long, val role: ThreadRole, val text: String, val tone: NoticeTone) : ThreadRow { override val sourceIds get() = listOf(id) }
+    data class Turn(
+        override val id: String, override val from: Long, override val to: Long, val turnId: String, val current: Boolean,
+        val label: String, val steps: Int, val failed: Int, val startedAt: Long? = null, val outcome: TurnOutcome? = null, val durationMs: Long? = null,
+    ) : ThreadRow { override val sourceIds get() = emptyList<String>() }
     data class Activity(
         override val id: String, override val from: Long, override val to: Long, override val sourceIds: List<String>,
         val label: String, val state: ActivityState, val live: Boolean, val open: Boolean = false,
-        val status: String? = null, val running: String? = null, val runningMore: Int = 0,
+        val status: String? = null,
         val failed: List<ThreadFailure> = emptyList(), val blocks: List<ThreadBlock> = emptyList(),
         val groups: List<ThreadToolGroup> = emptyList(), val segments: List<ThreadSegment> = emptyList(),
-        val stepSegments: List<ThreadSegment> = emptyList(), val turn: ThreadTurnFold? = null,
+        val stepSegments: List<ThreadSegment> = emptyList(), val turn: ThreadTurnRef? = null,
     ) : ThreadRow
 }
 data class ThreadPresentation(val version: Int, val rows: List<ThreadRow>) {
     companion object {
-        const val VERSION = 1
+        const val VERSION = 2
         fun of(e: JsonElement?): ThreadPresentation? {
             val o = e as? JsonObject ?: return null
             val version = o.int("version") ?: 0
@@ -92,16 +97,21 @@ data class ThreadPresentation(val version: Int, val rows: List<ThreadRow>) {
             return when (o.str("kind")) {
                 "message" -> ThreadRow.Message(id, from, to, ThreadRole.of(o.str("role")) ?: return null, o.bool("startsTurn") ?: false)
                 "notice" -> ThreadRow.Notice(id, from, to, ThreadRole.of(o.str("role")) ?: return null, o.str("text").orEmpty(), NoticeTone.of(o.str("tone")) ?: return null)
+                "turn" -> ThreadRow.Turn(
+                    id = id, from = from, to = to, turnId = o.nonEmpty("turnId") ?: return null, current = o.bool("current") ?: false,
+                    label = o.str("label").orEmpty(), steps = o.int("steps") ?: 0, failed = o.int("failed") ?: 0,
+                    startedAt = o.long("startedAt"), outcome = TurnOutcome.of(o.str("outcome")), durationMs = o.long("durationMs"),
+                )
                 "activity" -> ThreadRow.Activity(
                     id = id, from = from, to = to, sourceIds = o.strings("sourceIds"), label = o.str("label").orEmpty(),
                     state = ActivityState.of(o.str("state")) ?: return null, live = o.bool("live") ?: false, open = o.bool("open") ?: false,
-                    status = o.str("status"), running = o.str("running"), runningMore = o.int("runningMore") ?: 0,
+                    status = o.str("status"),
                     failed = (o["failed"] as? JsonArray)?.mapNotNull(::failure).orEmpty(),
                     blocks = (o["blocks"] as? JsonArray)?.mapNotNull(::block).orEmpty(),
                     groups = (o["groups"] as? JsonArray)?.mapNotNull(::group).orEmpty(),
                     segments = (o["segments"] as? JsonArray)?.mapNotNull(::segment).orEmpty(),
                     stepSegments = (o["stepSegments"] as? JsonArray)?.mapNotNull(::segment).orEmpty(),
-                    turn = (o["turn"] as? JsonObject)?.let(::turnFold),
+                    turn = (o["turn"] as? JsonObject)?.let(::turnRef),
                 )
                 else -> null
             }
@@ -158,7 +168,7 @@ data class ThreadPresentation(val version: Int, val rows: List<ThreadRow>) {
             val o = e as? JsonObject ?: return null
             return ThreadDiffLine(DiffLineKind.of(o.str("kind")) ?: return null, o.str("text") ?: return null, o.int("oldLine"), o.int("newLine"))
         }
-        private fun turnFold(o: JsonObject): ThreadTurnFold? = ThreadTurnFold(o.nonEmpty("id") ?: return null, o.bool("first") ?: false, o.bool("current") ?: false, TurnOutcome.of(o.str("outcome")), o.long("durationMs"), o.str("label").orEmpty(), o.strings("pinned"))
+        private fun turnRef(o: JsonObject): ThreadTurnRef? = ThreadTurnRef(o.nonEmpty("id") ?: return null, o.bool("current") ?: false, o.strings("pinned"))
         internal fun failure(e: JsonElement): ThreadFailure? {
             val o = e as? JsonObject ?: return null
             return ThreadFailure(o.str("id") ?: return null, o.str("title").orEmpty(), o.str("preview").orEmpty())

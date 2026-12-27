@@ -43,7 +43,7 @@ function parseObject(raw: string | undefined): Record<string, unknown> {
 }
 const str = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined);
 const normalizeLf = (text: string): string => text.replace(/\r\n/g, '\n');
-function splitContentLines(text: string): string[] {
+export function splitContentLines(text: string): string[] {
   const norm = normalizeLf(text);
   return !norm ? [] : (norm.endsWith('\n') ? norm.slice(0, -1) : norm).split('\n');
 }
@@ -412,6 +412,21 @@ export function editedFilePaths(entries: readonly ThreadEntry[]): string[] {
   }
   return [...out];
 }
+/** Droid answers a Create over a file that was already there with the lines that differ. */
+export function replacedLines(entry: ThreadEntry): ThreadDiffLine[] | undefined {
+  const name = toolLeaf(entry.name);
+  if ((name !== 'create' && name !== 'write') || !entry.output?.includes('"diffLines"')) return undefined;
+  const listed = parseObject(entry.output).diffLines;
+  if (!Array.isArray(listed)) return undefined;
+  const lines = listed.flatMap((item): ThreadDiffLine[] => {
+    const { type, content, lineNumber } = (item ?? {}) as { type?: unknown; content?: unknown; lineNumber?: { old?: unknown; new?: unknown } };
+    const kind = type === 'added' ? 'add' : type === 'removed' ? 'del' : type === 'unchanged' ? 'ctx' : undefined;
+    if (!kind || typeof content !== 'string') return [];
+    const { old, new: now } = lineNumber ?? {};
+    return [{ kind, text: content, ...(typeof old === 'number' ? { oldLine: old } : {}), ...(typeof now === 'number' ? { newLine: now } : {}) }];
+  });
+  return lines.length ? lines : undefined;
+}
 export function extractThreadChanges(entry: ThreadEntry, fileText?: ThreadFileText, args = parseObject(entry.input)): ThreadFileChange[] | undefined {
   if (entry.kind !== 'tool') return undefined;
   const name = toolLeaf(entry.name);
@@ -451,6 +466,8 @@ export function extractThreadChanges(entry: ThreadEntry, fileText?: ThreadFileTe
     const filePath = str(args.file_path ?? args.path)?.trim();
     const content = str(args.content ?? args.file_text);
     if (!filePath || content === undefined) return undefined;
+    const replaced = replacedLines(entry);
+    if (replaced) return [buildFileChange(filePath, 'modified', replaced.filter((line) => line.kind === 'add').length, replaced.filter((line) => line.kind === 'del').length, replaced)];
     const contentLines = splitContentLines(content);
     const additions = contentLines.length;
     const allLines: ThreadDiffLine[] = additions ? [{ kind: 'hunk', text: `@@ -0,0 +1,${additions} @@` }, ...contentLines.map((text, idx): ThreadDiffLine => ({ kind: 'add', text, newLine: idx + 1 }))] : [];

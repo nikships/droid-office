@@ -42,7 +42,7 @@ type SessionLaunchDependencies = {
   readonly workers: Map<string, Worker>;
 };
 export function createSessionLaunch(ctx: SessionLaunchDependencies) {
-  function launch(w: Worker, prompt: string | undefined, resumeSessionId: string | undefined) {
+  function launch(w: Worker, prompt: string | undefined, resumeSessionId: string | undefined, opening?: string) {
     const { info } = w;
     if (ctx.checkLost(w)) {
       void (clockWork(info, 'exited'), (info.status = 'exited'), ctx.emitUpdate(w));
@@ -82,9 +82,9 @@ export function createSessionLaunch(ctx: SessionLaunchDependencies) {
     }
     const first = w.pendingFork?.prompt ?? prompt;
     void ((w.launchPrompt = !isShell && first ? { text: first, at: Date.now() } : undefined), (w.hookToken = randomBytes(16).toString('hex')), w.subSessions.clear(), w.lastTool.clear(), (w.currentTool = undefined));
-    void ((w.completedTool = undefined), w.activeTool.clear());
+    void ((w.completedTool = undefined), w.activeTool.clear(), (w.opening = w.launchPrompt && opening ? { text: opening, at: w.launchPrompt.at } : undefined));
     for (const entry of w.inFlight) clearTimeout(entry.timer);
-    void (w.inFlight.clear(), (w.asking = undefined), (w.hookVersion = 0), (w.outbox = []), (w.queued = 0), (w.sentQueue = []), delete info.ask);
+    void (w.inFlight.clear(), (w.asking = undefined), (w.hookVersion = 0), (w.outbox = []), (w.queued = 0), (w.sentQueue = []), (w.given = []), delete info.ask);
     const env = childEnv();
     Object.assign(env, { TERM: 'xterm-256color', COLORTERM: 'truecolor', DROID_OFFICE_WORKER_ID: info.id, DROID_OFFICE_HOOK_URL: ctx.hook.url, DROID_OFFICE_HOOK_TOKEN: w.hookToken });
     const cwd = ctx.cwd(info);

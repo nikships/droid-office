@@ -7,6 +7,7 @@ import { TEAM_EMBLEMS, settleTeams } from '../../shared/team.js';
 import { DESK_BY_ID } from '../../shared/layout.js';
 import { validTodoProgress } from '../../shared/todos.js';
 import type { WorktreeOwnership } from '../worktrees.js';
+import { isDropName } from '../drops.js';
 import { planFile } from '../worktree-setup.js';
 import { isValidDroidModel } from '../agents.js';
 import { midTurn, newWorker, type Worker } from './state.js';
@@ -25,7 +26,7 @@ export class WorkerStateStore {
     if (state.closing && !state.onShutdown) return;
     const saved = [...workers]
       .filter((w) => !w.info.remote)
-      .map(({ info, hookToken, pty, bootBlocked, stopAt, interrupted, worktreeOwnership, launchPrompt, hiredSession, pendingFork, outbox, setupPlan, settingUp, limitPauseHitAt, limitPauseRestoreEffort }) => ({
+      .map(({ info, hookToken, pty, bootBlocked, stopAt, interrupted, worktreeOwnership, launchPrompt, hiredSession, pendingFork, outbox, setupPlan, settingUp, limitPauseHitAt, limitPauseRestoreEffort, returned }) => ({
         id: info.id,
         kind: info.kind,
         model: info.model,
@@ -55,6 +56,7 @@ export class WorkerStateStore {
         lead: info.lead,
         team: info.team,
         hookToken,
+        ...(returned.length ? { returned: returned.map(({ id, text, files }) => ({ id, text, ...(files ? { files } : {}) })) } : {}),
         pty: pty?.id
           ? {
               id: pty.id,
@@ -90,6 +92,7 @@ export class WorkerStateStore {
         hiredSession?: boolean;
         pendingFork?: Worker['pendingFork'];
         lastInput?: unknown;
+        returned?: unknown;
       })[];
       for (const s of saved) {
         const seated = (this.context.deskless ? s.deskId === '' : !!s.deskId && DESK_BY_ID.has(s.deskId)) && !(s.id && this.context.buildingKnown(s.id));
@@ -129,6 +132,7 @@ export class WorkerStateStore {
         };
         const w = newWorker(info, typeof s.hookToken === 'string' && s.hookToken ? s.hookToken : undefined);
         w.worktreeOwnership = s.worktreeOwnership;
+        w.returned = validReturned(s.returned);
         if (info.worktree && s.pendingSetup && /^[a-f0-9]{12}$/.test(info.id)) {
           const file = planFile(path.dirname(this.statePath), info.id);
           if (existsSync(file)) w.setupPlan = file;
@@ -184,6 +188,14 @@ function validSsh(value: WorkerInfo['ssh']): WorkerInfo['ssh'] {
     ...(typeof value.environmentName === 'string' ? { environmentName: value.environmentName } : {}),
     ...(value.instance === true ? { instance: true } : {}),
   };
+}
+function validReturned(value: unknown): Worker['returned'] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    if (typeof item?.id !== 'string' || typeof item.text !== 'string') return [];
+    const files = Array.isArray(item.files) ? item.files.filter((name: unknown) => typeof name === 'string' && isDropName(name)) : [];
+    return [{ id: item.id, text: item.text, ...(files.length ? { files } : {}) }];
+  });
 }
 const RUNNING = new Set<unknown>(['starting', 'idle', 'working', 'done', 'needs_input'] satisfies WorkerStatus[]);
 function legacyLastInputAt(lastInput: unknown): number | undefined {

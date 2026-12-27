@@ -9,7 +9,7 @@
 //
 //   --prompt TEXT   task for a new worker (default: three slow commands, a read and a listing; edits nothing;
 //                   phrased to work whether Droid calls tools directly or only through Script)
-//   --worker ID     open this worker instead of hiring one
+//   --worker ID     open this worker instead of hiring one; with --prompt, send that from its message box as its next turn
 //   --model IDS     models for a new worker, first one the picker offers (default: native Factory
 //                   Haiku 5.5, then DroidProxy Haiku 5.5, then DroidProxy GPT 6 Luna)
 //   --floor ID      floor to work on (default: the clone's droid-office floor, else its first checkout)
@@ -19,15 +19,18 @@
 //   --timeout S     longest the turn may run (default 300)
 //   --out DIR       evidence folder (default $EVIDENCE/thread from verify.env)
 //   --keep          leave a hired worker at its desk
-//   --open-live     open a settled stretch's fold while the turn still runs (with "work":"fold")
+//   --open-live     open the first group or step of the running turn, to check it stays open and still
 //   --answer        answer each question the worker asks (AskUser) with its first choice, as the owner would
 //   --actions       once done, open the first file's Preview, then Send to Whiteboard, shooting each
 //   --stop-after S  press Stop once the turn has run S seconds
+//   --record        record every painted frame (video.mp4), a per-frame trace of the rows and the office's Thread
+//                   messages; read it with thread-motion.mjs. Skips the live screenshots, which stall painting
+//   --scale N       device pixel ratio (default 1)
 //   --reduced-motion  emulate prefers-reduced-motion: reduce
 //   --local JSON    localStorage keys for this run, e.g. '{"droid-office.companion-appearance":"{\"theme\":\"neo-tokyo\"}"}'
 //
 // Writes <out>/live-NN.png each time what the Thread shows changes, <out>/done-<size>.png,
-// <out>/samples.jsonl (one snapshot per sample: rows, fold labels, open state, live stream) and
+// <out>/samples.jsonl (one snapshot per sample: rows, turn lines, open state, live line) and
 // <out>/proof.json. Exits 1 with <out>/failure.png when a step fails.
 
 import { execFileSync } from 'node:child_process';
@@ -36,6 +39,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { headlessShell } from '../../office-clone/scripts/office-run-options.mjs';
+import { recordSocket, startRecording } from './thread-record.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../../../..');
@@ -45,7 +49,7 @@ const DEFAULT_PROMPT =
 const { values: o, positionals } = parseArgs({
   allowPositionals: true,
   options: {
-    prompt: { type: 'string', default: DEFAULT_PROMPT },
+    prompt: { type: 'string' },
     worker: { type: 'string' },
     model: { type: 'string', default: 'claude-haiku-5-5,custom:droidproxy:haiku-5-5,custom:droidproxy:gpt-6-luna' },
     floor: { type: 'string' },
@@ -59,6 +63,8 @@ const { values: o, positionals } = parseArgs({
     answer: { type: 'boolean', default: false },
     actions: { type: 'boolean', default: false },
     'stop-after': { type: 'string' },
+    record: { type: 'boolean', default: false },
+    scale: { type: 'string', default: '1' },
     'reduced-motion': { type: 'boolean', default: false },
     local: { type: 'string', default: '{}' },
     help: { type: 'boolean', short: 'h' },
@@ -69,7 +75,7 @@ if (o.help || !dir) {
   console.log(
     readFileSync(new URL(import.meta.url), 'utf8')
       .split('\n')
-      .slice(1, 32)
+      .slice(1, 35)
       .map((l) => l.replace(/^\/\/ ?/, ''))
       .join('\n'),
   );
@@ -109,7 +115,7 @@ if (!exe) throw new Error('no headless shell: run `node bin/droid-office.js brow
 const { chromium } = await import(pathToFileURL(path.join(repo, 'node_modules/playwright-core/index.mjs')).href);
 const browser = await chromium.launch({ executablePath: exe, headless: true });
 const [width, height] = sizes[0];
-const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, ...(o['reduced-motion'] ? { reducedMotion: 'reduce' } : {}) });
+const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: Number(o.scale), ...(o['reduced-motion'] ? { reducedMotion: 'reduce' } : {}) });
 const storagePath = path.join(dir, 'local-storage.json');
 const storage = { ...(existsSync(storagePath) ? JSON.parse(readFileSync(storagePath, 'utf8')) : {}), ...JSON.parse(o.local) };
 await context.addInitScript(
@@ -129,6 +135,8 @@ await context.addInitScript(
 );
 const page = await context.newPage();
 const problems = [];
+if (o.record) recordSocket(page, out);
+let stopRecording;
 page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
 page.on('console', (m) => m.type() === 'error' && problems.push(`console: ${m.text().slice(0, 300)}`));
 page.on('dialog', (d) => d.accept().catch(() => undefined));
@@ -138,40 +146,38 @@ const shot = async (name) => {
   log(`shot ${file}`);
 };
 
+/** A screenshot stalls painting, which a recording would show as a freeze. */
+const stillShot = async (name) => !o.record && (await shot(name));
+
 /** What the Thread shows now, in reading order: what a reviewer would see, not how it is built. */
 let paneSelector = '';
 const snapshot = () =>
   page.evaluate((pane) => {
     const root = document.querySelector(`${pane} .worker-thread`);
     if (!root) return null;
-    const flat = (el) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 160);
+    const flat = (el) => (el?.innerText ?? '').replace(/\s+/g, ' ').trim().slice(0, 160);
     // A closed <details> hides its content with content-visibility, which still has client rects.
     const shown = (el) => el.checkVisibility();
-    const rows = [...root.querySelectorAll('.wt-list > .wt-entry:not(.wt-stream)')]
+    const rows = [...root.querySelectorAll('.wt-list > .wt-entry')]
       .filter((e) => !e.hidden)
       .map((e) => {
-        if (e.dataset.entry?.startsWith('activity:')) {
-          // The turn line: a settled stretch's fold ("Worked for 23s"), or the running turn's "Working for 12s" over its steps.
-          const fold = e.querySelector(':scope > details.wt-turn-fold');
-          const head = e.querySelector(':scope > .wt-turn-head');
-          return {
-            kind: 'activity',
-            fold: fold
-              ? { label: flat(fold.querySelector(':scope > summary .wt-turn-label')), live: false, open: fold.open }
-              : head
-                ? { label: flat(head), live: !!head.querySelector('.wt-turn-clock') || flat(head) === 'Working', open: true }
-                : null,
-            lines: [...e.querySelectorAll('.wt-sg-trigger, .wt-tr-head, .wt-thinking > summary')].filter(shown).map(flat),
-          };
-        }
+        // The turn line: "Working for 12s" while it runs, then "Worked for 23s".
+        const head = e.querySelector(':scope > .wt-turn-head');
+        if (head) return { kind: 'turn', fold: { label: flat(head), live: flat(head).startsWith('Working'), open: head.classList.contains('is-open') } };
+        if (e.classList.contains('activity')) return { kind: 'activity', lines: [...e.querySelectorAll('.wt-sg-trigger, .wt-tr-head, .wt-thinking > summary')].filter(shown).map(flat) };
         return { kind: e.classList.contains('user') ? 'user' : e.classList.contains('assistant') ? 'assistant' : 'notice', text: flat(e) };
       });
-    const stream = root.querySelector('.wt-stream:not([hidden])');
+    const live = root.querySelector('.wt-live:not([hidden]):not([data-state="off"])');
+    const said = (part) => flat(live?.querySelector(`${part} > .wt-live-text:not(.is-leaving)`));
     const ask = document.querySelector(pane)?.querySelector('.dash-question-card');
-    const phase = flat(stream?.querySelector('.wt-live-phase'));
-    const context = flat(stream?.querySelector('.wt-live-context'));
+    const context = live?.querySelector('.wt-live-context:not([hidden])');
     const team = [...root.querySelectorAll('.wt-live-teammate[data-worker]')].filter(shown).map(flat);
-    return { rows, stream: stream ? { text: flat(stream), phase, context, open: [...stream.querySelectorAll('details')].map((d) => d.open) } : null, ...(team.length ? { team } : {}), ...(ask && shown(ask) ? { ask: flat(ask) } : {}) };
+    return {
+      rows,
+      live: live ? { state: live.dataset.state, phase: said('.wt-live-label'), detail: said('.wt-live-detail'), context: flat(context) } : null,
+      ...(team.length ? { team } : {}),
+      ...(ask && shown(ask) ? { ask: flat(ask) } : {}),
+    };
   }, paneSelector);
 
 let hired;
@@ -186,7 +192,6 @@ try {
   const rowOf = (id) => page.locator(`button.dash-row-open[data-worker="${id}"]`);
   let worker = o.worker;
   if (!worker) {
-    const before = new Set(await page.locator('button.dash-row-open').evaluateAll((els) => els.map((e) => e.dataset.worker)));
     const models = (await (await fetch(`${base}/api/agents/droid/models`)).json()).models ?? [];
     const wanted = o.model.split(',').map((id) => id.trim());
     const candidates = wanted.map((id) => models.find((m) => m.id === id)).filter(Boolean);
@@ -231,8 +236,10 @@ try {
     }
     if (!proof.model) throw new Error(`the hire picker offers none of ${candidates.map((m) => m.id).join(', ')} (read 00-hire.png)`);
     log(`model ${proof.model}`);
-    await dialog.locator('textarea[aria-label=Prompt]').fill(o.prompt);
+    await dialog.locator('textarea[aria-label=Prompt]').fill(o.prompt ?? DEFAULT_PROMPT);
     await shot('00-hire');
+    // Read last: right after the page opens, workers already there may not be listed yet.
+    const before = new Set(await page.locator('button.dash-row-open').evaluateAll((els) => els.map((e) => e.dataset.worker)));
     await dialog.locator('button[type=submit]').click();
     const deadline = Date.now() + 60_000;
     while (!worker && Date.now() < deadline) {
@@ -244,6 +251,10 @@ try {
     hired = worker;
   }
   proof.worker = worker;
+  const nameOf = async () => (await rowOf(worker).getAttribute('title'))?.split(' · ')[0] ?? '';
+  const paneOf = (name) => `section.dash-pane[aria-label$=${JSON.stringify(`: ${name}`)}]`;
+  // A hire is recorded from before its pane opens: what it shows first is part of the turn.
+  if (o.record && hired) stopRecording = await startRecording(page, paneOf(await nameOf()), out);
   // The companion's worker link opens the worker's floor and its Thread (worker-link.ts).
   await page.evaluate(
     ([w, f]) => {
@@ -253,13 +264,23 @@ try {
   );
   await rowOf(worker).waitFor({ state: 'attached', timeout: 30_000 });
   // The owner's saved layout can put other workers' panes beside it: everything below reads its own pane.
-  const name = (await rowOf(worker).getAttribute('title'))?.split(' · ')[0] ?? '';
-  paneSelector = `section.dash-pane[aria-label$=${JSON.stringify(`: ${name}`)}]`;
+  const name = await nameOf();
+  paneSelector = paneOf(name);
   await page.locator(`${paneSelector} .worker-thread`).first().waitFor({ timeout: 30_000 });
   log(`thread ${worker} (${name}) on ${floor} at ${base}/dashboard (view ${JSON.stringify(view)})`);
 
+  if (o.record && !stopRecording) stopRecording = await startRecording(page, paneSelector, out);
+
   // The roster row says "Open <name>, <status>: <what it's doing>" (STATUS_LABEL in ui/dom.ts).
   const status = async () => /, (starting|ready|working|needs input|done|exited|asleep):/.exec((await rowOf(worker).getAttribute('aria-label')) ?? '')?.[1] ?? 'unknown';
+  const followsUp = !hired && o.prompt !== undefined;
+  if (followsUp) {
+    await sleep(1000);
+    const box = page.locator(`${paneSelector} .wt-composer textarea`).first();
+    await box.fill(o.prompt);
+    await box.press('Enter');
+    for (let i = 0; i < 200 && !/working|starting|needs/i.test(await status()); i++) await sleep(50);
+  }
   // A new worker is starting, then ready, before its prompt runs: the turn is over once it has worked.
   let worked = false;
   let finished = false;
@@ -273,20 +294,21 @@ try {
     const busy = /working|starting|needs/i.test(s.status);
     // done is a finished turn even when it ended before the first sample saw it working; ready is not (a new hire is ready before its prompt runs).
     worked ||= /working|needs|done/i.test(s.status);
-    const key = JSON.stringify([s.rows, s.stream?.open, s.stream?.phase, s.stream?.context, s.team]);
+    const key = JSON.stringify([s.rows, s.live, s.team]);
     if (key !== last) {
       last = key;
       const folds = (s.rows ?? []).filter((r) => r.fold).map((r) => r.fold);
-      log(`t=${s.t}s ${s.status} rows=${s.rows?.length ?? 0} folds=${JSON.stringify(folds)} stream=${JSON.stringify(s.stream?.open ?? null)}`);
-      if ((busy || s.team) && shots < 24) {
+      log(`t=${s.t}s ${s.status} rows=${s.rows?.length ?? 0} folds=${JSON.stringify(folds)} live=${JSON.stringify(s.live?.phase ?? null)}`);
+      if ((busy || s.team) && shots < 24 && !o.record) {
         await shot(`live-${String(++shots).padStart(2, '0')}`);
-        proof.live.push({ t: s.t, folds, stream: s.stream, team: s.team, shot: `live-${String(shots).padStart(2, '0')}.png` });
+        proof.live.push({ t: s.t, folds, live: s.live, team: s.team, shot: `live-${String(shots).padStart(2, '0')}.png` });
       }
-      // --open-live: open a settled stretch's fold mid-turn the way the owner would, once, to check it stays open as the turn finishes.
-      if (o['open-live'] && proof.openedLive === undefined && busy && folds.some((f) => !f.live)) {
-        await page.locator(`${paneSelector} .worker-thread details.wt-turn-fold > summary`).last().click();
+      // --open-live: open work mid-turn the way the owner would, once, to check it stays open as the turn finishes.
+      const step = page.locator(`${paneSelector} .worker-thread :is(.wt-sg-trigger, .wt-tr-trigger)[aria-expanded="false"]`).first();
+      if (o['open-live'] && proof.openedLive === undefined && busy && (await step.count())) {
+        await step.click();
         proof.openedLive = s.t;
-        log(`opened the live fold at t=${s.t}s`);
+        log(`opened a running step at t=${s.t}s`);
       }
     }
     // --stop-after: the owner presses Stop mid-turn.
@@ -297,9 +319,9 @@ try {
     }
     // --answer, terminal workers: the pane's question card and its Answer questions window.
     const card = page.locator(`${paneSelector} .dash-question-card button.btn.accent:enabled`).first();
-    if (o.answer && /needs/.test(s.status) && (await card.count()) && /Answer questions|Review answers/.test(await card.innerText())) {
+    if (o.answer && /needs/.test(s.status) && (await card.count()) && /Answer questions|Review answers/i.test(await card.innerText())) {
       const n = String((proof.asks ??= []).length + 1).padStart(2, '0');
-      await shot(`ask-${n}-card`);
+      await stillShot(`ask-${n}-card`);
       await card.click();
       const dialog = page.locator('[role=dialog][aria-label="Answer questions"]').last();
       await dialog.waitFor({ timeout: 10_000 });
@@ -316,7 +338,7 @@ try {
         const picked = (await choice.count()) ? (await choice.locator('.qw-choice-copy > span').first().innerText()).trim() : null;
         if (picked) await choice.click();
         await sleep(500);
-        await shot(`ask-${n}-dialog-${step + 1}`);
+        await stillShot(`ask-${n}-dialog-${step + 1}`);
         proof.asks.push({ t: s.t, question, answer: picked ?? 'Submit answers' });
         log(`answered "${question}" with "${picked ?? 'Submit answers'}"`);
         await dialog.locator('button[type=submit]').click();
@@ -336,17 +358,19 @@ try {
         if (!moved) break;
       }
       if (await dialog.isVisible()) await dialog.getByRole('button', { name: 'Back to thread' }).click();
-      await shot(`ask-${n}-sent`);
+      await stillShot(`ask-${n}-sent`);
     }
     if (/exited|asleep/.test(s.status) && !o.worker) throw new Error(`the worker went ${s.status} at t=${s.t}s (open its Raw TTY in the office; see samples.jsonl)`);
-    if ((worked || (o.worker && s.t === 0)) && !busy && !s.stream && !s.team) {
+    if ((worked || (o.worker && !followsUp && s.t === 0)) && !busy && !s.live && !s.team) {
       finished = true;
       break;
     }
     await sleep(interval);
   }
   if (!finished) throw new Error(`the turn had not finished after ${o.timeout} s (last status ${await status()}; see samples.jsonl)`);
-  await sleep(1000);
+  await sleep(o.record ? 2500 : 1000);
+  await stopRecording?.();
+  stopRecording = undefined;
   proof.done = await snapshot();
   for (const [w, h] of sizes) {
     await page.setViewportSize({ width: w, height: h });
@@ -397,6 +421,7 @@ try {
   console.error(`thread: ${err.message}`);
   await shot('failure').catch(() => undefined);
 } finally {
+  await stopRecording?.().catch((err) => console.error(`thread: recording failed: ${err.message}`));
   if (hired && !o.keep) {
     try {
       // Its own pane's Send home: another worker's pane can sit beside it.

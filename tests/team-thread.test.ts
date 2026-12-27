@@ -315,7 +315,7 @@ test('the team cache never holds a row whose entries it dropped', () => {
     'a message row whose text the cache dropped would be an empty bubble',
   ));
   const loaded = new Set(history.entries.map((item) => item.id));
-  for (const row of preview) if (row.kind !== 'activity') assert.ok(loaded.has(row.id), `${row.id} is loaded`);
+  for (const row of preview) if (row.kind !== 'activity' && row.kind !== 'turn') assert.ok(loaded.has(row.id), `${row.id} is loaded`);
 });
 test('revision changes only for displayed state, not ticks, pending IDs or identical snapshots', () => {
   const { team, reads, read } = rig();

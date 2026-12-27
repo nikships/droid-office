@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.platform.LocalGraphicsContext
 import androidx.compose.ui.unit.*
+private val LumenEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 internal enum class LuminousCadence {
     Idle,
     Focused,
@@ -41,9 +42,9 @@ internal fun luminousContrastInk(surface: Color, fill: Color): Color = if (lumin
         LuminousCadence.Thinking -> 0.72f
         LuminousCadence.Ready -> 0.10f
     }
-    val rimAlpha: State<Float> = animateFloatAsState(targetValue = targetRimAlpha, animationSpec = tween(transitionDuration, easing = ThreadMotion.Ease), label = "lumenRimAlpha")
-    val bloomMin: State<Float> = animateFloatAsState(targetValue = targetBloomMin, animationSpec = tween(transitionDuration, easing = ThreadMotion.Ease), label = "lumenBloomMin")
-    val bloomMax: State<Float> = animateFloatAsState(targetValue = targetBloomMax, animationSpec = tween(transitionDuration, easing = ThreadMotion.Ease), label = "lumenBloomMax")
+    val rimAlpha: State<Float> = animateFloatAsState(targetValue = targetRimAlpha, animationSpec = tween(transitionDuration, easing = LumenEase), label = "lumenRimAlpha")
+    val bloomMin: State<Float> = animateFloatAsState(targetValue = targetBloomMin, animationSpec = tween(transitionDuration, easing = LumenEase), label = "lumenBloomMin")
+    val bloomMax: State<Float> = animateFloatAsState(targetValue = targetBloomMax, animationSpec = tween(transitionDuration, easing = LumenEase), label = "lumenBloomMax")
     val driftMs = when (cadence) {
         LuminousCadence.Thinking -> 4_800
         LuminousCadence.Focused -> 9_000
@@ -62,8 +63,8 @@ internal fun luminousContrastInk(surface: Color, fill: Color): Color = if (lumin
     val breath: State<Float>
     if (moving) {
         val infinite = rememberInfiniteTransition(label = "luminousComposer")
-        drift = infinite.animateFloat(initialValue = 0f, targetValue = 1f, animationSpec = infiniteRepeatable(animation = tween(driftMs, easing = if (cadence == LuminousCadence.Thinking) LinearEasing else ThreadMotion.Ease), repeatMode = RepeatMode.Reverse), label = "lumenDrift")
-        breath = infinite.animateFloat(initialValue = 0f, targetValue = 1f, animationSpec = infiniteRepeatable(animation = tween(breathMs, easing = ThreadMotion.Ease), repeatMode = RepeatMode.Reverse), label = "lumenBreath")
+        drift = infinite.animateFloat(initialValue = 0f, targetValue = 1f, animationSpec = infiniteRepeatable(animation = tween(driftMs, easing = if (cadence == LuminousCadence.Thinking) LinearEasing else LumenEase), repeatMode = RepeatMode.Reverse), label = "lumenDrift")
+        breath = infinite.animateFloat(initialValue = 0f, targetValue = 1f, animationSpec = infiniteRepeatable(animation = tween(breathMs, easing = LumenEase), repeatMode = RepeatMode.Reverse), label = "lumenBreath")
     } else { drift = staticZero; breath = staticMid }
     val surfaceAlpha = if (onArtwork) 0.90f else 0.94f
     val graphics = LocalGraphicsContext.current

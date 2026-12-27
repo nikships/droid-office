@@ -33,7 +33,7 @@ type HookContext = {
   /** Why the office refuses this tool call right now, if it does. */
   beforeTool?(info: WorkerInfo, tool: string): string | undefined;
   nextTurn(info: WorkerInfo): void;
-  delivery: Pick<WorkerDelivery, 'sendLaunchPrompt' | 'takeOutbox'>;
+  delivery: Pick<WorkerDelivery, 'sendLaunchPrompt' | 'takeOutbox' | 'submitted'>;
   /** Office decisions with no status change of their own, for local telemetry. */
   trace?(worker: Worker, d: Record<string, unknown>): void;
   /** The worker ended its turn and now waits only for a background Execute's result. */
@@ -71,6 +71,8 @@ export class WorkerHooks {
     const live = 'version' in from;
     if (live) w.hookVersion = from.version;
     void ((w.hookAt = live ? Date.now() : from.at), (w.stopAt = undefined));
+    // Droid can still start a call in the moment it takes to act on a Stop.
+    if (event === 'SessionStart' || event === 'UserPromptSubmit' || (event === 'PreToolUse' && w.hookAt - (w.cancelAt ?? 0) >= CANCEL_MS)) w.wentOnAt = w.hookAt;
     const reply = sub ? this.subagentHook(w, event, report, live) : this.sessionHook(w, event, report, live && w.hookVersion >= HOOK_VERSION);
     return this.context.update(w), this.context.persist(), reply ?? '';
   }
@@ -89,11 +91,19 @@ export class WorkerHooks {
       const rewind = w.rewind || (fork && fork.from === w.info.sessionId && Date.now() < fork.until);
       if (report.source === 'clear' || (!rewind && w.info.sessionId && w.info.sessionId !== session)) this.clearTask(w, report.source === 'clear');
       void ((w.rewindFork = undefined), (w.info.sessionId = session), (w.pendingFork = undefined), w.subSessions.clear(), w.lastTool.clear(), (w.currentTool = undefined), (w.completedTool = undefined), w.activeTool.clear());
-      void ((w.bootBlocked = false), (w.settingUp = false), (w.queued = 0), (w.sentQueue = []), (w.info.activity = undefined), this.context.setStatus(w, 'idle'), this.context.delivery.sendLaunchPrompt(w));
+      void ((w.bootBlocked = false),
+      (w.settingUp = false),
+      (w.queued = 0),
+      (w.sentQueue = []),
+      (w.given = []),
+      (w.info.activity = undefined),
+      this.context.setStatus(w, w.launchPrompt && w.pty ? 'working' : 'idle'),
+      this.context.delivery.sendLaunchPrompt(w));
     } else if (event === 'UserPromptSubmit') {
       w.turnEpoch++;
       void ((w.bootBlocked = false), (w.currentTool = undefined), (w.info.action = undefined), delete w.info.limitPause, delete w.limitPauseHitAt, delete w.limitPauseRestoreEffort);
       if (typeof report.prompt === 'string') {
+        this.context.delivery.submitted(w, report.prompt);
         // A team hire's first submission wraps the assignment in Office instructions.
         const prompt = w.info.lead && !w.info.activity && w.info.prompt && report.prompt.includes(w.info.prompt) ? w.info.prompt : report.prompt;
         const said = withoutReminders(prompt) || prompt;

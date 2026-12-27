@@ -18,6 +18,8 @@ export type ThreadEntry = {
   scriptId?: string;
   stepId?: string;
   stepText?: string;
+  /** Whether a prompt joined the running turn, where the session file says so. */
+  steer?: boolean;
 };
 const URL_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 export function localImagePath(src: string): string | undefined {

@@ -61,14 +61,14 @@ test('queue clearing cancels a bracketed paste before its delayed Ctrl+Enter sub
   void (assert.equal(delivery.prompt(worker.info.id, 'first\nsecond', undefined, true), undefined), assert.equal(worker.queued, 1), assert.deepEqual(writes, ['\x1b[200~first\nsecond\x1b[201~']));
   assert.equal(delivery.queueState(worker.info.id)?.items[0].text, 'first\nsecond');
   const cleared = await delivery.clearQueue(worker.info.id);
-  void (assert.equal(cleared.cleared.length, 1), assert.equal(cleared.remaining.count, 0), t.mock.timers.tick(120), assert.deepEqual(writes, ['\x1b[200~first\nsecond\x1b[201~', '\x15']));
+  void (assert.equal(cleared.cleared.length, 1), assert.equal(cleared.remaining.count, 0), t.mock.timers.tick(120), assert.deepEqual(writes, ['\x1b[200~first\nsecond\x1b[201~', '\x15\x15\x15\x15']));
   void (assert.equal(worker.inFlight.size, 0), assert.equal(worker.sentQueue.length, 0));
 });
 test('queued submissions are tracked only after the submit key, and a launch prompt is consumed once', (t) => {
   const { worker, writes, calls, delivery } = deliveryRig(t);
   void (delivery.prompt(worker.info.id, 'next', undefined, true), assert.equal(worker.sentQueue.length, 0), t.mock.timers.tick(120), assert.deepEqual(writes, ['\x1b[200~next\x1b[201~', CTRL_ENTER]));
   void (assert.equal(worker.sentQueue[0].text, 'next'), (worker.launchPrompt = { text: 'restart message', at: Date.now() }), delivery.sendLaunchPrompt(worker), delivery.sendLaunchPrompt(worker));
-  void (assert.equal(worker.launchPrompt, undefined), assert.equal(calls.filter((call) => call === 'persist').length, 1), t.mock.timers.tick(120));
+  void (assert.equal(worker.launchPrompt, undefined), assert.equal(calls.filter((call) => call === 'persist').length, 1), t.mock.timers.tick(40), t.mock.timers.tick(120));
   assert.deepEqual(writes.slice(2), ['\x1b[200~restart message\x1b[201~', '\r']);
 });
 test('a worker held only by background work takes a notice as a new turn, not a steer', (t) => {
@@ -136,7 +136,7 @@ function hookRig(t: TestContext, opts: { beforePrompt?: () => string | undefined
 test('SessionStart delivers its launch message before the hook update and save', (t) => {
   const { worker, calls, writes, send } = hookRig(t);
   void ((worker.info.status = 'starting'), (worker.launchPrompt = { text: 'assigned task', at: Date.now() }), assert.equal(send('SessionStart'), ''));
-  void (assert.deepEqual(calls, ['status:idle', 'persist', 'model', 'update', 'persist']), assert.deepEqual(writes, ['\x1b[200~assigned task\x1b[201~']), t.mock.timers.tick(120));
+  void (assert.deepEqual(calls, ['status:working', 'persist', 'model', 'update', 'persist']), assert.deepEqual(writes, ['\x1b[200~assigned task\x1b[201~']), t.mock.timers.tick(120));
   assert.deepEqual(writes, ['\x1b[200~assigned task\x1b[201~', '\r']);
 });
 test('UserPromptSubmit injects reminders and flushes pending outbox before turn 1 while cancelling flushOutbox timers', (t) => {
@@ -538,7 +538,7 @@ test('avoidMenu delivery refuses an open menu and aborts Enter if a menu opens d
   // Menu opens during the 120 ms window before Enter.
   worker.info.status = 'needs_input';
   t.mock.timers.tick(120);
-  assert.deepEqual(writes, ['\x1b[200~Pause\x1b[201~', '\x15'], 'Enter is never sent while a menu is open');
+  assert.deepEqual(writes, ['\x1b[200~Pause\x1b[201~', '\x15\x15'], 'Enter is never sent while a menu is open');
   assert.deepEqual(worker.outbox, ['Pause'], 'the message is preserved in the outbox for after the menu closes');
 });
 test('delivery refuses prompts while a setting drive is active and persistence preserves limitPause', async (t) => {

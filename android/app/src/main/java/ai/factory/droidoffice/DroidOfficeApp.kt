@@ -23,7 +23,7 @@ val Context.graph: AppGraph get() = (applicationContext as DroidOfficeApp).graph
 class AppVisibility {
     private val _foreground = MutableStateFlow(false)
     val foreground: StateFlow<Boolean> = _foreground.asStateFlow()
-    val viewing = MutableStateFlow<String?>(null)
+    val viewing = ai.factory.droidoffice.core.Viewing()
     internal fun set(on: Boolean) { _foreground.value = on }
 }
 class AppGraph(val app: Application) {

@@ -19,6 +19,8 @@ export class ThreadQueue {
   private serial = 0;
   private consumed = new Set<string>();
   private items: QueuedPrompt[] = [];
+  /** Messages that just reached the transcript, which the terminal may still list as pending. */
+  private landed: { text: string; hasImage: boolean; at: number }[] = [];
   sequence = -1;
   constructor(saved?: unknown) {
     if (!saved || typeof saved !== 'object') return;
@@ -38,7 +40,7 @@ export class ThreadQueue {
     return { session: this.session, sequence: this.sequence, items: this.items.map(({ seen: _, group, ...item }) => (group === 'steering' ? { ...item, group } : item)), consumed: [...this.consumed] };
   }
   clear(): void {
-    void ((this.items = []), this.consumed.clear());
+    void ((this.items = []), (this.landed = []), this.consumed.clear());
   }
   removeKey(key: string): void {
     const id = receiptId(key);
@@ -60,10 +62,14 @@ export class ThreadQueue {
   sent(text: string, hasImage: boolean, after = this.sequence, at = Date.now(), group: DroidPendingGroup = 'queued'): void {
     void (this.items.push({ id: ++this.serial, text, hasImage, after, at, ...(group === 'steering' ? { group } : {}) }), (this.items = this.items.slice(-32)));
   }
-  sync(session: string | undefined, entries: readonly ThreadEntry[]): readonly QueuedPrompt[] {
-    if (session && this.session && session !== this.session) void ((this.items = []), this.consumed.clear(), (this.sequence = -1));
+  sync(session: string | undefined, entries: readonly ThreadEntry[], now = Date.now()): readonly QueuedPrompt[] {
+    if (session && this.session && session !== this.session) void (this.clear(), (this.sequence = -1));
+    const known = this.sequence;
     if (session) this.session = session;
     for (const entry of entries) this.sequence = Math.max(this.sequence, entry.seq);
+    const fresh = known < 0 ? [] : entries.filter((entry) => entry.role === 'user' && entry.kind === 'text' && entry.seq > known);
+    this.landed = this.landed.filter(({ at }) => now - at < QUEUE_GRACE_MS);
+    for (const { text, images } of fresh) this.landed.push({ text: text?.trim() ?? '', hasImage: !!images?.length, at: now });
     if (!this.items.length) return this.consumed.clear(), this.items;
     for (const entry of [...entries].sort((a, b) => a.seq - b.seq)) {
       if (entry.role !== 'user' || this.consumed.has(entry.id)) continue;
@@ -114,7 +120,13 @@ export class ThreadQueue {
       const item = this.items.find((it) => !used.has(it) && groupOf(it) === row.group && matchesPendingRow(row, it));
       if (item) void (used.add(item), (matchedByRow[i] = item));
     });
-    const unmatchedRows = droid.items.map((row, i) => ({ row, i })).filter(({ i }) => !matchedByRow[i]);
+    const landed = this.landed.filter(({ at }) => now - at < QUEUE_GRACE_MS);
+    const gone = new Set<number>();
+    droid.items.forEach((row, i) => {
+      const at = matchedByRow[i] ? -1 : landed.findIndex((message) => matchesPendingRow(row, message));
+      if (at >= 0) void (landed.splice(at, 1), gone.add(i));
+    });
+    const unmatchedRows = droid.items.map((row, i) => ({ row, i })).filter(({ i }) => !matchedByRow[i] && !gone.has(i));
     for (const { row, i } of unmatchedRows) {
       const candidates = this.items.filter((it) => {
         if (used.has(it)) return false;
@@ -130,6 +142,7 @@ export class ThreadQueue {
     const steeringRaw: Omit<PendingPanelItem, 'index'>[] = [];
     const queuedRaw: Omit<PendingPanelItem, 'index'>[] = [];
     droid.items.forEach((row, i) => {
+      if (gone.has(i)) return;
       const item = matchedByRow[i];
       const view: Omit<PendingPanelItem, 'index'> = item ? own(item, row.group) : { key: `${row.group}:${i}:${row.text}`, text: row.text, hasImage: false, preview: row.cut || row.more > 0, more: row.more, group: row.group };
       if (item) void ((item.seen = now), (item.group = row.group === 'steering' ? 'steering' : undefined));

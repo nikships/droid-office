@@ -20,7 +20,8 @@ for (const example of fixture.cases)
     const byId = new Map(example.entries.map((entry) => [entry.id, entry]));
     for (const [index, row] of rows.entries()) {
       assert.ok(row.from <= row.to, `${row.id} spans forwards`);
-      if (index) assert.ok(row.from > rows[index - 1].to, `${row.id} starts after the row before it`);
+      if (index && row.kind !== 'turn' && rows[index - 1].kind !== 'turn') assert.ok(row.from > rows[index - 1].to, `${row.id} starts after the row before it`);
+      if (row.kind === 'turn') assert.ok(index === 0 || (row.from >= rows[index - 1].from && row.to >= rows[index - 1].to), `${row.id} stands right after the prompt that starts it`);
       if (index && row.kind === 'activity') assert.notEqual(rows[index - 1].kind, 'activity', 'everything between two top-level rows is one Activity');
     }
     for (const entry of example.entries)

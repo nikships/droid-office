@@ -30,7 +30,7 @@ export type ThreadDelegationMeta = { agent: string; role?: string; summary: stri
 export type ThreadAction = { type: 'action'; entry: ThreadEntry; title: string; detail?: string; category: ActionKind; state: ActivityState; paths: string[]; causedBy?: string };
 export type PlanStep = { done: boolean; active: boolean; text: string };
 export type ActivePlan = { steps: PlanStep[]; done: number; total: number; current?: string; allDone: boolean; stale: boolean };
-export const THREAD_MODEL_VERSION = 1;
+export const THREAD_MODEL_VERSION = 2;
 export type ThreadPresentation = { version: typeof THREAD_MODEL_VERSION; rows: ThreadRow[] };
 export type ThreadArgumentsRef = { label: string; field?: string };
 export type ThreadModelAction = {
@@ -53,7 +53,21 @@ export type ThreadModelAction = {
   subject?: string;
   failedLabel?: string;
 };
-export type ThreadTurnFold = { id: string; first: boolean; current: boolean; outcome?: 'completed' | 'cancelled' | 'failed'; durationMs?: number; label: string; pinned: string[] };
+export type ThreadTurnRef = { id: string; current: boolean; pinned: string[] };
+export type ThreadTurnRow = {
+  kind: 'turn';
+  id: string;
+  from: number;
+  to: number;
+  turnId: string;
+  current: boolean;
+  startedAt?: number;
+  outcome?: 'completed' | 'cancelled' | 'failed';
+  durationMs?: number;
+  label: string;
+  steps: number;
+  failed: number;
+};
 export type ThreadSegment =
   | { kind: 'explore'; id: string; blockIds: string[]; actionIds: string[]; action: string; details: string; providers?: string[]; live: boolean; open: boolean }
   | { kind: 'thought'; blockId: string }
@@ -67,6 +81,7 @@ export type ThreadBlock =
   | { kind: 'thought'; id: string; preview: string; live: boolean; open: boolean }
   | { kind: 'tools'; id: string; label: string; state: ActivityState; live: boolean; open: boolean; card?: ThreadCardKind; actions: ThreadModelAction[] };
 export type ThreadRow =
+  | ThreadTurnRow
   | { kind: 'message'; id: string; from: number; to: number; role: 'user' | 'assistant'; startsTurn: boolean }
   | { kind: 'notice'; id: string; from: number; to: number; role: ThreadEntry['role']; text: string; tone: 'quiet' | 'danger' | 'attachment' }
   | {
@@ -80,9 +95,7 @@ export type ThreadRow =
       live: boolean;
       open: boolean;
       status?: string;
-      running?: string;
-      runningMore?: number;
-      turn?: ThreadTurnFold;
+      turn?: ThreadTurnRef;
       failed: ThreadFailure[];
       blocks: ThreadBlock[];
       groups?: ThreadToolGroup[];

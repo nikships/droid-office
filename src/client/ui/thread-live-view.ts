@@ -1,4 +1,4 @@
-import { threadContextUsage, type ThreadContextUsage } from '../../shared/thread-live';
+import { threadContextUsage, type ThreadContextUsage, type ThreadLivePhase, type ThreadPending } from '../../shared/thread-live';
 import type { ThreadEntry } from '../../shared/worker-thread';
 export type LiveTool = { id?: string; session?: string; name: string; startedAt: number; phase: 'running' | 'waiting_permission'; output?: string; more?: number };
 export type LiveSettings = { model?: string; modelName?: string; reasoningEffort?: string; interactionMode?: string };
@@ -7,16 +7,15 @@ export type LiveView = {
   at: number;
   skew: number;
   status: string;
-  working: string;
-  label?: string;
   context?: ThreadContextUsage;
   contextPercent?: number;
-  turnStartedAt?: number;
-  phaseSince?: number;
   after?: string;
-  stream?: { kind: 'thinking'; text: string; since: number };
+  /** A prompt the transcript doesn't hold yet. */
+  prompt?: { id: string; text: string };
+  pending: ThreadPending[];
+  landed: Record<string, string>;
+  phase?: ThreadLivePhase;
   tools: LiveTool[];
-  waiting?: { kind: string; toolId?: string };
   settings?: LiveSettings;
   side?: { text: string };
 };
@@ -29,7 +28,7 @@ function settingsOf(raw: unknown): LiveSettings | undefined {
 }
 export function liveFrom(msg: unknown, workerId: string, sessionId: string | undefined, previous: LiveView | undefined, now = Date.now()): LiveView | undefined {
   const m = obj(msg);
-  if (m?.t !== 'thread.live' || m.workerId !== workerId) return undefined;
+  if (!m || (m.t !== 'thread.live' && m.t !== 'thread.snapshot' && m.t !== 'thread.delta') || m.workerId !== workerId) return undefined;
   if (m.sessionId !== sessionId) return undefined;
   const live = obj(m.live);
   const rev = num(live?.rev);
@@ -37,10 +36,9 @@ export function liveFrom(msg: unknown, workerId: string, sessionId: string | und
   const status = str(live?.status);
   if (!live || rev === undefined || at === undefined || !status) return undefined;
   if (previous && rev <= previous.rev) return undefined;
-  const stream = obj(live.stream);
-  const thought = stream?.kind === 'thinking' ? str(stream.text) : undefined;
-  const waiting = obj(live.waiting);
   const context = obj(live.context);
+  const prompt = obj(live.prompt);
+  const [promptId, promptText] = [str(prompt?.id), str(prompt?.text)];
   const sideText = str(obj(live.side)?.text);
   const tools = Array.isArray(live.tools)
     ? live.tools.flatMap((raw): LiveTool[] => {
@@ -57,19 +55,29 @@ export function liveFrom(msg: unknown, workerId: string, sessionId: string | und
     at,
     skew: now - at,
     status,
-    working: str(live.working) ?? 'idle',
-    label: str(live.label),
     context: threadContextUsage(context?.used, context?.limit),
     contextPercent: num(live.contextPercent),
-    turnStartedAt: num(live.turnStartedAt),
-    phaseSince: num(live.phaseSince),
     after: str(live.after),
-    ...(thought !== undefined ? { stream: { kind: 'thinking' as const, text: thought, since: num(stream?.since) ?? at } } : {}),
+    ...(promptId && promptText ? { prompt: { id: promptId, text: promptText } } : {}),
+    pending: Array.isArray(live.pending) ? (live.pending as ThreadPending[]) : [],
+    landed: (obj(live.landed) ?? {}) as Record<string, string>,
+    ...(obj(live.phase) ? { phase: live.phase as ThreadLivePhase } : {}),
     tools,
-    ...(waiting ? { waiting: { kind: str(waiting.kind) ?? 'other', toolId: str(waiting.toolId) } } : {}),
     settings: settingsOf(live.settings),
     ...(sideText !== undefined ? { side: { text: sideText } } : {}),
   };
+}
+/** The live state normally follows the transcript within a moment. After this long, an update went missing. */
+export const OUT_OF_STEP_MS = 1500;
+/** Tells a live state that is about to catch up with the transcript from one that never will. */
+export class LiveStep {
+  private since: number | undefined;
+  /** True once what the live state says is no longer about the end of the transcript. */
+  lost(inStep: boolean, now: number): boolean {
+    if (inStep) return void (this.since = undefined), false;
+    this.since ??= now;
+    return now - this.since >= OUT_OF_STEP_MS;
+  }
 }
 export const entryAt = (entry: ThreadEntry | undefined): number | undefined => num((entry as { at?: unknown } | undefined)?.at);
 export const entryTook = (entry: ThreadEntry | undefined): number | undefined => num((entry as { tookMs?: unknown } | undefined)?.tookMs);

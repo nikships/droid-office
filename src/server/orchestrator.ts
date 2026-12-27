@@ -13,6 +13,7 @@ import { SubmissionLog } from './orchestrator-sources.js';
 const REST_GRACE_MS = 15_000;
 import type { Team } from './team.js';
 import { WorkerManager, type HookEnv } from './workers.js';
+import type { StoppedTurn } from './worker-runtime/state.js';
 const ORCHESTRATOR_FILE = 'orchestrator.json';
 const ORCHESTRATOR_DIR = 'orchestrator';
 const ORCHESTRATOR_ALLOWED_TOOLS = `^droid-office__(${[...BUILDING_TOOLS, ...ORCHESTRATOR_WHITEBOARD_TOOLS].join('|')})$`;
@@ -159,7 +160,7 @@ export class Orchestrator {
     const hint = floor ? floorHint(floor) : undefined;
     const give = hint !== undefined && hint !== (this.pendingHint ?? this.hint);
     const inline = give && ((queue && this.running() && this.info?.status === 'working') || this.workers.legacyHooks(ORCHESTRATOR_ID));
-    const error = this.send(inline ? `${text}\n\n${hint}` : text, images, queue, !!viaCall);
+    const error = this.send(text, images, queue, !!viaCall, inline ? hint : undefined);
     if (error) return error;
     if (give)
       if (inline) void ((this.hint = hint), (this.pendingHint = undefined));
@@ -167,9 +168,10 @@ export class Orchestrator {
     this.submissions.accept(text, { queued: queue, images: !!images?.length, interruption: viaCall?.interruption });
     return undefined;
   }
-  private send(text: string, images: readonly string[] | undefined, queue: boolean, avoidMenu: boolean): string | undefined {
-    if (!this.info) return this.spawn(text, images);
-    return !this.running() ? this.workers.resume(ORCHESTRATOR_ID, text, images) : this.workers.prompt(ORCHESTRATOR_ID, text, images, queue, { avoidMenu });
+  private send(text: string, images: readonly string[] | undefined, queue: boolean, avoidMenu: boolean, hint: string | undefined): string | undefined {
+    const typed = hint ? `${text}\n\n${hint}` : text;
+    if (!this.info) return this.spawn(typed, images);
+    return !this.running() ? this.workers.resume(ORCHESTRATOR_ID, typed, images) : this.workers.prompt(ORCHESTRATOR_ID, text, images, queue, { avoidMenu, hint });
   }
   private spawn(text: string | undefined, images?: readonly string[]): string | undefined {
     const { model, effort } = this.choice();
@@ -190,8 +192,19 @@ export class Orchestrator {
   }
   interrupt(): boolean {
     const stopped = this.workers.cancelTurn(ORCHESTRATOR_ID);
-    // Escape drops the steers still waiting in the stopped turn; Ctrl+Enter queued turns still run.
+    // Escape drops the steers still waiting in the stopped turn.
     if (stopped) this.submissions.forget(true);
+    return stopped;
+  }
+  /** Stops the turn. Messages Droid had not taken yet wait for a client. */
+  async stop(): Promise<StoppedTurn> {
+    const joined = this.workers.turnStopping(ORCHESTRATOR_ID);
+    if (!joined && (this.info?.status !== 'working' || this.workers.turnScreen(ORCHESTRATOR_ID) !== 'busy')) return { error: 'The Orchestrator isn’t in the middle of a turn. Nothing was stopped.', returned: [], kept: 0 };
+    const stopped = await this.workers.stopTurn(ORCHESTRATOR_ID);
+    if (joined || stopped.error) return stopped;
+    this.submissions.forget(stopped.kept > 0);
+    // The floor note may have gone back with them, so the next message carries it again.
+    if (stopped.returned.length) this.hint = undefined;
     return stopped;
   }
   /** Kills its session and, when it can run, starts a fresh one at once. True when a fresh session started. */

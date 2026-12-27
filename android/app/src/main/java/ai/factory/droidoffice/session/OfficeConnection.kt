@@ -100,12 +100,11 @@ private data class SessionEnd(val welcomed: Boolean, val reason: String, val unp
     val boards: StateFlow<Map<String, WbFloor>> = _boards.asStateFlow()
     private val _pinged = MutableSharedFlow<WbPinged>(extraBufferCapacity = 8)
     val pinged: SharedFlow<WbPinged> = _pinged.asSharedFlow()
-    private val _threads = MutableSharedFlow<ServerMsg.ThreadMsg>(extraBufferCapacity = 16)
-    val threads: SharedFlow<ServerMsg.ThreadMsg> = _threads.asSharedFlow()
-    private val _threadLives = MutableSharedFlow<ServerMsg.ThreadLiveUpdate>(extraBufferCapacity = 32)
-    val threadLives: SharedFlow<ServerMsg.ThreadLiveUpdate> = _threadLives.asSharedFlow()
+    private val _threads = MutableSharedFlow<ServerMsg.ThreadEvent>(extraBufferCapacity = 128)
+    val threads: SharedFlow<ServerMsg.ThreadEvent> = _threads.asSharedFlow()
     private val _workerRewounds = MutableSharedFlow<ServerMsg.WorkerRewound>(extraBufferCapacity = 8)
     val workerRewounds: SharedFlow<ServerMsg.WorkerRewound> = _workerRewounds.asSharedFlow()
+    val returns = ThreadReturns(::send)
     private val boardWatchers = HashSet<String>()
     private var whiteboard = newWhiteboard()
     private val holders = MutableStateFlow<Set<String>>(emptySet())
@@ -259,6 +258,12 @@ private data class SessionEnd(val welcomed: Boolean, val reason: String, val unp
         val floor = (if (workerId != null) snap.workerFloorId(workerId) ?: snap.floorId.takeIf { !snap.hasBuildingRoster } else snap.floorId) ?: return Result.failure(IllegalStateException("Not on a floor yet"))
         return api.stageImage(base, auth, floor, name, type, bytes)
     }
+    /** A picture that waits to be sent, for its preview. */
+    suspend fun stagedImage(id: String, workerId: String): ByteArray? {
+        val (base, auth) = current ?: return null
+        val floor = if (workerId == ORCHESTRATOR_ID) null else _data.value.let { it.workerFloorId(workerId) ?: it.floorId }
+        return api.stagedImage(base, auth, floor, workerId, id)
+    }
     fun unstageImage(id: String, workerId: String? = null) {
         val (base, auth) = current ?: return
         if (workerId == ORCHESTRATOR_ID) { scope.launch { api.unstageImage(base, auth, null, id, worker = ORCHESTRATOR_ID) }; return }
@@ -385,6 +390,7 @@ private data class SessionEnd(val welcomed: Boolean, val reason: String, val unp
         } finally {
             upgrade?.cancel()
             socket = null
+            returns.withdraw()
             answerEpoch++
             actionRequests.getAndUpdate { emptyMap() }.values.forEach { it.complete(null) }
             events.close()
@@ -414,7 +420,7 @@ private data class SessionEnd(val welcomed: Boolean, val reason: String, val unp
                 enter(officeId, msg.view, msg.floors, msg.version, keepOffFloorScreens = false)
                 msg.view.project?.name?.ifBlank { null }?.let { p -> scope.launch { store.update(officeId) { it.copy(project = p) } } }
             }
-            is ServerMsg.FloorEnter -> { whiteboard.enter(msg.view.floor); enter(officeId, msg.view, null, null, keepOffFloorScreens = true); msg.view.floor?.let { f -> scope.launch { store.update(officeId) { it.copy(lastFloor = f, project = msg.view.project?.name?.ifBlank { null } ?: it.project) } } } }
+            is ServerMsg.FloorEnter -> { returns.withdraw(); whiteboard.enter(msg.view.floor); enter(officeId, msg.view, null, null, keepOffFloorScreens = true); msg.view.floor?.let { f -> scope.launch { store.update(officeId) { it.copy(lastFloor = f, project = msg.view.project?.name?.ifBlank { null } ?: it.project) } } } }
             is ServerMsg.EnabledModels -> { _enabledModels.value = msg.ids; _hideNativeModels.value = msg.hideNative }
             is ServerMsg.Factory -> _factory.value = msg.state
             is ServerMsg.LimitAutoContinue -> _limitAutoContinue.value = msg.state
@@ -464,9 +470,9 @@ private data class SessionEnd(val welcomed: Boolean, val reason: String, val unp
             is ServerMsg.Worktree -> _worktrees.tryEmit(msg)
             is ServerMsg.Whiteboard -> whiteboard.handle(msg.t, msg.obj)
             is ServerMsg.Pinged -> _pinged.tryEmit(msg.result)
-            is ServerMsg.ThreadMsg -> _threads.tryEmit(msg)
-            is ServerMsg.ThreadLiveUpdate -> _threadLives.tryEmit(msg)
+            is ServerMsg.ThreadEvent -> _threads.tryEmit(msg)
             is ServerMsg.WorkerRewound -> _workerRewounds.tryEmit(msg)
+            is ServerMsg.WorkerReturned -> returns.offer(msg.workerId, msg.messages)
             is ServerMsg.ActionResult -> actionRequests.getAndUpdate { it - msg.requestId }[msg.requestId]?.complete(msg)
             is ServerMsg.Pong, is ServerMsg.Ignored -> Unit
         }

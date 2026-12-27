@@ -57,7 +57,14 @@ private val navigationState = SavedStateConfiguration {
 }
 val LocalGraph = staticCompositionLocalOf<AppGraph> { error("no graph") }
 val LocalSnackbar = staticCompositionLocalOf<SnackbarHostState> { error("no snackbar") }
-val LocalSnackbarLift = staticCompositionLocalOf<MutableState<Dp?>> { error("no snackbar") }
+/** How far a snackbar stays above the bottom: over the composer of the page that came last, while pages change places. */
+class SnackbarLift {
+    private val pages = mutableStateListOf<Pair<Any, Dp>>()
+    val height: Dp? get() = pages.lastOrNull()?.second
+    fun set(page: Any, height: Dp) { val at = pages.indexOfFirst { it.first === page }; if (at < 0) pages += page to height else pages[at] = page to height }
+    fun leave(page: Any) { pages.removeAll { it.first === page } }
+}
+val LocalSnackbarLift = staticCompositionLocalOf<SnackbarLift> { error("no snackbar") }
 class Nav(private val stack: NavBackStack<NavKey>) {
     val top: NavKey? get() = stack.lastOrNull()
     fun push(key: NavKey) { if (stack.lastOrNull() != key) stack.add(key) }
@@ -74,7 +81,7 @@ class Nav(private val stack: NavBackStack<NavKey>) {
     val nav = remember(stack) { Nav(stack) }
     val appScope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
-    val snackbarLift = remember { mutableStateOf<Dp?>(null) }
+    val snackbarLift = remember { SnackbarLift() }
     var showUpdate by rememberSaveable { mutableStateOf(false) }
     var requestedTab by rememberSaveable { mutableStateOf<MainTab?>(null) }
     var deepLaunchId by rememberSaveable { mutableIntStateOf(0) }
@@ -198,7 +205,7 @@ class Nav(private val stack: NavBackStack<NavKey>) {
                     },
                     modifier = Modifier.onSizeChanged { dockHeight = it.height })
             }
-            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)).padding(bottom = snackbarLift.value ?: 84.dp)) { data ->
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)).padding(bottom = snackbarLift.height ?: 84.dp)) { data ->
                 if (data.visuals.actionLabel == "Update") UpdateSnackbar(data) else Snackbar(data, shape = RoundedCornerShape(10.dp), containerColor = Palette.SurfaceHover, contentColor = Palette.Text, actionColor = Palette.Accent, dismissActionContentColor = Palette.TextSecondary, modifier = Modifier.widthIn(max = 560.dp).tagged(Tags.App.SNACKBAR))
             }
             if (showUpdate) UpdateDialog(onDismiss = { showUpdate = false })

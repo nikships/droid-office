@@ -3,24 +3,29 @@ export type ThreadLiveStatus = 'idle' | 'pondering' | 'responding' | 'waiting' |
 export type ThreadLiveWorking = 'idle' | 'working' | 'thinking' | 'streaming_assistant_message' | 'waiting_for_tool_confirmation' | 'executing_tool' | 'compacting_conversation' | 'awaiting_background_work';
 export type ThreadLiveTool = { id?: string; name: string; startedAt: number; phase: 'running' | 'waiting_permission'; session?: string; output?: string; more?: number };
 export type ThreadSessionSettings = { model?: string; modelName?: string; reasoningEffort?: string; interactionMode?: string; autonomyLevel?: string; autonomyMode?: string };
-export type ThreadLiveStream = { kind: 'thinking' | 'text'; text: string; since: number };
+/** Something the turn has written that the transcript doesn't hold yet. */
+export type ThreadPending = { id: string; kind: 'thinking' | 'text'; text: string; since: number; until?: number };
+export type ThreadLivePhaseKind = 'blocked' | 'operation' | 'reply' | 'tool' | 'thinking' | 'working';
+export type ThreadLivePhase = { kind: ThreadLivePhaseKind; label: string };
 export type ThreadLiveSide = { text: string };
 export type ThreadLive = {
   rev: number;
   at: number;
   status: ThreadLiveStatus;
-  working: ThreadLiveWorking;
-  label?: string;
   context?: ThreadContextUsage;
   contextPercent?: number;
-  turnStartedAt?: number;
-  phaseSince?: number;
   after?: string;
-  stream?: ThreadLiveStream;
+  /** What the worker was hired or woken with, until the message that carries its entry. `landed` then maps its id. */
+  prompt?: { id: string; text: string; since: number };
+  /** Oldest first. A finished block stays until the message that carries its entry. */
+  pending?: ThreadPending[];
+  /** The prompt and the pending blocks that reached the transcript this turn: their id here to entry id. */
+  landed?: Record<string, string>;
+  /** What the worker is doing right now, in words: the only place that says it. */
+  phase?: ThreadLivePhase;
   tools: ThreadLiveTool[];
   waiting?: { kind: 'permission' | 'question' | 'spec' | 'other'; toolId?: string };
   settings?: ThreadSessionSettings;
-  rewind?: { entryId: string; since: number };
   side?: ThreadLiveSide;
 };
 export type ThreadContextUsage = { used: number; limit: number };
@@ -82,25 +87,30 @@ export function spinnerWorking(label: string): ThreadLiveWorking {
   if (/compact/i.test(label)) return 'compacting_conversation';
   return /^Streaming/i.test(label) ? 'streaming_assistant_message' : /^(Executing|Invoking tools|Running)/i.test(label) ? 'executing_tool' : /^Thinking/i.test(label) ? 'thinking' : 'working';
 }
-export type ThreadLivePhaseInput = { working: string; label?: string; waiting?: { kind: string }; stream?: { kind: string; text: string }; tools: readonly { id?: string; name: string; session?: string }[] };
-export type ThreadLivePhaseKind = 'blocked' | 'operation' | 'reply' | 'tool' | 'thinking' | 'working';
-export type ThreadLivePhase = { kind: ThreadLivePhaseKind; label: string; more: number; line: boolean };
+/** `replied`: the newest thing the turn has to show is a reply. `script`: one runs that has no call to name. */
+export type ThreadLivePhaseInput = { working: string; label?: string; waiting?: { kind: string }; pending?: readonly ThreadPending[]; replied?: boolean; script?: boolean; tools: readonly { id?: string; name: string; session?: string }[] };
 const BLOCKED: Record<string, string> = { permission: 'Needs approval', question: 'Waiting for your answer', spec: 'Awaiting review' };
-export function threadLivePhase(live: ThreadLivePhaseInput, running?: { label: string; more: number }): ThreadLivePhase | undefined {
+/** Busy, with nothing true to add to the turn row, which already says so: the live line shows only its glyph. */
+export const WORDLESS: ThreadLivePhase = { kind: 'working', label: 'Working' };
+export function threadLivePhase(live: ThreadLivePhaseInput, running?: string): ThreadLivePhase | undefined {
   const blocked = live.waiting?.kind ?? (live.working === 'waiting_for_tool_confirmation' ? 'permission' : undefined);
-  if (blocked) return { kind: 'blocked', label: BLOCKED[blocked] ?? 'Needs your input', more: 0, line: false };
+  if (blocked) return { kind: 'blocked', label: BLOCKED[blocked] ?? 'Needs your input' };
   if (live.working === 'idle') return undefined;
-  const operation = (label: string, line = true): ThreadLivePhase => ({ kind: 'operation', label, more: 0, line });
+  const operation = (label: string): ThreadLivePhase => ({ kind: 'operation', label });
   if (live.working === 'compacting_conversation') return operation('Compacting conversation');
   if (live.label && /retry|error|fail/i.test(live.label)) return operation(live.label);
   if (live.working === 'awaiting_background_work') return operation(BACKGROUND_LABEL);
-  if (live.stream?.kind === 'text' && live.stream.text.trim()) return { kind: 'reply', label: 'Writing reply', more: 0, line: false };
-  const unfiled = live.tools.filter((tool) => !tool.id && !tool.session);
-  if (running) return { kind: 'tool', label: running.label, more: running.more + unfiled.length, line: true };
-  const newest = unfiled.at(-1);
-  if (newest) return { kind: 'tool', label: `Running ${threadToolName(newest.name)}`, more: unfiled.length - 1, line: true };
-  const thought = live.stream?.kind === 'thinking' && !!live.stream.text.trim();
-  return thought || live.working === 'thinking' ? { kind: 'thinking', label: 'Thinking', more: 0, line: !thought } : { kind: 'working', label: 'Working', more: 0, line: true };
+  const growing = live.pending?.at(-1)?.until === undefined ? live.pending?.at(-1)?.kind : undefined;
+  if (growing === 'text') return { kind: 'reply', label: 'Writing reply' };
+  const own = live.tools.filter((tool) => !tool.session);
+  if (running) return { kind: 'tool', label: running };
+  const newest = own.filter((tool) => !tool.id).at(-1);
+  if (newest) return { kind: 'tool', label: `Running ${threadToolName(newest.name)}` };
+  if (live.script) return { kind: 'working', label: 'Running a script' };
+  if (own.length || live.working === 'executing_tool') return WORDLESS;
+  if (live.working === 'working' && /^Planning/i.test(live.label ?? '')) return { kind: 'working', label: 'Planning next steps' };
+  // Droid's spinner says it is thinking whenever it waits for the model. Under a reply only a thought it shows counts.
+  return growing === 'thinking' || (live.working === 'thinking' && !live.replied) ? { kind: 'thinking', label: 'Thinking' } : WORDLESS;
 }
 export function readSideChat(lines: readonly string[]): ThreadLiveSide | undefined {
   let top = -1;
@@ -188,46 +198,28 @@ function toolHeader(lines: readonly string[], i: number): boolean {
   return false;
 }
 const dedent = (line: string) => line.replace(/^ {1,3}/, '');
-const paragraphs = (lines: readonly string[]): string =>
-  lines
-    .map((line) => dedent(line).trimEnd())
-    .join('\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-function screenBlock(transcript: readonly string[], row: number, thought: boolean, isolate = false) {
-  const body = thought ? [] : [transcript[row].replace(isolate ? /^⛬ {0,2}/ : MESSAGE, '')];
+function screenBlock(transcript: readonly string[], row: number, thought: boolean) {
+  const body = thought ? [] : [transcript[row].replace(/^⛬ {0,2}/, '')];
   let end = row + 1;
   for (; end < transcript.length; end++) {
     const line = transcript[end];
     if (STEP_HEADER.test(line) || toolHeader(transcript, end) || MESSAGE.test(line) || THOUGHT.test(line)) break;
-    if (isolate && /^ {0,3}(?:[>›] |Hooks (?:PreToolUse|PostToolUse|UserPromptSubmit|Stop)\b)/.test(line)) break;
-    body.push(isolate ? dedent(line) : line);
+    if (/^ {0,3}(?:[>›] |Hooks (?:PreToolUse|PostToolUse|UserPromptSubmit|Stop)\b)/.test(line)) break;
+    body.push(dedent(line));
   }
-  if (isolate && !body.at(-1)) body.pop();
-  return { text: isolate ? body.join('\n') : paragraphs(body), end };
+  if (!body.at(-1)) body.pop();
+  return { text: body.join('\n'), end };
 }
 export function screenMessages(transcript: readonly string[]) {
   const blocks: { row: number; kind: 'thinking' | 'text'; text: string; closed: boolean }[] = [];
   for (let i = 0; i < transcript.length; i++) {
     const thought = THOUGHT.test(transcript[i]);
     if (!thought && !MESSAGE.test(transcript[i])) continue;
-    const { text, end } = screenBlock(transcript, i, thought, true);
+    const { text, end } = screenBlock(transcript, i, thought);
     blocks.push({ row: i, kind: thought ? 'thinking' : 'text', text, closed: end < transcript.length });
     i = end - 1;
   }
   return blocks;
-}
-export function readScreenStream(transcript: readonly string[]): { kind: 'thinking' | 'text'; text: string } | undefined {
-  let message = -1;
-  let thought = -1;
-  for (let i = transcript.length - 1; i >= 0 && (message < 0 || thought < 0); i--) {
-    if (message < 0 && MESSAGE.test(transcript[i])) message = i;
-    if (thought < 0 && THOUGHT.test(transcript[i])) thought = i;
-  }
-  const start = Math.max(message, thought);
-  if (start < 0) return undefined;
-  const { text } = screenBlock(transcript, start, start === thought);
-  return !text ? undefined : { kind: start === thought ? 'thinking' : 'text', text };
 }
 export function readScreenToolOutput(transcript: readonly string[], name: string, matches: (args: string) => boolean = () => true): { output: string; more?: number } | undefined {
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

@@ -1,21 +1,21 @@
 import { PROMPT_MAX } from '../../../shared/prompts';
+import type { ReturnedMessage } from '../../../shared/protocol';
 import { canQueueSlash, nativeCopy, nativeLimits, slashOf, slashRefusal } from '../../../shared/slash-commands';
 import { isAsleep, isBusy } from '../../../shared/status';
 import { threadPrompts } from '../../../shared/thread-turns';
-import type { Net } from '../../net';
 import { recallPrompt } from '../../prompt-recall';
 import { store } from '../../state';
 import { attachComposerAssist } from '../composer-assist';
 import { h } from '../dom';
 import { icon } from '../icons';
 import { promptImages } from '../images';
+import { isShown, setShown } from '../retained';
 import { insertQuote } from '../thread-compose';
 import { attachQuoteReply } from '../thread-markdown';
 import { mountThreadSettings } from '../thread-settings';
 import { mountQueuePanel } from './queue-panel';
 import type { ThreadContext } from './types';
 export type ComposerDeps = {
-  net: Net;
   ctx: ThreadContext;
   sidePanel: HTMLElement;
   isSideOpen: () => boolean;
@@ -34,6 +34,8 @@ export type ComposerController = {
   syncScope: () => void;
   loadSlash: () => void;
   setDraft: (text: string, focus?: boolean) => void;
+  /** Puts messages a stopped turn never took above the draft, and says which are in it. */
+  giveBack: (messages: readonly ReturnedMessage[]) => string[];
   updateControls: () => void;
   dropZone: (zone: HTMLElement, mark?: HTMLElement) => void;
   attachQuote: (root: HTMLElement) => void;
@@ -41,11 +43,10 @@ export type ComposerController = {
 };
 const shortcut = (key: string, label: string) => h('span.wt-shortcut', {}, h('span.key', {}, key), label);
 export function mountThreadComposer(deps: ComposerDeps): ComposerController {
-  const { net, ctx } = deps;
+  const { ctx } = deps;
   const screen = ctx.cloud ? undefined : ctx.opts.screen;
   let sending = false;
   let stopping = false;
-  const typeKeys = (data: string) => net.send({ t: 'term.input', workerId: ctx.worker().id, data });
   const input = h('textarea.wt-input', { 'data-tel': 'worker.prompt', rows: 1, maxlength: 20000, placeholder: `Reply to ${ctx.worker().name}…`, 'aria-label': `Message to ${ctx.worker().name}` });
   input.value = ctx.opts.draft;
   let recallAt = -1;
@@ -145,7 +146,7 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
     const active = document.activeElement;
     const keepFocus = active === input || (active instanceof Node && form.contains(active));
     const restoreFocus = () => {
-      if (keepFocus && !input.disabled && !form.hidden && input.isConnected && (!document.activeElement || document.activeElement === document.body || form.contains(document.activeElement))) input.focus({ preventScroll: true });
+      if (keepFocus && !input.disabled && isShown(form) && input.isConnected && (!document.activeElement || document.activeElement === document.body || form.contains(document.activeElement))) input.focus({ preventScroll: true });
     };
     void ((sending = true), deps.updateControls(), await images.settled());
     const current = ctx.worker();
@@ -164,17 +165,15 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
       if (ctx.history.historical) ctx.history.clear(ctx.worker().sessionId);
       deps.onSubmitted();
     }
+    if (!result && !slashOf(text)) ctx.expectTurn();
     void (ctx.setError(result ?? ''), deps.updateControls());
     if (!result && !ctx.cloud && !queueSend && slashOf(text)?.command?.kind === 'tty') ctx.opts.raw?.();
     else restoreFocus();
   };
+  /** The office confirms once Droid rests. What it had not taken comes back as `worker.returned`. */
   const stopTurn = () => {
     if (stop.disabled) return;
-    if (ctx.cloud || ctx.opts.interrupt) {
-      void ((stopping = true), deps.updateControls(), void ctx.opts.send({ t: 'worker.interrupt', workerId: ctx.worker().id }).then((why) => void ((stopping = false), ctx.setTold(why ?? ''), deps.updateControls())));
-      return;
-    }
-    void (ctx.setTold(typeKeys('\u001b') ? '' : 'Disconnected. Nothing was sent.'), deps.updateControls());
+    void ((stopping = true), deps.updateControls(), void ctx.opts.send({ t: 'worker.interrupt', workerId: ctx.worker().id }).then((why) => void ((stopping = false), ctx.setTold(why ?? ''), deps.updateControls())));
   };
   form.addEventListener('submit', (event) => void (event.preventDefault(), void submit()));
   input.addEventListener('keydown', (event) => {
@@ -188,20 +187,19 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
       event.preventDefault();
       return;
     }
-    const worker = ctx.worker();
-    if (event.key === 'Escape' && !event.shiftKey && (deps.isSideOpen() || isBusy(worker.status))) {
+    if (event.key === 'Escape' && !event.shiftKey && (deps.isSideOpen() || ctx.running())) {
       void (event.preventDefault(), event.stopPropagation());
       if (deps.isSideOpen()) void deps.closeSide();
       else stopTurn();
       return;
     }
-    if (event.key === 'Enter' && !event.shiftKey) void (event.preventDefault(), void submit(!ctx.cloud && (event.ctrlKey || event.metaKey) && isBusy(worker.status)));
+    if (event.key === 'Enter' && !event.shiftKey) void (event.preventDefault(), void submit(!ctx.cloud && (event.ctrlKey || event.metaKey) && ctx.running()));
   });
   let wasThinking = false;
   let readyTimer: ReturnType<typeof setTimeout> | undefined;
   const updateDraft = () => {
     const status = ctx.worker().status;
-    const busy = isBusy(status);
+    const busy = ctx.running();
     const hasDraft = Boolean(input.value.trim() || images.ids().length);
     form.dataset.hasDraft = String(hasDraft);
     send.hidden = (busy || status === 'needs_input') && !hasDraft;
@@ -214,10 +212,11 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
     const blocked = ctx.opts.blocked?.();
     const allowed = !ctx.readOnly && ctx.active() && ctx.connected() && !ctx.disposed() && (ctx.opts.promptWakes || !isAsleep(worker.status)) && !worker.lost && !broken && !blocked;
     const waiting = worker.status === 'needs_input';
-    void ((form.hidden = ctx.readOnly || waiting || !!blocked), (input.disabled = !allowed || waiting), (input.readOnly = sending));
+    const answering = ctx.answering();
+    void (setShown(form, !(ctx.readOnly || answering || blocked), ctx.active() && ctx.received()), (input.disabled = !allowed || answering), (input.readOnly = sending));
     if (input.disabled || sending) void (assist.paintSlash(), assist.closeMention());
     attach.disabled = input.disabled || sending;
-    const busy = isBusy(worker.status);
+    const busy = ctx.running();
     const thinking = busy || sending;
     updateDraft();
     if (thinking) {
@@ -238,7 +237,6 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
     send.title = busy ? (ctx.cloud ? `Sent to ${worker.name} once this turn is over` : `Steer ${worker.name} at its next step  ⏎`) : 'Send ⏎';
     const placeholder = () => {
       if (broken) return `${worker.name} can’t take messages`;
-      if (waiting) return 'Respond to the questionnaire above...';
       if (!worker.sessionId && !ctx.opts.promptWakes) return 'Waiting for session...';
       return ctx.introNow() ? `Tell ${worker.name} what you want done…` : busy ? 'Enter to steer  ·  Ctrl+Enter to queue' : 'Type your message...';
     };
@@ -260,6 +258,19 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
       void ((input.value = text), edited());
       if (focus) input.focus();
     },
+    giveBack: (messages) => {
+      const placed = messages.filter((message) => images.attach(message.images ?? []));
+      if (!placed.length) return [];
+      queuePanel.clear();
+      const text = placed.flatMap((message) => message.text || []).join('\n\n');
+      const { value: typed, selectionStart: from, selectionEnd: to } = input;
+      if (text && typed.trim()) {
+        input.value = `${text}\n\n${typed}`;
+        input.setSelectionRange(from + text.length + 2, to + text.length + 2);
+      } else if (text) input.value = text;
+      edited();
+      return placed.map((message) => message.id);
+    },
     updateControls,
     dropZone: (zone, mark) => {
       if (!ctx.readOnly) images.dropZone(zone, mark);
@@ -277,7 +288,7 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
     },
     dispose: () => {
       if (readyTimer) clearTimeout(readyTimer);
-      void (assist.dispose(), detachQuote?.(), images.discard());
+      void (assist.dispose(), detachQuote?.(), images.part());
     },
   };
 }

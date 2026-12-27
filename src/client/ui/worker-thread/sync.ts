@@ -4,7 +4,6 @@ import type { Net } from '../../net';
 import { threadSnapshotError, threadStarting } from '../../thread-startup';
 import { liveFrom, type LiveView } from '../thread-live-view';
 import { refreshMessageTimes } from '../thread-message-actions';
-import { refreshLiveOutput } from '../thread-tool-activity';
 import type { ComposerController } from './composer';
 import type { OverlaysController } from './overlays';
 import type { TranscriptController } from './transcript';
@@ -34,12 +33,13 @@ export type SyncController = {
   onBackToLatest: () => void;
   hasPushed: () => boolean;
 };
+/** The office offers a message again until it hears that a draft holds it, which a lost connection can delay. */
+const returned = new Set<string>();
 export function createThreadSync(deps: SyncDeps): SyncController {
   const { net, ctx, floorDirs } = deps;
   let watchedWorkerId = '';
   let attachedWorkerId = '';
   let hasPushed = false;
-  let sawLatest = false;
   let startupReadUntil = threadStarting(ctx.worker()) ? Infinity : 0;
   let lastReadAt = 0;
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -62,13 +62,12 @@ export function createThreadSync(deps: SyncDeps): SyncController {
   };
   const syncWatch = () => {
     if (!ctx.connected()) {
-      void ((watchedWorkerId = ''), (hasPushed = false), (sawLatest = false));
+      void ((watchedWorkerId = ''), (hasPushed = false));
       return;
     }
     const worker = ctx.worker();
     const wantWatch = ctx.active() && !ctx.disposed() && !document.hidden && (Boolean(worker.sessionId) || !ctx.opts.intro?.());
     if (!wantWatch) {
-      sawLatest = false;
       if (watchedWorkerId) void (net.send({ t: 'thread.watch', workerId: watchedWorkerId, on: false }), (watchedWorkerId = ''));
       return;
     }
@@ -93,18 +92,23 @@ export function createThreadSync(deps: SyncDeps): SyncController {
     const transcript = deps.transcript();
     const composer = deps.composer();
     const overlays = deps.overlays();
-    const nextLive = liveFrom(msg, worker.id, worker.sessionId, ctx.liveView());
+    const nextLive = 'child' in msg && msg.child ? undefined : liveFrom(msg, worker.id, worker.sessionId, ctx.liveView());
     if (nextLive) {
-      const stick = transcript.isSticking();
       void (deps.setLiveView(nextLive), ctx.liveTools.clear());
       for (const tool of nextLive.tools) if (tool.id) ctx.liveTools.set(tool.id, tool);
-      void (refreshLiveOutput(deps.rootElement(), (id) => ctx.liveTools.get(id)), transcript.paintLive(), composer.paintSettings(), overlays.paintSide());
-      if (stick) transcript.followSmooth();
+    }
+    if (nextLive) void (transcript.paintLive(), composer.paintSettings(), overlays.paintSide());
+    if (msg.t === 'thread.live') return;
+    if (msg.t === 'worker.returned') {
+      if (msg.workerId !== worker.id || !ctx.active() || ctx.readOnly) return;
+      for (const id of composer.giveBack(msg.messages.filter((message) => !returned.has(message.id)))) returned.add(id);
+      const ids = msg.messages.flatMap(({ id }) => (returned.has(id) ? [id] : []));
+      if (ids.length) net.send({ t: 'worker.returned.taken', workerId: worker.id, ids });
       return;
     }
     if (msg.t === 'worker.rewound' && msg.workerId === worker.id) {
       if (msg.ok) {
-        void (ctx.history.clear(worker.sessionId), transcript.clearRendered(), deps.setReceived(false), deps.setLiveView(undefined), ctx.liveTools.clear());
+        void (ctx.history.clear(worker.sessionId), deps.setReceived(false), deps.setLiveView(undefined), ctx.liveTools.clear(), transcript.resetSession());
         if (msg.text) composer.setDraft(msg.text);
         if (msg.note) ctx.setTold(msg.note);
         read(undefined, 0);
@@ -137,28 +141,16 @@ export function createThreadSync(deps: SyncDeps): SyncController {
           read(undefined, 0, true);
           return;
         }
-        if (!older) sawLatest = !document.hidden;
-        void (deps.setReceived(true), deps.updateControls());
+        void (deps.setReceived(true), transcript.paintEntries(), deps.updateControls());
         return;
       }
-      const tail = sawLatest && !older && ctx.history.sessionId === msg.sessionId ? ctx.history.entries.at(-1) : undefined;
-      if (msg.t === 'thread.delta') {
-        const res = ctx.history.applyDelta(msg);
-        if (!res.ok) {
-          read(undefined, 0, true);
-          return;
-        }
-        const revealAfter = tail && res.page.entries.some((e) => e.seq === tail.seq && e.id === tail.id) ? tail.seq : Infinity;
-        if (!older) sawLatest = !document.hidden;
-        if (ctx.history.unsupported) ctx.setError(`This office sent a Thread this page can’t read. Reload the page${ctx.orFallback}.`);
-        void (ctx.opts.onEntries?.(), deps.setReceived(true), transcript.paintEntries(older, revealAfter));
-      } else {
-        const revealAfter = tail && msg.entries.some((e) => e.seq === tail.seq && e.id === tail.id) ? tail.seq : Infinity;
-        ctx.history.apply(msg);
-        if (!older) sawLatest = !document.hidden;
-        if (ctx.history.unsupported) ctx.setError(`This office sent a Thread this page can’t read. Reload the page${ctx.orFallback}.`);
-        void (ctx.opts.onEntries?.(), deps.setReceived(true), transcript.paintEntries(older, revealAfter));
+      if (msg.t === 'thread.snapshot') ctx.history.apply(msg);
+      else if (!ctx.history.applyDelta(msg).ok) {
+        read(undefined, 0, true);
+        return;
       }
+      if (ctx.history.unsupported) ctx.setError(`This office sent a Thread this page can’t read. Reload the page${ctx.orFallback}.`);
+      void (ctx.opts.onEntries?.(), deps.setReceived(true), transcript.paintEntries(older));
     }
     deps.updateControls();
   };
@@ -188,7 +180,7 @@ export function createThreadSync(deps: SyncDeps): SyncController {
   };
   const onVisibility = () => {
     void (syncTimer(), syncAttach(), syncWatch());
-    if (!document.hidden && ctx.active()) void ((lastTimeRefreshAt = Date.now()), refreshMessageTimes(deps.rootElement()), read(undefined, 0));
+    if (!document.hidden && ctx.active()) void (deps.transcript().returned(), (lastTimeRefreshAt = Date.now()), refreshMessageTimes(deps.rootElement()), read(undefined, 0));
   };
   return {
     read,

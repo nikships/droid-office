@@ -1,5 +1,5 @@
 import { applyThreadDelta, type ThreadDeltaPayload, type ThreadSnapshotState } from '../shared/thread-delta';
-import { activityState, detailedThreadAction, THREAD_MODEL_VERSION, type ThreadBlock, type ThreadPresentation, type ThreadRow } from '../shared/thread-presentation';
+import { activityState, awaitsAnswer, detailedThreadAction, THREAD_MODEL_VERSION, type ThreadBlock, type ThreadPresentation, type ThreadRow } from '../shared/thread-presentation';
 import type { ThreadEntry } from '../shared/worker-thread';
 const EARLIER_ACTIVITY = 'Earlier activity';
 export function detailedThreadRows(rows: readonly ThreadRow[], entries: readonly ThreadEntry[], busy: boolean): ThreadRow[] {
@@ -14,6 +14,7 @@ export function detailedThreadRows(rows: readonly ThreadRow[], entries: readonly
       const entry = entries[at++];
       if (entry.kind !== 'tool') continue;
       const live = busy && entry === entries.at(-1);
+      if (live && awaitsAnswer(entry)) continue;
       const block = toolBlock(entry, live);
       result.push({ kind: 'activity', id: block.id, from: entry.seq, to: entry.seq, sourceIds: [entry.id], label: block.label, state: block.state, live, open: false, failed: [], blocks: [block] });
     }
@@ -24,7 +25,7 @@ export function detailedThreadRows(rows: readonly ThreadRow[], entries: readonly
     const extra: ThreadBlock[] = [];
     while (at < entries.length && entries[at].seq <= row.to) {
       const entry = entries[at++];
-      if (entry.kind === 'tool' && !modeled.has(entry.id)) extra.push(toolBlock(entry, row.kind === 'activity' && row.live));
+      if (entry.kind === 'tool' && !modeled.has(entry.id) && !(busy && awaitsAnswer(entry))) extra.push(toolBlock(entry, row.kind === 'activity' && row.live));
     }
     result.push(row.kind === 'activity' && extra.length ? { ...row, blocks: [...row.blocks, ...extra] } : row);
   }
@@ -32,7 +33,9 @@ export function detailedThreadRows(rows: readonly ThreadRow[], entries: readonly
 }
 export function rowsWithin(rows: readonly ThreadRow[], entries: readonly ThreadEntry[]): ThreadRow[] {
   const kept = new Set(entries.map((entry) => entry.id));
-  return rows.filter((row) => (row.kind === 'activity' ? row.sourceIds.some((id) => kept.has(id)) : kept.has(row.id)));
+  const held = (row: ThreadRow) => (row.kind === 'activity' ? row.sourceIds.some((id) => kept.has(id)) : row.kind !== 'turn' && kept.has(row.id));
+  const turns = new Set(rows.flatMap((row) => (row.kind === 'activity' && row.turn && held(row) ? [row.turn.id] : [])));
+  return rows.filter((row) => (row.kind === 'turn' ? kept.has(row.turnId) || turns.has(row.turnId) : held(row)));
 }
 function rowPrefix(row: ThreadRow, to: number, loaded: ReadonlyMap<string, ThreadEntry>): ThreadRow | undefined {
   if (row.kind !== 'activity' || row.from > to || row.to <= to) return undefined;
@@ -49,7 +52,29 @@ function rowPrefix(row: ThreadRow, to: number, loaded: ReadonlyMap<string, Threa
   }
   if (!sourceIds.length || !blocks.length) return undefined;
   const actions = blocks.flatMap((block) => (block.kind === 'tools' ? block.actions : []));
-  return { kind: 'activity', id: row.id, from: row.from, to, sourceIds, label: EARLIER_ACTIVITY, state: activityState(actions), live: false, open: row.open, failed: row.failed.filter((failure) => held(failure.id)), blocks };
+  return {
+    kind: 'activity',
+    id: row.id,
+    from: row.from,
+    to,
+    sourceIds,
+    label: EARLIER_ACTIVITY,
+    state: activityState(actions),
+    live: false,
+    open: row.open,
+    failed: row.failed.filter((failure) => held(failure.id)),
+    blocks,
+    ...(row.turn ? { turn: row.turn } : {}),
+  };
+}
+/** A turn has one row however many pages show it: the newest facts, where its prompt is. */
+function joinRows(older: readonly ThreadRow[], newer: readonly ThreadRow[]): ThreadRow[] {
+  const turns = new Map(newer.flatMap((row) => (row.kind === 'turn' ? [[row.id, row] as const] : [])));
+  const joined = older.map((row) => {
+    const next = row.kind === 'turn' ? turns.get(row.id) : undefined;
+    return next && turns.delete(row.id) ? { ...next, from: row.from, to: row.to } : row;
+  });
+  return [...joined, ...newer.filter((row) => row.kind !== 'turn' || turns.has(row.id))];
 }
 export class ThreadHistory {
   entries: ThreadEntry[] = [];
@@ -109,7 +134,7 @@ export class ThreadHistory {
           const prefix = rowPrefix(row, cut - 1, loaded);
           if (prefix) held.push(prefix);
         }
-      this.rows = [...held, ...incoming];
+      this.rows = joinRows(held, incoming);
     } else {
       const held = this.rows[0]?.from ?? Infinity;
       const earlier = incoming.flatMap((row) => {
@@ -117,7 +142,7 @@ export class ThreadHistory {
         const prefix = rowPrefix(row, held - 1, loaded);
         return prefix ? [prefix] : [];
       });
-      this.rows = [...earlier, ...this.rows];
+      this.rows = joinRows(earlier, this.rows);
     }
     if (latest && !page.entries.length) void ((this.entries = []), (this.rows = []));
     if (page.before !== undefined || !old.length) this.hasMore = page.hasMore;

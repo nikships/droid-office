@@ -13,6 +13,8 @@ export type WorkerThread = {
   update(worker: WorkerInfo, connected: boolean): void;
   activate(active: boolean): void;
   dropZone(zone: HTMLElement, mark?: HTMLElement): void;
+  /** The question's card came or went. */
+  cardChanged(): void;
   dispose(): void;
 };
 export type ThreadOptions = {
@@ -33,14 +35,12 @@ export type ThreadOptions = {
   intro?(): HTMLElement | undefined;
   blocked?(): string | undefined;
   blockedAction?: HTMLElement;
-  interrupt?: boolean;
   promptWakes?: boolean;
   readOnly?: boolean;
   noTerminal?: boolean;
   contextInHeader?: boolean;
   sharedView?: boolean;
 };
-export type ThreadRenderOptions = { author?: WorkerInfo; expanded?: Set<string>; toggles?: Map<string, boolean>; diffs?: Set<string>; isLastRow?: boolean; turnEnd?: boolean };
 export type PendingRead = { request: string; before?: number; at: number };
 export type ThreadContext = {
   opts: ThreadOptions;
@@ -51,6 +51,11 @@ export type ThreadContext = {
   liveTools: Map<string, LiveTool>;
   activeTeam: ActiveTeammate[];
   worker: () => WorkerInfo;
+  /** Whether a turn runs, as the Thread shows it. */
+  running: () => boolean;
+  expectTurn: () => void;
+  /** Whether a question has the place of the message box. */
+  answering: () => boolean;
   connected: () => boolean;
   active: () => boolean;
   disposed: () => boolean;

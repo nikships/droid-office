@@ -5,9 +5,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 class ThreadViewTest {
-    private fun activity(sources: List<String>, live: Boolean = false, running: String? = null, failed: List<ThreadFailure> = emptyList(), label: String = "Read 2 files", open: Boolean = false) = ThreadRow.Activity(
+    private fun activity(sources: List<String>, live: Boolean = false, failed: List<ThreadFailure> = emptyList(), label: String = "Read 2 files", open: Boolean = false) = ThreadRow.Activity(
         id = "activity:${sources.first()}", from = 1, to = sources.size.toLong(), sourceIds = sources, label = label,
-        state = if (live) ActivityState.Working else ActivityState.Complete, live = live, open = open, running = running, failed = failed,
+        state = if (live) ActivityState.Working else ActivityState.Complete, live = live, open = open, failed = failed,
     )
     private fun action(id: String = "tool:1", arguments: ThreadArgumentsRef? = null, result: String = "Result") =
         ThreadModelAction(id = id, title = "Ran the tests", category = "command", state = ActivityState.Complete, status = "", arguments = arguments, result = result)
@@ -49,19 +49,6 @@ class ThreadViewTest {
         assertEquals(1, ThreadView.rowOf(rows, "activity:a"))
         assertEquals(2, ThreadView.rowOf(rows, "n1"))
         assertEquals(-1, ThreadView.rowOf(rows, "gone"))
-    }
-    @Test
-    fun workingOnlyWhileLiveAndNotAsking() {
-        assertEquals("Working · Read 2 files", ThreadView.line(activity(listOf("a"), live = true), asking = false))
-        assertEquals("Read 2 files", ThreadView.line(activity(listOf("a"), live = true), asking = true))
-        assertEquals("Read 2 files", ThreadView.line(activity(listOf("a")), asking = false))
-    }
-    @Test
-    fun theRunningLineIsShownWhileLiveEvenAfterFailureWithoutRepeatingTheLabel() {
-        assertEquals("Ran the tests", ThreadView.running(activity(listOf("a"), live = true, running = "Ran the tests")))
-        assertNull(ThreadView.running(activity(listOf("a"), live = false, running = "Ran the tests")))
-        assertNull(ThreadView.running(activity(listOf("a"), live = true, running = "Read 2 files")))
-        assertEquals("Ran the tests", ThreadView.running(activity(listOf("a"), live = true, running = "Ran the tests", failed = listOf(ThreadFailure("x", "Read a.ts", "ENOENT")))))
     }
     @Test
     fun argumentsResolveAsTheOfficeResolvesThem() {
@@ -112,34 +99,6 @@ class ThreadViewTest {
         assertEquals("Considering\nthe whole flow", ThreadView.thought(t, ThreadEntry("th", 1, ThreadRole.Assistant, ThreadKind.Thinking, text = "Considering\nthe whole flow")))
     }
     @Test
-    fun anOpenedActivityStaysOpenAsItGrowsAndWhenAnEarlierPageRenamesIt() {
-        val choices = HashMap<String, Boolean>()
-        val a = activity(listOf("b", "c"))
-        assertFalse(ThreadView.Open.activity(a, choices))
-        choices += ThreadView.Open.toggle(a, choices)
-        assertTrue(ThreadView.Open.activity(a, choices))
-        assertTrue(ThreadView.Open.activity(activity(listOf("b", "c", "d")), choices))
-        assertTrue(ThreadView.Open.activity(activity(listOf("a", "b", "c", "d")), choices))
-        assertFalse(ThreadView.Open.activity(activity(listOf("x")), choices))
-        choices += ThreadView.Open.toggle(a, choices)
-        assertFalse(ThreadView.Open.activity(a, choices))
-        assertFalse(ThreadView.Open.activity(activity(listOf("a", "b", "c", "d")), choices))
-    }
-    @Test
-    fun withoutAChoiceTheModelsOpenFlagDecides() {
-        val choices = HashMap<String, Boolean>()
-        assertTrue(ThreadView.Open.activity(activity(listOf("a"), open = true), choices))
-        val run = ThreadBlock.Tools("tools:t1", "Ran a command", ActivityState.Complete, live = false, open = true, actions = listOf(action()))
-        assertTrue(ThreadView.Open.block(run, choices))
-        choices[run.id] = false
-        assertFalse(ThreadView.Open.block(run, choices))
-        choices["tool:1"] = true
-        assertTrue(ThreadView.Open.action(action().copy(state = ActivityState.Failed, status = "Failed", result = "Error"), choices))
-        val closed = activity(listOf("a"), open = true)
-        choices += ThreadView.Open.toggle(closed, choices)
-        assertFalse(ThreadView.Open.activity(closed, choices))
-    }
-    @Test
     fun latestPlanReadsTodoWriteAndMarksFinishedPlansStaleAfterNextUserPrompt() {
         val todoCall = ThreadEntry(
             id = "tool:todo-1",
@@ -150,7 +109,7 @@ class ThreadViewTest {
             input = """{"todos":"1. [completed] Read specs\n2. [in_progress] Build cards\n3. [pending] Run tests"}""",
             output = "TODO List Updated",
         )
-        val active = ThreadView.latestPlan(listOf(todoCall), busy = true)!!
+        val active = ThreadView.latestPlan(listOf(todoCall))!!
         assertEquals(1, active.done)
         assertEquals(3, active.total)
         assertEquals("Build cards", active.current)
@@ -161,58 +120,14 @@ class ThreadViewTest {
             seq = 4,
             input = """{"todos":[{"status":"completed","content":"Read specs"},{"status":"completed","content":"Build cards"}]}""",
         )
-        val finished = ThreadView.latestPlan(listOf(doneCall), busy = false)!!
+        val finished = ThreadView.latestPlan(listOf(doneCall))!!
         assertTrue(finished.allDone)
         assertFalse(finished.stale)
         val nextPrompt = ThreadEntry("u2", 5, ThreadRole.User, ThreadKind.Text, text = "Now polish the diff view")
-        assertTrue(ThreadView.latestPlan(listOf(doneCall, nextPrompt), busy = false)!!.stale)
-        assertFalse(ThreadView.latestPlan(listOf(doneCall, nextPrompt), busy = true)!!.stale)
-    }
-    @Test
-    fun segmentsPartitionExplorationAndTopLevelCardsInOrder() {
-        val thought = ThreadBlock.Thought("th1", "Inspecting protocol", live = false)
-        val readRun = ThreadBlock.Tools("tools:t1", "Read 2 files", ActivityState.Complete, live = false, actions = listOf(action("t1").copy(category = "read", title = "Read Protocol.kt")))
-        val editRun = ThreadBlock.Tools(
-            id = "tools:t2",
-            label = "Edited a file",
-            state = ActivityState.Complete,
-            live = false,
-            card = ThreadCardKind.Change,
-            actions = listOf(action("t2").copy(category = "edit", card = ThreadCardKind.Change, changes = listOf(ThreadFileChange("/a/Protocol.kt", "Protocol.kt", FileChangeKind.Modified, 4, 1, generated = false)))),
-        )
-        val cmdRun = ThreadBlock.Tools(
-            id = "tools:t3",
-            label = "Ran a command",
-            state = ActivityState.Failed,
-            live = false,
-            card = ThreadCardKind.Command,
-            actions = listOf(action("t3").copy(state = ActivityState.Failed, card = ThreadCardKind.Command, command = ThreadCommandMeta("./gradlew test"))),
-        )
-        val row = ThreadRow.Activity(
-            id = "activity:th1",
-            from = 1,
-            to = 4,
-            sourceIds = listOf("th1", "t1", "t2", "t3"),
-            label = "Read 2 files · Edited a file · Ran a command",
-            state = ActivityState.Failed,
-            live = false,
-            blocks = listOf(thought, readRun, editRun, cmdRun),
-        )
-        val segments = ThreadView.segments(row)
-        assertEquals(3, segments.size)
-        val exp = segments[0] as ThreadView.Segment.Exploration
-        assertEquals("th1", exp.tagId)
-        assertEquals("Read 2 files", exp.label)
-        assertEquals(ThreadCardKind.Change, (segments[1] as ThreadView.Segment.Card).kind)
-        assertEquals(ThreadCardKind.Command, (segments[2] as ThreadView.Segment.Card).kind)
-        val choices = HashMap<String, Boolean>()
-        val change = editRun.actions.single().changes!!.single()
-        assertTrue(ThreadView.Open.change("t2", change, choices))
-        assertFalse(ThreadView.Open.change("t2", change.copy(generated = true), choices))
-        assertFalse(ThreadView.Open.change("t2", change.copy(open = false), choices))
-        assertTrue(ThreadView.Open.change("t2", change.copy(open = false), mapOf("t2" to true)))
-        assertTrue(ThreadView.Open.command(cmdRun.actions.single(), choices))
-        assertFalse(ThreadView.Open.command(cmdRun.actions.single().copy(state = ActivityState.Complete), choices))
+        assertTrue(ThreadView.latestPlan(listOf(doneCall), starting = true)!!.stale)
+        assertFalse("open steps outlive a prompt on its way", ThreadView.latestPlan(listOf(todoCall), starting = true)!!.stale)
+        assertTrue(ThreadView.latestPlan(listOf(doneCall, nextPrompt))!!.stale)
+        assertFalse("open steps outlive a prompt", ThreadView.latestPlan(listOf(todoCall, nextPrompt))!!.stale)
     }
     @Test
     fun createdDocumentsAndPicturesAreDeliverables() {
@@ -220,27 +135,14 @@ class ThreadViewTest {
         for (p in listOf("src/app.ts", "README", "archive.md.zip", "docs.md/notes")) assertFalse(p, ThreadView.deliverable(p))
     }
     @Test
-    fun aGroupFoldsTheSegmentsFromItsFirstCardToItsLast() {
-        fun card(id: String) = ThreadBlock.Tools("tools:$id", "Ran a command", ActivityState.Complete, live = false, card = ThreadCardKind.Command, actions = listOf(action(id).copy(card = ThreadCardKind.Command, command = ThreadCommandMeta("ls"))))
-        val read = ThreadBlock.Tools("tools:r1", "Read a file", ActivityState.Complete, live = false, actions = listOf(action("r1")))
-        val read2 = ThreadBlock.Tools("tools:r2", "Read a file", ActivityState.Complete, live = false, actions = listOf(action("r2")))
-        val blocks = listOf(read, card("c1"), read2, card("c2"), card("c3"))
-        val group = ThreadToolGroup("group:tools:c1", listOf("tools:c1", "tools:r2", "tools:c2", "tools:c3"), "Ran 3 commands", ActivityState.Complete, live = false, open = false)
-        val row = ThreadRow.Activity(id = "activity:r1", from = 1, to = 5, sourceIds = listOf("r1", "c1", "r2", "c2", "c3"), label = "Read 2 files · Ran 3 commands", state = ActivityState.Complete, live = false, blocks = blocks, groups = listOf(group))
-        val items = ThreadView.items(row, ThreadView.segments(row))
-        assertEquals(2, items.size)
-        assertTrue((items[0] as ThreadView.Item.One).segment is ThreadView.Segment.Exploration)
-        val folded = items[1] as ThreadView.Item.Group
-        assertEquals(group, folded.group)
-        assertEquals(listOf("tools:c1", "tools:r2", "tools:c2", "tools:c3"), folded.segments.map {
-            when (it) {
-                is ThreadView.Segment.Card -> it.block.id
-                is ThreadView.Segment.Exploration -> it.blocks.first().id
-            }
-        })
-        assertFalse(ThreadView.Open.group(group, emptyMap()))
-        assertTrue(ThreadView.Open.group(group.copy(open = true), emptyMap()))
-        assertFalse(ThreadView.Open.group(group.copy(open = true), mapOf(group.id to false)))
-        assertEquals(ThreadView.segments(row).size, ThreadView.items(row.copy(groups = emptyList()), ThreadView.segments(row)).size)
+    fun withoutAChoiceTheModelsOpenFlagDecides() {
+        assertFalse(ThreadView.Open.action(action(), emptyMap()))
+        assertTrue(ThreadView.Open.action(action().copy(open = true), emptyMap()))
+        assertFalse(ThreadView.Open.action(action().copy(open = true), mapOf("tool:1" to false)))
+        val change = change()
+        assertTrue(ThreadView.Open.change("t2", change, emptyMap()))
+        assertFalse(ThreadView.Open.change("t2", change.copy(generated = true), emptyMap()))
+        assertFalse(ThreadView.Open.change("t2", change.copy(open = false), emptyMap()))
+        assertTrue(ThreadView.Open.change("t2", change.copy(open = false), mapOf("t2" to true)))
     }
 }

@@ -33,7 +33,7 @@ type SeatingDependencies = {
   readonly freshenCheckout: (name: string) => void;
   readonly get: (id: string) => WorkerInfo | undefined;
   readonly holds: () => WorkerHolds | undefined;
-  readonly launch: (w: Worker, prompt: string | undefined, resumeSessionId: string | undefined) => void;
+  readonly launch: (w: Worker, prompt: string | undefined, resumeSessionId: string | undefined, opening?: string) => void;
   readonly leadStart: (lead: WorkerInfo, from: string | undefined) => string | { commit: string; branch?: string | undefined };
   readonly list: () => WorkerInfo[];
   readonly localDeskOccupied: (deskId: string) => boolean;
@@ -177,7 +177,7 @@ export function createSeating(ctx: SeatingDependencies) {
       if (info.worktree) w.worktreeOwnership = ownership ?? Object.fromEntries(ctx.treesOf(info).map((t) => [t.dir, t.trees.ownership(t.ref.branch)]));
       if (wt) w.setupPlan = setup ? setup(id) : ctx.planSetup(id, wt, others);
       ctx.workers.set(id, w);
-      ctx.launch(w, briefed(w, kind === 'shell' ? undefined : text || undefined), resumeSessionId);
+      ctx.launch(w, briefed(w, kind === 'shell' ? undefined : text || undefined), resumeSessionId, shown);
       // A local launch already saves the whole roster with the PTY or pending session.
       if (!w.pty && !w.provisioning) ctx.persist();
       return info;
@@ -298,7 +298,7 @@ export function createSeating(ctx: SeatingDependencies) {
     const w = newWorker(info);
     if (shown) ctx.notePrompt(w, shown);
     ctx.workers.set(id, w);
-    ctx.launch(w, text || undefined, undefined);
+    ctx.launch(w, text || undefined, undefined, shown);
     if (!w.pty && !w.provisioning) ctx.persist();
     return info;
   }

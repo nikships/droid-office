@@ -305,7 +305,8 @@ object Markdown {
         while (i < s.length) {
             val c = s[i]
             when {
-                c == '\\' && i + 1 < s.length -> { cell.append(c).append(s[i + 1]); i += 2; continue }
+                // An escaped pipe is a plain one to everything in the cell, code too.
+                c == '\\' && i + 1 < s.length -> { if (s[i + 1] != '|') cell.append(c); cell.append(s[i + 1]); i += 2; continue }
                 c == '`' -> {
                     val run = s.substring(i).takeWhile { it == '`' }.length
                     ticks = if (ticks == 0) (if (s.indexOf("`".repeat(run), i + run) > 0) run else 0) else if (run == ticks) 0 else ticks

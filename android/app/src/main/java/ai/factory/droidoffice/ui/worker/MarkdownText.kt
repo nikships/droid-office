@@ -18,8 +18,8 @@ import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
-import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.layout.*
+import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.*
@@ -28,77 +28,104 @@ import androidx.compose.ui.unit.*
 import androidx.compose.ui.window.*
 import kotlinx.coroutines.*
 private const val COPY_FEEDBACK_MS = 2_000L
-@Composable internal fun MarkdownText(source: String, modifier: Modifier = Modifier, compact: Boolean = false, surface: Color = ThreadPalette.Bg, breaks: Boolean = false, streaming: Boolean = false, onOpenPath: ((WorkspacePaths.Ref) -> Unit)? = null, rich: Boolean = false, revealBeat: Int? = null) {
-    val paths = onOpenPath != null
-    val blocks = remember(source, breaks, paths, rich) { Markdown.parse(source, breaks, paths, math = rich) }
-    val visibleCount = if (revealBeat == null) blocks.size else { val starts = remember(blocks) { blocks.indices.filter { i -> i == 0 || blocks[i] !is Markdown.Block.Item || blocks[i - 1] !is Markdown.Block.Item } }; starts.getOrNull(1 + revealBeat * ((starts.size + 1) / 3)) ?: blocks.size }
+/** What every block of one text shares. */
+@Immutable private class Look(val body: TextStyle, val mono: FontFamily, val surface: Color, val rich: Boolean, val opener: ((WorkspacePaths.Ref) -> Unit)?)
+@Composable internal fun MarkdownText(source: String, modifier: Modifier = Modifier, surface: Color = ThreadPalette.Bg, breaks: Boolean = false) {
+    MarkdownBlocks(remember(source, breaks) { Markdown.parse(source, breaks) }, modifier, surface = surface)
+}
+/**
+ * Blocks are told apart by instance: one that is handed in again unchanged is not drawn again, so a text growing at its end costs one block.
+ * [shown] tells how many characters of each block show by now; the rest has its place already.
+ */
+@Composable internal fun MarkdownBlocks(blocks: List<Markdown.Block>, modifier: Modifier = Modifier, growing: Boolean = false, shown: ((block: Int) -> Int)? = null, onOpenPath: ((WorkspacePaths.Ref) -> Unit)? = null, rich: Boolean = false, surface: Color = ThreadPalette.Bg) {
     val open = rememberUpdatedState(onOpenPath)
-    val opener: ((WorkspacePaths.Ref) -> Unit)? = if (paths) remember { { ref: WorkspacePaths.Ref -> open.value?.invoke(ref) } } else null
+    val opener: ((WorkspacePaths.Ref) -> Unit)? = if (onOpenPath != null) remember { { ref: WorkspacePaths.Ref -> open.value?.invoke(ref) } } else null
+    val body = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 22.sp, letterSpacing = (-0.02).em)
     val mono = LocalOfficeType.current.mono
-    val shownBlocks = remember(streaming) { mutableIntStateOf(if (streaming) 0 else Int.MAX_VALUE) }
-    val body = if (compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp, lineHeight = 22.sp, letterSpacing = (-0.02).em)
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 8.dp)) {
-        for (index in 0 until visibleCount) {
-            val b = blocks[index]
-            EnteringBlock(streaming && index >= shownBlocks.intValue, onEntered = { shownBlocks.intValue = maxOf(shownBlocks.intValue, index + 1) }) {
-                when (b) {
-                    is Markdown.Block.Heading -> Text(styled(b.spans, mono, opener), style = body.copy(fontSize = if (b.level <= 2) 16.sp else 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = if (b.level == 6) ThreadPalette.Text.copy(alpha = 0.7f) else ThreadPalette.Text))
-                    is Markdown.Block.Paragraph -> Text(styled(b.spans, mono, opener), style = body)
-                    is Markdown.Block.Item -> Row(Modifier.padding(start = (b.depth * 14).dp)) {
-                        val marker = when (b.checked) {
-                            true -> "☑"
-                            false -> "☐"
-                            null -> b.marker
-                        }
-                        Text(marker, style = body.copy(color = if (b.checked == true) ThreadPalette.Success else ThreadPalette.TextSecondary), modifier = Modifier.width(if (b.marker.length > 2) 30.dp else 20.dp))
-                        Text(styled(b.spans, mono, opener), style = if (b.checked == true) body.copy(color = ThreadPalette.TextSecondary, textDecoration = TextDecoration.LineThrough) else body)
-                    }
-                    is Markdown.Block.Quote -> Row(Modifier.height(IntrinsicSize.Min)) { Box(Modifier.width(4.dp).fillMaxHeight().background(ThreadPalette.BorderStrong)); Text(styled(b.spans, mono, opener), style = body.copy(color = ThreadPalette.TextSecondary), modifier = Modifier.padding(start = 16.dp)) }
-                    is Markdown.Block.Alert -> AlertCard(b, body, mono, opener)
-                    is Markdown.Block.Code -> if (rich && b.language.equals("mermaid", ignoreCase = true)) { MermaidBlock(b, streaming, mono) } else { CodeBlockCard(b, mono) }
-                    is Markdown.Block.Widget -> WidgetBlock(b, streaming, mono)
-                    is Markdown.Block.Math -> MathBlock(b, body)
-                    is Markdown.Block.Image -> MarkdownImage(b.alt, b.src, body)
-                    Markdown.Block.Rule -> Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(1.dp).background(ThreadPalette.Border))
-                    is Markdown.Block.Table -> Table(b, body.copy(fontSize = 12.sp, lineHeight = 20.7.sp), mono, surface, opener)
-                }
+    val look = remember(body, mono, surface, rich, opener) { Look(body, mono, surface, rich, opener) }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) { blocks.forEachIndexed { i, b -> MarkdownBlock(b, look, growing && (b is Markdown.Block.Widget || b is Markdown.Block.Code), if (shown == null) null else remember(shown, i) { { shown(i) } }) } }
+}
+/** Text of a block, as many characters of it as [count] tells. A line shows once there is room for all of it. */
+@Composable private fun Words(text: AnnotatedString, style: TextStyle, count: (() -> Int)?, modifier: Modifier = Modifier, textAlign: TextAlign? = null, softWrap: Boolean = true, maxLines: Int = Int.MAX_VALUE, lines: ThreadLines = remember { ThreadLines() }) =
+    Text(text, style = style, textAlign = textAlign, softWrap = softWrap, maxLines = maxLines, onTextLayout = lines.laid, modifier = modifier.wholeLines(lines, LocalThreadRoom.current, count))
+@Composable private fun Words(spans: List<Markdown.Span>, look: Look, style: TextStyle, count: (() -> Int)?, modifier: Modifier = Modifier, lines: ThreadLines = remember { ThreadLines() }) =
+    Words(styled(spans, look.mono, look.opener), style, if (count == null || spans.none { it.math != null }) count else remember(spans, count) { { drawn(spans, count()) } }, modifier, lines = lines)
+/** How much of the drawn text the first [count] characters of [spans] are: a formula is written differently than it is drawn. */
+private fun drawn(spans: List<Markdown.Span>, count: Int): Int {
+    var left = count
+    var at = 0
+    for (span in spans) {
+        val math = span.math?.let(TexMath::inline)
+        if (span.text.length > left) return if (math != null) at else at + left
+        left -= span.text.length
+        at += math?.sumOf { it.text.length } ?: span.text.length
+    }
+    return at
+}
+/** Something that shows whole once [count] has reached it. */
+@Composable private fun Whole(count: (() -> Int)?, content: @Composable () -> Unit) = if (count == null) content() else Box(Modifier.fillMaxWidth().downTo { if (count() > 0) Float.MAX_VALUE else 0f }) { content() }
+@Composable private fun MarkdownBlock(b: Markdown.Block, look: Look, growing: Boolean, count: (() -> Int)?) {
+    val body = look.body
+    val mono = look.mono
+    val opener = look.opener
+    when (b) {
+        is Markdown.Block.Heading -> Words(b.spans, look, body.copy(fontSize = if (b.level <= 3) 16.sp else 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = if (b.level == 6) ThreadPalette.Text.copy(alpha = 0.7f) else ThreadPalette.Text), count, Modifier.padding(top = 4.dp))
+        is Markdown.Block.Paragraph -> Words(b.spans, look, body, count)
+        is Markdown.Block.Item -> Row(Modifier.padding(start = (b.depth * 14).dp)) {
+            val lines = remember { ThreadLines() }
+            val marker = when (b.checked) {
+                true -> "☑"
+                false -> "☐"
+                null -> b.marker
             }
+            Words(AnnotatedString(marker), body.copy(color = if (b.checked == true) ThreadPalette.Success else ThreadPalette.TextSecondary), if (count == null) null else remember(count) { { if (count() > 0) Int.MAX_VALUE else 0 } }, Modifier.width(if (b.marker.length > 2) 30.dp else 20.dp))
+            Words(b.spans, look, if (b.checked == true) body.copy(color = ThreadPalette.TextSecondary, textDecoration = TextDecoration.LineThrough) else body, count, lines = lines)
         }
+        is Markdown.Block.Quote -> {
+            val lines = remember { ThreadLines() }
+            Row(Modifier.height(IntrinsicSize.Min).then(if (count == null) Modifier else Modifier.downTo { lines.bottom(lines.line(count())) })) { Box(Modifier.width(4.dp).fillMaxHeight().background(ThreadPalette.BorderStrong)); Words(b.spans, look, body.copy(color = ThreadPalette.TextSecondary), count, Modifier.padding(start = 16.dp), lines) }
+        }
+        is Markdown.Block.Alert -> Whole(count) { AlertCard(b, body, look) }
+        is Markdown.Block.Code -> if (look.rich && b.language.equals("mermaid", ignoreCase = true)) { Whole(count) { MermaidBlock(b, growing) } } else { CodeBlockCard(b, count) }
+        is Markdown.Block.Widget -> Whole(count) { WidgetBlock(b, growing, mono) }
+        is Markdown.Block.Math -> Whole(count) { MathBlock(b, body) }
+        is Markdown.Block.Image -> Whole(count) { MarkdownImage(b.alt, b.src, body) }
+        Markdown.Block.Rule -> Whole(count) { Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(1.dp).background(ThreadPalette.Border)) }
+        is Markdown.Block.Table -> Table(b, body.copy(fontSize = 12.sp, lineHeight = 20.7.sp), mono, look.surface, opener, count)
     }
 }
-@Composable private fun EnteringBlock(entering: Boolean, onEntered: () -> Unit, content: @Composable () -> Unit) {
-    val alpha = remember { Animatable(if (entering) 0f else 1f) }
-    val entered = rememberUpdatedState(onEntered)
-    LaunchedEffect(entering) { if (entering) { alpha.animateTo(1f, animationSpec = tween(200, easing = CubicBezierEasing(0.23f, 1f, 0.32f, 1f))); entered.value() } else alpha.snapTo(1f) }
-    Box(Modifier.graphicsLayer { this.alpha = alpha.value }) { content() }
-}
-@Composable private fun CodeBlockCard(b: Markdown.Block.Code, mono: FontFamily) {
+private const val CODE_LINES = 10
+@Composable private fun CodeBlockCard(b: Markdown.Block.Code, count: (() -> Int)?) {
     val label = remember(b.language) { b.language?.trim()?.ifEmpty { null } ?: "code" }
-    val lines = remember(b.text) { b.text.lines().size }
+    // Folded, the card is as tall as one with just so many lines, so a line too many only adds the switch under it.
+    val first = remember(b.text) { b.text.lineSequence().take(CODE_LINES).joinToString("\n") }
+    val long = first.length < b.text.length
+    val lines = remember { ThreadLines() }
     var expanded by rememberSaveable { mutableStateOf(false) }
     val shape = RoundedCornerShape(4.dp)
-    Column(Modifier.fillMaxWidth().panel(shape, ThreadPalette.Surface, ThreadPalette.BorderStrong)) {
+    val upTo = if (count == null) Modifier else Modifier.downTo { val n = count(); if (n >= first.length) Float.MAX_VALUE else if (n == 0) 0f else (ThreadLine + 8.dp).toPx() + lines.bottom(lines.line(n)) }
+    Column(Modifier.fillMaxWidth().then(upTo).panel(shape, ThreadPalette.Surface, ThreadPalette.BorderStrong)) {
         DisableSelection {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().height(ThreadLine).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(label, style = LocalOfficeType.current.monoBody.copy(fontSize = 12.sp, lineHeight = 20.7.sp, color = ThreadPalette.TextTertiary), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 CopyActionChip(label = "Copy code", textToCopy = b.text, clipTitle = "Code", tag = Tags.Worker.THREAD_CODE_COPY, iconOnly = true)
             }
         }
-        if (lines > 10) {
-            Box(Modifier.fillMaxWidth().heightIn(max = if (expanded) 500.dp else 180.dp).then(if (expanded) Modifier.verticalScroll(rememberScrollState()) else Modifier.clipToBounds())) { CodeBody(b.text, b.language, mono, wrap = true, background = ThreadPalette.Surface) }
+        Box(if (long && expanded) Modifier.fillMaxWidth().heightIn(max = 500.dp).verticalScroll(rememberScrollState()) else Modifier.fillMaxWidth()) { CodeBody(if (expanded) b.text else first, b.language, background = ThreadPalette.Surface, count, lines) }
+        if (long) {
             DisableSelection {
                 Box(Modifier.fillMaxWidth().height(1.dp).background(ThreadPalette.BorderStrong))
-                Text(if (expanded) "Show less" else "Show more", style = MaterialTheme.typography.bodySmall.copy(color = ThreadPalette.TextSecondary), modifier = Modifier.fillMaxWidth().toggleable(expanded, role = Role.Switch, onValueChange = { expanded = it }).padding(horizontal = 4.dp, vertical = 6.dp), textAlign = TextAlign.Center)
+                Box(Modifier.fillMaxWidth().toggleable(expanded, role = Role.Switch, onValueChange = { expanded = it }).height(ThreadLine), contentAlignment = Alignment.Center) { Text(if (expanded) "Show less" else "Show more", style = MaterialTheme.typography.bodySmall.copy(color = ThreadPalette.TextSecondary)) }
             }
-        } else { CodeBody(b.text, b.language, mono, wrap = true, background = ThreadPalette.Surface) }
+        }
     }
 }
-@Composable internal fun CodeBody(text: String, language: String?, mono: FontFamily, wrap: Boolean = false, background: Color = ThreadPalette.Code) {
+/** Code keeps its lines and its indentation: what is too wide scrolls sideways. */
+@Composable internal fun CodeBody(text: String, language: String?, background: Color = ThreadPalette.Code, count: (() -> Int)? = null, lines: ThreadLines = remember { ThreadLines() }) {
     val highlighted = remember(text, language) { highlightedCode(text, language) }
-    val style = LocalOfficeType.current.monoBody.copy(fontSize = if (wrap) 12.sp else 12.5.sp, lineHeight = if (wrap) 20.7.sp else 18.sp)
-    if (wrap) { Text(highlighted, style = style, softWrap = true, modifier = Modifier.fillMaxWidth().background(background).padding(8.dp)) } else { CodeScroll(background, bordered = false) { scroll -> Text(highlighted, style = style, softWrap = false, modifier = scroll.background(background).padding(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 10.dp)) } }
+    CodeScroll(background, bordered = false) { scroll -> Words(highlighted, LocalOfficeType.current.monoBody.copy(fontSize = 12.sp, lineHeight = 20.7.sp), count, scroll.background(background).padding(8.dp), softWrap = false, lines = lines) }
 }
-@Composable private fun AlertCard(b: Markdown.Block.Alert, body: TextStyle, mono: FontFamily, opener: ((WorkspacePaths.Ref) -> Unit)?) {
+@Composable private fun AlertCard(b: Markdown.Block.Alert, body: TextStyle, look: Look) {
     val (color, icon) = when (b.kind) {
         Markdown.AlertKind.Note -> ThreadPalette.TextSecondary to ToolIcons.Info
         Markdown.AlertKind.Tip -> ThreadPalette.TextSecondary to OfficeIcons.Sparkle
@@ -110,7 +137,7 @@ private const val COPY_FEEDBACK_MS = 2_000L
         Box(Modifier.width(4.dp).fillMaxHeight().background(color))
         Column(Modifier.weight(1f).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { Icon(icon, null, tint = color, modifier = Modifier.size(16.dp)); Text(b.title ?: b.kind.label, style = body.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = color)) }
-            for (paragraph in b.paragraphs) Text(styled(paragraph, mono, opener), style = body)
+            for (paragraph in b.paragraphs) Words(paragraph, look, body, count = null)
         }
     }
 }
@@ -121,9 +148,9 @@ private const val COPY_FEEDBACK_MS = 2_000L
     val copied = copyGen > 0
     val shape = RoundedCornerShape(3.dp)
     Row(
-        modifier.clip(shape).clickable(role = Role.Button, onClickLabel = label) { val next = copyGen + 1; copyGen = next; scope.launch { runCatching { clipboard.setClipEntry(workerTextClip(clipTitle, textToCopy)) }; delay(COPY_FEEDBACK_MS); if (copyGen == next) copyGen = 0 } }.tagged(tag).heightIn(min = 28.dp).padding(horizontal = 7.dp, vertical = 4.dp),
+        modifier.clip(shape).clickable(role = Role.Button, onClickLabel = label) { val next = copyGen + 1; copyGen = next; scope.launch { runCatching { clipboard.setClipEntry(workerTextClip(clipTitle, textToCopy)) }; delay(COPY_FEEDBACK_MS); if (copyGen == next) copyGen = 0 } }.tagged(tag).sizeIn(minWidth = ThreadLine, minHeight = ThreadLine).padding(horizontal = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
     ) {
         val description = when {
             !iconOnly -> null
@@ -394,14 +421,23 @@ internal fun highlightedCode(text: String, language: String?): AnnotatedString {
 @Composable private fun BoxScope.OverflowCue(scroll: ScrollState, background: Color) {
     val more by remember(scroll) { derivedStateOf { scroll.value < scroll.maxValue } }
     if (!more) return
-    Box(Modifier.matchParentSize().drawBehind { val edge = 28.dp.toPx().coerceAtMost(size.width); drawRect(Brush.horizontalGradient(listOf(Color.Transparent, background), startX = size.width - edge, endX = size.width), topLeft = Offset(size.width - edge, 0f), size = Size(edge, size.height)) })
-    Icon(OfficeIcons.Chevron, "Scrolls sideways", tint = ThreadPalette.TextSecondary, modifier = Modifier.align(Alignment.TopEnd).padding(top = 9.dp, end = 3.dp).size(12.dp).tagged(Tags.Worker.THREAD_CODE_HINT))
+    // The arrow has a strip of its own at the edge, and what scrolls fades out before it.
+    Box(Modifier.matchParentSize().drawBehind {
+        val strip = CUE_STRIP.toPx()
+        val edge = (strip + 20.dp.toPx()).coerceAtMost(size.width)
+        drawRect(Brush.horizontalGradient(0f to Color.Transparent, 1f - strip / edge to background, startX = size.width - edge, endX = size.width), topLeft = Offset(size.width - edge, 0f), size = Size(edge, size.height))
+    })
+    Box(Modifier.align(Alignment.TopEnd).padding(top = 9.dp).width(CUE_STRIP), contentAlignment = Alignment.Center) { Icon(OfficeIcons.Chevron, "Scrolls sideways", tint = ThreadPalette.TextSecondary, modifier = Modifier.size(12.dp).tagged(Tags.Worker.THREAD_CODE_HINT)) }
 }
+private val CUE_STRIP = 18.dp
 private val CELL_MAX = 260.dp
 private val CELL_MIN = 48.dp
-@Composable private fun Table(t: Markdown.Block.Table, style: TextStyle, mono: FontFamily, surface: Color, opener: ((WorkspacePaths.Ref) -> Unit)?, actions: Boolean = true) {
+private val CELL_PAD = 13.dp
+private val CELL_SPARE = 124.dp
+@Composable private fun Table(t: Markdown.Block.Table, style: TextStyle, mono: FontFamily, surface: Color, opener: ((WorkspacePaths.Ref) -> Unit)?, count: (() -> Int)? = null, actions: Boolean = true) {
     val scroll = rememberScrollState()
-    val grid = remember(t) { Grid() }
+    val grid = remember { Grid() }
+    val columns = remember(style, LocalDensity.current) { Columns() }
     val head = style.copy(fontWeight = FontWeight.SemiBold)
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
@@ -409,15 +445,25 @@ private val CELL_MIN = 48.dp
     var copied by remember { mutableStateOf(false) }
     var expanded by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(4.dp)
-    Box(Modifier.fillMaxWidth().tagged(Tags.Worker.THREAD_TABLE)) {
-        Box(Modifier.fillMaxWidth().then(if (actions) Modifier.combinedClickable(onClick = {}, onLongClick = { showActions = true }) else Modifier).clip(shape).border(1.dp, ThreadPalette.BorderStrong, shape)) {
+    // Every row there is counts for the columns, and those that don't show yet have their place.
+    val upTo = if (count == null) Modifier else remember(t, count, grid) { Modifier.downTo { val rows = ThreadReveal.rows(t, count()); if (rows == null) 0f else if (rows == t.rows.size) Float.MAX_VALUE else grid.rows.getOrElse(rows + 1) { 0 }.toFloat() } }
+    Box(Modifier.fillMaxWidth().then(upTo).tagged(Tags.Worker.THREAD_TABLE)) {
+        Box((if (actions) Modifier.combinedClickable(onClick = {}, onLongClick = { showActions = true }) else Modifier).clip(shape).border(1.dp, ThreadPalette.BorderStrong, shape)) {
             Layout(content = { for (row in listOf(t.header) + t.rows) { row.forEachIndexed { c, cell -> Cell(cell, if (row === t.header) head else style, t.align.getOrNull(c), mono, opener) } } }, modifier = Modifier.horizontalScroll(scroll).drawBehind { grid.draw(this) }) { measurables, _ ->
                 val cols = t.align.size.coerceAtLeast(1)
                 val rows = measurables.size / cols
                 val cap = CELL_MAX.roundToPx()
                 val floor = CELL_MIN.roundToPx()
-                val widths = IntArray(cols) { c -> val natural = (0 until rows).maxOf { r -> measurables[r * cols + c].maxIntrinsicWidth(Constraints.Infinity) }.coerceIn(floor, cap); maxOf(natural, (0 until rows).maxOf { r -> measurables[r * cols + c].minIntrinsicWidth(Constraints.Infinity) }) }
-                val placeables = measurables.mapIndexed { i, m -> m.measure(Constraints(minWidth = widths[i % cols], maxWidth = widths[i % cols])) }
+                val pad = CELL_PAD.roundToPx() * 2
+                val spare = CELL_SPARE.roundToPx()
+                val widths = columns.widths(cols) { c ->
+                    val cells = List(rows) { r -> measurables[r * cols + c] }
+                    val word = cells.maxOf { it.minIntrinsicWidth(Constraints.Infinity) }
+                    val natural = maxOf(cells.maxOf { it.maxIntrinsicWidth(Constraints.Infinity) }.coerceIn(floor, cap), word)
+                    // Rows still to come may have longer words, and the column can't follow them.
+                    if (count == null) natural else maxOf(natural, pad + minOf((word - pad) * 2, spare))
+                }
+                val placeables = measurables.mapIndexed { i, m -> m.measure(Constraints.fixedWidth(widths[i % cols])) }
                 val heights = IntArray(rows) { r -> (0 until cols).maxOf { c -> placeables[r * cols + c].height } }
                 val width = widths.sum()
                 val height = heights.sum()
@@ -445,10 +491,10 @@ private val CELL_MIN = 48.dp
     }
 }
 @Composable private fun Cell(spans: List<Markdown.Span>, style: TextStyle, align: Markdown.Align?, mono: FontFamily, opener: ((WorkspacePaths.Ref) -> Unit)?) {
-    val pad = Modifier.padding(horizontal = 13.dp, vertical = 8.dp)
+    val pad = Modifier.padding(horizontal = CELL_PAD, vertical = 8.dp)
     if (spans.none { it.code }) {
-        Text(
-            styled(spans, mono, opener), style = style, modifier = pad,
+        Words(
+            styled(spans, mono, opener), style, count = null, modifier = pad,
             textAlign = when (align) {
                 Markdown.Align.Center -> TextAlign.Center
                 Markdown.Align.Right -> TextAlign.End
@@ -465,7 +511,17 @@ private val CELL_MIN = 48.dp
             Markdown.Align.Right -> Arrangement.End
             else -> Arrangement.Start
         },
-    ) { for (p in pieces) Text(styled(p, mono, opener), style = style, softWrap = false, maxLines = 1) }
+    ) { for (p in pieces) Words(styled(p, mono, opener), style, count = null, modifier = Unbroken) }
+}
+/** Asks for all of its text on one line, and wraps in a column that came to its width without it. */
+private object Unbroken : LayoutModifier {
+    override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult { val text = measurable.measure(constraints); return layout(text.width, text.height) { text.place(0, 0) } }
+    override fun IntrinsicMeasureScope.minIntrinsicWidth(measurable: IntrinsicMeasurable, height: Int): Int = measurable.maxIntrinsicWidth(height)
+}
+/** The widths of a table's columns, which stay as they first showed: following a later row would wrap those above it anew. */
+private class Columns {
+    private var widths = IntArray(0)
+    fun widths(count: Int, natural: (Int) -> Int): IntArray { if (widths.size != count) widths = IntArray(count, natural); return widths }
 }
 private class Grid {
     var columns by mutableStateOf(emptyList<Int>())

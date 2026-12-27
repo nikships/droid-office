@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { rmSync } from 'node:fs';
 import path from 'node:path';
 import { menuKeys } from '../shared/asks.js';
-import type { AgentChoice, AgentEffort, GhPull, TerminalHit, WorkerInfo, WorkerKind, WorkerTask } from '../shared/protocol.js';
+import type { AgentChoice, AgentEffort, GhPull, ReturnedMessage, TerminalHit, WorkerInfo, WorkerKind, WorkerTask } from '../shared/protocol.js';
 import type { TerminalSnapshot } from '../shared/terminal-snapshot.js';
 import type { SshWorker } from '../shared/factory-cloud.js';
 import { dropOnSshWorker } from './worker-runtime/remote-ssh.js';
@@ -31,7 +31,7 @@ import type { Capacity } from './machine.js';
 import { writeSetupScript } from './worktree-setup.js';
 import type { BuildingAgents } from './building-agent.js';
 import { pickUniqueSeat } from './floor-watch.js';
-import { screenRows, type Worker } from './worker-runtime/state.js';
+import { screenRows, type StoppedTurn, type Worker } from './worker-runtime/state.js';
 import { WorkerDelivery } from './worker-runtime/delivery.js';
 import { WorkerHooks, STOP_GRACE_MS } from './worker-runtime/hooks.js';
 import { WorkerHookSpool, HOOK_VERSION, SPOOL_MAX_BYTES, safeEq } from './worker-runtime/hook-transport.js';
@@ -88,6 +88,8 @@ export class WorkerManager {
   onWorkerRemoved?: (id: string) => void;
   /** The owner deleted these pending messages (`undefined`: cleared all of them). */
   queueCleared?: (id: string, cleared: readonly QueuedMessageItem[] | undefined) => void;
+  /** Messages Droid never took wait for a client in `returnedMessages`. */
+  onReturned?: (id: string) => void;
   subagentContext?: (info: WorkerInfo) => string | undefined;
   nextTurn?: (info: WorkerInfo) => void;
   systemPrompt?: (info: WorkerInfo) => string | undefined;
@@ -171,6 +173,7 @@ export class WorkerManager {
       onManualPrompt: (info) => this.onManualInput?.(info),
       resume: (id, text) => this.resume(id, text),
       drops: this.drops,
+      returned: (info) => this.onReturned?.(info.id),
     });
     this.hooks = new WorkerHooks({
       get: (id) => this.workers.get(id),
@@ -457,9 +460,10 @@ export class WorkerManager {
       ...(info.activity ? { activity: info.activity } : {}),
       ...(info.ask ? { ask: info.ask } : {}),
       ...(w.asking ? { asking: w.asking } : {}),
+      ...(w.opening ? { opening: w.opening } : {}),
       ...(w.backgroundAt !== undefined ? { background: true } : {}),
       activeTool: w.activeTool,
-      ...(w.term ? { screen: screenRows(w).slice() } : {}),
+      ...(w.term ? { screen: screenRows(w).slice(), term: w.term } : {}),
       ...(w.rewind ? { rewind: w.rewind } : {}),
     };
   }
@@ -645,13 +649,37 @@ export class WorkerManager {
   cancelTurn(id: string): boolean {
     return this.delivery.cancelTurn(id);
   }
+  stopTurn(id: string): Promise<StoppedTurn> {
+    return this.delivery.stopTurn(id);
+  }
+  turnStopping(id: string): boolean {
+    return !!this.workers.get(id)?.stopping;
+  }
+  /** Messages Droid never took, with their pictures staged again so they can be sent as they are. */
+  returnedMessages(id: string): ReturnedMessage[] {
+    return (this.workers.get(id)?.returned ?? []).map((item) => {
+      if (item.files && !item.staged?.every((picture) => this.drops.hasImage(picture)))
+        item.staged = item.files.flatMap((name) => {
+          const picture = this.drops.picture(id, name);
+          const staged = picture && this.drops.stage(name.slice(9), picture.body);
+          return staged ? [staged] : [];
+        });
+      return { id: item.id, text: item.text, ...(item.staged?.length ? { images: item.staged } : {}) };
+    });
+  }
+  forgetReturned(id: string, ids: readonly string[]) {
+    const w = this.workers.get(id);
+    if (!w?.returned.some((item) => ids.includes(item.id))) return;
+    w.returned = w.returned.filter((item) => !ids.includes(item.id));
+    this.persist();
+  }
   turnScreen(id: string): DroidScreen | undefined {
     return this.delivery.turnScreen(id);
   }
   write(id: string, data: string) {
     return this.turns.write(id, data);
   }
-  prompt(id: string, text: string, images?: readonly string[], queue = false, options?: { avoidMenu?: boolean; internal?: boolean }): string | undefined {
+  prompt(id: string, text: string, images?: readonly string[], queue = false, options?: { avoidMenu?: boolean; internal?: boolean; hint?: string }): string | undefined {
     if (this.workers.get(id)?.info.ssh && images?.length) return 'Pictures are not available to SSH workers yet';
     if (this.building && this.buildingIdentity(id)) return images?.length ? 'Building agents take text, not pictures, from a floor' : this.building.agents.tell(id, text, this.building.floor);
     return this.delivery.prompt(id, text, images, queue, options);

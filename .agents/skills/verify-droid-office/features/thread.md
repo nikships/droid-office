@@ -4,8 +4,8 @@ A worker's Thread reads its conversation as messages, and the tool calls and thi
 
 ## Sub-features
 
-- `thread-live` shows a running turn as it happens: the turn line ("Working for 12s"), its steps, and one live line under the transcript saying what it is on now ("Running ls notes", "Writing the reply").
-- `thread-fold` with "Work between replies" set to "Fold finished work" (the default), folds each settled stretch in place under its turn line ("Worked for 23s ›", "Work details ›"); failures, handoffs and files to preview stay below the shut fold. See [docs/companion-thread.md](../../../../docs/companion-thread.md).
+- `thread-live` shows a running turn as it happens: the turn line ("Working for 12s"), its steps, and one live line under the transcript saying what it is on now ("Running ls notes", "Writing reply").
+- `thread-fold` with "Work between replies" set to "Fold finished work" (the default), closes all of a turn's steps under its turn row once it settles ("Worked for 23s ›"); replies, handoffs and files to preview stay visible, and failures are counted on the row. See [docs/companion-thread.md](../../../../docs/companion-thread.md).
 - `thread-steps` with "Show each step", shows each tool row and thought.
 - `thread-done` shows the finished turn at 1440×900 and 1024×700. The web companion always runs full screen; the phone is the Android app, not a narrow web view.
 
@@ -24,17 +24,18 @@ Preconditions:
 
 - **Live and finished turn.** `node .agents/skills/verify-droid-office/scripts/thread.mjs "$RUN" --view '{"work":"fold"}'`. Exit code `0`. The transcript prints one line each time the Thread changes (`t=12s working rows=2 folds=[{"label":"Working for 12s","live":true,"open":true}]`, settling to `{"label":"Worked for 23s","live":false,"open":false}`), `$EVIDENCE/thread/live-NN.png` shows each change, `done-1440x900.png` and `done-1024x700.png` the end, `done-WxH-top.png` the top of a transcript taller than the pane, and `samples.jsonl` holds every snapshot. The worker it hired is sent home.
 - **Header context.** Run with `--view '{"showContext":true}'`. Compare the header percentage in Thread and TTY with the terminal footer. Check that it stays after the turn and that the live line omits the duplicate percentage. On Android enable `settings.show_context` and check `worker.context_usage` in both views.
-- **Opened while running.** Add `--open-live`: the driver opens a settled stretch's fold while the turn still runs (a prompt whose reply comes between two stretches of work); later samples must keep `"open":true` through the turn's end.
-- **Each step.** `--view '{"work":"steps"}'` shows the step rows; `folds` holds only the turn line over the first stretch.
+- **Opened while running.** Add `--open-live`: the driver opens the first group or step while the turn still runs; it must stay open, and so must its turn row (`"open":true`) after the turn ends.
+- **Glitches.** Add `--record`, then run `node .agents/skills/verify-droid-office/scripts/thread-motion.mjs <out-dir>`: it lists flickers, blinks, remounts, collapses, scroll reversals, slow frames and live-line words that the raw facts contradict (`truth`), with their times, and counts label changes. The gates are in the spec.
+- **Each step.** `--view '{"work":"steps"}'` keeps the turn row open (`"open":true`) with its steps after the turn ends.
 - **Every Thread setting on one turn.** Hire with `--keep`, then rerun with `--worker <id> --view '…'` per setting (`{"work":"steps"}`, `{"thinking":"open"}`, `{"thinking":"hidden"}`, `{"tools":"open"}`, `{"steps":"calls"}`, text size, spacing, width and font): each rerun only reads the finished Thread, so it costs no model time.
 - **Questions.** `--answer` answers each AskUser question through the pane's question card and **Answer questions** window with its first choice: `ask-NN-card.png`, `ask-NN-dialog-N.png` per question and review, `ask-NN-sent.png`, and `proof.asks`. The turn clock stops while the worker waits.
 - **Deliverables.** `--actions` opens the first created file's **Preview** (`action-preview.png`), then **Send to Whiteboard** (`action-whiteboard.png`, the new card open, and `proof.whiteboard.toasts`).
 - **Stop.** `--stop-after 10` presses the composer's Stop 10 s in; the turn settles to `Stopped after …` (or `Stopped`).
-- **Background wake.** `--interval 0.6 --prompt 'Start sleep 13 with fireAndForget: true. Immediately reply "started". Do not poll or wait. On exit notification reply "finished". No edits or network.'` Check `stream.phase` in `samples.jsonl`: the desk stays working through “Waiting for background work” until the follow-up reply. Check `stream.context` while busy and that the live overlay disappears at rest.
+- **Background wake.** `--interval 0.6 --prompt 'Start sleep 13 with fireAndForget: true. Immediately reply "started". Do not poll or wait. On exit notification reply "finished". No edits or network.'` Check `live.phase` in `samples.jsonl`: the desk stays working through “Waiting for background work” until the follow-up reply. Check `live.context` while busy and that `live` is null at rest.
 - **Office team.** Give the lead a prompt to use `team_models` and `team_hire` for one local `claude-haiku-5-5` worker (`worktree: false`) with a short read-only job, review its report and `team_dismiss` it. Check `team` in `samples.jsonl` for the name and assignment (not the Office instructions), tool activity, then disappearance. The driver waits for the visible team to clear before sending the lead home; check that the lead dismissed its worker.
 - **Paired Android.** With `android-testing` on the same port, open Workers first. During the drive tap the new lead’s `workers.card/<id>` then `worker.view.thread`. Check `worker.thread.team/<id>` and `worker.thread.context` while active. For a background wake, `worker.thread.status` has the description “Waiting for background work”, then changes when the follow-up starts.
 - **Appearance and motion.** `--local '{"droid-office.companion-appearance":"{\"theme\":\"neo-tokyo\"}"}'` sets an artwork theme for the run; `--reduced-motion` emulates the OS setting.
-- **Another task or worker.** `--prompt "…"` gives the hire a different task; `--worker <id>` samples a worker that already exists (no hire, nothing sent home).
+- **Another task or worker.** `--prompt "…"` gives the hire a different task; `--worker <id>` samples a worker that already exists (no hire, nothing sent home); both together send the prompt from its message box as the next turn, the way to check a follow-up under a long conversation.
 
 ## Gotchas
 

@@ -14,12 +14,38 @@ const STEERING_HEADING = /^\s*Steering messages:\s*$/;
 const HEADING = /^\s*Queued messages:\s*$/;
 const HINT = /Ctrl\+X to clear queue/;
 const REVIEW_HINT = /Enter send now(?:\s*·)?\s+Ctrl\+D delete|Esc\/Ctrl\+R exit/;
-const HINT_WRAP = /^\s*(?:Ctrl\+R to modify queue|Ctrl\+G to pull top|↑↓ scroll|Enter send now|Ctrl\+D delete)(?:\s*(?:·|\s{2,})\s*(?:Ctrl\+G to pull top|Ctrl\+X to clear queue|Enter send now|Ctrl\+D delete|Esc\/Ctrl\+R exit))*\s*$/;
-const BUSY_TURN = /Press ESC to stop|Ctrl\+Enter to queue/;
+const HINT_START = /^\s*(?:Ctrl\+R to modify|↑↓ scroll|Enter send now)/;
+const HINT_END = /Ctrl\+X to clear queue\s*$|Esc\/Ctrl\+R exit\s*$/;
+const MORE_START = /^\s*\+\d+ more(?: steering| queued)?\s*$/;
+const BUSY_TURN = /Press ESC to stop|Ctrl\+Enter to queue|^\s*[\u2800-\u28ff]\s.+\(P[\w ]*…\s*$/;
 const MORE = /^(.*?)\s*\((\d+) more lines?\)$/;
 const MORE_STEERING = /^\+(\d+) more steering items?$/;
 const MORE_QUEUED = /^\+(\d+) more queued items?$/;
+const BOX_SCROLLED = /^\s*↑ \d+ more\s*$/;
+const BOX_HINT = /^\s*(?:Enter to steer · Ctrl\+Enter to queue|Ctrl\+P to open in editor)\s*$/;
 const REACH = 48;
+/** A narrow terminal breaks Droid's own lines anywhere. Puts the queue's counts and its hint back on one row each. */
+function unbroken(rows: readonly string[]): string[] {
+  const out: string[] = [];
+  let open = false;
+  for (const row of rows) {
+    const last = out.at(-1) ?? '';
+    if (row.trim() && !BOX_TOP.test(row) && (open || MORE_START.test(last))) out[out.length - 1] = `${last.trimEnd()} ${row.trim()}`;
+    else void (out.push(row), (open = HINT_START.test(row)));
+    if (open && (!row.trim() || HINT_END.test(out[out.length - 1]))) open = false;
+  }
+  return out;
+}
+/** Droid is at work when its busy line or the hint in its box says so, also when either is broken over rows. */
+const isBusy = (rows: readonly string[]): boolean =>
+  rows.some((row) => BUSY_TURN.test(row)) ||
+  BUSY_TURN.test(
+    rows
+      .map((row) => row.replace(/[│╭╮╰╯─]/g, ' ').trim())
+      .join(' ')
+      .replace(/\s+/g, ' '),
+  );
+const isHint = (row: string): boolean => HINT.test(row) || REVIEW_HINT.test(row);
 function findInputBox(rows: readonly string[]): { top: number; bottom: number } | undefined {
   let bottom = -1;
   for (let i = rows.length - 1; i >= 0; i--)
@@ -36,7 +62,8 @@ function findInputBox(rows: readonly string[]): { top: number; bottom: number } 
     }
   return top < 0 || !rows.slice(top + 1, bottom).some((row) => INPUT_ROW.test(row)) ? undefined : { top, bottom };
 }
-export function readDroidQueue(rows: readonly string[]): DroidQueued[] | undefined {
+export function readDroidQueue(screen: readonly string[]): DroidQueued[] | undefined {
+  const rows = unbroken(screen);
   const box = findInputBox(rows);
   if (!box) return undefined;
   const { top, bottom } = box;
@@ -49,15 +76,15 @@ export function readDroidQueue(rows: readonly string[]): DroidQueued[] | undefin
   if (heading < 0) return [];
   let hintEnd = -1;
   for (let i = top - 1; i > heading; i--)
-    if (HINT.test(rows[i]) || REVIEW_HINT.test(rows[i])) {
+    if (isHint(rows[i])) {
       hintEnd = i;
       break;
     }
-  if (hintEnd < 0) return rows.slice(heading + 1, bottom).some((row) => BUSY_TURN.test(row)) ? undefined : [];
-  const busy = rows.slice(hintEnd + 1, bottom).some((row) => BUSY_TURN.test(row));
+  if (hintEnd < 0) return isBusy(rows.slice(heading + 1, bottom)) ? undefined : [];
+  const busy = isBusy(rows.slice(hintEnd + 1, bottom));
   if (!busy) return [];
   let hint = hintEnd;
-  while (hint > heading + 1 && (HINT.test(rows[hint - 1]) || REVIEW_HINT.test(rows[hint - 1]) || HINT_WRAP.test(rows[hint - 1]))) hint--;
+  while (hint > heading + 1 && isHint(rows[hint - 1])) hint--;
   const items: DroidQueued[] = [];
   for (let i = heading + 1; i < hint; i++) {
     let text = rows[i].trim();
@@ -71,7 +98,24 @@ export function readDroidQueue(rows: readonly string[]): DroidQueued[] | undefin
   }
   return items;
 }
-export function readDroidPending(rows: readonly string[]): DroidPendingSnapshot | undefined {
+/** What stands in Droid's own input box. `cut`: only its end is in view. */
+export function droidBox(rows: readonly string[]): { text: string; cut: boolean } | undefined {
+  const box = findInputBox(rows);
+  if (!box) return undefined;
+  const lines: string[] = [];
+  let cut = false;
+  for (const row of rows.slice(box.top + 1, box.bottom)) {
+    const line = row.replace(/^\s*│\s?/, '').replace(/\s*│\s*$/, '');
+    if (BOX_SCROLLED.test(line)) cut = true;
+    else if (!BOX_HINT.test(line)) lines.push(INPUT_ROW.test(row) && !lines.length ? line.replace(/^[>!]\s?/, '') : line);
+  }
+  return { text: BOX_HINT.test(lines.join(' ').replace(/\s+/g, ' ')) ? '' : lines.join('\n'), cut };
+}
+/** The keys that empty the box of this text in one write: Ctrl+U takes a line's text, then its line break, and does nothing to an empty box. */
+export const clearDroidBox = (text: string): string => '\x15'.repeat(text.split('\n').length * 2);
+/** `atRest`: also what Droid still holds after a turn was stopped, which it does not send by itself. */
+export function readDroidPending(screen: readonly string[], atRest = false): DroidPendingSnapshot | undefined {
+  const rows = unbroken(screen);
   const box = findInputBox(rows);
   if (!box) return undefined;
   const { top, bottom } = box;
@@ -94,12 +138,12 @@ export function readDroidPending(rows: readonly string[]): DroidPendingSnapshot 
         heading = i;
         break;
       }
-    return heading >= 0 && rows.slice(heading + 1, bottom).some((row) => BUSY_TURN.test(row)) ? undefined : { items: [], moreSteering: 0, moreQueued: 0, reviewActive: false };
+    return heading >= 0 && isBusy(rows.slice(heading + 1, bottom)) ? undefined : { items: [], moreSteering: 0, moreQueued: 0, reviewActive: false };
   }
-  const busy = rows.slice(hintEnd + 1, bottom).some((row) => BUSY_TURN.test(row));
-  if (!busy) return { items: [], moreSteering: 0, moreQueued: 0, reviewActive: false };
+  const busy = isBusy(rows.slice(hintEnd + 1, bottom));
+  if (!busy && !atRest) return { items: [], moreSteering: 0, moreQueued: 0, reviewActive: false };
   let hint = hintEnd;
-  while (hint > 0 && hint - 1 >= top - REACH && (HINT.test(rows[hint - 1]) || REVIEW_HINT.test(rows[hint - 1]) || HINT_WRAP.test(rows[hint - 1]))) hint--;
+  while (hint > 0 && isHint(rows[hint - 1])) hint--;
   let start = -1;
   for (let i = hint - 1; i >= 0 && i >= top - REACH; i--) if (STEERING_HEADING.test(rows[i]) || HEADING.test(rows[i])) start = i;
   if (start < 0) return { items: [], moreSteering: 0, moreQueued: 0, reviewActive: false };

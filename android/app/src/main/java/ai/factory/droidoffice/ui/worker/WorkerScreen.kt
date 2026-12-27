@@ -49,12 +49,18 @@ internal fun initialWorkerTtyChoice(isShell: Boolean, isSsh: Boolean, draft: Str
 }
 internal fun resolveWorkerTty(isShell: Boolean, isSsh: Boolean, isCloud: Boolean, ttyChoice: Boolean?): Boolean = isShell || isSsh || (!isCloud && (ttyChoice ?: false))
 private val PhoneSizingSaver = Saver<PhoneSizing, List<Int>>(save = { listOf(it.original?.cols ?: 0, it.original?.rows ?: 0) + it.sentSizes.flatMap { size -> listOf(size.cols, size.rows) } }, restore = { PhoneSizing(if (it[0] > 0) TermSize(it[0], it[1]) else null, it.drop(2).chunked(2).map { size -> TermSize(size[0], size[1]) }) })
+private const val DEPARTED_MS = 600L
+private const val UNKNOWN_MS = 2_500L
+private class LastSeen(var worker: WorkerInfo? = null)
 private class QueueReceipts(val queue: ThreadQueue, var onDisk: String?)
 private val localThreadQueues = mutableMapOf<String, QueueReceipts>()
 private val threadFeeds = ThreadFeeds()
 internal val compactWorkerWindow: Boolean
     @Composable get() = LocalWindowInfo.current.containerDpSize.width < 600.dp
 internal val PhoneStripHeight = 28.dp
+/** Whether a phone's title row has room for the worker's name beside the view switch. */
+private val roomForViewsInHeader: Boolean
+    @Composable get() = LocalWindowInfo.current.containerDpSize.width >= 385.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale
 internal val themedPhoneWorker: Boolean
     @Composable get() = Palette.artwork != null && compactWorkerWindow
 @Composable fun WorkerScreen(workerId: String, onBack: () -> Unit, embedded: Boolean = false, draft: String? = null, onOpenWorker: ((String) -> Unit)? = null, floorHint: String? = null, initialView: WorkerLinkView? = null, openQuestion: Boolean = false, questionId: String? = null, launchId: Int = 0) {
@@ -70,12 +76,22 @@ internal val themedPhoneWorker: Boolean
     val officeSynced = data.synced && (store.active?.id == null || data.officeId == store.active?.id)
     val orchestrator = data.mission?.orchestrator
     if (mission && (orchestrator?.settings?.on != true || orchestrator.agent == null)) { OrchestratorIdle(orchestrator, officeSynced, embedded, onBack, onOpenWorker); return }
-    val worker = data.worker(workerId)
+    val present = data.worker(workerId)
+    val seen = remember(workerId) { LastSeen() }
+    if (present != null) seen.worker = present
+    var gone by remember(workerId) { mutableStateOf(false) }
+    val worker = present ?: seen.worker?.takeIf { !gone }
     val resolvedHintFloor = if (mission || floorHint == null || !officeSynced) null else DeepLinks.resolveFloorId(data.floors, floorHint)
     val targetFloor = if (mission) null else data.workerFloorId(workerId) ?: resolvedHintFloor
     val ownerFloor = if (mission) null else data.workerFloorId(workerId) ?: resolvedHintFloor?.takeIf { worker != null }
     val awaitingFloorSwitch = !mission && officeSynced && !data.hasBuildingRoster && resolvedHintFloor != null && data.floorId != resolvedHintFloor
     val effectiveFloor = ownerFloor ?: data.floorId
+    val missing = present == null && officeSynced && !awaitingFloorSwitch && link.phase == Phase.Connected
+    // A page that opens before the roster names its worker, or closes as the worker leaves, is not a departure to announce.
+    LaunchedEffect(workerId, missing, present == null) {
+        if (missing) { delay(if (seen.worker != null) DEPARTED_MS else UNKNOWN_MS); gone = true }
+        if (present != null) gone = false
+    }
     LaunchedEffect(workerId, targetFloor, data.floorId, link.phase) {
         if (link.phase == Phase.Connected && targetFloor != null && data.floorId != targetFloor) connection.goFloor(targetFloor)
     }
@@ -87,9 +103,12 @@ internal val themedPhoneWorker: Boolean
     val queueState = receipts.queue
     val queueReady = keepable && receiptsFor == queueKey
     var queueRevision by remember(workerId) { mutableIntStateOf(0) }
+    /** A stopped turn gave its messages back before the receipts on disk, which still list them, were read. */
+    var returnedEarly by remember(workerId) { mutableStateOf(false) }
     LaunchedEffect(queueKey, keepable) {
         if (!keepable || receiptsFor == queueKey) return@LaunchedEffect
         val next = localThreadQueues[queueKey] ?: when (val loaded = graph.store.loadReceipts(queueKey)) { is Receipts.Loaded.Found -> QueueReceipts(ThreadQueue(loaded.snapshot), loaded.snapshot); is Receipts.Loaded.Failed -> QueueReceipts(ThreadQueue(), null) }
+        if (returnedEarly) { next.queue.clear(); returnedEarly = false }
         if (receiptsFor == null) Receipts.merge(next.queue, receipts.queue)
         localThreadQueues[queueKey] = next
         receipts = next
@@ -111,16 +130,16 @@ internal val themedPhoneWorker: Boolean
     val ptySize by rememberUpdatedState(worker?.let { TermSize(it.cols, it.rows) })
     val view = remember(workerId) { Any() }
     DisposableEffect(workerId) {
-        graph.visibility.viewing.value = workerId
+        graph.visibility.viewing.show(view, workerId)
         graph.alerts.cancel(workerId)
         onDispose {
             if (!changingConfiguration()) { ptySize?.let { now -> sizing.restore(now) }?.let { connection.send(ClientMsg.termResize(workerId, it.cols, it.rows)) }; sizing.release() }
             connection.workerView(workerId, view, null)
-            if (graph.visibility.viewing.value == workerId) graph.visibility.viewing.value = null
+            graph.visibility.viewing.leave(view)
         }
     }
     Column(Modifier.fillMaxSize().tagged(Tags.Screen.WORKER).background(if (themedPhoneWorker) Palette.Pane else Palette.Screen).windowInsetsPadding(paneInsets(embedded)).windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars).only(WindowInsetsSides.Bottom))) {
-        if (worker == null) { Gone(officeSynced && !awaitingFloorSwitch, embedded, onBack); return@Column }
+        if (worker == null) { Gone(gone, embedded, onBack); return@Column }
         var sendingHome by remember { mutableStateOf(false) }
         var orchestratorMenu by remember { mutableStateOf(false) }
         var factoryLimits by remember(workerId) { mutableStateOf(false) }
@@ -147,10 +166,11 @@ internal val themedPhoneWorker: Boolean
         var rewindError by remember(workerId) { mutableStateOf<String?>(null) }
         var threadEntries by remember(workerId) { mutableStateOf<List<ThreadEntry>>(emptyList()) }
         var copying by remember(workerId) { mutableStateOf(false) }
-        val liveState = remember(workerId, worker.createdAt, link.phase) { ThreadLiveState() }
-        var threadLive by remember(liveState) { mutableStateOf<ThreadLive?>(null) }
-        LaunchedEffect(liveState) { connection.threadLives.collect { msg -> val session = connection.data.value.worker(workerId)?.sessionId; if (msg.workerId == workerId && liveState.receive(msg.sessionId, msg.live, session)) threadLive = liveState.live } }
-        val currentThreadLive = threadLive?.takeIf { liveState.session == worker.sessionId }
+        var side by remember(workerId, worker.sessionId) { mutableStateOf<String?>(null) }
+        val turn = remember(workerId) { TurnRunning(worker.state.busy) }
+        var turnSigns by remember(workerId) { mutableStateOf(TurnSigns()) }
+        var expected by remember(workerId) { mutableStateOf<Long?>(null) }
+        LaunchedEffect(expected) { if (expected != null) { delay(TurnRunning.COMING_MS + 100); expected = null } }
         LaunchedEffect(workerId) {
             connection.workerRewounds.collect { msg -> if (msg.workerId != workerId) return@collect
                 rewinding = false
@@ -200,7 +220,7 @@ internal val themedPhoneWorker: Boolean
             }
             tty -> { -> TerminalNavActions(terminalNav) } else -> null
         }
-        val inHeader = compactWorkerWindow && viewSwitch != null
+        val inHeader = compactWorkerWindow && viewSwitch != null && roomForViewsInHeader
         Header(worker, embedded, link.phase == Phase.Connected, onBack, onSendHome = { if (mission) orchestratorMenu = true else sendingHome = true }, mission = mission, blocked = blocked != null, showContext = store.settings.showContext, views = if (inHeader) viewSwitch else null)
         if (threadable && !cloud) Column(Modifier.fillMaxWidth().background(if (themedPhoneWorker) Color.Transparent else Palette.Bg)) {
             Actions(worker, lead = if (inHeader) null else viewSwitch, resumable = !mission, square = true)
@@ -226,6 +246,7 @@ internal val themedPhoneWorker: Boolean
                 sizing.request(currentSize, target, finding = terminalNav.finding)?.let { size -> if (connection.send(ClientMsg.termResize(workerId, size.cols, size.rows))) sizing.sent(size) }
             } else { val restore = sizing.restore(currentSize); if (restore == null || connection.send(ClientMsg.termResize(workerId, restore.cols, restore.rows))) sizing.release() }
         }
+        val ask = if (tty) null else rememberThreadAsk(worker, screen)
         if (!tty) {
             val openSubagent: ((String) -> Unit)? = onOpenWorker?.let { open -> { targetId ->
                     val teamMember = MissionControl.team(orchestrator).firstOrNull { it.id == targetId } ?: data.deskWorker(targetId)?.let { target -> val targetFloor = data.workerFloorId(target.id)
@@ -239,7 +260,7 @@ internal val themedPhoneWorker: Boolean
                 val quotable = composing && blocked == null && worker.state != WorkerStatus.NeedsInput
                 ProvideFilePreview(worker) { QuoteSelections(quotable, onQuote = { quote = it }) { threadStates.SaveableStateProvider("thread/$workerId") {
                     Thread(
-                        worker, screen, live && link.phase == Phase.Connected, link.phase == Phase.Connected,
+                        worker, rememberDroidQueue(screen), ask, live && link.phase == Phase.Connected, link.phase == Phase.Connected,
                         Modifier.fillMaxSize(),
                         queued = queueState, queueRevision = queueRevision, queueReady = queueReady,
                         onQueueChanged = { queueRevision++ },
@@ -251,13 +272,14 @@ internal val themedPhoneWorker: Boolean
                         onSearch = { threadSearch = it },
                         onQuote = { quote = it },
                         onQueuePanel = { queuePanel = it },
-                        live = currentThreadLive,
                         onRewind = if (link.phase == Phase.Connected && !cloud && !worker.isShell && data.threadActions) { entryId, restore, files -> rewinding = true; rewindError = null; if (!connection.send(ClientMsg.rewind(workerId, entryId, restore, files))) { rewinding = false; rewindError = "Couldn't reach the office. Nothing was rewound." } } else null,
                         rewinding = rewinding,
                         rewindError = rewindError,
                         onRewindCancel = { rewindError = null },
                         feeds = threadFeeds,
                         onEntries = { threadEntries = it },
+                        onTurn = { turnSigns = it },
+                        onSide = { side = it },
                     )
                 } } }
             }
@@ -278,21 +300,23 @@ internal val themedPhoneWorker: Boolean
         if (composing) {
             val lift = LocalSnackbarLift.current
             val density = LocalDensity.current
-            DisposableEffect(lift) { onDispose { lift.value = null } }
-            Column(Modifier.background(if (themedPhoneWorker) Color.Transparent else if (tty) Palette.Bg else ThreadPalette.Bg).onSizeChanged { lift.value = with(density) { it.height.toDp() } + 8.dp }) {
+            DisposableEffect(lift, view) { onDispose { lift.leave(view) } }
+            Column(Modifier.background(if (themedPhoneWorker) Color.Transparent else if (tty) Palette.Bg else ThreadPalette.Bg).swapping(!tty && ask != null && worker.state == WorkerStatus.NeedsInput, motion = ai.factory.droidoffice.ui.theme.artwork.artworkMotionEnabled()).onSizeChanged { lift.set(view, with(density) { it.height.toDp() } + 8.dp) }) {
                 if (!worker.isCloud && tty) { QuickKeyRow(workerId, worker.isShell, phone, directInput, link.phase == Phase.Connected, kittyFlags, onPhone = { phoneChoice = !phone }, onDirect = { directInput = !directInput; if (!directInput) composerFocus++ }) }
-                val waiting = !tty && worker.state == WorkerStatus.NeedsInput
+                val asking = !tty && worker.state == WorkerStatus.NeedsInput
+                val waiting = asking && ask != null
                 if (waiting) ThreadWaiting(worker, onTty = if (cloud) null else { { ttyChoice = true } })
                 val snackbar = LocalSnackbar.current
                 val connected = link.phase == Phase.Connected
                 if (cloud && cloudError != null) CloudError(worker, cloudError)
                 if (blocked != null && !waiting) OrchestratorBlocked(blocked)
-                val side = currentThreadLive?.side
-                if (!tty && side != null) ThreadSideChat(side, onClose = if (connected && data.threadActions) { { if (!connection.send(ClientMsg.closeSide(workerId))) scope.launch { snackbar.showSnackbar("Couldn't reach the office. The side chat is still open.") } } } else null)
+                val running = if (tty || worker.state.asleep) worker.state.busy else { expected; turn.step(worker.state.busy, turnSigns, workerNowMillis()) }
+                val aside = side
+                if (!tty && aside != null) ThreadSideChat(aside, onClose = if (connected && data.threadActions) { { if (!connection.send(ClientMsg.closeSide(workerId))) scope.launch { snackbar.showSnackbar("Couldn't reach the office. The side chat is still open.") } } } else null)
                 Composer(
                     worker, draft, visible = blocked == null && !waiting && (!directInput || !tty || worker.isCloud), focusRequest = composerFocus, thread = !tty, onArtwork = themedPhoneWorker,
                     quote = quote, onQuoted = { quote = null },
-                    fill = composerFill, onFilled = { composerFill = null },
+                    fill = composerFill, onFilled = { composerFill = null }, onReturned = { receipts.queue.clear(); returnedEarly = !queueReady; queueRevision++; queuePanel = ThreadQueue.Panel.EMPTY },
                     prompts = remember(threadEntries) { ThreadTurns.prompts(threadEntries) },
                     queueState = queueState, onQueued = { queueRevision++ },
                     queuePanel = queuePanel,
@@ -312,11 +336,12 @@ internal val themedPhoneWorker: Boolean
                     } else null,
                     onSent = { prompt, queue -> sent++
                         val slash = SlashCommands.of(prompt)
+                        if (!tty && slash == null) workerNowMillis().let { turn.expect(it); expected = it }
                         if (!tty && !queue && slash != null) { if (slash.second?.kind == SlashCommands.Kind.Tty && !cloud) { ttyChoice = true; scope.launch { snackbar.showSnackbar("/${slash.first} opens in Raw TTY, where Droid shows it.") } } else { scope.launch { snackbar.showSnackbar("Sent /${slash.first} to ${worker.name}.") } } }
                     },
-                    connected = connected,
-                    blocked = cloud && cloudError != null,
-                    onStop = if (!tty && worker.state.busy) { { if (!connection.send(if (cloud || mission) ClientMsg.interrupt(workerId) else ClientMsg.termInput(workerId, Keys.ESC))) { scope.launch { snackbar.showSnackbar("Couldn't reach the office. Nothing was sent.") } } } } else null,
+                    connected = connected, running = running,
+                    blocked = asking || (cloud && cloudError != null),
+                    onStop = if (!tty && running) { { if (!connection.send(ClientMsg.interrupt(workerId))) { scope.launch { snackbar.showSnackbar("Couldn't reach the office. Nothing was sent.") } } } } else null,
                     intercept = if (tty) null else { prompt, queue -> val slash = SlashCommands.of(prompt)
                         when {
                             !queue && SlashCommands.nativeLimits(prompt, ai.factory.droidoffice.core.FactoryLimits.connected(factory)) -> { factoryLimits = true; true }
@@ -465,11 +490,13 @@ internal val themedPhoneWorker: Boolean
         }
     }
 }
-@Composable private fun Gone(synced: Boolean, embedded: Boolean, onBack: () -> Unit) {
+@Composable private fun Gone(departed: Boolean, embedded: Boolean, onBack: () -> Unit) {
+    var slow by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { delay(400); slow = true }
     Column(Modifier.fillMaxSize().tagged(Tags.Worker.GONE)) {
         Row(Modifier.padding(4.dp)) { IconButton(onClick = onBack, modifier = Modifier.tagged(Tags.Worker.BACK)) { Icon(if (embedded) Icons.Default.Close else Icons.AutoMirrored.Filled.ArrowBack, "Back") } }
         Column(Modifier.fillMaxSize().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            if (!synced) { Spinner(Modifier.size(24.dp)) } else {
+            if (!departed) { if (slow) Spinner(Modifier.size(24.dp)) } else {
                 Box(Modifier.size(56.dp).background(Palette.SurfaceRaised, CircleShape), contentAlignment = Alignment.Center) { Icon(OfficeIcons.Door, null, tint = Palette.TextSecondary) }
                 Spacer(Modifier.height(12.dp))
                 Text("This worker went home", style = MaterialTheme.typography.titleLarge)
@@ -517,18 +544,17 @@ internal val themedPhoneWorker: Boolean
         val placeables = measurables.map { it.measure(loose) }
         val positions = arrayOfNulls<IntOffset>(placeables.size)
         var x = 0
-        var y = 0
         var lineHeight = 0
-        var width = 0
         for (i in placeables.indices step 2) {
             val part = placeables[i]
             val separator = placeables.getOrNull(i - 1)
-            if (separator != null && x + separator.width + part.width > constraints.maxWidth) { y += lineHeight; x = 0; lineHeight = 0 } else if (separator != null) { positions[i - 1] = IntOffset(x, y); x += separator.width }
-            positions[i] = IntOffset(x, y)
+            // What does not fit stays out: a second line would push the whole page down as the header learns more.
+            if (separator != null && x + separator.width + part.width > constraints.maxWidth) break
+            if (separator != null) { positions[i - 1] = IntOffset(x, 0); x += separator.width }
+            positions[i] = IntOffset(x, 0)
             x += part.width
             lineHeight = maxOf(lineHeight, part.height)
-            width = maxOf(width, x)
         }
-        layout(width.coerceIn(constraints.minWidth, constraints.maxWidth), (y + lineHeight).coerceAtLeast(constraints.minHeight)) { placeables.forEachIndexed { i, p -> positions[i]?.let { p.place(it) } } }
+        layout(x.coerceIn(constraints.minWidth, constraints.maxWidth), lineHeight.coerceAtLeast(constraints.minHeight)) { placeables.forEachIndexed { i, p -> positions[i]?.let { p.place(it) } } }
     }
 }

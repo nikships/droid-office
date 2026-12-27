@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readLiveScreen, readScreenStream, readScreenToolOutput, sameCommand, textSignature } from '../src/shared/thread-live.js';
+import { readLiveScreen, readScreenToolOutput, sameCommand, textSignature } from '../src/shared/thread-live.js';
 const screen = (text: string) => text.replace(/^\n/, '').split('\n');
 const EXECUTING = screen(`
                                  Skills (…)  MCPs (3) ✓  Connectors (1) ✓  AGENTS.md ✓
@@ -78,22 +78,13 @@ test('a running command: the spinner, model and its output so far', () => {
     undefined,
   );
 });
-test('a message being written: its text so far, after the finished command', () => {
+test("a message being written leaves the finished command's output readable", () => {
   const live = readLiveScreen(STREAMING);
   assert.equal(live.working, 'streaming_assistant_message');
-  const stream = readScreenStream(live.transcript);
-  void (assert.equal(stream?.kind, 'text'), assert.match(stream?.text ?? '', /^Sea otters are among the few mammals that use tools\. They crack open shellfish by balancing a rock on their chest\nand smashing/));
-  assert.match(stream?.text ?? '', /\n\nOtters also keep warm without blubber\..* Because of this$/s);
   assert.deepEqual(readScreenToolOutput(live.transcript, 'Execute'), { output: 'tick 1\ntick 2\ntick 3\ntick 4', more: 2 });
 });
-test('an idle screen has no spinner, and the stream reads the last message', () => {
+test('an idle screen has no spinner', () => {
   const live = readLiveScreen(IDLE);
   void (assert.equal(live.label, undefined), assert.equal(live.working, undefined));
-  assert.equal(readScreenStream(live.transcript)?.text, 'Sea otters are among the few mammals that use tools.\n\nOtters are playful and social.');
-});
-test('a thought on screen reads as thinking', () => {
-  const lines = ['⛬  Checking.', '', '   Thinking:', '   The user wants a list.', '   Five facts.', '', ' ⠙ Thinking...  (Press ESC to stop)', '', '╭────╮', '│ > │', '╰────╯'];
-  const live = readLiveScreen(lines);
-  assert.deepEqual(readScreenStream(live.transcript), { kind: 'thinking', text: 'The user wants a list.\nFive facts.' });
 });
 test('a screen without the input box is all transcript', () => void (assert.deepEqual(readLiveScreen(['a', 'b']).transcript, ['a', 'b']), assert.equal(textSignature('**Sea** otters — 1 million!'), 'seaotters1million')));

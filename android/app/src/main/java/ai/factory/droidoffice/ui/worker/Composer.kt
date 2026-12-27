@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.focus.*
@@ -31,7 +32,12 @@ import androidx.compose.ui.text.input.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import kotlinx.coroutines.*
-private class Attachment(val thumb: ImageBitmap?) { var id by mutableStateOf<String?>(null) }
+private const val STEER_MS = 400L
+private const val PREVIEW_SIDE = 160
+private class Attachment(thumb: ImageBitmap?) { var thumb by mutableStateOf(thumb); var id by mutableStateOf<String?>(null) }
+/** A worker's draft while its screen is closed. The office forgets a returned message once a draft has it, so a draft must not go with the screen. */
+private class KeptDraft(val pastes: SnapshotStateList<ThreadCompose.PastedText> = mutableStateListOf(), val images: SnapshotStateList<Attachment> = mutableStateListOf()) { var value = TextFieldValue("") }
+private val keptDrafts = mutableMapOf<String, KeptDraft>()
 internal val IMAGE_TYPES = setOf("image/png", "image/jpeg", "image/gif", "image/webp")
 internal const val MAX_BYTES = 25 * 1024 * 1024
 private const val MAX_IMAGES = 10
@@ -47,9 +53,13 @@ private const val MAX_IMAGES = 10
     onQueued: () -> Unit = {},
     onSent: (prompt: String, queue: Boolean) -> Unit = { _, _ -> },
     connected: Boolean = true,
+    /** Whether a turn is running, so a message is held or steers it. */
+    running: Boolean = w.state.busy,
     onStop: (() -> Unit)? = null,
     blocked: Boolean = false,
     fill: String? = null,
+    /** The messages a stopped turn never took are in the draft. */
+    onReturned: () -> Unit = {},
     onFilled: () -> Unit = {},
     quote: String? = null,
     onQuoted: () -> Unit = {},
@@ -61,10 +71,16 @@ private const val MAX_IMAGES = 10
     val snackbar = LocalSnackbar.current
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
-    var value by rememberSaveable(w.id, stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(draft.orEmpty(), TextRange(draft.orEmpty().length))) }
+    val kept = remember(w.id) { keptDrafts.getOrPut("${graph.connection.data.value.officeId}/${w.id}") { KeptDraft() } }
+    var value by rememberSaveable(w.id, stateSaver = TextFieldValue.Saver) {
+        mutableStateOf(if (draft == null) kept.value else ThreadCompose.giveBack(draft, draft.length, listOf(kept.value.text)).let { TextFieldValue(it.value, TextRange(it.cursor)) })
+    }
+    SideEffect { kept.value = value }
     val text = value.text
-    val pastes = remember(w.id) { mutableStateListOf<ThreadCompose.PastedText>() }
-    var pasteSeq by remember(w.id) { mutableIntStateOf(0) }
+    val pastes = kept.pastes
+    var pasteSeq by remember(w.id) { mutableIntStateOf(pastes.maxOfOrNull { it.id } ?: 0) }
+    var sends by remember(w.id) { mutableIntStateOf(0) }
+    var queueOpen by remember(w.id) { mutableStateOf(false) }
     var told by remember(w.id) { mutableStateOf<String?>(null) }
     var recallAt by remember(w.id) { mutableIntStateOf(-1) }
     var recallDraft by remember(w.id) { mutableStateOf("") }
@@ -78,7 +94,7 @@ private const val MAX_IMAGES = 10
     }
     var slashList by remember(w.id) { mutableStateOf(SlashCommands.ALL) }
     LaunchedEffect(w.id, w.isShell, connected, visible) { if (!w.isShell && connected && visible) while (isActive) { graph.connection.slashCommands(w.id)?.let { slashList = SlashCommands.all(it) }; delay(60_000) } }
-    val queueable = !w.isShell && !w.isCloud && w.state.busy
+    val queueable = !w.isShell && !w.isCloud && running
     val mentionable = thread && !w.isShell && !w.isCloud
     val mention = if (mentionable) WorkspaceMention.find(text, value.selection.end) else null
     val files = remember(w.id) { MentionFiles() }
@@ -96,7 +112,9 @@ private const val MAX_IMAGES = 10
         val source = files.filtered?.takeIf { query.isNotEmpty() && base.truncated && it.first == query }?.second ?: base
         WorkspaceMention.rank(source.files, source.dirs, query)
     }
-    val images = remember(w.id) { mutableStateListOf<Attachment>() }
+    val images = kept.images
+    // An upload ends with the screen that started it.
+    DisposableEffect(kept) { onDispose { images.removeAll { it.id == null } } }
     val uploading = images.any { it.id == null }
     val ime = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val focus = remember { FocusRequester() }
@@ -108,6 +126,26 @@ private const val MAX_IMAGES = 10
             edit(TextFieldValue(fill, selection = TextRange(fill.length)))
             focus.requestFocus()
             keyboard?.show()
+        }
+    }
+    val offers by graph.connection.returns.state.collectAsState()
+    val returned = offers.offers[w.id]
+    var heard by remember(w.id) { mutableIntStateOf(0) }
+    LaunchedEffect(visible, returned, images.size) {
+        if (!visible || returned == null) return@LaunchedEffect
+        if (heard != returned.arrival && queueOpen) sends++
+        graph.connection.returns.place(w.id, MAX_IMAGES - images.size) { messages ->
+            ThreadCompose.giveBack(value.text, value.selection.end, messages.map { it.text }).let { edit(TextFieldValue(it.value, selection = TextRange(it.cursor))) }
+            for (id in messages.flatMap { it.images }) {
+                val a = Attachment(null).apply { this.id = id }
+                images += a
+                scope.launch { graph.connection.stagedImage(id, w.id)?.let { decodeScaled(it, PREVIEW_SIDE) }?.let { a.thumb = it } }
+            }
+        }
+        if (heard != returned.arrival) {
+            heard = returned.arrival
+            onReturned()
+            if (graph.connection.returns.state.value.offers[w.id] != null) scope.launch { snackbar.showSnackbar("A prompt carries $MAX_IMAGES pictures at most. The rest comes back once there is room.") }
         }
     }
     LaunchedEffect(visible, quote) {
@@ -144,8 +182,9 @@ private const val MAX_IMAGES = 10
         val ids = images.mapNotNull { it.id }
         val after = queueState?.sequence?.takeIf { it >= 0 } ?: Long.MAX_VALUE
         if (graph.connection.send(ClientMsg.prompt(w.id, prompt, ids, queue))) {
-            if (queueState != null && (queue || w.state.busy)) { val group = if (queue || w.isCloud) ai.factory.droidoffice.core.DroidQueue.Group.Queued else ai.factory.droidoffice.core.DroidQueue.Group.Steering; queueState.sent(prompt, ids.isNotEmpty(), after, group = group); onQueued() }
+            if (queueState != null && (queue || running)) { val group = if (queue || w.isCloud) ai.factory.droidoffice.core.DroidQueue.Group.Queued else ai.factory.droidoffice.core.DroidQueue.Group.Steering; queueState.sent(prompt, ids.isNotEmpty(), after, group = group); onQueued() }
             value = TextFieldValue("")
+            sends++
             pastes.clear()
             images.clear()
             onSent(prompt, queue)
@@ -156,11 +195,11 @@ private const val MAX_IMAGES = 10
     val luminous = artwork?.luminous
     val themed = onArtwork || artwork != null
     var inputFocused by remember(w.id) { mutableStateOf(false) }
-    var wasBusy by remember(w.id) { mutableStateOf(w.state.busy) }
+    var wasBusy by remember(w.id) { mutableStateOf(running) }
     var justAnswered by remember(w.id) { mutableStateOf(false) }
-    LaunchedEffect(w.id, w.state.busy) { if (w.state.busy) { justAnswered = false } else if (wasBusy) { justAnswered = true; delay(320); justAnswered = false }; wasBusy = w.state.busy }
+    LaunchedEffect(w.id, running) { if (running) { justAnswered = false } else if (wasBusy) { justAnswered = true; delay(320); justAnswered = false }; wasBusy = running }
     val cadence = when {
-        w.state.busy -> LuminousCadence.Thinking
+        running -> LuminousCadence.Thinking
         justAnswered -> LuminousCadence.Ready
         inputFocused -> LuminousCadence.Focused
         else -> LuminousCadence.Idle
@@ -210,7 +249,7 @@ private const val MAX_IMAGES = 10
         val slashQuery = if (!w.isShell && !w.isCloud && mention == null && value.selection.collapsed) SlashCommands.find(text, value.selection.end) else null
         val suggestions = if (slashQuery != null) SlashCommands.suggestions(text, slashList, value.selection.end) else emptyList()
         AnimatedVisibility(suggestions.isNotEmpty()) {
-            SlashMenu(suggestions, thread, w.state.busy && slashQuery?.atStart == true) { c -> val q = SlashCommands.find(value.text, value.selection.end) ?: slashQuery ?: return@SlashMenu
+            SlashMenu(suggestions, thread, running && slashQuery?.atStart == true) { c -> val q = SlashCommands.find(value.text, value.selection.end) ?: slashQuery ?: return@SlashMenu
                 val next = SlashCommands.apply(value.text, q.start, q.end, c.name)
                 edit(TextFieldValue(next.value, selection = TextRange(next.cursor)))
                 focus.requestFocus()
@@ -221,7 +260,7 @@ private const val MAX_IMAGES = 10
             w.isShell -> "Run a command…"
             w.id == ORCHESTRATOR_ID && w.sessionId == null -> "Tell the Orchestrator what you want done…"
             queueable -> "Send follow-up · or queue for later"
-            w.isCloud && w.state.busy -> "Message ${w.name} for after this turn…"
+            w.isCloud && running -> "Message ${w.name} for after this turn…"
             thread -> "Type your message..."
             else -> "Reply to ${w.name}…"
         }
@@ -268,25 +307,34 @@ private const val MAX_IMAGES = 10
             Box(Modifier.size(controlSize).then(sendBgModifier).clickable(enabled = ready) { send(false) }.tagged(Tags.Worker.SEND), contentAlignment = Alignment.Center) { Icon(OfficeIcons.ArrowUp, if (queueable) "Send now" else "Send", Modifier.size(19.dp), tint = if (ready) accentInk else tertiaryInk) }
         }
         val capsuleModifier = if (luminous != null) { Modifier.fillMaxWidth().luminousComposerShell(luminous, cadence, cornerRadius = cardRadius, onArtwork = onArtwork).clip(cardShape) } else { Modifier.fillMaxWidth().clip(cardShape).background(cardBg).border(1.dp, cardBorder, cardShape) }
+        // A steer Droid takes at once is in the conversation before the panel would have opened for it.
+        LaunchedEffect(w.id, queuePanel.isEmpty, queuePanel.queuedTotal == 0) {
+            if (!queuePanel.isEmpty && queuePanel.queuedTotal == 0 && !queueOpen) delay(STEER_MS)
+            queueOpen = !queuePanel.isEmpty
+        }
+        val queue = queuePanel.takeIf { thread && queueOpen && !it.isEmpty }
+        val motion = ai.factory.droidoffice.ui.theme.artwork.artworkMotionEnabled()
         Column(capsuleModifier) {
-            if (thread && !queuePanel.isEmpty) {
-                ComposerQueue(panel = queuePanel, connected = connected, onClear = { val cleared = graph.connection.send(ClientMsg.queueAction(w.id, "clear")); if (cleared) { queueState?.clear(); onQueued() } else { scope.launch { snackbar.showSnackbar("Couldn't reach the office. The queue is unchanged.") } } }, onAction = onQueueAction)
-                Box(Modifier.fillMaxWidth().height(1.dp).background(ThreadPalette.Border))
-            }
-            AnimatedVisibility(images.isNotEmpty()) {
-                Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    images.forEachIndexed { i, a -> Box(Modifier.size(56.dp).clip(thumb).border(1.dp, cardBorder, thumb)) {
-                            a.thumb?.let { Image(it, "Image ${i + 1}", Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-                            if (a.id == null) Box(Modifier.fillMaxSize().background(Color(0x99000000)), contentAlignment = Alignment.Center) { Spinner(Modifier.size(16.dp)) }
-                            Text("${i + 1}", style = LocalOfficeType.current.eyebrow.copy(fontSize = 9.sp, color = Color.White), modifier = Modifier.align(Alignment.BottomStart).padding(4.dp).background(Color(0xCC000000), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp))
-                            Box(Modifier.align(Alignment.TopEnd).padding(4.dp).size(18.dp).clip(CircleShape).background(Color(0xCC000000)).clickable { images -= a; a.id?.let { graph.connection.unstageImage(it, w.id) } }.tagged(Tags.Worker.removeImage(i + 1)), contentAlignment = Alignment.Center) { Icon(Icons.Default.Close, "Remove image ${i + 1}", Modifier.size(11.dp), tint = Color.White) }
+            Column(Modifier.swapping((queue?.total ?: 0) to sends, motion, fromEnd = true)) {
+                if (queue != null) {
+                    ComposerQueue(panel = queue, connected = connected, onClear = { val cleared = graph.connection.send(ClientMsg.queueAction(w.id, "clear")); if (cleared) { queueState?.clear(); onQueued() } else { scope.launch { snackbar.showSnackbar("Couldn't reach the office. The queue is unchanged.") } } }, onAction = onQueueAction)
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(ThreadPalette.Border))
+                }
+                AnimatedVisibility(images.isNotEmpty()) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        images.forEachIndexed { i, a -> Box(Modifier.size(56.dp).clip(thumb).border(1.dp, cardBorder, thumb)) {
+                                a.thumb?.let { Image(it, "Image ${i + 1}", Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                                if (a.id == null) Box(Modifier.fillMaxSize().background(Color(0x99000000)), contentAlignment = Alignment.Center) { Spinner(Modifier.size(16.dp)) }
+                                Text("${i + 1}", style = LocalOfficeType.current.eyebrow.copy(fontSize = 9.sp, color = Color.White), modifier = Modifier.align(Alignment.BottomStart).padding(4.dp).background(Color(0xCC000000), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp))
+                                Box(Modifier.align(Alignment.TopEnd).padding(4.dp).size(18.dp).clip(CircleShape).background(Color(0xCC000000)).clickable { images -= a; a.id?.let { graph.connection.unstageImage(it, w.id) } }.tagged(Tags.Worker.removeImage(i + 1)), contentAlignment = Alignment.Center) { Icon(Icons.Default.Close, "Remove image ${i + 1}", Modifier.size(11.dp), tint = Color.White) }
+                            }
                         }
                     }
                 }
+                AnimatedVisibility(live.isNotEmpty()) { PasteChips(live, Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp)) { paste, replacement -> ThreadCompose.replacePaste(value.text, paste, replacement)?.let { edit(TextFieldValue(it.value, selection = TextRange(it.cursor))) }; focus.requestFocus() } }
+                if (!w.isShell) inputField(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp).heightIn(min = 28.dp))
             }
-            AnimatedVisibility(live.isNotEmpty()) { PasteChips(live, Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp)) { paste, replacement -> ThreadCompose.replacePaste(value.text, paste, replacement)?.let { edit(TextFieldValue(it.value, selection = TextRange(it.cursor))) }; focus.requestFocus() } }
             if (w.isShell) { Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { inputField(Modifier.weight(1f).heightIn(min = controlSize)); sendButton() } } else {
-                inputField(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp).heightIn(min = 28.dp))
                 Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (!w.isSsh) {
                         Box(Modifier.size(controlSize).clip(CircleShape).background(buttonFill).border(1.dp, buttonBorder, CircleShape).clickable(onClick = pickPictures).tagged(Tags.Worker.ATTACH), contentAlignment = Alignment.Center) { Icon(OfficeIcons.Plus, "Attach pictures", Modifier.size(18.dp), tint = primaryInk) }

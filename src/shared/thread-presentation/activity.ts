@@ -25,39 +25,21 @@ const counts: Record<ActionKind, [string, string]> = {
   loopCancel: ['Cancelled a loop', 'Cancelled %d loops'],
   other: ['Used a tool', 'Used %d tools'],
 };
-const controls: Partial<Record<ActionKind, [string, string, string]>> = {
-  taskStop: ['stop background tasks', 'Stopping a background task', 'Background task stop cancelled'],
-  loopCreate: ['schedule loops', 'Scheduling a loop', 'Loop scheduling cancelled'],
-  loopList: ['check scheduled loops', 'Checking scheduled loops', 'Loop check cancelled'],
-  loopPause: ['pause loops', 'Pausing a loop', 'Loop pause cancelled'],
-  loopResume: ['resume loops', 'Resuming a loop', 'Loop resume cancelled'],
-  loopCancel: ['cancel loops', 'Cancelling a loop', 'Loop cancellation cancelled'],
-};
-const doing: Record<ActionKind, [string, string]> = {
-  read: ['Reading a file', 'Reading %d files'],
-  list: ['Listing a folder', 'Listing %d folders'],
-  search: ['Searching the code', 'Searching %d times'],
-  command: ['Running a command', 'Running %d commands'],
-  edit: ['Editing a file', 'Editing %d files'],
-  create: ['Creating a file', 'Creating %d files'],
-  web: ['Reading a web page', 'Reading %d web pages'],
-  webSearch: ['Searching the web', 'Searching the web %d times'],
-  delegate: ['Running a subagent', 'Running %d subagents'],
-  skill: ['Using a skill', 'Using %d skills'],
-  ask: ['Asking you a question', 'Asking you %d questions'],
-  memory: ['Checking memory', 'Using memory %d times'],
-  script: ['Running a script', 'Running %d scripts'],
-  plan: ['Updating the plan', 'Updating the plan %d times'],
-  taskStop: ['Stopping a background task', 'Stopping %d background tasks'],
-  loopCreate: ['Scheduling a loop', 'Scheduling %d loops'],
-  loopList: ['Checking scheduled loops', 'Checking scheduled loops %d times'],
-  loopPause: ['Pausing a loop', 'Pausing %d loops'],
-  loopResume: ['Resuming a loop', 'Resuming %d loops'],
-  loopCancel: ['Cancelling a loop', 'Cancelling %d loops'],
-  other: ['Using a tool', 'Using %d tools'],
+const controls: Partial<Record<ActionKind, [attempt: string, cancelled: string]>> = {
+  taskStop: ['stop background tasks', 'Background task stop cancelled'],
+  loopCreate: ['schedule loops', 'Loop scheduling cancelled'],
+  loopList: ['check scheduled loops', 'Loop check cancelled'],
+  loopPause: ['pause loops', 'Loop pause cancelled'],
+  loopResume: ['resume loops', 'Loop resume cancelled'],
+  loopCancel: ['cancel loops', 'Loop cancellation cancelled'],
 };
 type LabelItem = { units: readonly string[]; category: ActionKind; state: ActivityState; causedBy?: string; title: string };
-function summaryLabel(items: readonly LabelItem[], live: boolean): string {
+/** What has finished, in the order it did: a label in the past tense never claims a call that still runs, and only grows at its end. */
+const finished = (actions: readonly ThreadAction[]): ThreadAction[] => {
+  const at = (action: ThreadAction) => action.entry.resultSeq ?? action.entry.seq;
+  return actions.filter((action) => action.state !== 'working').sort((a, b) => at(a) - at(b));
+};
+function summaryLabel(items: readonly LabelItem[]): string {
   const counted = items.filter((item) => !item.causedBy && !(item.state === 'failed' && (item.category === 'plan' || item.category === 'skill')));
   if (!counted.length && items.length) return (items.find((item) => !item.causedBy) ?? items[0]).title;
   const kinds = new Map<ActionKind, Set<string>>();
@@ -65,57 +47,54 @@ function summaryLabel(items: readonly LabelItem[], live: boolean): string {
     if (!kinds.has(item.category)) kinds.set(item.category, new Set());
     for (const unit of item.units) kinds.get(item.category)?.add(unit);
   }
-  const words = live ? doing : counts;
   const entries = [...kinds.entries()];
   const parts = entries.slice(0, 3).map(([kind, units]) => {
     const control = controls[kind];
     const group = counted.filter((item) => item.category === kind);
     if (control && units.size === 1) {
       const first = group[0];
-      return first.state === 'cancelled' ? control[2] : (live && first.state !== 'failed') || first.state === 'working' || first.state === 'incomplete' ? control[1] : first.title;
+      return first.state === 'cancelled' ? control[1] : first.title;
     }
-    if (control && group.some((item) => item.state === 'failed' || item.state === 'cancelled' || (!live && item.state !== 'complete'))) return `${units.size} attempts to ${control[0]}`;
-    return units.size === 1 ? words[kind][0] : words[kind][1].replace('%d', String(units.size));
+    if (control && group.some((item) => item.state === 'failed' || item.state === 'cancelled')) return `${units.size} attempts to ${control[0]}`;
+    return units.size === 1 ? counts[kind][0] : counts[kind][1].replace('%d', String(units.size));
   });
   const folded = new Set(entries.slice(3).map(([kind]) => kind));
   const more = counted.filter((item) => folded.has(item.category)).length;
   if (more) parts.push(`${more} more`);
-  return parts.join(' · ') || (live ? 'Thinking' : 'Thought');
+  return parts.join(' · ') || 'Thought';
 }
 const countsFiles = (category: ActionKind) => category === 'edit' || category === 'create';
-export const activityLabel = (actions: ThreadAction[]): string =>
-  summaryLabel(
-    actions.map((action) => ({ ...action, units: countsFiles(action.category) ? (action.paths.length ? action.paths : [action.title]) : [action.entry.id] })),
-    false,
-  );
-export function activityLiveLabel(blocks: readonly ThreadBlock[]): string {
-  const actions = blocks.flatMap((block) => (block.kind === 'tools' ? block.actions : []));
-  return summaryLabel(
-    actions.map((action) => ({ ...action, units: countsFiles(action.category) ? (action.changes?.length ? action.changes.map((change) => change.path) : [action.title]) : [action.id] })),
-    true,
-  );
+export function activityLabel(actions: readonly ThreadAction[]): string {
+  const done = finished(actions);
+  if (!done.length && actions.length) return actions[0].title;
+  return summaryLabel(done.map((action) => ({ ...action, units: countsFiles(action.category) ? (action.paths.length ? action.paths : [action.title]) : [action.entry.id] })));
 }
 const EXPLORE = new Set(['read', 'grep', 'glob', 'ls', 'websearch']);
 const EXECUTE_PERIOD = 8;
 const TASK_GROUP_MIN = 5;
-function exploreLabel(actions: readonly ThreadAction[], thoughts: number, live: boolean): { action: string; details: string; providers?: string[] } {
-  const searches = actions.filter((a) => EXPLORE.has(leaf(a.entry.name)));
-  const skills = actions.filter((a) => leaf(a.entry.name) === 'skill').length;
-  const apps = actions.filter((a) => mcpParts(a.entry.name));
-  const thought = live ? 'thinking' : `thought ${plural(thoughts, 'time')}`;
-  if (apps.length) {
-    const providers = [...new Set(apps.map((a) => threadToolName(mcpParts(a.entry.name)?.server ?? '')))];
-    const extras = [searches.length ? plural(searches.length, 'search', 'searches') : '', skills ? `${live ? 'loading' : 'loaded'} ${plural(skills, 'skill')}` : '', thoughts ? thought : ''].filter(Boolean);
-    const lead = providers.length > 2 ? plural(providers.length, 'app') : threadList(providers);
-    return { action: `${live ? 'Performing' : 'Performed'} ${plural(apps.length, 'action')} in`, details: threadList([lead, ...extras]), providers };
+const NAMES: Record<string, [action: string, details: string]> = { read: ['Read', 'files'], ls: ['List', 'folders'], websearch: ['Search', 'the web'], skill: ['Load', 'skills'] };
+/** One phrase per kind of finished call. Until the first one finishes, a name that claims nothing. */
+function exploreLabel(actions: readonly ThreadAction[]): { action: string; details: string; providers?: string[] } {
+  const groups = new Map<string, ThreadAction[]>();
+  const done = finished(actions);
+  for (const action of done.length ? done : actions) {
+    const kind = mcpParts(action.entry.name) ? 'app' : leaf(action.entry.name);
+    const key = kind === 'glob' ? 'grep' : kind;
+    void (groups.get(key)?.push(action) ?? groups.set(key, [action]));
   }
-  const extras = [searches.length && skills ? `${live ? 'loading' : 'loaded'} ${plural(skills, 'skill')}` : '', thoughts ? thought : ''].filter(Boolean);
-  if (!searches.length) {
-    const lead = plural(skills, 'skill');
-    return { action: live ? 'Loading' : 'Loaded', details: threadList([lead, ...extras]) };
-  }
-  const files = !thoughts && searches.every((a) => leaf(a.entry.name) === 'read');
-  return { action: live ? 'Exploring' : 'Explored', details: threadList([files ? plural(searches.length, 'file') : plural(searches.length, 'search', 'searches'), ...extras]) };
+  const providers = [...new Set((groups.get('app') ?? []).map((a) => threadToolName(mcpParts(a.entry.name)?.server ?? '')))];
+  const apps = providers.length > 2 ? plural(providers.length, 'app') : threadList(providers);
+  const phrases = [...groups].map(([kind, calls]): [string, string] => {
+    const n = calls.length;
+    if (!done.length) return kind === 'app' ? ['Use', apps] : (NAMES[kind] ?? ['Search', 'files']);
+    if (kind === 'app') return ['Performed', `${plural(n, 'action')} in ${apps}`];
+    if (kind === 'read') return ['Read', plural(n, 'file')];
+    if (kind === 'ls') return ['Listed', plural(n, 'folder')];
+    if (kind === 'websearch') return ['Searched the web', plural(n, 'time')];
+    return kind === 'skill' ? ['Loaded', plural(n, 'skill')] : ['Searched', plural(n, 'time')];
+  });
+  const [[action, details], ...rest] = phrases;
+  return { action, details: [details, ...rest.map(([verb, what]) => `${verb.charAt(0).toLowerCase()}${verb.slice(1)} ${what}`)].join(', '), ...(providers.length ? { providers } : {}) };
 }
 function repeatPeriod(summaries: readonly string[], at: number): number {
   for (let period = 1; period <= EXECUTE_PERIOD && at + period * 2 <= summaries.length; period++) {
@@ -125,75 +104,53 @@ function repeatPeriod(summaries: readonly string[], at: number): number {
   }
   return 0;
 }
-export function activitySegments(blocks: readonly ThreadBlock[], actionsOf: ReadonlyMap<string, ThreadAction[]>, live: boolean): ThreadSegment[] {
-  type Item = { block: ThreadBlock; action?: ThreadAction; model?: ThreadModelAction };
+/**
+ * A turn's rows, in the order things happened. While the turn runs they are only ever added to: `settled` is what
+ * allows the folds that swallow rows already there.
+ */
+export function activitySegments(blocks: readonly ThreadBlock[], actionsOf: ReadonlyMap<string, ThreadAction[]>, settled: boolean): ThreadSegment[] {
+  type Item = { block: ThreadBlock; action: ThreadAction; model: ThreadModelAction };
   const segments: ThreadSegment[] = [];
   let run: Item[] = [];
   const flushRun = () => {
-    const items = run;
-    run = [];
-    const calls = items.filter((item) => item.action);
-    if (!calls.length) {
-      for (const item of items) segments.push({ kind: 'thought', blockId: item.block.id });
-      return;
-    }
-    const thoughts = items.length - calls.length;
-    const first = items[0];
+    if (!run.length) return;
     segments.push({
       kind: 'explore',
-      id: `explore:${first.model?.id ?? first.block.id}`,
-      blockIds: [...new Set(items.map((item) => item.block.id))],
-      actionIds: calls.map((item) => item.model?.id ?? ''),
-      ...exploreLabel(
-        calls.map((item) => item.action as ThreadAction),
-        thoughts,
-        false,
-      ),
-      live: false,
+      id: `explore:${run[0].model.id}`,
+      blockIds: [...new Set(run.map((item) => item.block.id))],
+      actionIds: run.map((item) => item.model.id),
+      ...exploreLabel(run.map((item) => item.action)),
+      live: run.some((item) => item.model.state === 'working'),
       open: false,
     });
+    run = [];
   };
   for (const block of blocks) {
     if (block.kind === 'thought') {
-      run.push({ block });
+      void (flushRun(), segments.push({ kind: 'thought', blockId: block.id }));
       continue;
     }
     const raw = actionsOf.get(block.id) ?? [];
     for (const [index, model] of block.actions.entries()) {
       const action = raw[index];
       const name = leaf(action?.entry.name);
-      if (action && (EXPLORE.has(name) || name === 'skill' || (mcpParts(action.entry.name) && !model.card))) {
-        run.push({ block, action, model });
-        continue;
-      }
-      void (flushRun(), segments.push({ kind: 'tool', blockId: block.id, actionId: model.id }));
+      if (action && (EXPLORE.has(name) || name === 'skill' || (mcpParts(action.entry.name) && !model.card))) run.push({ block, action, model });
+      else void (flushRun(), segments.push({ kind: 'tool', blockId: block.id, actionId: model.id }));
     }
   }
   flushRun();
+  if (!settled) return segments;
   const models = new Map(blocks.flatMap((block) => (block.kind === 'tools' ? block.actions.map((model) => [model.id, model] as const) : [])));
   const raws = new Map([...actionsOf.values()].flat().map((action) => [action.entry.id, action] as const));
-  const folded = foldTools(segments, models, raws, live);
-  const tail = folded.at(-1);
-  if (live && tail && (tail.kind === 'explore' || tail.kind === 'repeat' || tail.kind === 'tasks')) {
-    void ((tail.live = true), (tail.open = true));
-    if (tail.kind === 'explore') {
-      const calls = tail.actionIds.map((id) => raws.get(id)).filter((action): action is ThreadAction => !!action);
-      const thoughts = tail.blockIds.filter((id) => blocks.find((block) => block.id === id)?.kind === 'thought').length;
-      Object.assign(tail, exploreLabel(calls, thoughts, true));
-    }
-  }
-  return folded;
+  return foldTools(segments, models, raws);
 }
-export function activityStepSegments(blocks: readonly ThreadBlock[], actionsOf: ReadonlyMap<string, ThreadAction[]>, live: boolean): ThreadSegment[] | undefined {
+/** `told` holds the steps earlier rows have named. A step that a message split goes on under its calls' own names. */
+export function activityStepSegments(blocks: readonly ThreadBlock[], actionsOf: ReadonlyMap<string, ThreadAction[]>, settled: boolean, told: Set<string>): ThreadSegment[] | undefined {
+  const earlier = new Set(told);
   const raws = new Map([...actionsOf.values()].flat().map((action) => [action.entry.id, action] as const));
   const stepOf = (action: ThreadAction | undefined): { id: string; text: string } | undefined => {
-    if (!action) return undefined;
-    if (action.entry.stepId && action.entry.stepText) return { id: action.entry.stepId, text: action.entry.stepText };
-    if (action.causedBy) {
-      const cause = raws.get(action.causedBy);
-      if (cause?.entry.stepId && cause.entry.stepText) return { id: cause.entry.stepId, text: cause.entry.stepText };
-    }
-    return undefined;
+    const named = [action, action?.causedBy ? raws.get(action.causedBy) : undefined].find((from) => from?.entry.stepId && from.entry.stepText)?.entry;
+    return named?.stepId && named.stepText && !earlier.has(named.stepId) ? { id: named.stepId, text: named.stepText } : undefined;
   };
   if (![...raws.values()].some((action) => stepOf(action))) return undefined;
   const segments: ThreadSegment[] = [];
@@ -203,15 +160,16 @@ export function activityStepSegments(blocks: readonly ThreadBlock[], actionsOf: 
   let run: { stepId: string; label: string; items: { action: ThreadAction; model: ThreadModelAction }[] }[] = [];
   const flushPlain = () => {
     if (!plainBlocks.length) return;
-    void (segments.push(...activitySegments(plainBlocks, plainActions, false)), (plainBlocks = []), (plainActions = new Map()));
+    void (segments.push(...activitySegments(plainBlocks, plainActions, settled)), (plainBlocks = []), (plainActions = new Map()));
   };
   const flushStep = () => {
     for (const { stepId, label, items } of run) {
+      told.add(stepId);
       const baseId = `step:${stepId}`;
       const id = seenStepIds.has(baseId) ? `${baseId}:${items[0].model.id}` : baseId;
       seenStepIds.add(id);
       const real = items.filter((item) => !item.model.causedBy);
-      const working = live && items.some((item) => item.model.state === 'working');
+      const working = items.some((item) => item.model.state === 'working');
       segments.push({ kind: 'step', id, actionIds: items.map((item) => item.model.id), label, count: real.length || items.length, failed: real.filter((item) => item.model.state === 'failed').length, live: working, open: false });
     }
     run = [];
@@ -244,18 +202,9 @@ export function activityStepSegments(blocks: readonly ThreadBlock[], actionsOf: 
     flushPendingPlain();
   }
   void (flushStep(), flushPlain());
-  const tail = segments.at(-1);
-  if (live && tail && (tail.kind === 'explore' || tail.kind === 'repeat' || tail.kind === 'tasks')) {
-    void ((tail.live = true), (tail.open = true));
-    if (tail.kind === 'explore') {
-      const calls = tail.actionIds.map((id) => raws.get(id)).filter((action): action is ThreadAction => !!action);
-      const thoughts = tail.blockIds.filter((id) => blocks.find((block) => block.id === id)?.kind === 'thought').length;
-      Object.assign(tail, exploreLabel(calls, thoughts, true));
-    }
-  }
   return segments;
 }
-function foldTools(segments: ThreadSegment[], models: ReadonlyMap<string, ThreadModelAction>, raws: ReadonlyMap<string, ThreadAction>, live: boolean): ThreadSegment[] {
+function foldTools(segments: ThreadSegment[], models: ReadonlyMap<string, ThreadModelAction>, raws: ReadonlyMap<string, ThreadAction>): ThreadSegment[] {
   const out: ThreadSegment[] = [];
   const nameOf = (segment: ThreadSegment) => (segment.kind === 'tool' ? leaf(raws.get(segment.actionId)?.entry.name) : '');
   const summaryOf = (segment: ThreadSegment) => (segment.kind === 'tool' ? (models.get(segment.actionId)?.command?.summary ?? '') : '');
@@ -288,9 +237,8 @@ function foldTools(segments: ThreadSegment[], models: ReadonlyMap<string, Thread
         const tasks = ids.map((id) => models.get(id));
         const types = [...new Set(tasks.map((task) => task?.delegation?.role).filter(Boolean))];
         const settled = tasks.filter((task) => task && task.state !== 'working' && task.state !== 'incomplete').length;
-        const running = live && settled < ids.length;
-        const label = `${running ? 'Running' : 'Ran'} ${types.length === 1 ? `${plural(ids.length, `${types[0]} subagent`)}` : plural(ids.length, 'subagent')}`;
-        void (out.push({ kind: 'tasks', id: `tasks:${ids[0]}`, actionIds: ids, label, settled, failed: tasks.filter((task) => task?.state === 'failed').length, live: running, open: true }), (at = end));
+        const label = `Ran ${types.length === 1 ? `${plural(ids.length, `${types[0]} subagent`)}` : plural(ids.length, 'subagent')}`;
+        void (out.push({ kind: 'tasks', id: `tasks:${ids[0]}`, actionIds: ids, label, settled, failed: tasks.filter((task) => task?.state === 'failed').length, live: false, open: true }), (at = end));
         continue;
       }
     }
