@@ -284,7 +284,7 @@ test('launch settings refuse droid exec in favor of Office MCP while it is on, n
   const execHook = (s: { hooks: { PreToolUse: Entry[] } }) => s.hooks.PreToolUse.find((entry) => entry.matcher === 'Execute');
   const worker = info();
   const hook = execHook(JSON.parse(readFileSync(settings.droidSettings(worker), 'utf8')));
-  const reply = JSON.parse(execFileSync('/bin/sh', ['-c', hook!.hooks[0].command], { input: '{}', encoding: 'utf8' }));
+  const reply = JSON.parse(execFileSync('/bin/sh', ['-c', hook!.hooks[0].command], { encoding: 'utf8' }));
   void (assert.equal(reply.hookSpecificOutput.permissionDecision, 'deny'), assert.match(reply.hookSpecificOutput.permissionDecisionReason, /droid exec.*team_hire.*team_report/));
   const matches = new RegExp(hook!.commandRegex!);
   for (const command of [

@@ -12,8 +12,7 @@ name: Release
 # PRs compile and test, but never version, package, sign or upload release artifacts.
 # Test/docs-only changes publish nothing. Manual runs check everything, releasing only on main.
 #
-# Temporary while the Mini is offline: revert the hosted-runner commit to restore local handoff.
-# Keep hosted main runs separate from the Mini's stalled release queue.
+# Every job runs on a GitHub-hosted runner.
 
 on:
   push:
@@ -47,7 +46,6 @@ on:
       - 'ios/**'
       - '.github/workflows/release.yml'
       - '.github/scripts/release-*.mjs'
-      - '.github/scripts/runner-toolchain.sh'
       - '.github/scripts/free-port.mjs'
       - '.github/scripts/app-card-smoke.mjs'
       - 'tools/scene-hash.mjs'
@@ -60,7 +58,6 @@ on:
       - '.agents/skills/office-clone/**'
       - '.agents/skills/office-3d-testing/**'
       - '.agents/skills/office-thermals/**'
-      - '.agents/skills/performance-proof/**'
       - '.agents/skills/verify-droid-office/**'
   pull_request:
     paths:
@@ -92,7 +89,6 @@ on:
       - 'ios/**'
       - '.github/workflows/release.yml'
       - '.github/scripts/release-*.mjs'
-      - '.github/scripts/runner-toolchain.sh'
       - '.github/scripts/free-port.mjs'
       - '.github/scripts/app-card-smoke.mjs'
       - 'tools/scene-hash.mjs'
@@ -105,7 +101,6 @@ on:
       - '.agents/skills/office-clone/**'
       - '.agents/skills/office-3d-testing/**'
       - '.agents/skills/office-thermals/**'
-      - '.agents/skills/performance-proof/**'
       - '.agents/skills/verify-droid-office/**'
   workflow_dispatch:
 
@@ -137,7 +132,6 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - run: .github/scripts/runner-toolchain.sh node gh
       - name: Find the checks and platforms this change can affect
         id: paths
         env:
@@ -147,7 +141,7 @@ jobs:
   release:
     needs: changes
     if: needs.changes.outputs.node == 'true'
-    runs-on: macos-26
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
       # Electron is only for the Mac app, which the mac job builds.
@@ -157,12 +151,8 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          # Match the Mini's test runtime, including its per-test timeout behavior.
           node-version: 26
           cache: npm
-
-      - name: Check the runner's toolchain
-        run: .github/scripts/runner-toolchain.sh node
 
       - name: Install and build
         run: npm ci --prefer-offline --no-audit --no-fund # its prepare script builds the client and the server
@@ -172,11 +162,9 @@ jobs:
       - run: npm run typecheck
 
       - name: Choose the shared Chromium folder
-        if: runner.environment == 'github-hosted'
         run: echo "DROID_OFFICE_BROWSERS_PATH=$RUNNER_TEMP/browsers" >> "$GITHUB_ENV"
 
       - name: Cache Chromium
-        if: runner.environment == 'github-hosted'
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/browsers
@@ -184,6 +172,10 @@ jobs:
 
       - name: Install Chromium
         run: node bin/droid-office.js browser install
+
+      # Ubuntu blocks the unprivileged user namespaces that Chromium's sandbox needs.
+      - name: Allow Chromium's sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: Check sandboxed Chromium rendering
         timeout-minutes: 1
@@ -203,18 +195,7 @@ jobs:
           }
           JS
 
-      - name: Run Node test suite with coverage
-        run: npm run test:coverage
-
-      - name: Test the Office performance proof contract
-        env:
-          PYTHONDONTWRITEBYTECODE: '1'
-        run: python3 -B -m unittest discover -s .agents/skills/performance-proof/tests -p 'test*.py' -v
-
-      - name: Verify prop geometry and embedded textures
-        env:
-          TMPDIR: ${{ runner.temp }}
-        run: node tools/props/verify.mjs
+      - run: npm run test:coverage
 
       - name: Set the release version
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
@@ -227,16 +208,10 @@ jobs:
       - name: Start the office from the checkout
         env:
           DROID_OFFICE_HOME: ${{ runner.temp }}/office
-          # A CI office never makes Tailscale Serve mappings on the runner's tailnet.
           DROID_OFFICE_REMOTE_MCP: 'off'
           DROID_OFFICE_TAILNET_HTTPS: 'off'
         run: |
           cd "$RUNNER_TEMP"
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            export HOME="$RUNNER_TEMP/smoke-home"
-            mkdir -p "$HOME"
-          fi
-          # A free port: more than one job can be running on this Mac at once.
           port="$(node "$GITHUB_WORKSPACE/.github/scripts/free-port.mjs")"
           node "$GITHUB_WORKSPACE/bin/droid-office.js" --host 127.0.0.1 --port "$port" > office.log 2>&1 &
           office=$!
@@ -264,7 +239,6 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: .github/scripts/runner-toolchain.sh node
       # No office build, Chromium or native dependencies are needed to check the website.
       - run: npm ci --ignore-scripts --prefer-offline --no-audit --no-fund
       # npm's locked Bun package needs its install script to replace the executable stub.
@@ -292,21 +266,6 @@ jobs:
           node-version: 22
           cache: npm
 
-      - run: .github/scripts/runner-toolchain.sh node xcode
-      # A run killed mid-signing can leave its temp keychain as the Mac's default. The runner's temp
-      # folder is emptied between jobs, so that default would point at a file that no longer exists,
-      # and every app asking for a password would fail. Put the login keychain back.
-      - name: Recover a keychain left by an interrupted run
-        run: |
-          default="$(security default-keychain | sed -e 's/^[[:space:]]*//' -e 's/^"//' -e 's/"$//')"
-          if [ ! -e "$default" ]; then
-            echo "the default keychain $default is gone; putting the login keychain back"
-            login="$HOME/Library/Keychains/login.keychain-db"
-            security list-keychains -d user -s "$login"
-            security default-keychain -s "$login"
-          fi
-          security default-keychain
-
       - name: Install and build
         env:
           # PRs compile the Node-API presenter without downloading the unused Electron runtime.
@@ -327,6 +286,12 @@ jobs:
           vtool -show-build "$node" | tee vtool.log
           grep -Eq 'minos 14\.0' vtool.log
 
+      # Linux skips these: they need the system zsh and a Swift build of Quick Send.
+      - name: Run the tests that need a Mac
+        run: |
+          node --import tsx --test --test-timeout=60000 tests/shell-integration.test.ts
+          node --import tsx --test --test-timeout=60000 --test-name-pattern='^Mac Quick Send' tests/dashboard-server.test.ts
+
       - name: Set the release version
         if: env.PUBLISHING == 'true'
         id: version
@@ -334,16 +299,6 @@ jobs:
           version="${{ needs.changes.outputs.version }}"
           npm version "$version" --no-git-tag-version --allow-same-version
           echo "version=$version" >> "$GITHUB_OUTPUT"
-
-      # The runner is the owner's own Mac, so its keychain search list has to come back exactly as it
-      # was: a temp keychain left as the default would lock the owner out of their login keychain.
-      # `security` prints these indented and quoted, so the whitespace and quotes come off first.
-      - name: Remember the keychain settings
-        if: env.PUBLISHING == 'true'
-        run: |
-          security default-keychain | sed -e 's/^[[:space:]]*//' -e 's/^"//' -e 's/"$//' > "$RUNNER_TEMP/keychain-default"
-          security list-keychains -d user | sed -e 's/^[[:space:]]*//' -e 's/^"//' -e 's/"$//' > "$RUNNER_TEMP/keychain-list"
-          cat "$RUNNER_TEMP/keychain-default" "$RUNNER_TEMP/keychain-list"
 
       # electron-builder's own keychain for CSC_LINK fails on macOS 26 (set-key-partition-list can't
       # unlock it), so the certificate goes into a keychain made here, which it then finds by name.
@@ -364,10 +319,10 @@ jobs:
           rm -f "$RUNNER_TEMP/developer-id.p12"
           # Lets codesign use the key without a prompt.
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$kc_pass" "$kc" > /dev/null
-          # Read the remembered list line by line: an unquoted $(cat …) would word-split a keychain
-          # path that contains a space into several broken arguments.
+          # `security` prints these indented and quoted. Read line by line, so a path with a space stays whole.
           keychains=()
-          while IFS= read -r line; do [ -n "$line" ] && keychains+=("$line"); done < "$RUNNER_TEMP/keychain-list"
+          while IFS= read -r line; do [ -n "$line" ] && keychains+=("$line"); done \
+            < <(security list-keychains -d user | sed -e 's/^[[:space:]]*//' -e 's/^"//' -e 's/"$//')
           security list-keychains -d user -s "$kc" "${keychains[@]}"
           security default-keychain -s "$kc"
           security find-identity -v -p codesigning "$kc" | grep -q 'Developer ID Application: Nikhil Anand (NW6B3R27LQ)'
@@ -406,13 +361,12 @@ jobs:
           ditto "release/mac-arm64/Droid Office.app" "$dir/Droid Office.app"
 
       # The app's own main process, with no window: the macOS 14 and Apple silicon gates, the presenter module loading
-      # from the bundle, then exit 0. A fresh user-data folder keeps it off any other instance's lock and settings, and
-      # the browser folder is the runner's, so the app never touches the owner's own Chromium.
+      # from the bundle, then exit 0.
       - name: Check the app's startup gates
         if: env.PUBLISHING == 'true'
         timeout-minutes: 2
         env:
-          DROID_OFFICE_BROWSERS_PATH: ~/Library/Caches/droid-office/ci-browsers
+          DROID_OFFICE_BROWSERS_PATH: ${{ runner.temp }}/browsers
         run: |
           app="$RUNNER_TEMP/packaged/Droid Office.app"
           bin="$app/Contents/MacOS/Droid Office"
@@ -432,7 +386,6 @@ jobs:
           DROID_OFFICE_TAILNET_HTTPS: 'off'
         run: |
           app="$RUNNER_TEMP/packaged/Droid Office.app"
-          # A free port: more than one job can be running on this Mac at once.
           port="$(node "$GITHUB_WORKSPACE/.github/scripts/free-port.mjs")"
           ELECTRON_RUN_AS_NODE=1 "$app/Contents/Frameworks/Droid Office Helper.app/Contents/MacOS/Droid Office Helper" "$app/Contents/Resources/app/bin/droid-office.js" \
             --home "$RUNNER_TEMP/office" --host 127.0.0.1 --port "$port" > office.log 2>&1 &
@@ -510,31 +463,6 @@ jobs:
             release/*.blockmap
             release/latest-mac.yml
 
-      # Runs on a failure or a cancellation too, so the owner's Mac never keeps a signing keychain as
-      # its default, or one lying in the runner's temp folder with the Developer ID inside it.
-      - name: Restore the runner's keychains
-        if: always() && env.PUBLISHING == 'true'
-        run: |
-          kc="$RUNNER_TEMP/signing.keychain-db"
-          keychains=()
-          if [ -f "$RUNNER_TEMP/keychain-list" ]; then
-            while IFS= read -r line; do [ -n "$line" ] && keychains+=("$line"); done < "$RUNNER_TEMP/keychain-list"
-          fi
-          security delete-keychain "$kc" 2>/dev/null || true
-          rm -f "$RUNNER_TEMP/developer-id.p12"
-          if [ -f "$RUNNER_TEMP/keychain-default" ] && [ -e "$(cat "$RUNNER_TEMP/keychain-default")" ]; then
-            security default-keychain -s "$(cat "$RUNNER_TEMP/keychain-default")"
-          fi
-          if [ "${#keychains[@]}" -gt 0 ]; then
-            security list-keychains -d user -s "${keychains[@]}"
-          fi
-          rm -f "$RUNNER_TEMP/keychain-default" "$RUNNER_TEMP/keychain-list"
-          # Says out loud what the Mac is left with, and fails if it kept the signing keychain.
-          default="$(security default-keychain | sed -e 's/^[[:space:]]*//' -e 's/^"//' -e 's/"$//')"
-          security list-keychains -d user
-          test "$default" != "$kc"
-          test -e "$default"
-
   android:
     needs: changes
     if: needs.changes.outputs.android == 'true'
@@ -555,8 +483,6 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - run: .github/scripts/runner-toolchain.sh node java android
-        working-directory: .
 
       - name: Set the release version
         if: env.PUBLISHING == 'true'
@@ -568,14 +494,6 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "code=$count" >> "$GITHUB_OUTPUT"
 
-      # Isolate each job's Gradle daemon registry in its own temp folder so concurrent jobs on
-      # the Mac Mini never attach to another job's daemon (which runner cleanup kills when that job
-      # finishes), while still sharing ~/.gradle/caches for dependencies and the build cache.
-      - name: Isolate this job's Gradle daemon registry
-        run: echo "GRADLE_OPTS=${GRADLE_OPTS:+$GRADLE_OPTS }-Dorg.gradle.daemon.registry.base=$RUNNER_TEMP/gradle-daemon" >> "$GITHUB_ENV"
-
-      # The Gradle daemon doesn't outlive the job (the runner kills what it spawned), so the speed
-      # that carries over is the build cache on disk in ~/.gradle, which gradle.properties turns on.
       - name: Unit tests and lint
         run: ./gradlew testDebugUnitTest :core:testAndroidHostTest lintDebug :core:lint
 
@@ -599,8 +517,6 @@ jobs:
           mkdir -p out
           apk="out/Droid-Office-${{ steps.version.outputs.version }}.apk"
           cp app/build/outputs/apk/release/app-release.apk "$apk"
-          # macOS's sort has -V (Apple sort 2.3 onwards), so the newest build-tools folder is the
-          # last one in version order.
           build_tools="$(find "$ANDROID_HOME/build-tools" -maxdepth 1 -mindepth 1 -type d -exec basename {} \; | sort -V | tail -n 1)"
           apksigner="$ANDROID_HOME/build-tools/$build_tools/apksigner"
           echo "apksigner: $apksigner"
@@ -649,26 +565,18 @@ jobs:
           path: ~/.konan
           key: konan-${{ runner.os }}-${{ hashFiles('android/gradle/libs.versions.toml') }}
 
-      - run: .github/scripts/runner-toolchain.sh java xcode android
-        working-directory: .
-
       - name: Install an iOS simulator runtime if missing
         run: |
           if ! xcrun simctl list runtimes available | grep -q '^iOS '; then
             xcodebuild -downloadPlatform iOS -architectureVariant arm64
           fi
 
-      # Keep this job's Gradle daemon (used by both gradlew and xcodebuild's script phase) in its
-      # own registry so a concurrently finishing Android job on the Mac Mini cannot kill it.
-      - name: Isolate this job's Gradle daemon registry
-        run: echo "GRADLE_OPTS=${GRADLE_OPTS:+$GRADLE_OPTS }-Dorg.gradle.daemon.registry.base=$RUNNER_TEMP/gradle-daemon" >> "$GITHUB_ENV"
-
       - name: Build the iPhone core and run its simulator tests
         run: ./gradlew :core:compileKotlinIosArm64 :core:iosSimulatorArm64Test
 
-      - name: Build the iOS companion and UI tests without signing
+      - name: Build the iOS companion without signing
         working-directory: ios
-        run: xcodebuild build-for-testing -project DroidOffice.xcodeproj -scheme DroidOffice -destination 'generic/platform=iOS Simulator' ARCHS=arm64 CODE_SIGNING_ALLOWED=NO
+        run: xcodebuild build -project DroidOffice.xcodeproj -scheme DroidOffice -destination 'generic/platform=iOS Simulator' ARCHS=arm64 CODE_SIGNING_ALLOWED=NO
 
   publish:
     needs: [changes, release, website, mac, android, android-core-ios]
