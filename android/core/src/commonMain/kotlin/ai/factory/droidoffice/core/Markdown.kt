@@ -85,7 +85,7 @@ object Markdown {
     fun parse(source: String, breaks: Boolean = false, paths: Boolean = false, math: Boolean = false): List<Block> {
         val normalized = source.replace("\r\n", "\n")
         val out = ArrayList<Block>()
-        fun chunk(text: String) = if (math) parseMath(text, breaks) else parseChunk(text, breaks)
+        fun chunk(text: String) = if (math) parseMath(text, breaks, paths) else parseChunk(text, breaks, paths)
         if (JSON_RENDER_OPEN !in normalized) out += chunk(normalized)
         else for (c in splitJsonRenderChunks(normalized)) when (c) {
             is Chunk.MarkdownText -> if (c.text.isNotBlank()) out += chunk(c.text)
@@ -93,9 +93,9 @@ object Markdown {
         }
         return if (paths) out.map { mapSpans(it, ::linkPaths) } else out
     }
-    private fun parseMath(source: String, breaks: Boolean): List<Block> {
+    private fun parseMath(source: String, breaks: Boolean, paths: Boolean): List<Block> {
         val found = TexMath.extract(source)
-        if (found.segments.isEmpty()) return parseChunk(source, breaks)
+        if (found.segments.isEmpty()) return parseChunk(source, breaks, paths)
         val segs = found.segments.associateBy { it.placeholder }
         val placeholder = Regex(found.segments.joinToString("|") { Regex.escape(it.placeholder) })
         fun restore(s: String) = TexMath.restore(s, found.segments)
@@ -111,7 +111,7 @@ object Markdown {
             if (at < s.text.length) out += s.copy(text = s.text.substring(at))
             out
         }
-        return parseChunk(found.text, breaks).map { b -> val display = (b as? Block.Paragraph)?.spans?.singleOrNull()?.takeIf { !it.code && it.link == null }?.let { segs[it.text.trim()] }?.takeIf { it.display }
+        return parseChunk(found.text, breaks, paths).map { b -> val display = (b as? Block.Paragraph)?.spans?.singleOrNull()?.takeIf { !it.code && it.link == null }?.let { segs[it.text.trim()] }?.takeIf { it.display }
             when {
                 display != null -> Block.Math(display.tex, display.raw)
                 b is Block.Code -> b.copy(text = restore(b.text))
@@ -173,7 +173,8 @@ object Markdown {
         val end = suffix?.groupValues?.get(3)?.toIntOrNull()?.let { maxOf(it, line ?: it) }
         return WorkspacePaths.Ref(path, line, end)
     }
-    private fun parseChunk(source: String, breaks: Boolean): List<Block> {
+    private fun parseChunk(source: String, breaks: Boolean, paths: Boolean): List<Block> {
+        fun inline(s: String) = inline(s, paths)
         val lines = source.split('\n').toMutableList()
         val out = ArrayList<Block>()
         val para = StringBuilder()
@@ -368,8 +369,8 @@ object Markdown {
         val t = task.find(rest)
         return if (t != null) Block.Item(marker, depth, inline(t.groupValues[2]), checked = t.groupValues[1] != " ") else Block.Item(marker, depth, inline(rest))
     }
-    fun inline(s: String): List<Span> = ArrayList<Span>().also { parseInline(s, Span(""), it) }.let(::merge)
-    private fun parseInline(s: String, style: Span, out: MutableList<Span>) {
+    fun inline(s: String, paths: Boolean = false): List<Span> = ArrayList<Span>().also { parseInline(s, Span(""), it, paths) }.let(::merge)
+    private fun parseInline(s: String, style: Span, out: MutableList<Span>, paths: Boolean) {
         val buf = StringBuilder()
         fun emit() { if (buf.isNotEmpty()) out += style.copy(text = buf.toString()); buf.setLength(0) }
         var i = 0
@@ -392,10 +393,10 @@ object Markdown {
                 if (close > 0 && end > 0 && !s.substring(i + 1, close).contains('[')) {
                     val url = s.substring(close + 2, end).trim()
                     val web = url.startsWith("http://") || url.startsWith("https://")
-                    val file = if (web) null else fileLink(url)
+                    val file = if (!web && (paths || url.startsWith("file://", true))) fileLink(url) else null
                     if (web || file != null) {
                         emit()
-                        parseInline(s.substring(i + 1, close), style.copy(link = if (web) url else null, file = file), out)
+                        parseInline(s.substring(i + 1, close), style.copy(link = if (web) url else null, file = file), out, paths)
                         i = end + 1; continue
                     }
                 }
@@ -426,7 +427,7 @@ object Markdown {
                         "~~" -> style.copy(strike = true)
                         else -> style.copy(italic = true)
                     }
-                    parseInline(s.substring(i + pair.length, end), next, out)
+                    parseInline(s.substring(i + pair.length, end), next, out, paths)
                     i = end + pair.length; continue
                 }
             }

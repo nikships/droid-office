@@ -198,11 +198,12 @@ async function workspaceRelative(cwd: string, filePath: string, knownRoots?: rea
 }
 const PRIVATE_DIRS = new Set(['.git', '.ssh', '.aws', '.gnupg', '.kube', '.docker', 'keychains']);
 const PRIVATE_FILES = new Set(['.netrc', '.npmrc', '.pypirc', '.bash_history', '.zsh_history']);
+const inHandoffs = (place: ReturnType<typeof officePlace>) => place.in === 'state' && place.sub === 'orchestrator';
 export function isPrivateMachinePath(filePath: string, opts: { handoffs?: boolean } = {}): boolean {
   const parts = filePath.toLowerCase().split(/[\\/]/);
   const leaf = parts[parts.length - 1] ?? '';
   const place = officePlace(parts);
-  const handoff = opts.handoffs === true && place.in === 'state' && place.sub === 'orchestrator';
+  const handoff = opts.handoffs === true && inHandoffs(place);
   const officeState = place.in === 'unknown' || (place.in === 'state' && !cardFolderAt(place) && !handoff);
   return isEnvSecretPath(filePath) || parts.some((seg) => PRIVATE_DIRS.has(seg)) || PRIVATE_FILES.has(leaf) || officeState;
 }
@@ -236,6 +237,11 @@ async function readMachinePreview(abs: string, displayPath: string): Promise<Thr
 }
 // Workers leave their proof for the Orchestrator in its folder. Only pictures and videos show from there: its other files stay private.
 const resolveMachineMedia = (abs: string) => resolvePublicMachinePath(abs, 'Pictures and videos in private folders cannot be shown.', { handoffs: true });
+/** Where the owner's absolute path lies in the workspace. An office kept in the project itself has the Orchestrator's folder in there too, and that reads as the machine's. */
+async function mediaInWorkspace(cwd: string, abs: string): Promise<string | undefined> {
+  const rel = await workspaceRelative(cwd, abs);
+  return rel && !inHandoffs(officePlace(rel.toLowerCase().split('/'))) ? rel : undefined;
+}
 async function readMachineImage(abs: string): Promise<ThreadWorkspaceImage | ThreadWorkspaceFailure> {
   const real = await resolveMachineMedia(abs);
   if (typeof real !== 'string') return real;
@@ -378,7 +384,7 @@ export class ThreadWorkspace {
     if (trimmed.includes('\0')) return { status: 403, error: 'Path is outside the worker workspace.' };
     const expanded = trimmed.startsWith('~/') ? path.join(homedir(), trimmed.slice(2)) : trimmed;
     if (opts.allowOutside === true && path.isAbsolute(expanded)) {
-      const rel = await workspaceRelative(cwd, expanded);
+      const rel = await mediaInWorkspace(cwd, expanded);
       if (!rel) return readMachineImage(expanded);
       rawPath = rel;
     }
@@ -397,7 +403,7 @@ export class ThreadWorkspace {
     if (localMedia(wanted)?.kind !== 'video') return { status: 415, error: 'Only MP4, MOV, WebM and Ogg videos can be shown.' };
     const expanded = wanted.startsWith('~/') ? path.join(homedir(), wanted.slice(2)) : wanted;
     if (opts.allowOutside === true && path.isAbsolute(expanded)) {
-      const rel = await workspaceRelative(cwd, expanded);
+      const rel = await mediaInWorkspace(cwd, expanded);
       if (!rel) {
         const real = await resolveMachineMedia(expanded);
         return typeof real === 'string' ? describeVideo(real) : real;

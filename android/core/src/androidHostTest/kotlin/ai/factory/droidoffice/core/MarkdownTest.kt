@@ -49,6 +49,7 @@ class MarkdownTest {
         assertEquals(WorkspacePaths.Ref("/tmp/.droid-office/orchestrator/promo.mp4"), span("See [walkthrough](/tmp/.droid-office/orchestrator/promo.mp4)").file)
         assertEquals(WorkspacePaths.Ref("src/app.ts", 12), span("See [the app](src/app.ts:12)").file)
         assertEquals("https://x.dev/a.mp4", span("See [walkthrough](https://x.dev/a.mp4)").link)
+        assertEquals("a link nothing here can open keeps its path", "See [walkthrough](/tmp/promo.mp4)", (Markdown.parse("See [walkthrough](/tmp/promo.mp4)").single() as Block.Paragraph).spans.joinToString("") { it.text })
         for (other in listOf("mailto:a@b.co", "#top", "docs/")) assertEquals(other, null, span("See [it]($other)").file)
     }
     @Test

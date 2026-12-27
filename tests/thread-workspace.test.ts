@@ -205,14 +205,17 @@ test('pictures and videos handed to the Orchestrator show to the owner, and noth
   const owner = { allowOutside: true };
   const shot = await write('orchestrator/promo/08-chrome.png', png);
   const promo = await write('orchestrator/promo/promo.mp4', mp4);
-  void (assert.equal(await status(ws.readImage(root, shot, owner)), 200), assert.equal(await status(ws.findVideo(root, promo, owner)), 200));
+  const project = path.dirname(office);
+  for (const cwd of [root, project]) void (assert.equal(await status(ws.readImage(cwd, shot, owner)), 200, cwd), assert.equal(await status(ws.findVideo(cwd, promo, owner)), 200, cwd));
   void (assert.equal(await status(ws.readImage(root, shot)), 403, 'a guest stays in the workspace'), assert.equal(await status(ws.findVideo(root, promo)), 403));
-  assert.equal(await status(ws.readPreview(root, await write('orchestrator/promo/notes.md', '# Notes'), owner)), 403);
+  const notes = await write('orchestrator/promo/notes.md', '# Notes');
+  void (assert.equal(await status(ws.readPreview(root, notes, owner)), 403), assert.equal(await status(ws.readPreview(project, notes, owner)), 403));
   assert.equal(await status(ws.findVideo(root, await write('orchestrator/promo/fake.mp4', 'token=not-a-video'), owner)), 415);
   assert.equal(await status(ws.readImage(root, await write('orchestrator/promo/fake.png', 'token=not-a-picture'), owner)), 415);
   for (const file of ['drops/w1/a', 'telemetry/a', 'orchestrator/.ssh/a']) {
     assert.equal(await status(ws.readImage(root, await write(`${file}.png`, png), owner)), 403, file);
     assert.equal(await status(ws.findVideo(root, await write(`${file}.mp4`, mp4), owner)), 403, file);
+    assert.equal(await status(ws.findVideo(project, path.join(office, `${file}.mp4`), owner)), 403, file);
   }
   await symlink(path.join(office, 'drops/w1/a.mp4'), path.join(office, 'orchestrator/promo/link.mp4'));
   assert.equal(await status(ws.findVideo(root, path.join(office, 'orchestrator/promo/link.mp4'), owner)), 403);
