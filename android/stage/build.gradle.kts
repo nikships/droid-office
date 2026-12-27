@@ -38,4 +38,7 @@ kotlin {
         }
     }
 }
-tasks.withType<Test>().configureEach { systemProperty("java.awt.headless", "true") }
+tasks.withType<Test>().configureEach {
+    systemProperty("java.awt.headless", "true")
+    maxHeapSize = "512m"
+}

@@ -110,12 +110,18 @@ class ThreadStageTest {
             val pixels = IntArray(HEIGHT)
             bitmap.readPixels(pixels, startX = 200, width = 1, height = HEIGHT, stride = 1)
             val (ink, lowest) = if (reading) ink(bitmap) else emptyList<Int>() to 0
+            image.close()
+            bitmap.asSkiaBitmap().close()
             val shot = Shot(pixels, stage.list.layoutInfo.visibleItemsInfo.associate { it.key as String to it.offset + 4..it.offset + 4 + it.size }, stage.fromEnd(), ink, lowest)
             queue.run()
             return shot
         }
         fun frames(n: Int) = List(n) { frame() }
-        fun close() = scene.close()
+        /** What Skia holds is outside the Java heap and only goes when Java collects, which it has no reason to do by itself. */
+        fun close() {
+            scene.close()
+            System.gc()
+        }
     }
     private fun page(following: Boolean = true, hz: Int = 60, block: Page.() -> Unit) { val page = Page(following, hz); try { page.block() } finally { page.close() } }
     private fun step(key: String) = ThreadItem.Thought(key, ThreadList.STEP_GAP, key, key)
