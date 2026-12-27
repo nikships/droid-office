@@ -15,6 +15,8 @@ export { WORKSPACE_FILES, WORKTREES_DIR, describeWork, gitError, workspaceOf } f
 export type { Freshened, ListedWorktree, SentHome, WorktreeOwnership, WorktreeRef, WorktreeStart } from './worktrees/types.js';
 const execFileP = promisify(execFile);
 export class Worktrees extends FloorCheckout {
+  // Set only by a one-off run: the running office retries a remote that timed out.
+  hungRemotes?: Set<string>;
   constructor(dir: string, plain = false) {
     super(dir, plain);
   }
@@ -274,5 +276,6 @@ export class Worktrees extends FloorCheckout {
     creation: (branch) => this.creation(branch),
     inspect: (wt) => this.inspect(wt),
     owns: (abs) => this.owns(abs),
+    hungRemotes: () => this.hungRemotes,
   };
 }

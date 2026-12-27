@@ -799,3 +799,103 @@ for (const published of [false, true])
     assert.equal(state.prBase, published ? lead.branch : 'main'));
     void (assert.equal(await changes.pullRequest('sub', 'Subtask', 'A task', 'test'), undefined), assert.deepEqual(bases, [published ? lead.branch : 'main']));
   });
+
+// The clone only tracks main, so pushing any other branch leaves no remote-tracking ref behind.
+async function pushedUnderAnotherName(t: { after(fn: () => void): void }) {
+  const f = fixture(t);
+  f.git('config', 'remote.origin.fetch', '+refs/heads/main:refs/remotes/origin/main');
+  const trees = new Worktrees(f.dir);
+  const wt = await trees.addForHire('narrow', 'main');
+  if (typeof wt === 'string') throw new Error(wt);
+  const dir = path.join(f.dir, wt.path);
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const commit = (file: string) => (writeFileSync(path.join(dir, file), file), git('add', '.'), git('commit', '-qm', file));
+  commit('pushed.txt');
+  git('push', '-q', 'origin', 'HEAD:elsewhere');
+  assert.equal(f.git('for-each-ref', 'refs/remotes/origin/elsewhere'), '');
+  return { f, trees, wt, git, commit };
+}
+
+// An ssh remote whose "ssh" is a shell command, to see or stall the call to the remote.
+function sshRemote(t: { after(fn: () => void): void }, f: ReturnType<typeof fixture>, command: string) {
+  const before = process.env.GIT_SSH_COMMAND;
+  t.after(() => {
+    if (before === undefined) delete process.env.GIT_SSH_COMMAND;
+    else process.env.GIT_SSH_COMMAND = before;
+  });
+  process.env.GIT_SSH_COMMAND = `${command} #`;
+  f.git('remote', 'set-url', 'origin', 'ssh://office.invalid/project.git');
+}
+
+test('commits the remote has under another branch name are not unpushed', async (t) => {
+  const { f, trees, wt, commit } = await pushedUnderAnotherName(t);
+  const config = readFileSync(path.join(f.dir, '.git', 'config'), 'utf8');
+  const refs = f.git('for-each-ref');
+  assert.deepEqual(await trees.inspect(wt), { exists: true, dirty: 0, ahead: 1, unpushed: 0 });
+  assert.equal(await trees.wouldLose(wt.branch), '');
+  assert.equal(f.git('for-each-ref'), refs);
+  assert.equal(readFileSync(path.join(f.dir, '.git', 'config'), 'utf8'), config);
+  commit('local.txt');
+  assert.equal((await trees.inspect(wt)).unpushed, 1);
+  assert.equal(await trees.wouldLose(wt.branch), '1 unpushed commit');
+});
+
+test('remote branches that are not here are skipped, among thousands', async (t) => {
+  const { f, trees, wt } = await pushedUnderAnotherName(t);
+  const bare = path.join(f.root, 'origin.git');
+  const sha = execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit-tree', '-m', 'theirs', 'main^{tree}'], { cwd: bare, encoding: 'utf8' }).trim();
+  const updates = Array.from({ length: 3000 }, (_, i) => `create refs/heads/other/${i} ${sha}\n`).join('');
+  execFileSync('git', ['update-ref', '--stdin'], { cwd: bare, input: updates });
+  assert.equal((await trees.inspect(wt)).unpushed, 0);
+});
+
+for (const [name, command] of [
+  ['fails', 'exit 1'],
+  ['hangs', 'sleep 30'],
+]) {
+  test(`a remote that ${name} keeps the local unpushed count`, async (t) => {
+    const { f, trees, wt } = await pushedUnderAnotherName(t);
+    const asked = path.join(f.root, 'asked');
+    sshRemote(t, f, `touch '${asked}'; ${command}`);
+    const started = Date.now();
+    const state = await trees.inspect(wt);
+    assert.equal(state.error, undefined);
+    assert.equal(state.unpushed, 1);
+    assert.ok(existsSync(asked));
+    assert.ok(Date.now() - started < 7000, `took ${Date.now() - started}ms`);
+    rmSync(asked);
+    assert.equal((await trees.inspect(wt)).unpushed, 1);
+    assert.ok(existsSync(asked));
+    // A one-off run such as prune waits for a hung remote only once.
+    trees.hungRemotes = new Set();
+    await trees.inspect(wt);
+    rmSync(asked);
+    assert.equal((await trees.inspect(wt)).unpushed, 1);
+    assert.equal(existsSync(asked), name === 'fails');
+  });
+}
+
+test('the remote is only asked when something looks unpushed', async (t) => {
+  const { f, trees, wt, git } = await pushedUnderAnotherName(t);
+  const asked = path.join(f.root, 'asked');
+  sshRemote(t, f, `touch '${asked}'; exit 1`);
+  await trees.inspect(wt);
+  assert.ok(existsSync(asked));
+  rmSync(asked);
+  git('update-ref', 'refs/remotes/origin/elsewhere', 'HEAD');
+  assert.equal((await trees.inspect(wt)).unpushed, 0);
+  assert.equal(await trees.wouldLose(wt.branch), '');
+  assert.ok(!existsSync(asked));
+});
+
+for (const local of [false, true]) {
+  test(`sending home ${local ? 'keeps an original branch with local-only commits' : 'deletes an original branch the remote already has'}`, async (t) => {
+    const { f, trees, wt, git, commit } = await pushedUnderAnotherName(t);
+    if (local) commit('local.txt');
+    git('checkout', '-q', '-b', 'fix', 'main');
+    const sent = await trees.sendHome(wt, 'all');
+    assert.equal(sent.error, undefined);
+    assert.equal(sent.note, local ? `worktree and branch fix, and kept branch ${wt.branch} — it has 1 unpushed commit` : 'worktree and branch fix');
+    assert.equal(f.git('branch', '--list', wt.branch) !== '', local);
+  });
+}
