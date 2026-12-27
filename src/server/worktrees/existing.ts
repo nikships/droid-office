@@ -5,6 +5,7 @@ import path from 'node:path';
 import type { WorktreeState } from '../../shared/protocol.js';
 import { branchLogIdentity, BRANCH_PREFIX, WORKTREES_DIR, describeWork, gitError, isDir, linkedCheckout, real, within } from './paths.js';
 import type { ListedWorktree, SentHome, WorktreeOwnership, WorktreeRef } from './types.js';
+import { countUnpushed } from './unpushed.js';
 export type ExistingWorktrees = {
   dir: string;
   root: string;
@@ -23,7 +24,7 @@ export type ExistingWorktrees = {
 export async function wouldLose(ctx: ExistingWorktrees, branch: string, besides: string[] = []): Promise<string> {
   const state: WorktreeState = { exists: false, dirty: 0, ahead: 0, unpushed: 0 };
   try {
-    state.unpushed = Number(await ctx.git(['rev-list', '--count', branch, '--not', 'HEAD', '--remotes', ...besides, '--']));
+    state.unpushed = await countUnpushed(ctx.git, ctx.dir, [branch], besides);
   } catch (err) {
     state.error = gitError(err);
   }
@@ -61,11 +62,8 @@ export async function inspect(ctx: ExistingWorktrees, wt: WorktreeRef, landed?: 
     const made = wt.made && originalExists ? [wt.made] : [];
     const head = exists ? await ctx.git(['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], abs).catch(() => '') : '';
     const tips = [wt.branch, ...made, ...(head ? [head] : [])];
-    const [unpushed, ahead] = await Promise.all([
-      ctx.git(['rev-list', '--count', ...tips, '--not', 'HEAD', '--remotes', ...(known && landed ? [landed] : [])]),
-      ctx.git(['rev-list', '--count', ...tips, '--not', wt.base ?? 'HEAD']).catch(() => undefined),
-    ]);
-    state.unpushed = Number(unpushed);
+    const [unpushed, ahead] = await Promise.all([countUnpushed(ctx.git, ctx.dir, tips, known && landed ? [landed] : []), ctx.git(['rev-list', '--count', ...tips, '--not', wt.base ?? 'HEAD']).catch(() => undefined)]);
+    state.unpushed = unpushed;
     state.ahead = Number(ahead ?? unpushed);
   } catch (err) {
     state.error = gitError(err);
