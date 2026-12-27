@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { open, readFile, readdir, realpath, stat, type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 import { editedFilePaths } from '../shared/thread-diff.js';
-import { IMAGE_PLACEHOLDER, pageRows, presentThread, THREAD_MODEL_VERSION, type ThreadFileText, type ThreadPresentation, type ThreadRow } from '../shared/thread-presentation.js';
+import { IMAGE_PLACEHOLDER, pageRows, presentThread, THREAD_MODEL_VERSION, type ThreadFileText, type ThreadPresentation, type ThreadRow, type ThreadTurnHead, turnHeadAfter } from '../shared/thread-presentation.js';
 import type { ThreadEntry, ThreadImage } from '../shared/worker-thread.js';
 import { LABEL_TEXT_CHARS } from '../shared/worker-labels.js';
 import { hideOfficeText, OFFICE_SAYS } from '../shared/prompts.js';
@@ -12,6 +12,8 @@ import { imageAddress, imageAt, imageRef, IMAGES_PER_ENTRY, promptPictures } fro
 import { entryBytes, pageEntries } from './thread-page.js';
 import { WorkspaceTexts } from './thread-workspace.js';
 const FIELD_CHARS = 12_000;
+// What was said is shown whole: a reply that streamed in full must not be cut when it is saved.
+const MESSAGE_CHARS = 100_000;
 const LINE_BYTES = 4 * 1024 * 1024;
 const CHUNK_BYTES = 64 * 1024;
 const TRUNCATED = '\n[… truncated]';
@@ -21,7 +23,22 @@ export type ThreadSession = { sessionId: string; cwd: string; since?: number; dr
 export type ThreadPage = { sessionId?: string; entries: ThreadEntry[]; hasMore: boolean; presentation?: ThreadPresentation; error?: string };
 export type ThreadNarrationRecord = { id: string; role: 'user' | 'assistant'; text: string; at?: number };
 export type ThreadNarrationRead = { file?: string; rebuilt: boolean; records: ThreadNarrationRecord[] };
-type Projection = { text: string; since: number; entries: ThreadEntry[]; tools: Map<string, ThreadEntry>; bytes: number; seq: number; dropped: boolean; before: number; drops?: string; blocked?: string; lastAt?: number };
+type Projection = {
+  text: string;
+  since: number;
+  entries: ThreadEntry[];
+  tools: Map<string, ThreadEntry>;
+  bytes: number;
+  seq: number;
+  dropped: boolean;
+  before: number;
+  drops?: string;
+  blocked?: string;
+  lastAt?: number;
+  head?: ThreadTurnHead;
+  restarted?: boolean;
+  ended?: boolean;
+};
 type CachedSession = {
   file?: string;
   fileStamp?: string;
@@ -53,18 +70,19 @@ function clean(value: unknown, limit = FIELD_CHARS, byOwner = false): string {
 }
 const pretty = (value: unknown): string =>
   clean(JSON.stringify(value, (key, item: unknown) => (/^(signature|signatureProvider|encrypted.*|system.?prompt|systemInfo.*|hook.*|userMessageSource|data)$/i.test(key) ? undefined : typeof item === 'string' ? clean(item) : item), 2));
-function contentText(content: unknown): string {
-  if (typeof content === 'string') return clean(content);
+function contentText(content: unknown, limit = FIELD_CHARS): string {
+  if (typeof content === 'string') return clean(content, limit);
   if (!Array.isArray(content)) return '';
   return clean(
     content
       .slice(0, 1024)
       .map((part) => {
         const p = object(part);
-        return p.type === 'text' ? clean(p.text) : p.type === 'image' ? IMAGE_PLACEHOLDER : '';
+        return p.type === 'text' ? clean(p.text, limit) : p.type === 'image' ? IMAGE_PLACEHOLDER : '';
       })
       .filter(Boolean)
       .join('\n'),
+    limit,
   );
 }
 function pictureStandIn(content: unknown): boolean {
@@ -80,6 +98,7 @@ function stamp(row: Record<string, unknown>): { at?: number } {
   const at = typeof row.timestamp === 'string' ? Date.parse(row.timestamp) : NaN;
   return Number.isFinite(at) ? { at } : {};
 }
+const STEERING = '<system-reminder>A follow-up user message arrived while you were working.';
 const leaf = (name = '') => name.split(/[.:/]/).at(-1)?.toLowerCase() ?? '';
 const projection = (before = Infinity, since = 0, drops?: string): Projection => ({ text: '', since, entries: [], tools: new Map(), bytes: 0, seq: 0, dropped: false, before, drops });
 function visibleMessage(row: Record<string, unknown>): { message: Record<string, unknown>; role: 'user' | 'assistant' } | undefined {
@@ -247,7 +266,7 @@ export class WorkerThreadReader {
           files = await this.files.read(cwd, state.editedPaths.paths);
         }
         const key = revision + (files?.key ?? '');
-        if (state.rows?.key !== key) state.rows = { key, rows: presentThread(state.projection.entries, busy, { fileText: files?.text }) };
+        if (state.rows?.key !== key) state.rows = { key, rows: presentThread(state.projection.entries, busy, { fileText: files?.text, turn: state.projection.head }) };
         if (before === undefined) {
           if (state.latestPage?.key !== key) state.latestPage = { key, checkedAt: performance.now(), page: { sessionId, ...this.page(state.projection, undefined, state.rows.rows) } };
           else state.latestPage.checkedAt = performance.now();
@@ -265,6 +284,16 @@ export class WorkerThreadReader {
       if (this.sessions.get(key) === state) this.sessions.delete(key);
       return this.unavailable('The local conversation could not be read. Try again shortly.');
     }
+  }
+  /** The page with thinking times measured while it was written. The file only tells when the whole message was saved. */
+  timed(source: ThreadSession, page: ThreadPage, took: Readonly<Record<string, number>>): ThreadPage {
+    const wrong = (entry: ThreadEntry) => took[entry.id] !== undefined && entry.tookMs !== took[entry.id];
+    if (!page.entries.some(wrong)) return page;
+    const state = this.sessions.get(JSON.stringify([source.cwd, source.sessionId, source.since ?? 0]));
+    for (const entry of state?.projection.entries.filter(wrong) ?? []) void ((state!.projection.bytes -= entryBytes(entry)), (entry.tookMs = took[entry.id]), (state!.projection.bytes += entryBytes(entry)));
+    const timed = { ...page, entries: page.entries.map((entry) => (wrong(entry) ? { ...entry, tookMs: took[entry.id] } : entry)) };
+    if (state?.latestPage?.page === page) state.latestPage = { ...state.latestPage, page: timed };
+    return timed;
   }
   private async linkChildren(state: CachedSession, sessionId: string, now = Date.now()): Promise<void> {
     if (!state.file) return;
@@ -361,7 +390,7 @@ export class WorkerThreadReader {
       if (message.visibility !== undefined && message.visibility !== 'both' && message.visibility !== 'user_only') return undefined;
       const suffix = entryId.slice(recordId.length + 1);
       if (suffix === 'text' ? typeof message.content !== 'string' : object(Array.isArray(message.content) ? message.content[Number(suffix)] : undefined).type !== 'text') return undefined;
-      const full = clean(contentText(message.content), FIELD_CHARS, true);
+      const full = clean(contentText(message.content, MESSAGE_CHARS), MESSAGE_CHARS, true);
       const sent = await promptPictures(full, source.drops);
       const text = sent ? sent.text : full;
       const preview = clean(full, 1000).replace(/\s+/g, ' ').trim();
@@ -522,12 +551,14 @@ export class WorkerThreadReader {
       const removed = state.entries.shift();
       if (!removed) break;
       state.bytes -= entryBytes(removed);
+      state.head = turnHeadAfter(state.head, removed);
       if (removed.kind === 'tool') state.tools.delete(removed.id);
       state.dropped = true;
     }
   }
   private add(state: Projection, value: Omit<ThreadEntry, 'seq'>): void {
     const entry = { ...value, seq: state.seq++ };
+    state.ended = entry.id.startsWith('turn:');
     if (entry.seq >= state.before) return;
     void (state.entries.push(entry), (state.bytes += entryBytes(entry)));
     if (entry.kind === 'tool') state.tools.set(entry.id, entry);
@@ -547,6 +578,8 @@ export class WorkerThreadReader {
     if (at !== undefined) state.lastAt = at;
     const when = at !== undefined ? { at } : {};
     if (row.type === 'agent_turn_outcome') {
+      // Droid writes the turn's own outcome first, then one for each prompt the turn took in.
+      if (state.ended) return;
       const reason = clean(row.reason, 80);
       const end = at ?? before;
       this.add(state, {
@@ -583,7 +616,10 @@ export class WorkerThreadReader {
     const visible = visibleMessage(row);
     if (!visible) {
       const message = object(row.message);
-      if (!this.textOnly && (message.role === 'user' || message.role === 'assistant')) this.officeHook(state, message);
+      if (this.textOnly || (message.role !== 'user' && message.role !== 'assistant')) return;
+      if (message.hookEventName === 'SessionStart' && message.hookMatcher !== 'compact') state.restarted = state.entries.length > 0;
+      if (message.visibility === 'llm_only' && contentText(message.content).startsWith(STEERING)) this.steered(state, clean(row.parentId, 160));
+      this.officeHook(state, message);
       return;
     }
     const { message, role } = visible;
@@ -605,7 +641,7 @@ export class WorkerThreadReader {
     }
     if (this.textOnly) return;
     if (typeof message.content === 'string') {
-      await this.text(state, `${id}:text`, role, clean(message.content, FIELD_CHARS, role === 'user'), at);
+      await this.text(state, `${id}:text`, role, clean(message.content, MESSAGE_CHARS, role === 'user'), at);
       return;
     }
     if (!Array.isArray(message.content)) return;
@@ -653,9 +689,9 @@ export class WorkerThreadReader {
       } else if (part.type === 'image') {
         const image = imageRef(part, `${offset}.${index}.x`);
         this.add(state, { id: partId, role, kind: 'notice', text: IMAGE_PLACEHOLDER, ...(image ? { images: [image] } : {}), ...when });
-      } else if (part.type === 'text') await this.text(state, partId, role, clean(part.text, FIELD_CHARS, role === 'user'), at);
+      } else if (part.type === 'text') await this.text(state, partId, role, clean(part.text, MESSAGE_CHARS, role === 'user'), at);
       else if (part.type === 'thinking') {
-        const text = clean(part.thinking);
+        const text = clean(part.thinking, MESSAGE_CHARS);
         const took = at !== undefined && before !== undefined && at >= before ? { tookMs: at - before } : {};
         if (text) this.add(state, { id: partId, role, kind: 'thinking', text, ...when, ...took });
       }
@@ -674,6 +710,10 @@ export class WorkerThreadReader {
     if (calls.length === images.length) calls.forEach((entry, i) => give(entry, [images[i]]));
     else give(calls[calls.length - 1], images);
     void ((state.bytes -= entryBytes(script)), delete script.images, (state.bytes += entryBytes(script)));
+  }
+  private steered(state: Projection, record: string): void {
+    const own = (entry: ThreadEntry) => entry.id.startsWith(`${record}:`) || entry.id.startsWith(`office:${record}:`);
+    for (const entry of state.entries.filter(own)) void ((state.bytes -= entryBytes(entry)), (entry.steer = true), (state.bytes += entryBytes(entry)));
   }
   private officeHook(state: Projection, message: Record<string, unknown>): void {
     if (message.hookEventName !== 'Stop') return;
@@ -696,10 +736,13 @@ export class WorkerThreadReader {
     // steered the turn: what the worker wrote before it answered something else (voice calls read it as a boundary).
     const office = role === 'user' && ((state.blocked !== undefined && text === state.blocked) || OFFICE_MESSAGE.test(text));
     if (office && text === state.blocked) state.blocked = undefined;
-    if (office) return void this.add(state, { id: `office:${id}`, role: 'system', kind: 'notice', text: '', ...when });
+    // A session opened again left whatever turn it was in, even one with no outcome.
+    const fresh = role === 'user' && state.restarted ? { steer: false } : {};
+    if (role === 'user') state.restarted = false;
+    if (office) return void this.add(state, { id: `office:${id}`, role: 'system', kind: 'notice', text: '', ...when, ...fresh });
     const sent = role === 'user' ? await promptPictures(text, state.drops) : undefined;
-    if (sent) this.add(state, { id, role, kind: 'text', text: sent.text, images: sent.images, ...when });
-    else if (text) this.add(state, { id, role, kind: 'text', text, ...when });
+    if (sent) this.add(state, { id, role, kind: 'text', text: sent.text, images: sent.images, ...when, ...fresh });
+    else if (text) this.add(state, { id, role, kind: 'text', text, ...when, ...fresh });
   }
   async image(source: ThreadSession, id: string): Promise<{ type: ThreadImage['type']; body: Buffer } | undefined> {
     const address = imageAddress(id);
@@ -733,7 +776,7 @@ export class WorkerThreadReader {
   private page(state: Projection, before = Infinity, rows?: readonly ThreadRow[], fileText?: ThreadFileText): Omit<ThreadPage, 'sessionId'> {
     const candidates = before === Infinity ? state.entries : state.entries.filter((entry) => entry.seq < before);
     const entries = pageEntries(candidates, state.bytes);
-    const presentation: ThreadPresentation = { version: THREAD_MODEL_VERSION, rows: pageRows(rows ?? presentThread(state.entries, false, { fileText }), entries, before) };
+    const presentation: ThreadPresentation = { version: THREAD_MODEL_VERSION, rows: pageRows(rows ?? presentThread(state.entries, false, { fileText, turn: state.head }), entries, before) };
     return { entries, hasMore: candidates.length > entries.length || (state.dropped && before > 0), presentation };
   }
   private async older(file: string, sessionId: string, before: number, drops: string | undefined, cwd: string): Promise<ThreadPage> {

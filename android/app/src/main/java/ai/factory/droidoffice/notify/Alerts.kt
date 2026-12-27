@@ -61,7 +61,7 @@ class Alerts(private val context: Context, scope: CoroutineScope, private val co
     private fun alert(w: WorkerInfo, d: OfficeData, update: Boolean = false) {
         val needs = w.state == WorkerStatus.NeedsInput
         if (update && !showing(notificationId(w.id))) { shown.remove(w.id); return }
-        if (visibility.foreground.value && !update) { if (visibility.viewing.value != w.id) _banners.tryEmit(Banner(w.id, w.name, w.color, needs, Workers.detail(w))); return }
+        if (visibility.foreground.value && !update) { if (visibility.viewing.workerId != w.id) _banners.tryEmit(Banner(w.id, w.name, w.color, needs, Workers.detail(w))); return }
         if (!canNotify()) return
         val officeId = d.officeId ?: return
         val officeName = store.snapshot.value.offices.firstOrNull { it.id == officeId }?.displayName

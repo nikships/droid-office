@@ -14,6 +14,7 @@ import type { WorkerEvents } from './contracts.js';
 import { CARRY_ON_PROMPT } from './contracts.js';
 import { LAUNCH_PROMPT_FALLBACK_MS } from './clock-and-banners.js';
 const TYPED_REFRESH_MS = 15_000;
+const STOPPED_SETTLE_MS = 1000;
 const SETUP_OUTPUT_MAX = 3000;
 type WorkerTurnsDependencies = {
   readonly cwd: (info: WorkerInfo) => string;
@@ -35,7 +36,7 @@ export function createWorkerTurns(ctx: WorkerTurnsDependencies) {
     if (!/^(?:\x1b\[[IO])+$/.test(data)) w.inputEpoch = (w.inputEpoch ?? 0) + 1;
     w.pty.write(data);
     if (w.info.kind === 'agent' && w.info.status === 'working') w.queued += countCtrlEnterInputs(data);
-    if (isClearQueueInput(data)) void ((w.queued = 0), (w.sentQueue = []));
+    if (isClearQueueInput(data)) void ((w.queued = 0), (w.sentQueue = []), (w.given = []));
     if (isCancelInput(data)) w.cancelAt = Date.now();
     if (data !== '\x1b') ctx.onManualInput?.(w.info);
     let changed = typed(w);
@@ -100,8 +101,10 @@ export function createWorkerTurns(ctx: WorkerTurnsDependencies) {
         continue;
       }
       if (w.screenSeen?.state !== state) w.screenSeen = { state, since: now };
-      if (now - w.screenSeen.since < SCREEN_SETTLE_MS || now - w.hookAt < SCREEN_SETTLE_MS) continue;
-      const next = screenStatus(info.status, state, now - w.outputAt >= SCREEN_SETTLE_MS);
+      // Droid sends no hook for a turn its owner stops, so there a screen at rest is the only word on it.
+      const settle = state === 'idle' && w.cancelAt !== undefined && w.cancelAt > w.wentOnAt ? STOPPED_SETTLE_MS : SCREEN_SETTLE_MS;
+      if (now - w.screenSeen.since < settle || now - w.hookAt < settle) continue;
+      const next = screenStatus(info.status, state, now - w.outputAt >= settle);
       if (!next || (next === 'done' && ctx.hooks.awaitingBackground(w, now))) continue;
       console.log(`  🖥️  ${info.name}'s screen corrected its status from ${info.status} to ${next}: no hook said so`);
       if (next === 'needs_input') info.activity = 'Waiting for input';
@@ -129,12 +132,15 @@ export function createWorkerTurns(ctx: WorkerTurnsDependencies) {
     if (status !== 'working') void ((w.stopAt = undefined), (w.backgroundAt = undefined), (w.currentTool = undefined));
     if (status !== 'needs_input') void ((w.asking = undefined), delete w.info.ask);
     if (status !== 'working' && status !== 'needs_input') void ((w.info.action = undefined), w.activeTool.clear(), (w.queued = 0), (w.sentQueue = []));
+    // A turn that ended by itself has submitted all it was given. A stopped one can still hold some.
+    if ((status === 'done' || status === 'idle') && !w.stopping && !(w.cancelAt !== undefined && w.cancelAt > w.wentOnAt)) w.given = [];
     if ((status === 'done' || status === 'idle') && w.info.todos && todosFinished(w.info.todos)) void (delete w.info.todos, delete w.todoSteps);
     if (status === 'done' || status === 'needs_input') void ((w.info.acked = status === 'done' && w.info.open), (w.info.waitingSince = Date.now()));
     else w.info.acked = true;
     ctx.emitUpdate(w);
     if (w.pty?.id) ctx.persist();
     if (status === 'done' || status === 'idle') {
+      w.opening = undefined;
       void ctx.syncBranch(w);
       if (w.outbox.length) ctx.delivery.flushOutbox(w);
     }

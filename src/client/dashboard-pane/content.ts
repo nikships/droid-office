@@ -144,7 +144,6 @@ export function createPaneContent({ host, works, owns, pinned, tty, slot, worker
               intro: () => (orchestratorStarted(host.mission()) ? undefined : (intro ??= orchestratorIntro())),
               blocked: () => orchestratorBlockedFor(orchestratorBlocked(host.mission()), owns),
               ...(owns ? { blockedAction: h('button.btn.sm', { type: 'button', onclick: () => host.settings(orchestratorSettingsPane(host.mission())) }, icon('settings', 13), 'Settings') } : {}),
-              interrupt: true,
               promptWakes: true,
             }
           : {}),

@@ -48,7 +48,7 @@ type LifecycleDependencies = {
   readonly emitUpdate: (w: Worker) => void;
   readonly events: WorkerEvents;
   readonly host: PtyHost;
-  readonly launch: (w: Worker, prompt: string | undefined, resumeSessionId: string | undefined) => void;
+  readonly launch: (w: Worker, prompt: string | undefined, resumeSessionId: string | undefined, opening?: string) => void;
   readonly modelGate: (model: string | undefined) => string | undefined;
   readonly notePrompt: (w: Worker, prompt: string) => void;
   readonly startOfficeShell: () => Promise<void> | undefined;
@@ -109,7 +109,7 @@ export function createLifecycle(ctx: LifecycleDependencies) {
     const shown = (prompt && withoutReminders(prompt)) || (text ? 'See the attached images' : undefined);
     if (shown) void ((w.info.activity = truncate(shown, 80)), ctx.notePrompt(w, shown));
     const carryOn = !text && w.interrupted && w.info.kind === 'agent' && !!w.info.sessionId;
-    return (w.interrupted = false), ctx.launch(w, carryOn ? CARRY_ON_PROMPT : first, w.info.sessionId), undefined;
+    return (w.interrupted = false), ctx.launch(w, carryOn ? CARRY_ON_PROMPT : first, w.info.sessionId, shown), undefined;
   }
   function halt(id: string): boolean {
     const w = ctx.workers.get(id);
@@ -119,7 +119,7 @@ export function createLifecycle(ctx: LifecycleDependencies) {
     if (w.provisioning) void ((w.provisioning = false), (w.provisionAttempt = (w.provisionAttempt ?? 0) + 1));
     w.launchPrompt = undefined;
     for (const entry of w.inFlight) clearTimeout(entry.timer);
-    void (w.inFlight.clear(), w.activeTool.clear(), (w.sentQueue = []), (w.queued = 0));
+    void (w.inFlight.clear(), w.activeTool.clear(), (w.sentQueue = []), (w.given = []), (w.queued = 0));
     try {
       proc?.kill();
     } catch {

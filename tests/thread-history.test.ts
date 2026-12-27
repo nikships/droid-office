@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { detailedThreadRows, ThreadHistory } from '../src/client/thread-history.js';
-import { pageRows, presentThread, type ThreadPresentation, type ThreadRow } from '../src/shared/thread-presentation.js';
+import { pageRows, presentThread, THREAD_MODEL_VERSION, type ThreadPresentation, type ThreadRow } from '../src/shared/thread-presentation.js';
 import type { ThreadEntry } from '../src/shared/worker-thread.js';
 const entry = (seq: number, extra: Partial<ThreadEntry> = {}): ThreadEntry => ({ id: `e-${seq}`, seq, role: 'assistant', kind: 'text', text: `Message ${seq}`, ...extra });
 test('Detailed retains a tool-only run with no ordinary presentation row', () => {
@@ -18,6 +18,21 @@ test('Detailed retains a tool-only run with no ordinary presentation row', () =>
   );
   const row = detailed[1];
   assert.equal(row.kind === 'activity' && row.blocks[0].kind === 'tools' && row.blocks[0].actions[0].id, 'e-2');
+});
+test('Detailed leaves a question to its card until it is answered', () => {
+  const [ask, answered]: ThreadEntry[] = ['ask', 'answered'].map((id, i) => ({
+    id: `${id}:0`,
+    seq: 10 + i,
+    role: 'assistant',
+    kind: 'tool',
+    name: 'AskUser',
+    input: JSON.stringify({ questionnaire: '1. [question] Tabs or spaces?\n[topic] Indent\n[option] Tabs\n[option] Spaces' }),
+    ...(id === 'answered' ? { output: '1. [question] Tabs or spaces?\n[answer] Tabs', resultSeq: 12 } : {}),
+  }));
+  const calls = (entries: ThreadEntry[], busy: boolean) => detailedThreadRows([], entries, busy).flatMap((row) => (row.kind === 'activity' ? row.sourceIds : []));
+  assert.deepEqual(calls([ask], true), []);
+  assert.deepEqual(calls([answered], true), ['answered:0']);
+  assert.deepEqual(calls([ask], false), ['ask:0'], 'a question nobody will answer any more is part of the record');
 });
 test('latest pages update tool results without losing loaded history', () => {
   const h = new ThreadHistory();
@@ -83,9 +98,11 @@ test('paging deduplicates IDs, sorts entries and bounds loaded history', () => {
   void (assert.equal(h.entries.at(-1)?.seq, 2000), h.clear(), assert.equal(h.entries.length, 0), assert.equal(h.sessionId, undefined), assert.equal(h.historical, false));
 });
 const tool = (seq: number): ThreadEntry => ({ id: `t-${seq}`, seq, role: 'assistant', kind: 'tool', name: 'Read', input: '{}', output: 'Done' });
+/** The rows without the turn lines over them. */
+const work = (h: ThreadHistory) => h.rows.filter((row) => row.kind !== 'turn');
 const page = (all: ThreadEntry[], from: number, to: number, before?: number) => {
   const entries = all.slice(from, to);
-  const presentation: ThreadPresentation = { version: 1, rows: pageRows(presentThread(all, false), entries, before) };
+  const presentation: ThreadPresentation = { version: THREAD_MODEL_VERSION, rows: pageRows(presentThread(all, false), entries, before) };
   return { sessionId: 'one', entries, hasMore: from > 0, presentation, ...(before !== undefined ? { before } : {}) };
 };
 test('rows the office built keep a group whole across a page start and join earlier pages once', () => {
@@ -93,7 +110,7 @@ test('rows the office built keep a group whole across a page start and join earl
   const h = new ThreadHistory();
   void (h.apply(page(all, 5, 8)),
   assert.deepEqual(
-    h.rows.map((row) => [row.id, row.from, row.to]),
+    work(h).map((row) => [row.id, row.from, row.to]),
     [
       ['activity:t-1', 1, 6],
       ['e-7', 7, 7],
@@ -112,40 +129,68 @@ test('a latest page replaces the rows from its first row on, and a session chang
   assert.deepEqual(h.rows, presentThread(grown, false)),
   h.apply({ ...page(grown, 2, 5), sessionId: 'two' }),
   assert.deepEqual(
-    h.rows.map((row) => row.id),
+    work(h).map((row) => row.id),
     ['activity:t-1', 'e-4'],
   ));
-  void (h.apply({ sessionId: 'two', entries: [], hasMore: false, presentation: { version: 1, rows: [] } }), assert.deepEqual(h.rows, []));
+  void (h.apply({ sessionId: 'two', entries: [], hasMore: false, presentation: { version: THREAD_MODEL_VERSION, rows: [] } }), assert.deepEqual(work(h), []));
 });
 test('a presentation this client cannot read shows nothing rather than guessing', () => {
   const h = new ThreadHistory();
-  void (h.apply({ ...page([entry(1)], 0, 1), presentation: { version: 2, rows: [] } as unknown as ThreadPresentation }), assert.equal(h.unsupported, true), assert.deepEqual(h.rows, []));
+  void (h.apply({ ...page([entry(1)], 0, 1), presentation: { version: THREAD_MODEL_VERSION + 1, rows: [] } as unknown as ThreadPresentation }), assert.equal(h.unsupported, true), assert.deepEqual(work(h), []));
   void (h.apply({ sessionId: 'one', entries: [entry(1)], hasMore: false }), assert.equal(h.unsupported, true, 'an office from before the model sends none'));
 });
 test('bounding loaded history drops the rows outside it', () => {
   const all = Array.from({ length: 2100 }, (_, i) => entry(i, { role: i % 2 ? 'assistant' : 'user' }));
   const h = new ThreadHistory();
-  void (h.apply(page(all, 0, 2100)), assert.equal(h.rows.length, 2000), assert.equal(h.rows[0].from, 100));
+  void (h.apply(page(all, 0, 2100)), assert.equal(work(h).length, 2000), assert.equal(work(h)[0].from, 100));
 });
-const windowPage = (entries: ThreadEntry[]) => ({ sessionId: 'one', entries, hasMore: true, presentation: { version: 1, rows: presentThread(entries, false) } });
+test('a turn keeps one row however its pages arrive: where its prompt is, with the newest facts', () => {
+  const all = [entry(0, { role: 'user' }), ...Array.from({ length: 8 }, (_, i) => tool(i + 1))];
+  const running = [...all];
+  running[8] = { ...running[8], output: undefined };
+  const h = new ThreadHistory();
+  const late = running.slice(5);
+  h.apply({ sessionId: 'one', entries: late, hasMore: true, presentation: { version: THREAD_MODEL_VERSION, rows: pageRows(presentThread(running, true), late) } });
+  const turns = () => h.rows.filter((row) => row.kind === 'turn');
+  assert.deepEqual(
+    turns().map((row) => [row.id, row.current]),
+    [['turn:e-0', true]],
+    'a page that starts mid-turn says whose work it shows',
+  );
+  h.apply(page(all, 0, 5, 5));
+  assert.deepEqual(
+    h.rows.slice(0, 2).map((row) => [row.id, row.kind === 'turn' && row.current]),
+    [
+      ['e-0', false],
+      ['turn:e-0', true],
+    ],
+    'an earlier page moves it under its prompt without making it older',
+  );
+  h.apply(page(all, 5, 9));
+  assert.deepEqual(
+    turns().map((row) => [row.id, row.from, row.current]),
+    [['turn:e-0', 0, false]],
+  );
+});
+const windowPage = (entries: ThreadEntry[]) => ({ sessionId: 'one', entries, hasMore: true, presentation: { version: THREAD_MODEL_VERSION, rows: presentThread(entries, false) } });
 const actionsOf = (row: ThreadRow) => (row.kind === 'activity' ? row.blocks.flatMap((block) => (block.kind === 'tools' ? block.actions : [])) : []);
 test('an earlier disk page keeps its activity prefix before the first held row', () => {
   for (const failed of [undefined, 975, 1025]) {
     const all = Array.from({ length: 200 }, (_, i) => ({ ...tool(i + 950), ...(i + 950 === failed ? { error: true, output: 'ENOENT: no such file' } : {}) }));
     const h = new ThreadHistory();
     h.apply(page(all.slice(50), 50, 150));
-    const held = h.rows[0];
+    const held = work(h)[0];
     const earlier = page(all.slice(0, 100), 0, 100, 1050);
     void (h.apply(earlier),
     assert.deepEqual(
-      h.rows.map((row) => [row.from, row.to]),
+      work(h).map((row) => [row.from, row.to]),
       [
         [950, 999],
         [1000, 1149],
       ],
     ),
-    assert.equal(h.rows[1], held, 'the held row stays intact'));
-    const prefix = h.rows[0];
+    assert.equal(work(h)[1], held, 'the held row stays intact'));
+    const prefix = work(h)[0];
     assert.ok(prefix.kind === 'activity');
     const ids = all.slice(0, 50).map((entry) => entry.id);
     void (assert.deepEqual(prefix.sourceIds, ids),
@@ -158,16 +203,15 @@ test('an earlier disk page keeps its activity prefix before the first held row',
       failed === 975 ? ['t-975'] : [],
     ));
     void (assert.equal(prefix.state, failed === 975 ? 'failed' : 'complete'), assert.equal(prefix.label, 'Earlier activity'), assert.equal(prefix.live, false), assert.equal(prefix.status, undefined));
-    assert.equal(prefix.running, undefined);
     const block = prefix.blocks[0];
     void (assert.ok(block.kind === 'tools'), assert.equal(block.label, 'Earlier tools'), assert.equal(block.state, failed === 975 ? 'failed' : 'complete'), assert.equal(block.live, false));
     void (assert.deepEqual(
-      h.rows.flatMap((row) => actionsOf(row).map((action) => action.id)),
+      work(h).flatMap((row) => actionsOf(row).map((action) => action.id)),
       all.map((entry) => entry.id),
     ),
     assert.deepEqual(h.entries, all),
     h.apply(earlier));
-    assert.equal(h.rows.length, 2, 'loading the same earlier page never duplicates its prefix');
+    assert.equal(work(h).length, 2, 'loading the same earlier page never duplicates its prefix');
   }
 });
 test('a window that slid past an activity keeps the prefix this client still holds', () => {
@@ -175,7 +219,7 @@ test('a window that slid past an activity keeps the prefix this client still hol
   const h = new ThreadHistory();
   void (h.apply(windowPage(all)),
   assert.deepEqual(
-    h.rows.map((row) => [row.id, row.from, row.to]),
+    work(h).map((row) => [row.id, row.from, row.to]),
     [
       ['e-0', 0, 0],
       ['activity:t-1', 1, 9],
@@ -183,14 +227,14 @@ test('a window that slid past an activity keeps the prefix this client still hol
   ),
   h.apply(windowPage(all.slice(5))));
   assert.deepEqual(
-    h.rows.map((row) => [row.id, row.from, row.to]),
+    work(h).map((row) => [row.id, row.from, row.to]),
     [
       ['e-0', 0, 0],
       ['activity:t-1', 1, 4],
       ['activity:t-5', 5, 9],
     ],
   );
-  const prefix = h.rows[1];
+  const prefix = work(h)[1];
   void (assert.ok(prefix.kind === 'activity'),
   assert.deepEqual(prefix.sourceIds, ['t-1', 't-2', 't-3', 't-4']),
   assert.deepEqual(
@@ -198,34 +242,37 @@ test('a window that slid past an activity keeps the prefix this client still hol
     ['t-1', 't-2', 't-3', 't-4'],
   ));
   void (assert.equal(prefix.live, false, 'the live part of the run is the newest row'), assert.equal(prefix.label, 'Earlier activity'), assert.equal(prefix.state, 'complete'), assert.equal(prefix.status, undefined));
-  assert.equal(prefix.running, undefined);
 });
 test('a clipped tool block drops suffix work without changing earlier whole blocks', () => {
   const all = [tool(1), entry(2, { kind: 'thinking', text: 'Consider the files' }), ...Array.from({ length: 7 }, (_, i) => tool(i + 3))];
   all[8] = { ...all[8], output: undefined };
   const rows = presentThread(all, true);
-  const original = rows[0];
-  assert.ok(original.kind === 'activity');
+  const original = rows.find((row) => row.kind === 'activity');
+  assert.ok(original);
   const run = original.blocks[2];
   assert.ok(run.kind === 'tools' && run.live && run.state === 'working');
   const h = new ThreadHistory();
-  h.apply({ ...windowPage(all), presentation: { version: 1, rows } });
-  const next = { ...windowPage(all.slice(4)), presentation: { version: 1, rows: presentThread(all.slice(4), true) } };
+  h.apply({ ...windowPage(all), presentation: { version: THREAD_MODEL_VERSION, rows } });
+  const next = { ...windowPage(all.slice(4)), presentation: { version: THREAD_MODEL_VERSION, rows: presentThread(all.slice(4), true) } };
   h.apply(next);
-  const prefix = h.rows[0];
+  const prefix = work(h)[0];
   void (assert.ok(prefix.kind === 'activity'), assert.equal(prefix.blocks[0], original.blocks[0], 'a whole tool block keeps its metadata'));
   assert.equal(prefix.blocks[1], original.blocks[1], 'the thought stays in order');
   const clipped = prefix.blocks[2];
   void (assert.ok(clipped.kind === 'tools'), assert.deepEqual(clipped, { ...run, label: 'Earlier tools', state: 'complete', live: false, actions: run.actions.slice(0, 2) }));
-  assert.equal(h.rows[1], next.presentation.rows[0], 'the live suffix stays unchanged');
+  assert.equal(
+    work(h)[1],
+    next.presentation.rows.find((row) => row.kind === 'activity'),
+    'the live suffix stays unchanged',
+  );
 });
 test('a clipped prefix keeps the failures the office reported for it', () => {
   const all = [entry(0, { role: 'user' }), tool(1), { ...tool(2), error: true, output: 'ENOENT: no such file' }, ...Array.from({ length: 6 }, (_, i) => tool(i + 3))];
   const h = new ThreadHistory();
   h.apply(windowPage(all));
-  const before = h.rows[1];
+  const before = work(h)[1];
   void (assert.ok(before.kind === 'activity' && before.failed.length === 1), h.apply(windowPage(all.slice(5))));
-  const prefix = h.rows[1];
+  const prefix = work(h)[1];
   void (assert.ok(prefix.kind === 'activity'),
   assert.deepEqual(
     prefix.failed.map((failure) => failure.id),
@@ -233,18 +280,18 @@ test('a clipped prefix keeps the failures the office reported for it', () => {
   ),
   assert.equal(prefix.state, 'failed'));
   void (assert.equal(prefix.blocks[0].kind === 'tools' && prefix.blocks[0].state, 'failed'), assert.equal(prefix.status, undefined, 'the status line would count the whole run again'));
-  const rest = h.rows[2];
+  const rest = work(h)[2];
   void (assert.ok(rest.kind === 'activity'), assert.deepEqual(rest.failed, [], 'a failure the window still holds is never counted twice'));
 });
 test('a failure past the cut stays with the row that reports it', () => {
   const all = [entry(0, { role: 'user' }), ...Array.from({ length: 8 }, (_, i) => tool(i + 1)), { ...tool(9), error: true, output: 'ENOENT: no such file' }];
   const h = new ThreadHistory();
   void (h.apply(windowPage(all)), h.apply(windowPage(all.slice(5))));
-  const prefix = h.rows[1];
+  const prefix = work(h)[1];
   void (assert.ok(prefix.kind === 'activity'), assert.deepEqual(prefix.failed, [], 'the prefix holds no failure of its own'), assert.equal(prefix.state, 'complete', 'and never claims the run failed'));
   const block = prefix.blocks[0];
   void (assert.ok(block.kind === 'tools'), assert.equal(block.label, 'Earlier tools'), assert.equal(block.state, 'complete', 'the nested block never claims a removed suffix failed'), assert.equal(block.live, false));
-  const rest = h.rows[2];
+  const rest = work(h)[2];
   void (assert.ok(rest.kind === 'activity'),
   assert.deepEqual(
     rest.failed.map((failure) => failure.id),
@@ -267,7 +314,7 @@ test('rowPrefix preserves V3 card kinds and structured action metadata across wi
   const all = [entry(0, { role: 'user' }), editEntry, cmdEntry, ...laterReads];
   const h = new ThreadHistory();
   void (h.apply(windowPage(all)), h.apply(windowPage(all.slice(4))));
-  const prefix = h.rows[1];
+  const prefix = work(h)[1];
   void (assert.ok(prefix && prefix.kind === 'activity'), assert.equal(prefix.blocks.length, 3), assert.ok(prefix.blocks[0].kind === 'tools'), assert.equal(prefix.blocks[0].card, 'change'));
   void (assert.equal(prefix.blocks[0].actions[0].changes?.[0]?.path, 'src/app.ts'), assert.ok(prefix.blocks[1].kind === 'tools'), assert.equal(prefix.blocks[1].card, 'command'));
   void (assert.equal(prefix.blocks[1].actions[0].command?.command, 'npm test'), assert.ok(prefix.blocks[2].kind === 'tools'), assert.equal(prefix.blocks[2].card, undefined));
@@ -307,15 +354,15 @@ test('rowPrefix preserves V3 card kinds and structured action metadata across wi
       { id: 'c-2', seq: 11, role: 'assistant', kind: 'tool', name: 'Execute', input: '{"command":"npm test"}', output: 'ok' },
     ],
     hasMore: true,
-    presentation: { version: 1, rows: [syntheticCardRow] },
+    presentation: { version: THREAD_MODEL_VERSION, rows: [syntheticCardRow] },
   });
   h2.apply({
     sessionId: 'two',
     entries: [{ id: 'c-2', seq: 11, role: 'assistant', kind: 'tool', name: 'Execute', input: '{"command":"npm test"}', output: 'ok' }],
     hasMore: true,
-    presentation: { version: 1, rows: [{ ...syntheticCardRow, id: 'activity:c-2', from: 11, to: 11, sourceIds: ['c-2'] }] },
+    presentation: { version: THREAD_MODEL_VERSION, rows: [{ ...syntheticCardRow, id: 'activity:c-2', from: 11, to: 11, sourceIds: ['c-2'] }] },
   });
-  const clippedPrefix = h2.rows[0];
+  const clippedPrefix = work(h2)[0];
   void (assert.ok(clippedPrefix.kind === 'activity'), assert.ok(clippedPrefix.blocks[0].kind === 'tools'), assert.equal(clippedPrefix.blocks[0].card, 'command'), assert.equal(clippedPrefix.blocks[0].actions.length, 1));
   assert.equal(clippedPrefix.blocks[0].actions[0].id, 'c-1');
 });

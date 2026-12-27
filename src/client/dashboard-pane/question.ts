@@ -2,22 +2,31 @@ import type { PaneHost, PaneMode } from './types';
 import type { WorkerThread } from '../ui/worker-thread';
 import { lines } from './screen';
 import { canAnswer, sameMenu, workerMenu, type Menu } from '../../shared/asks';
-import { pendingQuestions, questionPresentation, replySummary } from '../../shared/ask-question';
+import { pendingQuestions, questionPresentation, questionSteps, replySummary } from '../../shared/ask-question';
 import { draftKey } from '../browser-session';
 import { store } from '../state';
 import { h, toast } from '../ui/dom';
 import { icon } from '../ui/icons';
+import { isShown, setShown } from '../ui/retained';
 import type { QuestionDraft, QuestionReply, openQuestionWorkspace } from '../ui/question-workspace';
 import { WHITEBOARD_PANE_ID } from '../dashboard-workspace';
+const UNREADABLE_MS = 1500;
 export function createPaneQuestion(host: PaneHost, question: HTMLElement, stage: HTMLElement, works: boolean, tty: boolean, workerId: () => string, currentMode: () => PaneMode | '', currentThread: () => WorkerThread | undefined) {
   let shownMenu: Menu | undefined;
   let questionKey = '';
+  /** The worker was on screen before it asked, so its card arrives in view. */
+  let watched = false;
   let questionDraft: QuestionDraft = { text: '' };
   let questionWorkspace: ReturnType<typeof openQuestionWorkspace> | undefined;
   let series = { key: '', answers: {} as Record<number, string> };
   let answered = false;
   let questionReplying = false;
   let answerSettleTimer: number | undefined;
+  /** The last answer went through: the turn goes on, and its row and live line say so. */
+  let finished = false;
+  /** Since when the worker waits on something whose menu could not be read. */
+  let unreadSince: number | undefined;
+  let unreadTimer: number | undefined;
   /** Opens the answer sheet for the question on screen; set while one can be answered here. */
   let openSheet: (() => void) | undefined;
   function reset(next: string) {
@@ -26,7 +35,8 @@ export function createPaneQuestion(host: PaneHost, question: HTMLElement, stage:
     (questionKey = ''),
     (questionDraft = { text: next && next !== WHITEBOARD_PANE_ID ? host.read(draftKey(host.floor(), `${next}:answer`)) : '' }),
     (series = { key: '', answers: {} }));
-    void ((answered = false), (questionReplying = false), clearTimeout(answerSettleTimer), (answerSettleTimer = undefined), (question.hidden = true), question.replaceChildren());
+    void ((finished = false), (unreadSince = undefined), clearTimeout(unreadTimer));
+    void ((answered = false), (questionReplying = false), clearTimeout(answerSettleTimer), (answerSettleTimer = undefined), (watched = false), setShown(question, false), question.replaceChildren());
   }
   function paintQuestion(review = false) {
     const id = workerId();
@@ -34,12 +44,16 @@ export function createPaneQuestion(host: PaneHost, question: HTMLElement, stage:
     const w = id ? host.worker(id) : undefined;
     if (!w || mode === 'empty' || !mode) return;
     const settling = questionReplying || answerSettleTimer !== undefined;
-    if (w.status !== 'needs_input' && question.hidden && !shownMenu && !questionWorkspace && !settling) return;
+    if (w.status !== 'needs_input' && !isShown(question) && !shownMenu && !questionWorkspace && !settling) return void (watched = true);
     const screen = lines(w.id);
     const next = canAnswer(w, screen) ? workerMenu(w, screen) : undefined;
-    if (w.status !== 'needs_input') void ((shownMenu = undefined), (answered = false));
+    if (w.status !== 'needs_input') void ((shownMenu = undefined), (answered = false), (finished = false));
     const untouched = !questionDraft.text.trim() && questionDraft.choices === undefined;
-    if ((!shownMenu && next) || review || (next && !questionReplying && !sameMenu(shownMenu, next) && (answered || untouched))) void ((shownMenu = next), (answered = false), (questionDraft.choices = undefined));
+    if ((!shownMenu && next) || review || (next && !questionReplying && !sameMenu(shownMenu, next) && (answered || untouched))) void ((shownMenu = next), (answered = false), (finished = false), (questionDraft.choices = undefined));
+    // The menu can be read a moment after the worker asks.
+    if (w.status !== 'needs_input' || shownMenu) void (clearTimeout(unreadTimer), (unreadSince = undefined));
+    else if (unreadSince === undefined) void ((unreadSince = Date.now()), (unreadTimer = window.setTimeout(() => paintQuestion(), UNREADABLE_MS)));
+    const unreadable = unreadSince !== undefined && Date.now() - unreadSince >= UNREADABLE_MS - 20;
     const current = sameMenu(shownMenu, next);
     const entries = currentThread()?.entries() ?? [];
     const asked = JSON.stringify(pendingQuestions(entries, w.ask).map((q) => [q.question, q.options]));
@@ -51,16 +65,21 @@ export function createPaneQuestion(host: PaneHost, question: HTMLElement, stage:
     const qs = shownMenu && { menu: shownMenu, entries, ask: w.ask, answers: series.answers, hasReview: !w.cloud, enabled, supported, sending: questionReplying, answered, current, connected: live };
     if (qs) questionWorkspace?.update(qs);
     else if (questionWorkspace && !settling) questionWorkspace.close();
-    const key = JSON.stringify([shownMenu, display, current, supported, live, host.busy(w.id), answered, questionReplying, settling, w.status, mode]);
+    const key = JSON.stringify([shownMenu, display, current, supported, live, host.busy(w.id), answered, questionReplying, unreadable, finished, w.status, mode]);
     if (key === questionKey) return;
     openSheet = undefined;
-    void ((questionKey = key), (question.hidden = !shownMenu && w.status !== 'needs_input'));
+    const shown = !finished && (!!shownMenu || (w.status === 'needs_input' && unreadable));
+    questionKey = key;
+    // Called with the card in place, since it opens to the height it has by then.
+    const show = () => {
+      const swaps = shown !== isShown(question);
+      void (setShown(question, shown, watched && mode === 'thread'), (watched = true));
+      if (swaps) currentThread()?.cardChanged();
+    };
+    // It leaves with the words it had, and while the answer window is open that shows the question.
+    if (!shown || questionReplying || questionWorkspace) return show();
     if (mode !== 'thread' && question.nextElementSibling !== stage) stage.before(question);
     if (!shownMenu) {
-      if (settling) {
-        question.replaceChildren(h('div.dash-question-card.quiet', { role: 'status' }, h('p', {}, questionReplying ? 'Sending your answer…' : 'Answer sent. Waiting for the worker’s next move.')));
-        return;
-      }
       question.replaceChildren(
         h(
           'div.dash-question-card.quiet',
@@ -82,7 +101,7 @@ export function createPaneQuestion(host: PaneHost, question: HTMLElement, stage:
           ),
         ),
       );
-      return;
+      return show();
     }
     const menu = shownMenu;
     const intended = host.floor();
@@ -97,7 +116,13 @@ export function createPaneQuestion(host: PaneHost, question: HTMLElement, stage:
       else {
         const sent = questionPresentation(answerMenu, currentThread()?.entries() ?? [], w.ask);
         if (sent.position) series.answers = { ...series.answers, [sent.position]: replySummary(sent, value) };
-        void ((answered = true), (answerSettleTimer = window.setTimeout(() => void ((answerSettleTimer = undefined), (questionKey = ''), paintQuestion()), 3000)), (questionDraft.text = ''), (questionDraft.choices = undefined));
+        const steps = questionSteps(answerMenu, sent, pendingQuestions(currentThread()?.entries() ?? [], w.ask), series.answers, !w.cloud);
+        finished = steps.at(-1)?.state === 'current' || !steps.length;
+        if (finished) questionWorkspace?.close();
+        void ((answered = true),
+        (answerSettleTimer = window.setTimeout(() => void ((answerSettleTimer = undefined), (finished = false), (questionKey = ''), paintQuestion()), 3000)),
+        (questionDraft.text = ''),
+        (questionDraft.choices = undefined));
         host.remember(draftKey(intended, `${w.id}:answer`), '');
       }
       void ((questionKey = ''), paintQuestion());
@@ -121,7 +146,7 @@ export function createPaneQuestion(host: PaneHost, question: HTMLElement, stage:
               'button.btn.accent',
               {
                 type: 'button',
-                disabled: !live || questionReplying,
+                disabled: !live,
                 onclick: (openSheet = () => {
                   if (questionWorkspace || !qs || !host.live() || questionReplying) return;
                   void import('../ui/question-workspace').then(({ openQuestionWorkspace }) => {
@@ -134,23 +159,25 @@ export function createPaneQuestion(host: PaneHost, question: HTMLElement, stage:
                       reply,
                       review: () => void ((questionKey = ''), paintQuestion(true)),
                       raw: w.cloud || !tty ? undefined : () => host.setView(w.id, 'terminal'),
-                      onClose: () => void (questionWorkspace = undefined),
+                      onClose: () => {
+                        questionWorkspace = undefined;
+                        if (!finished) void ((questionKey = ''), paintQuestion());
+                      },
                     });
                   });
                 }),
               },
               answered ? 'View answer status' : menu.review ? 'Review answers' : 'Answer questions',
             ),
-        questionReplying
-          ? h('p.note.info', {}, 'Sending your answer…')
-          : answered
-            ? h('p.note.info', {}, 'Answer sent. Waiting for the worker’s next move.')
-            : !current
-              ? h('p.note.warn', {}, 'The question changed or was answered elsewhere. Your text is kept; look at the current question before sending anything.')
-              : null,
+        answered
+          ? h('p.note.info', {}, 'Answer sent. Waiting for the worker’s next move.')
+          : !current
+            ? h('p.note.warn', {}, 'The question changed or was answered elsewhere. Your text is kept; look at the current question before sending anything.')
+            : null,
         !current && next ? h('button.btn', { type: 'button', onclick: () => void ((questionKey = ''), paintQuestion(true)) }, 'Show the current question') : null,
       ),
     );
+    show();
   }
   /** Opens the answer sheet at once when the question on screen can be answered here. */
   function answer() {

@@ -10,11 +10,6 @@ object ThreadActions {
         return "now"
     }
     fun preview(text: String): String = text.replace(WS, " ").trim().let { if (it.length <= PREVIEW_CHARS) it else it.take(PREVIEW_CHARS) + "…" }
-    fun endsReply(rows: List<ThreadRow>, i: Int): Boolean {
-        val m = rows.getOrNull(i) as? ThreadRow.Message ?: return false
-        if (m.role != ThreadRole.Assistant) return false
-        return rows.subList(i + 1, rows.size).firstOrNull { it is ThreadRow.Message }?.let { (it as ThreadRow.Message).role == ThreadRole.User } ?: true
-    }
 }
 object ThreadSearch {
     data class Match(val rowId: String, val start: Int)

@@ -1,10 +1,11 @@
 import type { ClientMsg } from '../../../shared/protocol';
-import { isAsleep, isBusy, needsOwnerInput } from '../../../shared/status';
+import { isAsleep, isBusy } from '../../../shared/status';
 import { rewindFilesSince } from '../../../shared/thread-rewind';
 import { store } from '../../state';
 import { h } from '../dom';
 import { openFactoryLimits } from '../factory-limits';
 import { icon } from '../icons';
+import { setShown } from '../retained';
 import { openThreadCopy } from '../thread-copy';
 import { openThreadRewind, type ThreadRewindRestore } from '../thread-rewind';
 import type { ThreadContext } from './types';
@@ -22,12 +23,10 @@ export type OverlaysController = {
   openLimits: () => void;
   openCopy: () => void;
   updateControls: () => void;
-  dispose: () => void;
 };
 export function mountThreadOverlays(deps: OverlaysDeps): OverlaysController {
   const { ctx } = deps;
   let resuming = false;
-  let waitingShown = false;
   const sideText = h('div.wt-side-text');
   const sideClose = h('button.btn.icon.sm.ghost', { type: 'button', 'aria-label': 'Close side chat', title: 'Close side chat  Esc', onclick: () => void closeSide() }, icon('x', 14));
   const sidePanel = h(
@@ -63,14 +62,6 @@ export function mountThreadOverlays(deps: OverlaysDeps): OverlaysController {
   const feedbackBar = h('div.wt-feedback', {}, notice, retry, raw, resume);
   const blockedText = h('p.wt-blocked-text');
   const blockedNote = h('div.wt-blocked.note.warn', { role: 'status', hidden: true }, icon('lock', 15), blockedText, ctx.opts.blockedAction ?? null);
-  let questionContent = '';
-  const questionChanges = new MutationObserver(() => {
-    const content = ctx.opts.question.textContent ?? '';
-    if (content === questionContent) return;
-    questionContent = content;
-    if (ctx.active() && needsOwnerInput(ctx.worker()) && !ctx.opts.question.hidden) requestAnimationFrame(() => ctx.opts.question.scrollIntoView({ block: 'nearest' }));
-  });
-  questionChanges.observe(ctx.opts.question, { childList: true, subtree: true });
   const rewindConversation = (entryId: string) => {
     const worker = ctx.worker();
     openThreadRewind({
@@ -90,12 +81,9 @@ export function mountThreadOverlays(deps: OverlaysDeps): OverlaysController {
     const disposed = ctx.disposed();
     const broken = worker.cloud?.error;
     const blocked = ctx.opts.blocked?.();
-    const waiting = worker.status === 'needs_input';
     const factoryOnline = store.factory.connection.connected && !store.factory.connection.rejected;
-    void ((limitsBar.hidden = ctx.readOnly || !waiting || !active || disposed || !connected || !!worker.lost || !!broken || !!blocked || !factoryOnline), (blockedNote.hidden = !blocked));
+    void (setShown(limitsBar, !(ctx.readOnly || !ctx.answering() || !active || disposed || !connected || worker.lost || broken || blocked || !factoryOnline), active && ctx.received()), (blockedNote.hidden = !blocked));
     blockedText.textContent = blocked ?? '';
-    if (needsOwnerInput(worker) && !waitingShown) requestAnimationFrame(() => ctx.opts.question.scrollIntoView({ block: 'nearest' }));
-    waitingShown = waiting;
     const error = ctx.error();
     const pending = ctx.pending();
     void (retry.classList.toggle('hidden', !error), (retry.disabled = !connected || !!pending));
@@ -118,6 +106,5 @@ export function mountThreadOverlays(deps: OverlaysDeps): OverlaysController {
     openLimits: () => openFactoryLimits(),
     openCopy: () => openThreadCopy({ entries: ctx.history.entries, sessionId: ctx.worker().sessionId }),
     updateControls,
-    dispose: () => void questionChanges.disconnect(),
   };
 }

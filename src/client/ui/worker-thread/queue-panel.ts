@@ -3,13 +3,22 @@ import type { ClientMsg } from '../../../shared/protocol';
 import { type PendingPanelItem, ThreadQueue } from '../../../shared/thread-queue';
 import { h } from '../dom';
 import { icon } from '../icons';
+import { setShown } from '../retained';
 import { localQueues, type ThreadContext } from './types';
+/** Droid often takes a steer sooner than this, and then the panel has nothing to say. */
+const STEER_MS = 400;
+/** How long this page's copy of the terminal may still show messages the office has already taken out. */
+const STALE_MS = 2000;
 export type QueuePanelDeps = { ctx: ThreadContext; screen: (() => readonly string[] | undefined) | undefined; onEditMessage: (text: string) => void; updateControls: () => void };
-export type QueuePanelController = { element: HTMLElement; busy: () => boolean; sequence: () => number; recordSent: (text: string, hasImage: boolean, after: number, group?: DroidPendingGroup) => void; paint: () => void };
+export type QueuePanelController = { element: HTMLElement; busy: () => boolean; sequence: () => number; recordSent: (text: string, hasImage: boolean, after: number, group?: DroidPendingGroup) => void; paint: () => void; clear: () => void };
 export function mountQueuePanel(deps: QueuePanelDeps): QueuePanelController {
   const { ctx, screen } = deps;
   let queueKey = '';
+  let painted = false;
+  let steerTimer: ReturnType<typeof setTimeout> | undefined;
+  let steerWaited = false;
   let queueActionBusy = false;
+  let emptiedAt = 0;
   const expanded = new Set<string>();
   let savedQueue: unknown;
   try {
@@ -27,6 +36,7 @@ export function mountQueuePanel(deps: QueuePanelDeps): QueuePanelController {
       else sessionStorage.removeItem(ctx.opts.queueKey);
     } catch {}
   };
+  const forget = () => void (queued.clear(), expanded.clear(), (emptiedAt = Date.now()));
   const queueAction = async (action: 'promote' | 'delete' | 'clear', item?: { key: string; index: number; group: DroidPendingGroup; text?: string }) => {
     if (queueActionBusy || !ctx.connected() || ctx.cloud) return '';
     void ((queueActionBusy = true), deps.updateControls());
@@ -36,7 +46,7 @@ export function mountQueuePanel(deps: QueuePanelDeps): QueuePanelController {
       const msg = { t: 'worker.queue', id: worker.id, workerId: worker.id, action, ...(item ? { index: item.index, group: item.group, ...(item.text ? { text: item.text } : {}) } : {}) } as unknown as ClientMsg;
       why = await ctx.opts.send(msg);
       if (!why) {
-        if (action === 'clear') void (queued.clear(), expanded.clear());
+        if (action === 'clear') forget();
         else if (action === 'delete' && item) queued.removeKey(item.key);
         else if (action === 'promote' && item) queued.promoteKey(item.key);
         persistLocal();
@@ -50,7 +60,9 @@ export function mountQueuePanel(deps: QueuePanelDeps): QueuePanelController {
   const paint = () => {
     queued.sync(ctx.worker().sessionId, ctx.history.entries);
     const rows = screen?.();
-    const pending = rows ? readDroidPending(rows) : undefined;
+    let pending = rows ? readDroidPending(rows) : undefined;
+    if (emptiedAt && pending?.items.length && !queued.pending.length && Date.now() - emptiedAt < STALE_MS) pending = { items: [], moreSteering: 0, moreQueued: 0, reviewActive: false };
+    else emptiedAt = 0;
     const panel = queued.panel(pending);
     persistLocal();
     const steeringTotal = panel.steering.length + panel.moreSteering;
@@ -60,13 +72,17 @@ export function mountQueuePanel(deps: QueuePanelDeps): QueuePanelController {
     const canClear = ctx.connected() && !ctx.cloud && total > 0;
     const liveKeys = new Set([...panel.steering, ...panel.queued].map((m) => m.key));
     for (const k of expanded) if (!liveKeys.has(k)) expanded.delete(k);
-    const key = JSON.stringify([panel, canClear, queueActionBusy, [...expanded]]);
-    if (key === queueKey) return;
-    void ((queueKey = key), (queuedBox.hidden = total === 0));
-    if (!total) {
-      queuedBox.replaceChildren();
+    if (!steeringTotal || queuedTotal) void (clearTimeout(steerTimer), (steerTimer = undefined), (steerWaited = queuedTotal > 0));
+    else if (!painted) steerWaited = true;
+    else if (!steerWaited) {
+      steerTimer ??= setTimeout(() => void ((steerTimer = undefined), (steerWaited = true), queuedBox.isConnected && paint()), STEER_MS);
       return;
     }
+    const key = JSON.stringify([panel, canClear, queueActionBusy, [...expanded]]);
+    if (key === queueKey) return;
+    const motion = painted;
+    void ((painted = true), (queueKey = key));
+    if (!total) return setShown(queuedBox, false, motion, () => queuedBox.replaceChildren());
     const clearButton = () => (canClear ? h('button.wt-queue-clear', { type: 'button', title: 'Clear all pending messages', disabled: queueActionBusy, onclick: clearQueue }, 'Clear all') : null);
     const renderRow = (item: PendingPanelItem) => {
       const { group, index } = item;
@@ -173,6 +189,14 @@ export function mountQueuePanel(deps: QueuePanelDeps): QueuePanelController {
         hasBoth ? h('div.wt-queued-foot', {}, h('span.wt-queue-summary', {}, summary), clearButton()) : null,
       ].filter((node): node is HTMLElement => !!node),
     );
+    setShown(queuedBox, true, motion);
   };
-  return { element: queuedBox, busy: () => queueActionBusy, sequence: () => queued.sequence, recordSent: (text, hasImage, after, group = 'queued') => void (queued.sent(text, hasImage, after, Date.now(), group), persistLocal()), paint };
+  return {
+    element: queuedBox,
+    busy: () => queueActionBusy,
+    sequence: () => queued.sequence,
+    recordSent: (text, hasImage, after, group = 'queued') => void (queued.sent(text, hasImage, after, Date.now(), group), persistLocal()),
+    paint,
+    clear: () => void (forget(), persistLocal(), paint()),
+  };
 }

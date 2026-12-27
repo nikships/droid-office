@@ -24,7 +24,12 @@ class ThreadQueue(saved: String? = null) {
     fun sent(text: String, hasImage: Boolean, after: Long = sequence, at: Long = nowMs(), group: DroidQueue.Group = DroidQueue.Group.Queued) {
         pending = (pending + Prompt(++serial, text, hasImage, after, at, if (group == DroidQueue.Group.Steering) "steering" else "queued")).takeLast(32)
     }
-    fun clear() { pending = emptyList(); consumed.clear() }
+    private data class Landed(val text: String, val hasImage: Boolean, val at: Long)
+    /** Messages that just reached the transcript, which the terminal may still list as pending. */
+    private var landed = emptyList<Landed>()
+    private var emptied = 0L
+    /** Forgets everything, and for a while also what the terminal still shows of it: the phone's copy lags behind the office. */
+    fun clear(now: Long = nowMs()) { pending = emptyList(); landed = emptyList(); consumed.clear(); emptied = now }
     private fun receiptId(key: String) = key.takeIf { it.startsWith("sent:") }?.substring(5)?.toIntOrNull()?.takeIf { it > 0 }
     fun removeKey(key: String) {
         val id = receiptId(key) ?: return
@@ -35,9 +40,12 @@ class ThreadQueue(saved: String? = null) {
         val id = receiptId(key) ?: return
         pending = pending.map { p -> if (p.id == id) p.copy(group = "steering", at = now).also { it.seen = 0 } else p }
     }
-    fun sync(sessionId: String?, entries: List<ThreadEntry>): List<Prompt> {
-        if (sessionId != null && session != null && sessionId != session) { pending = emptyList(); consumed.clear(); sequence = -1 }
+    fun sync(sessionId: String?, entries: List<ThreadEntry>, now: Long = nowMs()): List<Prompt> {
+        if (sessionId != null && session != null && sessionId != session) { pending = emptyList(); landed = emptyList(); consumed.clear(); sequence = -1 }
         if (sessionId != null) session = sessionId
+        val known = sequence
+        landed = landed.filter { now - it.at < GRACE_MS }
+        if (known >= 0) landed = landed + entries.filter { it.role == ThreadRole.User && it.kind == ThreadKind.Text && it.seq > known }.map { Landed(it.text?.trim().orEmpty(), it.images.isNotEmpty(), now) }
         for (e in entries) sequence = maxOf(sequence, e.seq)
         if (pending.isEmpty()) { consumed.clear(); return pending }
         for (e in entries.sortedBy { it.seq }) {
@@ -83,17 +91,26 @@ class ThreadQueue(saved: String? = null) {
         companion object { val EMPTY = Panel(emptyList(), emptyList()) }
     }
     fun panel(droid: DroidQueue.PendingSnapshot?, now: Long = nowMs()): Panel {
+        if (pending.isNotEmpty() || now - emptied > STALE_MS) emptied = 0
+        else return Panel.EMPTY
         if (droid == null) {
             fun list(g: DroidQueue.Group) = pending.filter { it.pendingGroup() == g }.mapIndexed { i, p -> Panel.Item("sent:${p.id}", g, i, p.text, p.hasImage, false, 0) }
             return Panel(list(DroidQueue.Group.Steering), list(DroidQueue.Group.Queued))
         }
         val used = HashSet<Int>(); val updated = pending.toMutableList(); val matchedIdx = IntArray(droid.items.size) { -1 }
-        fun matchesRow(row: DroidQueue.Row, p: Prompt) = if (p.text.isNotEmpty()) DroidQueue.showsAs(row, p.text) else p.hasImage && IMAGE_ONLY_ROW.containsMatchIn(row.text)
+        fun matches(row: DroidQueue.Row, text: String, hasImage: Boolean) = if (text.isNotEmpty()) DroidQueue.showsAs(row, text) else hasImage && IMAGE_ONLY_ROW.containsMatchIn(row.text)
+        fun matchesRow(row: DroidQueue.Row, p: Prompt) = matches(row, p.text, p.hasImage)
         fun hasOverflow(g: DroidQueue.Group) = (g == DroidQueue.Group.Steering && droid.moreSteering > 0) || (g == DroidQueue.Group.Queued && droid.moreQueued > 0)
         droid.items.forEachIndexed { i, entry -> val idx = updated.indexOfFirst { it.id !in used && it.pendingGroup() == entry.group && matchesRow(entry.row, it) }
             if (idx >= 0) { used += updated[idx].id; matchedIdx[i] = idx }
         }
-        val unmatched = droid.items.indices.filter { matchedIdx[it] < 0 }
+        val arrived = landed.filterTo(ArrayList()) { now - it.at < GRACE_MS }
+        val gone = droid.items.indices.filterTo(HashSet()) { i ->
+            val at = if (matchedIdx[i] >= 0) -1 else arrived.indexOfFirst { matches(droid.items[i].row, it.text, it.hasImage) }
+            if (at >= 0) arrived.removeAt(at)
+            at >= 0
+        }
+        val unmatched = droid.items.indices.filter { matchedIdx[it] < 0 && it !in gone }
         for (i in unmatched) {
             val entry = droid.items[i]
             val cands = updated.indices.filter { idx -> val p = updated[idx]; p.id !in used && !hasOverflow(p.pendingGroup()) && matchesRow(entry.row, p) }
@@ -104,6 +121,7 @@ class ThreadQueue(saved: String? = null) {
         }
         val steeringRaw = ArrayList<Panel.Item>(); val queuedRaw = ArrayList<Panel.Item>()
         droid.items.forEachIndexed { i, entry -> val idx = matchedIdx[i]
+            if (i in gone) return@forEachIndexed
             val item = if (idx >= 0) {
                 val p = updated[idx]; val ng = if (entry.group == DroidQueue.Group.Steering) "steering" else "queued"
                 val next = (if (p.group != ng) p.copy(group = ng) else p).also { it.seen = now }
@@ -127,6 +145,7 @@ class ThreadQueue(saved: String? = null) {
     }
     companion object {
         const val GRACE_MS = 4_000L
+        private const val STALE_MS = 2_000L
         private val IMAGE_ONLY_ROW = Regex("""^Image 1: (?:/|[A-Za-z]:[\\/]).+""")
     }
 }

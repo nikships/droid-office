@@ -3,6 +3,8 @@ import type { AgentEffort, WorkerAsk, WorkerInfo, WorkerStatus } from '../../sha
 import type { WorkerLimitPause } from '../../shared/limit-auto-continue.js';
 import { stripKittyPlaceholders } from '../../shared/kitty.js';
 import type { TerminalCheckpoint } from '../../shared/terminal-snapshot.js';
+import type { DroidPendingGroup } from '../../shared/droid-queue.js';
+import type { GivenMessage, Message, ReturnedItem } from './undelivered.js';
 import type { ActiveToolCall, SentPendingMessage } from '../worker-queue.js';
 import type { WorktreeOwnership } from '../worktrees.js';
 import type { WorkerToolSpan } from '../worker-status.js';
@@ -10,6 +12,9 @@ import type { Pty } from '../ptys.js';
 import type { ServerTerminal } from '../screen.js';
 import type { DroidScreen } from '../droid-screen.js';
 import type { TodoItem } from '../../shared/todos.js';
+export type Typing = { timer?: NodeJS.Timeout; pasted?: boolean; text: string; message: Message; submit: string; queued: boolean; group?: DroidPendingGroup; avoidMenu: boolean };
+/** `returned`: messages that now wait for a client. `kept`: how many Droid still holds in its own queue. */
+export type StoppedTurn = { error?: string; returned: ReturnedItem[]; kept: number };
 export type Worker = {
   inputEpoch?: number;
   turnEpoch: number;
@@ -29,6 +34,8 @@ export type Worker = {
   hookToken: string;
   bootBlocked?: boolean;
   launchPrompt?: { text: string; at: number };
+  /** What the owner sees the turn begin with before Droid has it on record. It goes when the turn ends. */
+  opening?: { text: string; at: number };
   subSessions: Set<string>;
   lastTool: Map<string, { tool: string; input: unknown }>;
   todoSteps?: TodoItem[];
@@ -37,6 +44,8 @@ export type Worker = {
   activeTool: Map<string, ActiveToolCall>;
   asking?: { session: string; tool?: string };
   hookAt: number;
+  /** The last hook that shows Droid going on with a turn; the result of a call its owner cut off does not. */
+  wentOnAt: number;
   outputAt: number;
   stopAt?: number;
   backgroundAt?: number;
@@ -48,7 +57,17 @@ export type Worker = {
   queued: number;
   sentQueue: SentPendingMessage[];
   sentQueueSeq: number;
-  inFlight: Set<{ timer: NodeJS.Timeout; text: string; submit: string; queued: boolean }>;
+  /** Messages Droid was given while it worked and has not submitted yet. */
+  given: GivenMessage[];
+  /** Messages Droid never took, until a client has them in this worker's draft. */
+  returned: ReturnedItem[];
+  /** Messages on their way into the terminal, typed one at a time. */
+  inFlight: Set<Typing>;
+  /** When the last message was entered. */
+  typedAt?: number;
+  /** Nothing is typed while a stop sorts out what Droid still holds. */
+  typingHeld?: boolean;
+  stopping?: Promise<StoppedTurn>;
   screenSeen?: { state: DroidScreen; since: number };
   failStreak: number;
   taskEpoch: number;
@@ -120,11 +139,14 @@ export const newWorker = (info: WorkerInfo, hookToken = randomBytes(16).toString
   lastTool: new Map(),
   activeTool: new Map(),
   hookAt: 0,
+  wentOnAt: 0,
   outputAt: 0,
   hookVersion: 0,
   outbox: [],
   queued: 0,
   sentQueue: [],
+  given: [],
+  returned: [],
   sentQueueSeq: 0,
   inFlight: new Set(),
 });

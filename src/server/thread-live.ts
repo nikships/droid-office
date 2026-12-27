@@ -7,18 +7,22 @@ import {
   liveStatus,
   modelOnScreen,
   readLiveScreen,
-  readScreenStream,
   readScreenToolOutput,
   sameCommand,
-  textSignature,
   workingLabel,
   type ThreadLive,
   type ThreadLiveTool,
   type ThreadLiveWorking,
   type ThreadSessionSettings,
 } from '../shared/thread-live.js';
+import type { ThreadRow } from '../shared/thread-presentation.js';
 import type { ThreadEntry } from '../shared/worker-thread.js';
+import type { ServerTerminal } from './screen.js';
+import { steadyPhase, truePhase, type SteadyPhase, type TruePhase } from './thread-phase.js';
+import { PendingReader } from './thread-screen/pending.js';
+import type { ThreadLiveFrame } from './thread-watch.js';
 import type { ActiveToolCall } from './worker-queue.js';
+import type { ThreadPage } from './worker-thread.js';
 import { inspectTerminalRetry } from './worker-status/terminal-retry.js';
 export type ThreadLiveInputs = {
   sessionId?: string;
@@ -32,8 +36,11 @@ export type ThreadLiveInputs = {
   cloud?: boolean;
   ask?: WorkerAsk;
   asking?: { session: string; tool?: string };
+  /** What this launch began with, until its first turn ends. */
+  opening?: { text: string; at: number };
   activeTool: ReadonlyMap<string, ActiveToolCall>;
   screen?: readonly string[];
+  term?: ServerTerminal;
   modelName?(id: string): string | undefined;
   modelId?(name: string): string | undefined;
   rewind?: { entryId: string; since: number };
@@ -41,6 +48,11 @@ export type ThreadLiveInputs = {
 const SETTINGS_RECHECK_MS = 500;
 const OUTPUT_LINES = 40;
 const COMPACTING = /compacting/i;
+const WAITS = new Map<string, NonNullable<ThreadLive['waiting']>['kind']>([
+  ['AskUser', 'question'],
+  ['ExitSpecMode', 'spec'],
+]);
+const SETTING_UP = 'Setting up its worktree';
 const str = (value: unknown) => (typeof value === 'string' && value ? value : undefined);
 const object = (value: unknown): Record<string, unknown> => (value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {});
 const leaf = (name = '') => name.split(/[.:/]/).at(-1)?.toLowerCase() ?? '';
@@ -54,21 +66,38 @@ export function readSessionSettings(raw: unknown): ThreadSessionSettings {
   return out;
 }
 type SettingsCache = { file: string; checkedAt: number; mtimeMs: number; value?: ThreadSessionSettings };
-type WorkerLive = { sessionId?: string; rev: number; digest?: string; working: ThreadLiveWorking; phaseSince: number; stream?: { key: string; since: number }; settings?: SettingsCache };
-export type ThreadLiveResult = { live: ThreadLive; changed: boolean };
+type WorkerLive = { sessionId?: string; rev: number; digest?: string; pending: PendingReader; phase: SteadyPhase; turn?: Turn; settings?: SettingsCache; opening?: Opening };
+type Turn = { id: string; from: number; over: boolean; stopped?: boolean; startedAt?: number; endedAt?: number };
+type Opening = { id: string; entryId?: string };
+export type ThreadLiveResult = ThreadLiveFrame & { changed: boolean };
 export class ThreadLiveTracker {
   private workers = new Map<string, WorkerLive>();
   constructor(private now: () => number = Date.now) {}
   forget(workerId: string): void {
     this.workers.delete(workerId);
   }
-  async compute(workerId: string, inputs: ThreadLiveInputs, entries: readonly ThreadEntry[], file?: string): Promise<ThreadLiveResult> {
+  /** Nobody looks at the worker: lets go of its terminal, and keeps what a client that returns must find unchanged. */
+  rest(workerId: string): void {
+    this.workers.get(workerId)?.pending.rest();
+  }
+  async compute(workerId: string, inputs: ThreadLiveInputs, page: Pick<ThreadPage, 'entries' | 'presentation'>, file?: string): Promise<ThreadLiveResult> {
+    const { entries } = page;
     const now = this.now();
     let state = this.workers.get(workerId);
-    if (!state || state.sessionId !== inputs.sessionId) void ((state = { sessionId: inputs.sessionId, rev: state?.rev ?? 0, working: 'idle', phaseSince: now }), this.workers.set(workerId, state));
+    if (!state || state.sessionId !== inputs.sessionId)
+      void ((state = { sessionId: inputs.sessionId, rev: state?.rev ?? 0, pending: new PendingReader(), phase: {}, ...(state?.opening ? { opening: state.opening } : {}) }), this.workers.set(workerId, state));
     const screen = inputs.screen ? readLiveScreen(inputs.screen) : undefined;
-    const busy = !inputs.rewind && (inputs.status === 'working' || inputs.status === 'starting' || inputs.status === 'needs_input');
-    const waitingFor = busy ? this.waiting(inputs) : undefined;
+    const rows = page.presentation?.rows ?? [];
+    const turn = (state.turn = newestTurn(rows, state.turn, entries));
+    const opening = inputs.rewind ? undefined : this.opening(state, workerId, inputs.opening, entries, turn);
+    const waitingForPrompt = !!opening && !opening.entryId;
+    // Until its prompt is recorded, all a fork has on record is the conversation it copied.
+    const work = waitingForPrompt ? [] : entries;
+    // Hooks keep the process busy for a while after the turn's outcome is recorded. Work that began later is a turn
+    // whose prompt isn't recorded yet.
+    const over = !waitingForPrompt && !!turn?.over && (turn.stopped || !inputs.background) && inputs.status !== 'needs_input' && !(inputs.workingSince && turn.endedAt !== undefined && inputs.workingSince > turn.endedAt);
+    const busy = !inputs.rewind && !over && (inputs.status === 'working' || inputs.status === 'starting' || inputs.status === 'needs_input');
+    const waitingFor = busy ? this.waiting(inputs, work, turn) : undefined;
     let working: ThreadLiveWorking = 'idle';
     if (inputs.rewind) working = 'idle';
     else if (waitingFor) working = 'waiting_for_tool_confirmation';
@@ -79,21 +108,20 @@ export class ThreadLiveTracker {
     else if (busy && inputs.activeTool.size) working = 'executing_tool';
     else if (busy) working = 'working';
     const retry = inputs.retry ?? (screen && !screen.side && !inputs.rewind ? terminalRetry(inputs, screen.label) : undefined);
-    let stream: ThreadLive['stream'];
-    if (!retry && screen && !screen.side && (working === 'working' || working === 'thinking')) {
-      const shown = readScreenStream(screen.transcript);
-      if (shown?.kind === 'thinking' && !landed(shown.text, entries)) {
-        const key = `${shown.kind}:${textSignature(shown.text).slice(0, 40)}`;
-        if (state.stream?.key !== key) state.stream = { key, since: now };
-        void ((stream = { ...shown, since: state.stream.since }), (working = 'thinking'));
-      }
-    }
-    if (!stream) state.stream = undefined;
-    if (working !== state.working) void ((state.working = working), (state.phaseSince = now));
-    const tools = busy && !inputs.cloud ? this.tools(inputs, entries, screen?.transcript) : [];
+    if (inputs.rewind) state.pending = new PendingReader();
+    const { pending, landed, took } = state.pending.read({
+      term: inputs.term,
+      rows: inputs.sessionId && screen && !screen.side && !inputs.rewind ? screen.transcript.length : 0,
+      entries,
+      turn,
+      busy,
+      ...(screen?.working ? { working: screen.working } : {}),
+      now,
+    });
+    const tools = busy && !inputs.cloud ? this.tools(inputs, work, screen?.transcript) : [];
     let waiting: ThreadLive['waiting'];
     if (waitingFor) {
-      const tool = [...entries].reverse().find((e) => e.kind === 'tool' && e.resultSeq === undefined && (!waitingFor.tool || e.name === waitingFor.tool));
+      const tool = [...work].reverse().find((e) => e.kind === 'tool' && e.resultSeq === undefined && (!waitingFor.tool || e.name === waitingFor.tool));
       waiting = { kind: waitingFor.kind, ...(tool ? { toolId: tool.id } : {}) };
       for (const t of tools) if (tool && t.id === tool.id) t.phase = 'waiting_permission';
     }
@@ -115,18 +143,22 @@ export class ThreadLiveTracker {
     }
     const fallbackLabel = busy ? workingLabel(working, tools[0]?.name) : undefined;
     const display = waitingFor || working === 'compacting_conversation' ? fallbackLabel : (retry ?? screen?.label);
-    const label = inputs.rewind ? 'Rewinding conversation...' : busy ? (display ?? fallbackLabel) : undefined;
+    const label = busy ? (display ?? fallbackLabel) : undefined;
+    const starting = inputs.status === 'starting';
+    const next: TruePhase =
+      starting && inputs.activity?.startsWith(SETTING_UP) ? { phase: { kind: 'operation', label: SETTING_UP } } : busy && (!starting || opening) ? truePhase({ working, label, waiting, pending, tools }, work, turn?.from ?? 0) : {};
+    const { dueMs, ...phase } = steadyPhase(state.phase, next, now);
+    state.phase = phase;
+    if (opening?.entryId) landed[opening.id] = opening.entryId;
     const body: Omit<ThreadLive, 'rev' | 'at'> = {
       status: inputs.rewind ? 'idle' : liveStatus(working, !!waitingFor),
-      working,
-      ...(label ? { label } : {}),
       ...(busy && inputs.context ? { context: inputs.context } : {}),
       ...(busy && screen?.contextPercent !== undefined ? { contextPercent: screen.contextPercent } : {}),
-      ...(inputs.rewind ? { rewind: inputs.rewind } : {}),
-      ...(busy && inputs.workingSince ? { turnStartedAt: inputs.workingSince } : {}),
-      ...(working !== 'idle' ? { phaseSince: state.phaseSince } : {}),
       ...(entries.length ? { after: entries[entries.length - 1].id } : {}),
-      ...(stream ? { stream } : {}),
+      ...(waitingForPrompt && inputs.opening ? { prompt: { id: opening.id, text: inputs.opening.text, since: inputs.opening.at } } : {}),
+      ...(pending.length ? { pending } : {}),
+      ...(Object.keys(landed).length ? { landed } : {}),
+      ...(phase.shown ? { phase: phase.shown } : {}),
       tools,
       ...(waiting ? { waiting } : {}),
       ...(merged ? { settings: merged } : {}),
@@ -135,14 +167,26 @@ export class ThreadLiveTracker {
     const digest = JSON.stringify(body);
     const changed = digest !== state.digest;
     if (changed) void ((state.digest = digest), state.rev++);
-    return { live: { rev: state.rev, at: now, ...body }, changed };
+    return { live: { rev: state.rev, at: now, ...body }, changed, took, ...(dueMs !== undefined ? { recheckMs: dueMs } : {}) };
   }
-  private waiting(inputs: ThreadLiveInputs): { kind: NonNullable<ThreadLive['waiting']>['kind']; tool?: string } | undefined {
-    if (inputs.status !== 'needs_input') return undefined;
+  private opening(state: WorkerLive, workerId: string, opening: ThreadLiveInputs['opening'], entries: readonly ThreadEntry[], turn: Turn | undefined): Opening | undefined {
+    if (!opening) return undefined;
+    const id = `prompt:${workerId}:${opening.at}`;
+    if (state.opening?.id !== id) state.opening = { id };
+    // Its entry can leave the newest page while the turn runs, so it is looked for only once.
+    state.opening.entryId ??= entries.find((entry) => entry.role === 'user' && (entry.kind === 'text' || entry.kind === 'notice') && (entry.at ?? Infinity) >= opening.at)?.id;
+    if (turn?.startedAt !== undefined && turn.startedAt >= opening.at) state.opening.entryId ??= turn.id;
+    return state.opening;
+  }
+  private waiting(inputs: ThreadLiveInputs, entries: readonly ThreadEntry[], turn: Turn | undefined): { kind: NonNullable<ThreadLive['waiting']>['kind']; tool?: string } | undefined {
+    // The call is on record a moment before its hook says the worker waits.
+    const asked = last(entries, (entry) => entry.kind === 'tool' && entry.resultSeq === undefined && entry.output === undefined && entry.seq >= (turn?.from ?? 0) && WAITS.has(entry.name ?? ''));
+    if (inputs.status !== 'needs_input') return asked && { kind: WAITS.get(asked.name!)!, tool: asked.name };
     const ask = inputs.ask;
     if (ask?.kind === 'question') return { kind: 'question', tool: 'AskUser' };
-    const tool = ask?.tool ?? inputs.asking?.tool;
-    return tool === 'ExitSpecMode' ? { kind: 'spec', tool } : ask?.kind === 'permission' ? { kind: 'permission', tool } : { kind: 'other', ...(tool ? { tool } : {}) };
+    const tool = ask?.tool ?? inputs.asking?.tool ?? asked?.name;
+    const known = tool ? WAITS.get(tool) : undefined;
+    return known ? { kind: known, tool } : ask?.kind === 'permission' ? { kind: 'permission', tool } : { kind: 'other', ...(tool ? { tool } : {}) };
   }
   private tools(inputs: ThreadLiveInputs, entries: readonly ThreadEntry[], transcript?: readonly string[]): ThreadLiveTool[] {
     let start = entries.length;
@@ -224,17 +268,26 @@ function safeJson(text: string | undefined): unknown {
     return undefined;
   }
 }
-function landed(text: string, entries: readonly ThreadEntry[]): boolean {
-  const shown = textSignature(text);
-  if (!shown) return true;
-  for (let i = entries.length - 1; i >= 0; i--) {
-    const entry = entries[i];
-    if (entry.role === 'user' && entry.kind === 'text') {
-      const echo = entry.text?.includes('Thinking:') ? readScreenStream(entry.text.split('\n')) : undefined;
-      return echo?.kind === 'thinking' && textSignature(echo.text).startsWith(shown);
-    }
-    if (entry.role !== 'assistant' || (entry.kind !== 'text' && entry.kind !== 'thinking') || !entry.text) continue;
-    if (textSignature(entry.text).includes(shown)) return true;
-  }
-  return false;
+function last<T>(items: readonly T[], matches: (item: T) => boolean): T | undefined {
+  for (let i = items.length - 1; i >= 0; i--) if (matches(items[i])) return items[i];
+  return undefined;
+}
+/**
+ * The newest turn on record. One that settles with nothing to show for it loses its row, and stays the newest for as long
+ * as its prompt is there: a conversation taken back has lost that too.
+ */
+function newestTurn(rows: readonly ThreadRow[], known: Turn | undefined, entries: readonly ThreadEntry[]): Turn | undefined {
+  const row = last(rows, (row) => row.kind === 'turn');
+  const rowless = known && (row?.kind !== 'turn' || row.from < known.from) && entries.some((entry) => entry.id === known.id);
+  if (rowless) return { ...known, over: true };
+  if (row?.kind !== 'turn') return undefined;
+  const endedAt = row.startedAt !== undefined && row.durationMs !== undefined ? row.startedAt + row.durationMs : undefined;
+  return {
+    id: row.turnId,
+    from: row.from,
+    over: !!row.outcome,
+    ...(row.outcome === 'cancelled' ? { stopped: true } : {}),
+    ...(row.startedAt !== undefined ? { startedAt: row.startedAt } : {}),
+    ...(endedAt !== undefined ? { endedAt } : {}),
+  };
 }

@@ -52,7 +52,7 @@ const GUEST_FLOOR_ROUTES: Record<string, { methods: readonly string[]; write?: r
   '/api/thread/file': { methods: [], write: ['GET'], worker: 'required' },
   '/api/thread/files': { methods: [], write: ['GET'], worker: 'required' },
   '/api/changes/file': { methods: ['GET'], worker: 'required' },
-  '/api/prompt/image': { methods: [], write: ['POST', 'DELETE'], worker: 'optional', audit: true },
+  '/api/prompt/image': { methods: [], write: ['GET', 'POST', 'DELETE'], worker: 'optional', audit: true },
   '/api/whiteboard/file': { methods: ['GET'], worker: 'none' },
   '/api/whiteboard/render': { methods: ['GET'], worker: 'none' },
   '/api/whiteboard/render/status': { methods: ['GET'], worker: 'none' },

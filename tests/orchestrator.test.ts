@@ -289,7 +289,8 @@ test('its team’s news is typed into an Orchestrator at rest, and handed over a
   );
   void (floors.push({ id: 'alpha', def: { name: 'alpha' }, workers: { list: () => [sub] }, team }), assert.equal(r.orchestrator.prompt('Plan the release'), undefined));
   const session = await r.launched(1);
-  void (r.hook(session, 'SessionStart'), await until(() => r.typed(session).length === 1, 'the prompt its session started for'));
+  void (r.hook(session, 'SessionStart'), await until(() => r.typed(session).length === 1, 'the prompt its session started for'), assert.equal(r.orchestrator.info?.status, 'working', 'its prompt is on the way'));
+  void (r.hook(session, 'UserPromptSubmit', { prompt: 'Plan the release' }), r.hook(session, 'Stop'), await until(() => r.orchestrator.info?.status === 'done', 'its first turn to end'));
   void (assert.equal((await team.handle(sub, { action: 'report', text: 'Tests passed' })).status, 200), assert.match(await until(() => r.typed(session)[1], 'the wake note typed in at rest'), /Byte reported back/));
   void (r.hook(session, 'UserPromptSubmit', { prompt: 'Read the report' }), assert.equal((await team.handle(sub, { action: 'report', text: 'Which branch?', question: true })).status, 200));
   const held = JSON.parse(r.hook(session, 'Stop') ?? '') as { decision: string; reason: string };

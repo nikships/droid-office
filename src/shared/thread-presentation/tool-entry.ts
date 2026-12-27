@@ -2,7 +2,14 @@ import { toolLeaf as leaf } from '../thread-diff.js';
 import type { ThreadEntry } from '../worker-thread.js';
 import { str } from './format.js';
 import type { ThreadArgumentsRef } from './types.js';
+/** A question nobody has answered yet. It is not a step: the card that asks it says it all. */
+export const awaitsAnswer = (entry: ThreadEntry): boolean => leaf(entry.name) === 'askuser' && entry.output === undefined && entry.resultSeq === undefined;
 export const bookkeeping = new Set(['todowrite', 'todoread', 'toolsearch', 'skill', 'todo_write', 'todo_read', 'update_plan', 'waitforscript', 'taskoutput']);
+/** Calls that only serve Droid's own work. `WaitFor` waits for a job or looks at it, and can also stop it. */
+export const isBookkeeping = (entry: ThreadEntry) => {
+  const name = leaf(entry.name);
+  return name === 'waitfor' ? argumentsOf(entry).action !== 'kill' : bookkeeping.has(name);
+};
 export const isMemoryTool = (rawName = '') => {
   const lower = rawName.toLowerCase();
   return lower === 'memory' || lower.startsWith('memory__') || lower.startsWith('mcp__memory__');

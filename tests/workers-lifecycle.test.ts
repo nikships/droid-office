@@ -892,7 +892,7 @@ test('sibling notes use real worker hooks without contaminating launch, permissi
 test('office notices reach a working droid with its next tool call or as its Stop is blocked, once', async (t) => {
   const { workers, worker, status, token, f } = await liveWorker(t, 'noticed');
   const reply = (event: string, extra: Record<string, unknown> = {}, version = HOOK_VERSION) => workers.hookReply(worker.id, token, event, { session_id: 'noticed', hook_event_name: event, ...extra }, version);
-  void (assert.doesNotMatch(reply('SessionStart', { source: 'startup' }) ?? '', /notice: hi/), assert.equal(workers.notice(worker.id, 'Droid Office notice: hi'), false, 'at rest it is typed in instead'));
+  void (assert.doesNotMatch(reply('SessionStart', { source: 'startup' }) ?? '', /notice: hi/), assert.equal(status(), 'working', 'its prompt is on the way'));
   void (reply('UserPromptSubmit', { prompt: 'fix the login' }), assert.equal(workers.notice(worker.id, 'Droid Office notice: hi'), true));
   assert.deepEqual(JSON.parse(reply('PostToolUse', { tool_name: 'Read' })!), { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: 'Droid Office notice: hi' } });
   void (assert.equal(reply('PostToolUse', { tool_name: 'Read' }), '', 'handed over once'), workers.notice(worker.id, 'Look at card 3'));
@@ -911,6 +911,18 @@ test('office notices reach a working droid with its next tool call or as its Sto
   ));
   void (reply('UserPromptSubmit', { prompt: 'again' }), workers.notice(worker.id, 'fourth'), workers.write(worker.id, '\x1b'), assert.equal(reply('Stop', { stop_hook_active: false }), ''));
   void (reply('UserPromptSubmit', { prompt: 'and again' }, 0), assert.equal(workers.notice(worker.id, 'fifth'), false));
+});
+test('a resting screen ends the turn soon after its owner stopped it, even as the last call still starts and reports, but not once Droid went on', async (t) => {
+  const { workers, worker, status, token } = await liveWorker(t, 'stopped');
+  const hook = (event: string, extra: Record<string, unknown> = {}) => workers.hookReply(worker.id, token, event, { session_id: 'stopped', hook_event_name: event, ...extra }, HOOK_VERSION);
+  void (hook('SessionStart', { source: 'startup' }), hook('UserPromptSubmit', { prompt: 'count slowly' }), await showIdle(workers, worker.id));
+  let now = Date.now();
+  t.mock.timers.enable({ apis: ['Date'], now });
+  const pass = (ms: number) => t.mock.timers.setTime((now += ms));
+  const rests = () => void (workers.reconcile(), pass(1500), workers.reconcile());
+  void (pass(1500), rests(), assert.equal(status(), 'working', 'nobody stopped it'));
+  void (workers.write(worker.id, '\x1b'), pass(3500), hook('PreToolUse', { tool_name: 'Execute' }), rests(), assert.equal(status(), 'working', 'Droid went on'));
+  void (workers.write(worker.id, '\x1b'), pass(200), hook('PreToolUse', { tool_name: 'Execute' }), pass(200), hook('PostToolUse', { tool_name: 'Execute' }), rests(), assert.equal(status(), 'done'));
 });
 test('a cleared queue lets the next Stop finish the turn', async (t) => {
   const { workers, worker, status, token } = await liveWorker(t, 'cleared');

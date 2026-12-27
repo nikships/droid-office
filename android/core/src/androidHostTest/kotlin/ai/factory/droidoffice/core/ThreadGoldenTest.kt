@@ -82,7 +82,9 @@ class ThreadGoldenTest {
         val rows = fixture.getValue("cases").jsonArray.flatMap { c -> c.jsonObject.getValue("expected").jsonArray.mapNotNull(ThreadPresentation::row) }
         val activities = rows.filterIsInstance<ThreadRow.Activity>()
         assertTrue(activities.isNotEmpty() && activities.all { it.turn != null })
-        assertTrue(activities.any { it.turn?.outcome == TurnOutcome.Cancelled && it.turn?.label == "Stopped" })
+        val turns = rows.filterIsInstance<ThreadRow.Turn>()
+        assertTrue(turns.any { it.outcome == TurnOutcome.Cancelled && it.label.startsWith("Stopped") })
+        assertTrue(activities.all { a -> turns.any { it.turnId == a.turn!!.id } })
         assertTrue(activities.any { it.turn?.pinned?.isNotEmpty() == true })
     }
     @Test
@@ -129,6 +131,20 @@ class ThreadGoldenTest {
                     put("text", r.text)
                     put("tone", r.tone.wire)
                 }
+                is ThreadRow.Turn -> {
+                    put("kind", "turn")
+                    put("id", r.id)
+                    put("from", r.from)
+                    put("to", r.to)
+                    put("turnId", r.turnId)
+                    put("current", r.current)
+                    r.startedAt?.let { put("startedAt", it) }
+                    r.outcome?.let { put("outcome", it.wire) }
+                    r.durationMs?.let { put("durationMs", it) }
+                    put("steps", r.steps)
+                    put("label", r.label)
+                    put("failed", r.failed)
+                }
                 is ThreadRow.Activity -> {
                     put("kind", "activity")
                     put("id", r.id)
@@ -140,8 +156,6 @@ class ThreadGoldenTest {
                     put("live", r.live)
                     put("open", r.open)
                     r.status?.let { put("status", it) }
-                    r.running?.let { put("running", it) }
-                    if (r.runningMore > 0) put("runningMore", r.runningMore)
                     put("failed", buildJsonArray {
                         for (f in r.failed) add(buildJsonObject {
                             put("id", f.id)
@@ -169,11 +183,7 @@ class ThreadGoldenTest {
                     if (r.stepSegments.isNotEmpty()) put("stepSegments", buildJsonArray { r.stepSegments.forEach { add(encode(it)) } })
                     r.turn?.let { t -> put("turn", buildJsonObject {
                             put("id", t.id)
-                            put("first", t.first)
                             put("current", t.current)
-                            t.outcome?.let { put("outcome", it.wire) }
-                            t.durationMs?.let { put("durationMs", it) }
-                            put("label", t.label)
                             put("pinned", strings(t.pinned))
                         })
                     }

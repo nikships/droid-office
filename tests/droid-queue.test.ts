@@ -1,13 +1,27 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { type DroidQueued, readDroidQueue, showsAs } from '../src/shared/droid-queue.js';
-import { ThreadQueue } from '../src/shared/thread-queue.js';
+import { type DroidQueued, droidBox, readDroidPending, readDroidQueue, showsAs } from '../src/shared/droid-queue.js';
+import { accountFor } from '../src/server/worker-runtime/undelivered.js';
+import { QUEUE_GRACE_MS, ThreadQueue } from '../src/shared/thread-queue.js';
 const fixture = JSON.parse(readFileSync(new URL('../android/core/src/androidHostTest/resources/droid-queue-golden.json', import.meta.url), 'utf8')) as {
-  cases: { name: string; rows: string[]; expected: DroidQueued[] | null }[];
+  cases: { name: string; rows: string[]; expected: DroidQueued[] | null; moreQueued?: number }[];
   matches: { row: DroidQueued; text: string; shows: boolean }[];
 };
 for (const example of fixture.cases) test(`reads Droid's queue as the Android app does: ${example.name}`, () => void assert.deepEqual(readDroidQueue(example.rows), example.expected ?? undefined));
+test('counts what a narrow terminal breaks over two rows, during a turn and after a stop', () => {
+  for (const example of fixture.cases) {
+    if (example.moreQueued === undefined) continue;
+    const pending = readDroidPending(example.rows, true);
+    assert.deepEqual([pending?.items.length, pending?.moreQueued, pending?.reviewActive], [3, example.moreQueued, false], example.name);
+    assert.equal(droidBox(example.rows)?.text, '', example.name);
+  }
+});
+test('a stop can answer for every queued message at any width', () => {
+  const texts = ['bravo queued, which says: also list the files in the docs folder afterwards', 'charlie queued\nwith a second line', 'delta queued', 'echo queued', 'foxtrot queued'];
+  const given = texts.map((text, i) => ({ id: i + 1, group: 'queued' as const, typed: text, said: [{ text }] }));
+  for (const example of fixture.cases) if (example.moreQueued !== undefined) assert.deepEqual(accountFor(example.rows, given), { queue: given, box: 'empty' }, example.name);
+});
 test('matches whole messages to the rows Droid shows for them, as the Android app does', () => {
   for (const match of fixture.matches) assert.equal(showsAs(match.row, match.text), match.shows, JSON.stringify(match));
 });
@@ -130,4 +144,21 @@ test('ThreadQueue matches image-only receipts with spaces in drop paths without 
   const prose = { items: [{ text: 'Image 1: Compare the two screenshots', cut: false, group: 'queued' as const }], moreSteering: 0, moreQueued: 0 };
   const p2 = q2.panel(prose, 150);
   void (assert.equal(p2.queued.length, 2), assert.equal(p2.queued[0].text, 'Image 1: Compare the two screenshots'));
+});
+
+test('a message that is in the transcript has left the panel, whatever the terminal still shows', () => {
+  const said = (seq: number, text: string) => ({ id: `e${seq}`, seq, role: 'user' as const, kind: 'text' as const, text });
+  const steers = (...texts: string[]) => ({ items: texts.map((text) => ({ text, cut: false, more: 0, group: 'steering' as const })), moreSteering: 0, moreQueued: 0, reviewActive: false });
+  const shown = (queue: ThreadQueue, droid: ReturnType<typeof steers>, now: number) => queue.panel(droid, now).steering.map((item) => item.text);
+  const queue = new ThreadQueue();
+  void (queue.sync('session', [said(1, 'Begin')], 0), queue.sent('go on', false, 1, 10, 'steering'), queue.sent('go on', false, 1, 20, 'steering'));
+  assert.deepEqual(shown(queue, steers('go on', 'go on'), 30), ['go on', 'go on']);
+  queue.sync('session', [said(1, 'Begin'), said(2, 'go on')], 40);
+  assert.deepEqual(shown(queue, steers('go on', 'go on'), 50), ['go on'], 'only one of the two has arrived');
+  queue.sync('session', [said(1, 'Begin'), said(2, 'go on'), said(3, 'go on'), said(4, 'from the phone')], 60);
+  assert.deepEqual(shown(queue, steers('go on', 'from the phone', 'later'), 70), ['later'], 'also what another companion sent');
+  assert.deepEqual(shown(queue, steers('go on'), 60 + QUEUE_GRACE_MS), ['go on'], 'the same words sent again later are a new message');
+  const opened = new ThreadQueue();
+  opened.sync('session', [said(1, 'go on')], 0);
+  assert.deepEqual(shown(opened, steers('go on'), 10), ['go on'], 'an old message with the same words says nothing');
 });

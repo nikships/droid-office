@@ -20,7 +20,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.*
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -62,7 +61,7 @@ internal abstract class RichBlockPage(private val onMessage: (RichPage.Msg) -> U
     LaunchedEffect(page, source) { latest[0] += 1; page.run(RichPage.draw(latest[0], kind, source, cached?.svg, zoom)) }
     key(page) { page.Surface(if (zoom) modifier else modifier.height(height.coerceAtLeast(1).dp)) }
 }
-@Composable internal fun MermaidBlock(b: Markdown.Block.Code, streaming: Boolean, mono: FontFamily) {
+@Composable internal fun MermaidBlock(b: Markdown.Block.Code, streaming: Boolean) {
     val source = remember(b.text) { b.text.trim() }
     var drawing by remember(source) { mutableStateOf(Drawings[RichPage.Kind.Mermaid, source]) }
     var failed by remember(source) { mutableStateOf(false) }
@@ -100,7 +99,7 @@ internal abstract class RichBlockPage(private val onMessage: (RichPage.Msg) -> U
                 }
             }
         } else if (mode == RichPage.MermaidMode.Pending) { Box(Modifier.fillMaxWidth().height(80.dp).semantics { contentDescription = "Rendering diagram" }, contentAlignment = Alignment.Center) { Spinner(Modifier.size(24.dp), ThreadPalette.TextSecondary) } }
-        if (mode == RichPage.MermaidMode.Source) CodeBody(b.text, "mermaid", mono, wrap = true, background = ThreadPalette.Surface)
+        if (mode == RichPage.MermaidMode.Source) CodeBody(b.text, "mermaid", background = ThreadPalette.Surface)
     }
     if (zoomed && shown != null) DiagramViewer(source, shown, b.text) { zoomed = false }
 }
@@ -117,7 +116,7 @@ internal abstract class RichBlockPage(private val onMessage: (RichPage.Msg) -> U
                 IconButton(onClick = onClose, modifier = Modifier.tagged(Tags.Worker.THREAD_DIAGRAM_VIEWER_CLOSE)) { Icon(Icons.Filled.Close, contentDescription = "Close the diagram", tint = Palette.Text) }
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                if (failed) CodeBody(raw, "mermaid", LocalOfficeType.current.mono)
+                if (failed) CodeBody(raw, "mermaid")
                 else key(reset) { RichView(RichPage.Kind.Mermaid, source, drawing, zoom = true, Modifier.fillMaxSize().semantics { contentDescription = "Mermaid diagram" }, onDrawn = {}, onFailed = { failed = true }, onPage = { next -> page = next; next.onZoom = { zoomPercent = it } }) }
                 Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp).background(Palette.Surface, RoundedCornerShape(4.dp)).border(1.dp, Palette.Border, RoundedCornerShape(4.dp)).padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { page?.changeZoom(false) }, enabled = !failed && zoomPercent > 25) { Icon(OfficeIcons.Minus, "Zoom out", tint = Palette.TextSecondary) }

@@ -5,11 +5,15 @@ import { h, toast } from './dom';
 export type PromptImages = {
   element: HTMLElement;
   add(files: File[]): void;
+  /** Attaches pictures the office already has, all or none. */
+  attach(ids: readonly string[]): boolean;
   ids(): string[];
   busy(): boolean;
   settled(): Promise<void>;
   take(): string[];
   discard(): void;
+  /** Drops what was picked here, and keeps pictures of returned messages for this worker's next composer. */
+  part(): void;
   restage(): void;
   setEnabled(enabled: boolean): void;
   dropZone(zone: HTMLElement, mark?: HTMLElement): void;
@@ -22,7 +26,9 @@ function track(request: Promise<unknown>) {
   void request.then(done, done);
 }
 export const settlePromptImages = () => Promise.allSettled(pending);
-type Item = { file: File; url: string; id?: string; removed?: boolean };
+/** Pictures of returned messages whose composer closed, by worker. The draft's text outlives it, and so must they. */
+const parted = new Map<string, string[]>();
+type Item = { file?: File; url: string; id?: string; removed?: boolean };
 export function promptImages(textarea: HTMLTextAreaElement, worker?: string): PromptImages {
   const floor = store.floor ?? '';
   const items: Item[] = [];
@@ -48,7 +54,7 @@ export function promptImages(textarea: HTMLTextAreaElement, worker?: string): Pr
       ...items.map((item, i) =>
         h(
           'div.pimg',
-          { role: 'listitem', class: item.id ? '' : 'uploading', title: `Image ${i + 1}: ${item.file.name || 'pasted picture'}` },
+          { role: 'listitem', class: item.id ? '' : 'uploading', title: `Image ${i + 1}: ${item.file?.name || 'pasted picture'}` },
           h('img', { src: item.url, alt: `Image ${i + 1}` }),
           h('span.pimg-n', {}, String(i + 1)),
           h('button.pimg-x', { type: 'button', 'aria-label': `Remove image ${i + 1}`, title: 'Remove', onclick: () => remove(item) }, '✕'),
@@ -104,9 +110,16 @@ export function promptImages(textarea: HTMLTextAreaElement, worker?: string): Pr
     for (const item of items.splice(0)) URL.revokeObjectURL(item.url);
     render();
   };
+  const attach = (staged: readonly string[]) => {
+    if (items.length + staged.length > PROMPT_IMAGES_MAX) return false;
+    for (const id of staged) items.push({ id, url: withToken(`/api/prompt/image?${query({ id })}`) });
+    return render(), true;
+  };
+  if (worker && parted.has(worker)) void (attach(parted.get(worker)!), parted.delete(worker));
   return {
     element,
     add,
+    attach,
     ids,
     busy,
     settled: () => (busy() ? new Promise<void>((resolve) => waiting.push(resolve)) : Promise.resolve()),
@@ -121,8 +134,14 @@ export function promptImages(textarea: HTMLTextAreaElement, worker?: string): Pr
       }
       release();
     },
+    part() {
+      const back = items.flatMap((item) => (item.file || !item.id ? [] : [item.id]));
+      if (worker && back.length) parted.set(worker, back);
+      items.splice(0, items.length, ...items.filter((item) => item.file));
+      this.discard();
+    },
     restage() {
-      const files = items.map((item) => item.file);
+      const files = items.flatMap((item) => item.file ?? []);
       this.discard();
       add(files);
     },

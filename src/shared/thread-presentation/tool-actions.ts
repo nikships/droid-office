@@ -1,4 +1,5 @@
-import { extractThreadChanges, threadShortPath, toolLeaf as leaf, type ThreadFileChange, type ThreadFileText } from '../thread-diff.js';
+import { inputQuestions } from '../ask-question.js';
+import { extractThreadChanges, replacedLines, splitContentLines, threadShortPath, toolLeaf as leaf, type ThreadFileChange, type ThreadFileText } from '../thread-diff.js';
 import type { ThreadEntry } from '../worker-thread.js';
 import { baseName, clip, plural, sentence, str, threadToolName, threadToolPath } from './format.js';
 import { argumentsOf, bookkeeping, isMemoryTool, mcpParts, threadArguments } from './tool-entry.js';
@@ -20,6 +21,8 @@ export function threadAction(entry: ThreadEntry, live = false, cancelled = false
   const args = argumentsOf(entry);
   const path = str(args.file_path ?? args.path ?? args.directory_path ?? args.folder);
   const failed = !!entry.error && !cancelled;
+  /** A call without a result is named, not told as done. */
+  const told = (done: string, name: string) => (entry.output === undefined ? name : done);
   const action = (category: ActionKind, title: string, detail?: string, paths = path ? [path] : []): ThreadAction => ({
     type: 'action',
     entry,
@@ -35,13 +38,13 @@ export function threadAction(entry: ThreadEntry, live = false, cancelled = false
     case 'read':
       return action('read', `Read ${file}`, detail);
     case 'ls':
-      return action('list', `Listed ${path ? baseName(path) : 'a folder'}`, detail);
+      return action('list', `${told('Listed', 'List')} ${path ? baseName(path) : 'a folder'}`, detail);
     case 'glob': {
       const patterns = Array.isArray(args.patterns) ? args.patterns.filter((p) => typeof p === 'string') : [str(args.patterns)].filter(Boolean);
-      return action('search', patterns.length ? `Found files matching ${patterns.join(', ')}` : 'Found files', detail);
+      return action('search', `${told('Found', 'Find')} files${patterns.length ? ` matching ${patterns.join(', ')}` : ''}`, detail);
     }
     case 'grep':
-      return action('search', str(args.pattern) ? `Searched for “${clip(str(args.pattern), 48)}”` : 'Searched the code', detail);
+      return action('search', `${told('Searched', 'Search')} ${str(args.pattern) ? `for “${clip(str(args.pattern), 48)}”` : 'the code'}`, detail);
     case 'execute': {
       const summary = str(args.summary);
       if (summary) return action('command', sentence(summary));
@@ -50,14 +53,14 @@ export function threadAction(entry: ThreadEntry, live = false, cancelled = false
         .trim()
         .replace(/[^\s'"]*\/\.droid-office\/worktrees\/[^/\s'"]+\/?/g, '')
         .replace(/\/(?:Users|home)\/[^/\s'"]+\//g, '~/');
-      return action('command', 'Ran a command', command);
+      return action('command', told('Ran a command', 'Run a command'), command);
     }
     case 'edit':
     case 'multiedit':
-      return action('edit', `Edited ${file}`, detail);
+      return action('edit', `${told('Edited', 'Edit')} ${file}`, detail);
     case 'create':
     case 'write':
-      return action('create', `Created ${file}`, detail);
+      return replacedLines(entry) ? action('edit', `Edited ${file}`, detail) : action('create', `${told('Created', 'Write')} ${file}`, detail);
     case 'applypatch':
     case 'apply_patch': {
       const patch = str(args.input ?? args.patch) || entry.input || '';
@@ -67,7 +70,7 @@ export function threadAction(entry: ThreadEntry, live = false, cancelled = false
         if (extracted?.length) files = extracted.map((c) => c.path);
       }
       const names = [...new Set(files.map(baseName))];
-      return action('edit', names.length ? `Edited ${names.join(', ')}` : 'Edited files', files.length === 1 ? threadShortPath(files[0]) : undefined, files);
+      return action('edit', `${told('Edited', 'Edit')} ${names.join(', ') || 'files'}`, files.length === 1 ? threadShortPath(files[0]) : undefined, files);
     }
     case 'fetchurl': {
       const host = str(args.url)
@@ -78,7 +81,7 @@ export function threadAction(entry: ThreadEntry, live = false, cancelled = false
       return action('web', host ? `Read ${host}` : 'Read a web page');
     }
     case 'websearch':
-      return action('webSearch', str(args.query) ? `Searched the web for “${clip(str(args.query), 48)}”` : 'Searched the web');
+      return action('webSearch', `${told('Searched', 'Search')} the web${str(args.query) ? ` for “${clip(str(args.query), 48)}”` : ''}`);
     case 'task':
       return action('delegate', str(args.description) ? sentence(str(args.description)) : 'Ran a subagent', str(args.subagent_type));
     case 'team_hire':
@@ -100,6 +103,9 @@ export function threadAction(entry: ThreadEntry, live = false, cancelled = false
       return action('plan', failed ? "Couldn't read script results" : 'Read script results');
     case 'taskoutput':
       return action('plan', failed ? "Couldn't read task output" : 'Read task output');
+    case 'waitfor':
+      if (args.action !== 'kill') return action('plan', failed ? "Couldn't check on running work" : 'Checked on running work');
+      return action('taskStop', failed ? "Couldn't stop the background task" : 'Stopped a background task');
     case 'taskstop':
       return action('taskStop', failed ? "Couldn't stop the background task" : 'Stopped a background task');
     case 'loop': {
@@ -127,7 +133,7 @@ export function threadAction(entry: ThreadEntry, live = false, cancelled = false
   }
 }
 const IMPERATIVE = new Set(
-  'add apply audit build bump capture change check clean clone collect commit compare compile confirm configure copy count create delete deploy diff download dump extract fetch find fix format generate grep inspect install launch lint list load locate look make map measure merge move open package prepare print probe publish pull push query read rebuild regenerate remove rename render reproduce rerun resolve restart restore review run save scan search set show split stage start stop survey sync tail test typecheck update upgrade validate verify view wait watch write'.split(
+  'add apply audit build bump capture change check clean clone collect commit compare compile confirm configure copy count create delete deploy diff download dump extract fetch find fix format generate grep inspect install launch lint list load locate look make map measure merge move open package pause prepare print probe publish pull push query read rebuild regenerate remove rename render reproduce rerun resolve restart restore review run save scan search set show split stage start stop survey sync tail test typecheck update upgrade validate verify view wait watch write'.split(
     ' ',
   ),
 );
@@ -137,9 +143,12 @@ function gerund(verb: string): string {
   const ing = DOUBLED.has(word) ? `${word}${word.at(-1)}ing` : word.endsWith('ie') ? `${word.slice(0, -2)}ying` : word.endsWith('e') && !word.endsWith('ee') ? `${word.slice(0, -1)}ing` : `${word}ing`;
   return ing.charAt(0).toUpperCase() + ing.slice(1);
 }
+/** Only words that are hardly ever nouns, as in "wait and count the rows". */
+const FOLLOWS =
+  /\b(and then|then|and) (add|apply|check|clean|collect|commit|compare|compile|confirm|configure|count|create|delete|generate|inspect|list|locate|print|publish|remove|rename|reproduce|rerun|resolve|restore|run|show|validate|verify|wait|write)\b/g;
 function runningPhrase(summary: string): string {
   const [first, ...rest] = sentence(summary).split(' ');
-  if (IMPERATIVE.has(first.toLowerCase())) return [gerund(first), ...rest].join(' ');
+  if (IMPERATIVE.has(first.toLowerCase())) return `${gerund(first)} ${rest.join(' ')}`.trim().replace(FOLLOWS, (_, joint: string, verb: string) => `${joint} ${gerund(verb).toLowerCase()}`);
   const lowered = /^[A-Z][a-z]/.test(first) ? first.charAt(0).toLowerCase() + first.slice(1) : first;
   return ['Running', lowered, ...rest].join(' ');
 }
@@ -178,7 +187,7 @@ export function doingLabel(action: ThreadAction, file?: string): string {
       return files ? `Editing ${files}` : 'Editing a file';
     case 'create':
     case 'write':
-      return subject ? `Creating ${subject}` : 'Creating a file';
+      return subject ? `Writing ${subject}` : 'Writing a file';
     case 'delete':
       return subject ? `Deleting ${subject}` : 'Deleting a file';
     case 'execute': {
@@ -198,6 +207,8 @@ export function doingLabel(action: ThreadAction, file?: string): string {
       return 'Awaiting review';
     case 'generateimage':
       return 'Generating an image';
+    case 'waitfor':
+      return 'Stopping a background task';
     case 'script':
       return 'Running a script';
     default: {
@@ -253,6 +264,7 @@ function toolFace(action: ThreadAction, changes: readonly ThreadFileChange[] | u
   const entry = action.entry;
   const name = leaf(entry.name);
   const path = str(args.file_path ?? args.path ?? args.directory_path ?? args.folder);
+  const working = action.state === 'working';
   const fallback: ToolFace = { icon: 'tool', verb: action.title, ...(action.detail ? { subject: action.detail } : {}) };
   const changed = (changes ?? []).reduce((total, change) => total + change.additions + change.deletions, 0);
   const files = [...new Set((changes ?? []).map((change) => baseName(change.path)))].join(', ') || (path ? baseName(path) : action.paths.map(baseName).join(', '));
@@ -277,19 +289,19 @@ function toolFace(action: ThreadAction, changes: readonly ThreadFileChange[] | u
       const excluded = strings(args.excludePatterns ?? args.exclude_patterns);
       const head = [patterns.length ? more(patterns, 3) : '', path ? `in ${threadToolPath(path)}` : ''].filter(Boolean).join(' ');
       const subject = [head, excluded.length ? `excluding ${more(excluded, 2)}` : ''].filter(Boolean).join(', ');
-      return { icon: 'glob', verb: 'Searched files for', subject };
+      return { icon: 'glob', verb: working ? 'Search files for' : 'Searched files for', subject };
     }
     case 'grep': {
       const pattern = str(args.pattern);
       const subject = [pattern ? `"${pattern.length > 30 ? `${pattern.slice(0, 30)}...` : pattern}"` : '', path ? `in ${threadToolPath(path)}` : ''].filter(Boolean).join(' ');
-      return { icon: 'search', verb: 'Grepped for', subject };
+      return { icon: 'search', verb: working ? 'Grep for' : 'Grepped for', subject };
     }
     case 'ls': {
       const ignored = strings(args.ignorePatterns ?? args.ignore_patterns);
-      return { icon: 'list', verb: 'Listed content of', subject: [path ? threadToolPath(path) : 'current directory', ignored.length ? `ignoring ${more(ignored, 2)}` : ''].filter(Boolean).join(', ') };
+      return { icon: 'list', verb: working ? 'List content of' : 'Listed content of', subject: [path ? threadToolPath(path) : 'current directory', ignored.length ? `ignoring ${more(ignored, 2)}` : ''].filter(Boolean).join(', ') };
     }
     case 'websearch':
-      return { icon: 'web', verb: 'Searched the web for', subject: str(args.query) ? `"${str(args.query)}"` : '' };
+      return { icon: 'web', verb: working ? 'Search the web for' : 'Searched the web for', subject: str(args.query) ? `"${str(args.query)}"` : '' };
     case 'fetchurl':
       return { icon: 'link', verb: 'Fetch Content', subject: str(args.url) };
     case 'execute': {
@@ -302,7 +314,8 @@ function toolFace(action: ThreadAction, changes: readonly ThreadFileChange[] | u
       return { ...fileFace('modified'), icon: 'patch' };
     case 'create':
     case 'write':
-      return fileFace('added');
+      // Only the result tells whether a file was already there, so the row says what is true from its first frame.
+      return { ...fileFace('added'), verb: lines(splitContentLines(str(args.content ?? args.file_text)).length, 'Write') };
     case 'delete':
       return fileFace('deleted');
     case 'applypatch':
@@ -318,9 +331,12 @@ function toolFace(action: ThreadAction, changes: readonly ThreadFileChange[] | u
       return { icon: 'bot', verb: meta.workerName ? `Hired ${meta.workerName}` : (meta.role ?? 'Subagent'), subject: meta.summary };
     }
     case 'askuser': {
-      const count = Array.isArray(args.questions) ? Math.max(1, args.questions.length) : Math.max(1, (str(args.questionnaire).match(/^\s*\d+\.\s*\[question]/gm) ?? []).length);
-      const asking = action.state === 'working' || action.state === 'incomplete';
-      return { icon: 'ask', verb: `${asking ? 'Asking' : 'Asked'} user ${count === 1 ? 'a question' : `${count} questions`}`, failedLabel: 'AskUser failed' };
+      const questions = inputQuestions(args);
+      const answers = [...(entry.output ?? '').matchAll(/^\[answer]\s*(.+)$/gm)].map((match) => match[1].trim());
+      const [first] = questions;
+      return questions.length > 1
+        ? { icon: 'ask', verb: `Asked ${questions.length} questions`, subject: clip(answers.join(' · '), 160), failedLabel: 'AskUser failed' }
+        : { icon: 'ask', verb: 'Asked', subject: [clip(first?.question.split('\n')[0] ?? 'a question', 100), ...answers].join(' · '), failedLabel: 'AskUser failed' };
     }
     case 'exitspecmode':
       return { icon: 'spec', verb: 'Propose Specification', subject: str(args.title) || 'Untitled specification' };

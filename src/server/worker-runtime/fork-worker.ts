@@ -18,7 +18,7 @@ type WorkerForkDependencies = {
   readonly dataDir: string;
   readonly dir: string;
   readonly holds: () => WorkerHolds | undefined;
-  readonly launch: (w: Worker, prompt: string | undefined, resumeSessionId: string | undefined) => void;
+  readonly launch: (w: Worker, prompt: string | undefined, resumeSessionId: string | undefined, opening?: string) => void;
   readonly modelGate: (model: string | undefined) => string | undefined;
   readonly persist: (onShutdown?: boolean) => void;
   readonly pickSeat: (choose: (taken: (id: string) => boolean) => DeskDef | undefined) => DeskDef | undefined;
@@ -138,7 +138,7 @@ export function createWorkerFork(ctx: WorkerForkDependencies) {
         plans.map((p) => p.step),
       );
     ctx.workers.set(twinId, w);
-    ctx.launch(w, text, undefined);
+    ctx.launch(w, text, undefined, text);
     if (!w.pty && !w.provisioning) ctx.persist();
     return info;
   }

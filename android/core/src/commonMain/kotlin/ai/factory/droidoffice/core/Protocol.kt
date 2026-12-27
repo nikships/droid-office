@@ -124,12 +124,15 @@ sealed interface ServerMsg {
     data class Pong(val at: Long, val now: Long) : ServerMsg
     data class Whiteboard(val t: String, val obj: JsonObject) : ServerMsg
     data class Pinged(val result: WbPinged) : ServerMsg
-    sealed interface ThreadMsg : ServerMsg { val workerId: String; val request: String; val before: Long?; val push: Boolean; val child: String? }
+    /** Everything a Thread reads, in the order the office sent it. */
+    sealed interface ThreadEvent : ServerMsg { val workerId: String }
+    sealed interface ThreadMsg : ThreadEvent { override val workerId: String; val request: String; val before: Long?; val push: Boolean; val child: String?; val live: ThreadLive? }
     data class ThreadSnapshot(
         override val workerId: String, override val request: String, override val before: Long?,
         val sessionId: String?, val entries: List<ThreadEntry>, val hasMore: Boolean, val error: String?,
         val presentation: ThreadPresentation? = null, override val push: Boolean = false,
         override val child: String? = null, val rev: String? = null, val unchanged: Boolean = false,
+        override val live: ThreadLive? = null,
     ) : ThreadMsg
     data class ThreadDelta(
         override val workerId: String, override val request: String, override val before: Long?,
@@ -139,9 +142,12 @@ sealed interface ServerMsg {
         val addedEntries: List<ThreadEntry> = emptyList(), val presentationMode: String = "same",
         val presentationVersion: Int? = null, val keepRows: Int = 0,
         val rowsTail: List<ThreadDeltaCodec.RowDelta> = emptyList(), val presentation: ThreadPresentation? = null,
+        override val live: ThreadLive? = null,
     ) : ThreadMsg
-    data class ThreadLiveUpdate(val workerId: String, val sessionId: String?, val live: ThreadLive) : ServerMsg
+    data class ThreadLiveUpdate(override val workerId: String, val sessionId: String?, val live: ThreadLive) : ThreadEvent
     data class WorkerRewound(val workerId: String, val entryId: String, val ok: Boolean, val sessionId: String?, val text: String?, val error: String?, val note: String? = null) : ServerMsg
+    /** What a stopped turn never read, for one client that watches the worker: oldest first, as it was written. */
+    data class WorkerReturned(val workerId: String, val messages: List<ThreadReturns.Message>) : ServerMsg
     data class Ignored(val t: String) : ServerMsg
 }
 object Protocol {
@@ -193,9 +199,11 @@ object Protocol {
         "thread.delta" -> ThreadDeltaCodec.decodePageDelta(o) ?: ServerMsg.Ignored(t)
         "thread.live" -> ThreadLive.of(o["live"])?.let { ServerMsg.ThreadLiveUpdate(o.str("workerId").orEmpty(), o.str("sessionId"), it) } ?: ServerMsg.Ignored(t)
         "worker.rewound" -> ServerMsg.WorkerRewound(o.str("workerId").orEmpty(), o.str("entryId").orEmpty(), o.bool("ok") == true, o.str("sessionId"), o.str("text"), o.str("error"), o.str("note"))
+        "worker.returned" -> ServerMsg.WorkerReturned(o.str("workerId").orEmpty(), (o["messages"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.let(::returned) })
         "action.result" -> ServerMsg.ActionResult(o.str("requestId").orEmpty(), o.bool("ok") == true, o.str("error"), o.str("workerId"))
         else -> ServerMsg.Ignored(t)
     }
+    private fun returned(o: JsonObject): ThreadReturns.Message? = o.str("id")?.let { ThreadReturns.Message(it, o.str("text").orEmpty(), strings(o["images"]).toList()) }
     private inline fun <reified T> decodeList(e: JsonElement?): List<T> = (e as? JsonArray)?.mapNotNull { runCatching { OfficeJson.decodeFromJsonElement<T>(it) }.getOrNull() }.orEmpty()
     private inline fun <reified T> decodeObj(e: JsonObject?): T? = e?.let { runCatching { OfficeJson.decodeFromJsonElement<T>(it) }.getOrNull() }
     private fun stringsOrNull(e: JsonElement?): Set<String>? = (e as? JsonArray)?.let(::strings)
@@ -221,7 +229,7 @@ object Protocol {
             entries = (o["entries"] as? JsonArray)?.mapNotNull(ThreadEntry::of).orEmpty(),
             hasMore = o.bool("hasMore") ?: false, error = o.str("error")?.takeIf { it.isNotBlank() },
             presentation = ThreadPresentation.of(o["presentation"]), push = o.bool("push") == true,
-            rev = o.str("rev")?.takeIf { it.isNotEmpty() }, unchanged = o.bool("unchanged") == true,
+            rev = o.str("rev")?.takeIf { it.isNotEmpty() }, unchanged = o.bool("unchanged") == true, live = ThreadLive.of(o["live"]),
         )
     }
     fun run(e: JsonElement): Run? {
@@ -274,6 +282,7 @@ object ClientMsg {
         })
     }
     fun interrupt(workerId: String) = if (workerId == ORCHESTRATOR_ID) orchestratorInterrupt() else obj("worker.interrupt") { put("workerId", workerId) }
+    fun returnedTaken(workerId: String, ids: List<String>) = obj("worker.returned.taken") { put("workerId", workerId); put("ids", JsonArray(ids.map(::JsonPrimitive))) }
     fun prompt(workerId: String, prompt: String, images: List<String> = emptyList(), queue: Boolean = false): String =
         if (workerId == ORCHESTRATOR_ID) orchestratorPrompt(prompt, images, queue) else obj("worker.prompt") {
             put("workerId", workerId); put("prompt", prompt)

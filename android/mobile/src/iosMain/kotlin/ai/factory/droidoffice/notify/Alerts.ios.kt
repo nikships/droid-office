@@ -37,7 +37,7 @@ class Alerts internal constructor(private val graph: AppGraph, private val incom
                 val needs = w.state == WorkerStatus.NeedsInput
                 if (prev.state != w.state && (needs && settings.notifyNeedsInput || w.state == WorkerStatus.Done && prev.state.busy && !w.isSubagent && settings.notifyDone)) {
                     if (!graph.visibility.foreground.value) post(office, w, graph.answers.current(id))
-                    else if (graph.visibility.viewing.value != id) banners.tryEmit(Banner(id, w.name, w.color, needs, Workers.detail(w)))
+                    else if (graph.visibility.viewing.workerId != id) banners.tryEmit(Banner(id, w.name, w.color, needs, Workers.detail(w)))
                 } else if (prev.state != w.state || w.acked && !prev.acked) cancel(id)
             }
             (last.keys - everyone.keys).forEach(::cancel)

@@ -1,11 +1,11 @@
-export const thinkingSeconds = (ms: number): string => `${Math.max(1, Math.floor(ms / 1000))}s`;
+export const thinkingSeconds = (ms: number): string => `${Math.max(0, Math.floor(ms / 1000))}s`;
 export function turnDuration(ms: number): string {
-  const seconds = Math.max(1, Math.floor(ms / 1000));
+  const seconds = Math.max(0, Math.floor(ms / 1000));
   if (seconds < 60) return `${seconds}s`;
   const minutes = Math.floor(seconds / 60);
   return minutes < 60 ? `${minutes}m ${seconds % 60}s` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 }
-export const thoughtLabel = (ms: number | undefined): string => (ms !== undefined && Number.isFinite(ms) && ms >= 0 ? `Thought for ${thinkingSeconds(ms)}` : 'Thought');
+export const thoughtLabel = (ms: number | undefined): string => (ms !== undefined && Number.isFinite(ms) && ms >= 0 ? `Thought for ${thinkingSeconds(Math.max(1000, ms))}` : 'Thought');
 const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
   ['year', 365 * 86_400_000],
   ['month', 30 * 86_400_000],

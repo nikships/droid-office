@@ -4,6 +4,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 class ThreadQueueTest {
     @Test
@@ -75,5 +76,35 @@ class ThreadQueueTest {
         val removed = restored.panel(null, 2_200L)
         assertEquals(listOf("Queued line one\nline two"), removed.steering.map { it.text })
         assertEquals(listOf("Queued second"), removed.queued.map { it.text })
+    }
+
+    @Test fun whatTheOfficeGaveBackIsGoneThoughTheTerminalStillShowsIt() {
+        val queue = ThreadQueue()
+        val row = DroidQueue.PendingSnapshot(listOf(DroidQueue.Pending(DroidQueue.Group.Steering, DroidQueue.Row("Skip three", cut = false, more = 0))), 0, 0, false)
+        queue.sent("Skip three", false, 0, 1_000L, DroidQueue.Group.Steering)
+        assertEquals(1, queue.panel(row, 1_100L).total)
+        queue.clear(1_200L)
+        assertTrue(queue.panel(row, 1_300L).isEmpty)
+        assertTrue(queue.panel(row, 3_000L).isEmpty)
+        assertEquals(1, queue.panel(row, 3_300L).total)
+        queue.clear(4_000L)
+        queue.sent("Another", false, 0, 4_100L, DroidQueue.Group.Steering)
+        assertEquals(listOf("Another"), queue.panel(null, 4_200L).items.map { it.text })
+    }
+    @Test fun aMessageThatIsInTheTranscriptHasLeftThePanelWhateverTheTerminalStillShows() {
+        fun said(seq: Long, text: String) = ThreadEntry("e$seq", seq, ThreadRole.User, ThreadKind.Text, text = text)
+        fun shown(queue: ThreadQueue, now: Long, vararg texts: String) = queue.panel(DroidQueue.PendingSnapshot(texts.map { DroidQueue.Pending(DroidQueue.Group.Steering, DroidQueue.Row(it, cut = false, more = 0)) }, 0, 0, false), now).steering.map { it.text }
+        val queue = ThreadQueue()
+        queue.sync("session", listOf(said(1, "Begin")), 10_000)
+        repeat(2) { queue.sent("go on", false, 1, 10_010L + it, DroidQueue.Group.Steering) }
+        assertEquals(listOf("go on", "go on"), shown(queue, 10_030, "go on", "go on"))
+        queue.sync("session", listOf(said(1, "Begin"), said(2, "go on")), 10_040)
+        assertEquals("only one of the two has arrived", listOf("go on"), shown(queue, 10_050, "go on", "go on"))
+        queue.sync("session", listOf(said(1, "Begin"), said(2, "go on"), said(3, "go on"), said(4, "from the web")), 10_060)
+        assertEquals("also what another companion sent", listOf("later"), shown(queue, 10_070, "go on", "from the web", "later"))
+        assertEquals("the same words sent again later are a new message", listOf("go on"), shown(queue, 10_060 + ThreadQueue.GRACE_MS, "go on"))
+        val opened = ThreadQueue()
+        opened.sync("session", listOf(said(1, "go on")), 10_000)
+        assertEquals("an old message with the same words says nothing", listOf("go on"), shown(opened, 10_010, "go on"))
     }
 }

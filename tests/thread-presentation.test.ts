@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { activityLiveLabel, latestThreadPlan, presentThread, type ThreadRow } from '../src/shared/thread-presentation.js';
+import { latestThreadPlan, presentThread as present, type ThreadRow } from '../src/shared/thread-presentation.js';
 import type { ThreadEntry } from '../src/shared/worker-thread.js';
+const presentThread = (entries: readonly ThreadEntry[], busy: boolean): ThreadRow[] => present(entries, busy).filter((row) => row.kind !== 'turn');
 const tool = (id: string, name: string, input: Record<string, unknown> = {}, extra: Partial<ThreadEntry> = {}): ThreadEntry => ({
   id,
   seq: Number(id.replace(/\D/g, '')) || 0,
@@ -137,7 +138,7 @@ test('todo updates feed latestThreadPlan without attaching inline plans to trans
   const rows = presentThread(entries, false);
   void (assert.equal(rows.length, 1), assert.equal(rows[0].kind, 'activity'));
   if (rows[0].kind === 'activity') for (const block of rows[0].blocks) assert.equal('plan' in block, false, 'inline plan snapshots stay out of transcript blocks');
-  const active = latestThreadPlan(entries, false);
+  const active = latestThreadPlan(entries);
   assert.deepEqual(
     active?.steps.map((s) => ({ done: s.done, active: s.active, text: s.text })),
     [
@@ -146,14 +147,41 @@ test('todo updates feed latestThreadPlan without attaching inline plans to trans
     ],
   );
 });
-test('a running stretch folds into one present-tense line that turns past tense once it finishes', () => {
+test('a finished plan gives way to the next prompt, and an unfinished one stays', () => {
+  const plan = (id: string, seq: number, last: string): ThreadEntry => ({ id, seq, role: 'assistant', kind: 'todo', text: `1. [completed] Map references\n2. [${last}] Run checks` });
+  const next = { ...text('next', 'user'), seq: 3 };
+  assert.equal(latestThreadPlan([plan('p2', 2, 'completed')])?.stale, false);
+  assert.equal(latestThreadPlan([plan('p2', 2, 'completed'), next])?.stale, true);
+  assert.equal(latestThreadPlan([plan('p2', 2, 'in_progress'), next])?.stale, false);
+  assert.equal(latestThreadPlan([plan('p2', 2, 'completed'), next, plan('p4', 4, 'in_progress')])?.stale, false);
+});
+test('a question has no row while it waits, and one that tells question and answer afterwards', () => {
+  const questions = [{ question: 'Which colour do you prefer, red or blue?', header: 'Colour', options: [{ label: 'Red' }, { label: 'Blue' }], multiSelect: false }];
+  const asked = tool('ask1', 'AskUser', { questions }, { output: undefined });
+  assert.deepEqual(presentThread([asked], true), []);
+  const face = (entry: ThreadEntry) => {
+    const [action] = actionsOf(presentThread([entry], false)[0]);
+    return [action?.verb, action?.subject, action?.state];
+  };
+  assert.deepEqual(face(asked), ['Asked', 'Which colour do you prefer, red or blue?', 'incomplete']);
+  assert.deepEqual(face({ ...asked, output: '1. [question] Which colour do you prefer, red or blue?\n[answer] Red' }), ['Asked', 'Which colour do you prefer, red or blue? · Red', 'complete']);
+  const two = tool(
+    'ask2',
+    'AskUser',
+    { questions: [...questions, { ...questions[0], question: 'Tabs or spaces?' }] },
+    { output: '1. [question] Which colour do you prefer, red or blue?\n[answer] Red\n2. [question] Tabs or spaces?\n[answer] Tabs' },
+  );
+  assert.deepEqual(face(two), ['Asked 2 questions', 'Red · Tabs', 'complete']);
+});
+test('a stretch of work tells what has finished', () => {
   const entries = [tool('e1', 'Execute', { summary: 'Build' }), tool('e2', 'Execute', { summary: 'Test' }), tool('r3', 'Read', { file_path: '/repo/a.ts' }), tool('e4', 'Execute', { summary: 'Lint' }, { output: undefined })];
-  const live = presentThread(entries, true)[0];
-  void (assert.ok(live.kind === 'activity' && live.live), assert.equal(activityLiveLabel(live.blocks), 'Running 3 commands · Reading a file'));
-  const done = presentThread([...entries.slice(0, 3), { ...entries[3], output: 'Done' }], false)[0];
-  void (assert.ok(done.kind === 'activity' && !done.live), assert.equal(done.label, 'Ran 3 commands · Read a file'));
-  const edits = presentThread([tool('d1', 'Edit', { file_path: '/repo/a.ts' }), tool('d2', 'Edit', { file_path: '/repo/a.ts' }), tool('d3', 'Create', { file_path: '/repo/b.ts' }, { output: undefined })], true)[0];
-  void (assert.ok(edits.kind === 'activity'), assert.equal(activityLiveLabel(edits.blocks), edits.label.replace('Edited', 'Editing').replace('Created', 'Creating')), assert.equal(activityLiveLabel([]), 'Thinking'));
-  const pauses = presentThread([tool('p1', 'Loop', { action: 'pause' }), tool('p2', 'Loop', { action: 'pause' }, { output: undefined })], true)[0];
-  void (assert.ok(pauses.kind === 'activity'), assert.equal(activityLiveLabel(pauses.blocks), 'Pausing 2 loops'));
+  for (const [busy, last, label] of [
+    [true, entries[3], 'Ran 2 commands · Read a file'],
+    [false, { ...entries[3], output: 'Done' }, 'Ran 3 commands · Read a file'],
+  ] as const) {
+    const [row] = presentThread([...entries.slice(0, 3), last], busy);
+    void (assert.ok(row.kind === 'activity' && row.live === busy), assert.equal(row.label, label));
+  }
+  const [pauses] = presentThread([tool('p1', 'Loop', { action: 'pause' }), tool('p2', 'Loop', { action: 'pause' }, { output: undefined })], true);
+  void (assert.ok(pauses.kind === 'activity'), assert.equal(pauses.label, 'Paused a loop'));
 });

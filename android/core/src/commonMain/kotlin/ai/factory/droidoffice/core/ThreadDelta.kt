@@ -23,7 +23,7 @@ object ThreadDeltaCodec {
             addedEntries = (o["addedEntries"] as? JsonArray)?.mapNotNull(ThreadEntry::of).orEmpty(),
             presentationMode = mode, presentationVersion = o.int("presentationVersion"),
             keepRows = o.int("keepRows") ?: 0, rowsTail = rowsTail,
-            presentation = if (mode == "replace") ThreadPresentation.of(o["presentation"]) else null,
+            presentation = if (mode == "replace") ThreadPresentation.of(o["presentation"]) else null, live = ThreadLive.of(o["live"]),
         )
     }
     fun applyPageDelta(prev: ServerMsg.ThreadSnapshot, delta: ServerMsg.ThreadDelta): ServerMsg.ThreadSnapshot? {
@@ -56,7 +56,7 @@ object ThreadDeltaCodec {
         return ServerMsg.ThreadSnapshot(
             workerId = delta.workerId, request = delta.request, before = delta.before, sessionId = delta.sessionId,
             entries = entries, hasMore = delta.hasMore, error = delta.error, presentation = presentation,
-            push = delta.push, child = delta.child, rev = delta.rev, unchanged = false,
+            push = delta.push, child = delta.child, rev = delta.rev, unchanged = false, live = delta.live,
         )
     }
     private fun decodeRowDelta(o: JsonObject): RowDelta? = when (o.str("op")) {

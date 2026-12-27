@@ -78,6 +78,7 @@ export const GUEST_INBOUND: { readonly [K in ClientMsg['t']]: GuestInbound<Msg<K
   'worker.spawn': write(HERE, 'hire'),
   'worker.resume': write(WORKER, 'worker'),
   'worker.interrupt': write(WORKER, 'interrupt'),
+  'worker.returned.taken': write(WORKER, null),
   'worker.fork': write(WORKER, 'hire'),
   'worker.kill': write(WORKER, 'dismiss'),
   'worker.shoot': write(WORKER, 'dismiss'),
@@ -302,6 +303,7 @@ export const GUEST_OUTBOUND: { readonly [K in ServerMsg['t']]: GuestOutbound<Out
   'thread.delta': ABOUT_WORKER,
   'thread.live': ABOUT_WORKER,
   'worker.rewound': ABOUT_WORKER,
+  'worker.returned': { pass: 'worker', worker: (m) => m.workerId, write: true },
   'action.result': ALWAYS,
   welcome: redact((m, { grant, world }) => {
     const view = guestFloorView(m, grant, world);

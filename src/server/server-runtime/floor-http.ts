@@ -13,6 +13,7 @@ import { SEARCH_MAX, SEARCH_MIN, searchKey } from '../../shared/search.js';
 import type { SearchResults } from '../../shared/protocol.js';
 import { loopbackHost } from '../lan.js';
 import { DROP_IMAGE_ID } from '../thread-images.js';
+import { pictureType } from '../drops.js';
 import { isPrivateMachinePath, ThreadWorkspace } from '../thread-workspace.js';
 import { openTerminalFile, TerminalPaths } from '../terminal-paths.js';
 import type { createWhiteboardRuntime } from './whiteboard.js';
@@ -176,10 +177,15 @@ export function createFloorHttp({ floors, orchestrator, workerFloor, workerThrea
       }
     }
     if (p === '/api/prompt/image') {
-      if (req.method !== 'POST' && req.method !== 'DELETE') return send(res, 405, { error: 'Method not allowed' });
-      if (!ownRequest()) return send(res, 403, { error: 'Forbidden' });
+      if (req.method !== 'GET' && req.method !== 'POST' && req.method !== 'DELETE') return send(res, 405, { error: 'Method not allowed' });
+      if (req.method !== 'GET' && !ownRequest()) return send(res, 403, { error: 'Forbidden' });
       const stage = url.searchParams.get('worker') === ORCHESTRATOR_ID ? orchestrator.workers : floor?.workers;
       if (!stage) return send(res, 404, { error: 'No such floor' });
+      if (req.method === 'GET') {
+        const body = stage.stagedPicture(str(url.searchParams.get('id'), 16))?.body;
+        const type = body && pictureType(body);
+        return type ? sendSandboxed(res, type, body, 'private, max-age=3600') : send(res, 404, { error: 'That picture is no longer kept' });
+      }
       if (req.method === 'DELETE') return stage.unstage(imageIds([url.searchParams.get('id')])), send(res, 200, {});
       const body = await readUpload(req, res, DROP_MAX_BYTES, `That picture is too big to send with a prompt (${DROP_MAX_BYTES / 1024 / 1024} MB at most)`);
       if (!body) return;

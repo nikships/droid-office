@@ -1,8 +1,9 @@
 import { Marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { h } from './dom';
-const md = new Marked({ gfm: true, breaks: true });
-const mdFile = new Marked({ gfm: true });
+import { placeholderTags } from './markdown-tags';
+const md = new Marked({ gfm: true, breaks: true }, placeholderTags);
+const mdFile = new Marked({ gfm: true }, placeholderTags);
 const purify = DOMPurify(window);
 purify.addHook('afterSanitizeAttributes', (node) => {
   if (node.tagName === 'A') void (node.setAttribute('target', '_blank'), node.setAttribute('rel', 'noopener noreferrer'));

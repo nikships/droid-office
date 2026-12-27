@@ -102,4 +102,10 @@ class ThreadComposeTest {
         assertNull(ThreadCompose.recall(prompts, 1, up = true, text = "older\nprompt", caret = 8, draft = "typing"))
         assertEquals(ThreadCompose.Recall(0, "only"), ThreadCompose.recall(listOf("only"), 3, up = false, text = "gone", caret = 4, draft = "typing"))
         assertEquals(ThreadCompose.Recall(0, "only"), ThreadCompose.recall(listOf("only"), 3, up = true, text = "gone", caret = 4, draft = "typing"))
-    }}
+    }    @Test
+    fun whatAStoppedTurnNeverReadComesBackAboveTheDraft() {
+        assertEquals(Edit("Skip three", 10), ThreadCompose.giveBack("  ", 1, listOf("Skip three")))
+        assertEquals(Edit("Skip three\n- and four\n\nThen stop\n\nand ship it", 37), ThreadCompose.giveBack("and ship it", 3, listOf("Skip three\n- and four", "", "Then stop")))
+        assertEquals(Edit("and ship it", 3), ThreadCompose.giveBack("and ship it", 3, listOf("")))
+    }
+}

@@ -179,7 +179,7 @@ export function highlightCodeBlock(code: string, langOrPath?: string): HTMLEleme
     (el.textContent = code),
     void loadParser(desc).then((parser) => {
       if (!parser || !el.isConnected) return;
-      el.replaceChildren(...tokensToChildren(tokenizeWithParser(parser, code)));
+      el.replaceChildren(...tokensToChildren(tokenizeWithParser(parser, el.textContent ?? code)));
     }),
     el
   );

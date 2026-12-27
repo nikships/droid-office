@@ -30,7 +30,23 @@ class ThreadFeedTest {
         assertEquals(ThreadPhase.Ready, feed.state.phase); assertEquals(listOf("a", "b"), feed.state.entries.map { it.id }); assertTrue(feed.state.hasMore)
         assertFalse(feed.receive(page(feed, req, listOf(text("z", 3)))))
     }
-    @Test fun oneLatestRequestIsOutAtATimeUntilItIsAnsweredOrGoesStale() {
+    @Test fun whatHappenedBeforeAnybodyLookedIsCaughtUpWithAndTheRestIsWatched() {
+        val feed = ThreadFeed("w1")
+        val first = feed.latest(0)!!
+        assertTrue(feed.behind(0)); assertTrue("the read is still out", feed.behind(5_000))
+        val push = ServerMsg.ThreadSnapshot("w1", "push", null, "s1", listOf(text("a", 1)), false, null, rows(listOf(text("a", 1))), push = true)
+        feed.receive(page(feed, first, listOf(text("a", 1))), 5_000)
+        assertFalse(feed.behind(5_000))
+        // Opened again with everything at hand: nothing is read and nobody answers.
+        feed.reopened(10_000)
+        assertTrue(feed.behind(10_100)); assertFalse(feed.behind(12_000))
+        feed.reopened(20_000)
+        feed.receive(push, 20_100); assertFalse("the first push says how it stands", feed.behind(20_101))
+        // While a read is out, a push is not its answer.
+        feed.reopened(30_000); val again = feed.latest(30_000)!!
+        feed.receive(ServerMsg.ThreadLiveUpdate("w1", "s1", ThreadLive(rev = 9, at = 0, status = ThreadLive.Status.Idle)), 30_100); assertTrue(feed.behind(30_101))
+        feed.receive(page(feed, again, listOf(text("a", 1), text("b", 2))), 30_200); assertFalse(feed.behind(30_201))
+    }    @Test fun oneLatestRequestIsOutAtATimeUntilItIsAnsweredOrGoesStale() {
         val feed = ThreadFeed("w1"); val first = feed.latest(0)!!
         assertNull(feed.latest(1_000))
         val again = feed.latest(ThreadFeed.RESEND_MS)!!; assertNotEquals(first, again)
@@ -64,8 +80,8 @@ class ThreadFeedTest {
             actions = listOf(ThreadModelAction(id = "t1", title = "Ran a command", category = "command", state = ActivityState.Complete, status = "", result = "Result", card = ThreadCardKind.Command, command = ThreadCommandMeta("npm test"))))
         val readBlock = ThreadBlock.Tools("tools:t2", "Read a file", ActivityState.Complete, false, actions = listOf(ThreadModelAction(id = "t2", title = "Read a file", category = "read", state = ActivityState.Complete, status = "", result = "Result")))
         val full = ThreadRow.Activity("activity:t1", 1, 2, listOf("t1", "t2"), "Ran a command · Read a file", ActivityState.Complete, false, blocks = listOf(cmdBlock, readBlock))
-        feed.receive(page(feed, feed.latest(0)!!, entries, hasMore = true, presentation = ThreadPresentation(1, listOf(full))))
-        feed.receive(page(feed, feed.latest(1)!!, entries.drop(1), hasMore = true, presentation = ThreadPresentation(1, listOf(ThreadRow.Activity("activity:t2", 2, 2, listOf("t2"), "Read a file", ActivityState.Complete, false, blocks = listOf(readBlock))))))
+        feed.receive(page(feed, feed.latest(0)!!, entries, hasMore = true, presentation = ThreadPresentation(ThreadPresentation.VERSION, listOf(full))))
+        feed.receive(page(feed, feed.latest(1)!!, entries.drop(1), hasMore = true, presentation = ThreadPresentation(ThreadPresentation.VERSION, listOf(ThreadRow.Activity("activity:t2", 2, 2, listOf("t2"), "Read a file", ActivityState.Complete, false, blocks = listOf(readBlock))))))
         assertEquals(ThreadCardKind.Command, ((feed.state.rows.first() as ThreadRow.Activity).blocks.single() as ThreadBlock.Tools).card)
     }
     @Test fun aNewSessionClearsTheOldThreadAndDropsItsEarlierPage() {
@@ -213,17 +229,17 @@ class ThreadFeedTest {
             val all = (950L..1149L).map { if (it == failed) tool("t$it", it).copy(error = true, output = "ENOENT") else tool("t$it", it) }
             val heldEntries = all.filter { it.seq >= 1000 }
             val held = activityRow("activity:t1000", 1000, 1149, heldEntries.map { it.id }, heldEntries.filter { it.error }.map { it.id })
-            feed.receive(page(feed, feed.latest(0)!!, heldEntries.takeLast(100), hasMore = true, presentation = ThreadPresentation(1, listOf(held))))
+            feed.receive(page(feed, feed.latest(0)!!, heldEntries.takeLast(100), hasMore = true, presentation = ThreadPresentation(ThreadPresentation.VERSION, listOf(held))))
             val (req, before) = feed.earlier(1)!!; assertEquals(1050L, before)
             val earlier = all.take(100)
             val incoming = activityRow("activity:t950", 950, 1049, earlier.map { it.id }, earlier.filter { it.error }.map { it.id })
-            assertTrue(feed.receive(page(feed, req, earlier, before = before, presentation = ThreadPresentation(1, listOf(incoming)))))
+            assertTrue(feed.receive(page(feed, req, earlier, before = before, presentation = ThreadPresentation(ThreadPresentation.VERSION, listOf(incoming)))))
             assertEquals(listOf(950L to 999L, 1000L to 1149L), feed.state.rows.map { it.from to it.to }); assertEquals(held, feed.state.rows.last())
             val prefix = feed.state.rows.first() as ThreadRow.Activity; val ids = all.take(50).map { it.id }
             val wantState = if (failed == 975L) ActivityState.Failed else ActivityState.Complete
             assertEquals(ids, prefix.sourceIds); assertEquals(ids, (prefix.blocks.single() as ThreadBlock.Tools).actions.map { it.id })
             assertEquals(if (failed == 975L) listOf("t975") else emptyList<String>(), prefix.failed.map { it.id })
-            assertEquals(wantState, prefix.state); assertEquals("Earlier activity", prefix.label); assertFalse(prefix.live); assertNull(prefix.status); assertNull(prefix.running)
+            assertEquals(wantState, prefix.state); assertEquals("Earlier activity", prefix.label); assertFalse(prefix.live); assertNull(prefix.status)
             val block = prefix.blocks.single() as ThreadBlock.Tools
             assertEquals("Earlier tools", block.label); assertEquals(wantState, block.state); assertFalse(block.live)
             assertEquals(all.map { it.id }, feed.state.rows.flatMap { (it as ThreadRow.Activity).sourceIds }); assertEquals(all, feed.state.entries)
@@ -231,16 +247,16 @@ class ThreadFeedTest {
     }
     @Test fun aWindowThatSlidPastAnActivityKeepsThePrefixStillLoaded() {
         val feed = ThreadFeed("w1"); val window = (1L..9L).map { tool("t$it", it) }
-        feed.receive(page(feed, feed.latest(0)!!, window, hasMore = true, presentation = ThreadPresentation(1, listOf(activityRow("activity:t1", 1, 9, window.map { it.id })))))
+        feed.receive(page(feed, feed.latest(0)!!, window, hasMore = true, presentation = ThreadPresentation(ThreadPresentation.VERSION, listOf(activityRow("activity:t1", 1, 9, window.map { it.id })))))
         assertEquals(listOf("activity:t1"), feed.state.rows.map { it.id })
         val slid = (5L..9L).map { tool("t$it", it) }
-        feed.receive(page(feed, feed.latest(1)!!, slid, hasMore = true, presentation = ThreadPresentation(1, listOf(activityRow("activity:t5", 5, 9, slid.map { it.id })))))
+        feed.receive(page(feed, feed.latest(1)!!, slid, hasMore = true, presentation = ThreadPresentation(ThreadPresentation.VERSION, listOf(activityRow("activity:t5", 5, 9, slid.map { it.id })))))
         assertEquals(listOf("activity:t1", "activity:t5"), feed.state.rows.map { it.id })
         val prefix = feed.state.rows.first() as ThreadRow.Activity
         assertEquals(1L, prefix.from); assertEquals(4L, prefix.to)
         assertEquals(listOf("t1", "t2", "t3", "t4"), prefix.sourceIds); assertEquals(listOf("t1", "t2", "t3", "t4"), (prefix.blocks.single() as ThreadBlock.Tools).actions.map { it.id })
         assertFalse("the live part of the run is the newest row", prefix.live)
-        assertEquals("Earlier activity", prefix.label); assertEquals(ActivityState.Complete, prefix.state); assertNull(prefix.status); assertNull(prefix.running)
+        assertEquals("Earlier activity", prefix.label); assertEquals(ActivityState.Complete, prefix.state); assertNull(prefix.status)
         assertEquals((1..9).map { "t$it" }, feed.state.entries.map { it.id })
     }
     @Test fun aClippedToolBlockDropsSuffixWorkWithoutChangingEarlierWholeBlocks() {
@@ -252,9 +268,9 @@ class ThreadFeedTest {
             it.copy(label = "Read 7 files", state = ActivityState.Working, live = true, actions = it.actions.map { a -> if (a.id == "t9") a.copy(state = ActivityState.Working, status = "Running") else a })
         }
         val original = ThreadRow.Activity("activity:t1", 1, 9, all.map { it.id }, "Read 8 files", ActivityState.Working, live = true, blocks = listOf(first, thought, run))
-        feed.receive(page(feed, feed.latest(0)!!, all, hasMore = true, presentation = ThreadPresentation(1, listOf(original))))
+        feed.receive(page(feed, feed.latest(0)!!, all, hasMore = true, presentation = ThreadPresentation(ThreadPresentation.VERSION, listOf(original))))
         val suffix = original.copy(id = "activity:t5", from = 5, sourceIds = all.drop(4).map { it.id }, label = "Read 5 files", blocks = listOf(run.copy(id = "tools:t5", label = "Read 5 files", actions = run.actions.drop(2))))
-        feed.receive(page(feed, feed.latest(1)!!, all.drop(4), hasMore = true, presentation = ThreadPresentation(1, listOf(suffix))))
+        feed.receive(page(feed, feed.latest(1)!!, all.drop(4), hasMore = true, presentation = ThreadPresentation(ThreadPresentation.VERSION, listOf(suffix))))
         val prefix = feed.state.rows.first() as ThreadRow.Activity
         assertEquals(first, prefix.blocks[0]); assertEquals(thought, prefix.blocks[1])
         assertEquals(run.copy(label = "Earlier tools", state = ActivityState.Complete, live = false, actions = run.actions.take(2)), prefix.blocks[2])
@@ -263,10 +279,10 @@ class ThreadFeedTest {
     @Test fun aFailurePastTheCutStaysWithTheRowThatReportsIt() {
         val feed = ThreadFeed("w1")
         val window = (1L..4L).map { tool("t$it", it) } + (5L..9L).map { if (it == 9L) tool("t$it", it).copy(error = true, output = "ENOENT") else tool("t$it", it) }
-        feed.receive(page(feed, feed.latest(0)!!, window, hasMore = true, presentation = ThreadPresentation(1, listOf(activityRow("activity:t1", 1, 9, window.map { it.id }, failed = listOf("t9"))))))
+        feed.receive(page(feed, feed.latest(0)!!, window, hasMore = true, presentation = ThreadPresentation(ThreadPresentation.VERSION, listOf(activityRow("activity:t1", 1, 9, window.map { it.id }, failed = listOf("t9"))))))
         val prefix = feed.state.rows.first() as ThreadRow.Activity; assertEquals(1L, prefix.from); assertEquals(9L, prefix.to)
         val slid = window.filter { it.seq >= 5 }
-        feed.receive(page(feed, feed.latest(1)!!, slid, hasMore = true, presentation = ThreadPresentation(1, listOf(activityRow("activity:t5", 5, 9, slid.map { it.id }, failed = listOf("t9"))))))
+        feed.receive(page(feed, feed.latest(1)!!, slid, hasMore = true, presentation = ThreadPresentation(ThreadPresentation.VERSION, listOf(activityRow("activity:t5", 5, 9, slid.map { it.id }, failed = listOf("t9"))))))
         val clipped = feed.state.rows.first() as ThreadRow.Activity
         assertEquals(1L, clipped.from); assertEquals(4L, clipped.to)
         assertEquals("a failure the prefix does not hold is not reported by it", emptyList<String>(), clipped.failed.map { it.id })
@@ -294,7 +310,7 @@ class ThreadFeedTest {
         val (req, before) = feed.earlier(1)!!; feed.receive(shown(feed, req, listOf(text("a", 1), text("b", 2), text("c", 3)), before = before))
         assertEquals("an earlier page adds only rows ending before the first held", listOf("a", "b", "c", "d"), feed.state.rows.map { it.id })
         val grown = ThreadRow.Activity("activity:c", 3, 5, listOf("c", "d", "e"), "Read a file", ActivityState.Complete, live = false)
-        feed.receive(page(feed, feed.latest(10)!!, listOf(text("d", 4), text("e", 5)), hasMore = true, presentation = ThreadPresentation(1, listOf(grown))))
+        feed.receive(page(feed, feed.latest(10)!!, listOf(text("d", 4), text("e", 5)), hasMore = true, presentation = ThreadPresentation(ThreadPresentation.VERSION, listOf(grown))))
         assertEquals(listOf("a", "b", "activity:c"), feed.state.rows.map { it.id }); assertEquals(listOf("a", "b", "c", "d", "e"), feed.state.entries.map { it.id })
     }
     @Test fun whateverClearsTheEntriesClearsTheRows() {
@@ -316,20 +332,132 @@ class ThreadFeedTest {
         feed.receive(shown(feed, req, run(before - 100, before - 1), hasMore = true, before = before))
         assertTrue(feed.state.newerTrimmed); assertEquals(feed.state.entries.map { it.id }, feed.state.rows.map { it.id })
         val inWindow = feed.state.entries.last(); val edited = ThreadRow.Message(inWindow.id, inWindow.seq, inWindow.seq, ThreadRole.Assistant, startsTurn = true)
-        feed.receive(page(feed, feed.latest(now + 10_000)!!, listOf(inWindow) + run(newest + 1, newest + 2), hasMore = true, presentation = ThreadPresentation(1, listOf(edited, msg("e${newest + 1}", newest + 1)))))
+        feed.receive(page(feed, feed.latest(now + 10_000)!!, listOf(inWindow) + run(newest + 1, newest + 2), hasMore = true, presentation = ThreadPresentation(ThreadPresentation.VERSION, listOf(edited, msg("e${newest + 1}", newest + 1)))))
         assertEquals(feed.state.entries.map { it.id }, feed.state.rows.map { it.id }); assertEquals(edited, feed.state.rows.last())
     }
     @Test fun appliesThreadDeltasUnchangedRepliesAndRecoversFromBaseMismatch() {
         val feed = ThreadFeed("w1", "delta"); val r1 = feed.latest(0, "s1")!!
         val e1 = ThreadEntry("e1", 1, ThreadRole.User, ThreadKind.Text, "Hello"); val e2 = ThreadEntry("e2", 2, ThreadRole.Assistant, ThreadKind.Text, "Work")
-        assertTrue(feed.receive(ServerMsg.ThreadSnapshot("w1", r1, null, "s1", listOf(e1, e2), false, null, ThreadPresentation(1, listOf(ThreadRow.Message("e1", 1, 1, ThreadRole.User, true), ThreadRow.Message("e2", 2, 2, ThreadRole.Assistant, false))), rev = "rev-1")))
+        assertTrue(feed.receive(ServerMsg.ThreadSnapshot("w1", r1, null, "s1", listOf(e1, e2), false, null, ThreadPresentation(ThreadPresentation.VERSION, listOf(ThreadRow.Message("e1", 1, 1, ThreadRole.User, true), ThreadRow.Message("e2", 2, 2, ThreadRole.Assistant, false))), rev = "rev-1")))
         assertEquals("rev-1", feed.latestHave("s1"))
         val r2 = feed.latest(100, "s1")!!
         assertTrue(feed.receive(ServerMsg.ThreadSnapshot("w1", r2, null, "s1", emptyList(), false, null, rev = "rev-1", unchanged = true)))
         assertEquals("Work", feed.state.entries[1].text); assertFalse(feed.needsFullRefresh)
-        val delta = Protocol.decode("""{"t":"thread.delta","workerId":"w1","request":"push","push":true,"baseRev":"rev-1","rev":"rev-2","sessionId":"s1","hasMore":false,"addedEntries":[{"id":"e2","seq":2,"role":"assistant","kind":"text","text":"Working cleanly"},{"id":"e3","seq":3,"role":"assistant","kind":"text","text":"Done"}],"presentationMode":"patch","presentationVersion":1,"keepRows":2,"rowsTail":[{"op":"row","row":{"kind":"message","id":"e3","from":3,"to":3,"role":"assistant","startsTurn":false}}]}""") as ServerMsg.ThreadDelta
+        val delta = Protocol.decode("""{"t":"thread.delta","workerId":"w1","request":"push","push":true,"baseRev":"rev-1","rev":"rev-2","sessionId":"s1","hasMore":false,"addedEntries":[{"id":"e2","seq":2,"role":"assistant","kind":"text","text":"Working cleanly"},{"id":"e3","seq":3,"role":"assistant","kind":"text","text":"Done"}],"presentationMode":"patch","presentationVersion":2,"keepRows":2,"rowsTail":[{"op":"row","row":{"kind":"message","id":"e3","from":3,"to":3,"role":"assistant","startsTurn":false}}]}""") as ServerMsg.ThreadDelta
         assertTrue(feed.receive(delta)); assertEquals("rev-2", feed.latestHave("s1")); assertEquals("Working cleanly", feed.state.entries[1].text)
-        assertEquals(listOf("e1", "e2", "e3"), feed.state.rows.map { it.id }); assertTrue(feed.latestContains("e2", 2))
+        assertEquals(listOf("e1", "e2", "e3"), feed.state.rows.map { it.id })
         assertTrue(feed.receive(delta.copy(baseRev = "wrong-rev", rev = "rev-3"))); assertTrue(feed.needsFullRefresh); assertNull(feed.latestHave("s1"))
+    }
+    private fun landed(rev: Long, pending: List<ThreadLive.Pending> = emptyList(), landed: Map<String, String> = emptyMap(), after: String? = null) =
+        ThreadLive(rev, 0, ThreadLive.Status.Responding, after = after, pending = pending, landed = landed, phase = ThreadLive.Phase(ThreadLive.PhaseKind.Reply, "Writing reply"))
+    private fun written(id: String, text: String) = ThreadLive.Pending(id, ThreadLive.PendingKind.Text, text, 0)
+    @Test fun aRecordAndTheLiveStateItCameWithAreOneChange() {
+        val feed = ThreadFeed("w1"); val a = text("a", 1); val b = text("b", 2)
+        feed.receive(shown(feed, "push", listOf(a)).copy(push = true, live = landed(1, listOf(written("p1", "Hel")))))
+        assertEquals("p1", feed.state.live?.pending?.single()?.id)
+        feed.receive(shown(feed, "push", listOf(a, b)).copy(push = true, live = landed(2, landed = mapOf("p1" to "b"))))
+        assertEquals(listOf("a", "b"), feed.state.entries.map { it.id }); assertTrue(feed.state.live!!.pending.isEmpty())
+        assertEquals("a saved entry keeps the place of what was on screen", mapOf("b" to "p1"), feed.state.adopted)
+        feed.receive(ServerMsg.ThreadLiveUpdate("w1", "s1", landed(3)))
+        assertEquals("for as long as it is there", mapOf("b" to "p1"), feed.state.adopted)
+    }
+    @Test fun whatIsBeingWrittenGoesOnceThePageHasMovedPastIt() {
+        val feed = ThreadFeed("w1", "t")
+        val a = text("a", 1)
+        val b = text("b", 2)
+        feed.receive(shown(feed, "push", listOf(a)).copy(push = true, live = landed(1, listOf(written("p1", "It is")), after = "a")))
+        assertEquals(1, feed.state.live!!.pending.size)
+        // The office's last word about it got lost, and a page it was asked for already holds the saved reply.
+        feed.receive(shown(feed, "push", listOf(a, b)).copy(push = true))
+        assertTrue(feed.state.live!!.pending.isEmpty())
+        assertNull(feed.state.live!!.phase)
+        feed.receive(ServerMsg.ThreadLiveUpdate("w1", "s1", landed(2, listOf(written("p2", "Next")), after = "b")))
+        assertEquals(listOf("p2"), feed.state.live!!.pending.map { it.id })
+    }
+    @Test fun onlyEntriesOnThePageKeepAnAdoptedPlace() {
+        val feed = ThreadFeed("w1", "t")
+        val a = text("a", 1)
+        val b = text("b", 2)
+        feed.receive(shown(feed, "push", listOf(a)).copy(push = true, live = landed(1, listOf(written("p1", "Hel")))))
+        feed.receive(shown(feed, "push", listOf(a, b)).copy(push = true, live = landed(2, landed = mapOf("p1" to "b"))))
+        assertEquals(mapOf("b" to "p1"), feed.state.adopted)
+        feed.receive(shown(feed, "push", listOf(a)).copy(push = true, live = landed(3)))
+        assertTrue(feed.state.adopted.isEmpty())
+    }
+    @Test fun nothingIsAdoptedThatWasNotOnScreen() {
+        val feed = ThreadFeed("w1"); val a = text("a", 1)
+        feed.receive(shown(feed, "push", listOf(a)).copy(push = true, live = landed(1, landed = mapOf("p0" to "a"))))
+        assertTrue(feed.state.adopted.isEmpty())
+    }
+    @Test fun anOlderLiveStateOrOneFromAnotherSessionIsNotShown() {
+        val feed = ThreadFeed("w1")
+        feed.receive(shown(feed, "push", listOf(text("a", 1))).copy(push = true, live = landed(5)))
+        assertFalse(feed.receive(ServerMsg.ThreadLiveUpdate("w1", "s1", landed(4)))); assertEquals(5L, feed.state.live?.rev)
+        assertFalse(feed.receive(ServerMsg.ThreadLiveUpdate("w2", "s1", landed(9))))
+        feed.receive(ServerMsg.ThreadLiveUpdate("w1", "s2", landed(1))); assertNull("its record isn't here yet", feed.state.live)
+        feed.receive(shown(feed, "push", listOf(text("n", 1)), session = "s2").copy(push = true))
+        assertEquals(1L, feed.state.live?.rev)
+    }
+    @Test fun liveStateWaitsForTheRecordItSpeaksOf() {
+        val feed = ThreadFeed("w1"); val a = text("a", 1); val b = text("b", 2)
+        feed.receive(shown(feed, "push", listOf(a)).copy(push = true, rev = "r1", live = landed(1, listOf(written("p1", "Hello")))))
+        val lost = ServerMsg.ThreadDelta("w1", "push", before = null, hasMore = false, baseRev = "r9", rev = "r10", sessionId = "s1", push = true, live = landed(2, landed = mapOf("p1" to "b")))
+        assertTrue(feed.receive(lost)); assertTrue(feed.needsFullRefresh)
+        assertEquals("the reply stays on screen until its entry is here", "p1", feed.state.live?.pending?.single()?.id)
+        feed.receive(shown(feed, feed.latest(10)!!, listOf(a, b)).copy(rev = "r10"))
+        assertTrue(feed.state.live!!.pending.isEmpty()); assertEquals(mapOf("b" to "p1"), feed.state.adopted)
+    }
+    @Test fun aLostConnectionKeepsWhatWasWrittenButNotWhatTheTurnWasDoing() {
+        val feed = ThreadFeed("w1")
+        feed.receive(shown(feed, "push", listOf(text("a", 1))).copy(push = true, live = landed(7, listOf(written("p1", "Hello")))))
+        feed.disconnected()
+        assertEquals("Hello", feed.state.live?.pending?.single()?.text); assertNull(feed.state.live?.phase)
+        feed.receive(shown(feed, "push", listOf(text("a", 1))).copy(push = true, live = landed(1, listOf(written("p1", "Hello there")))))
+        assertEquals("a restarted office counts from the start", 1L, feed.state.live?.rev)
+    }
+    @Test fun theOfficeIsAskedAgainOnlyWhenItHasGoneQuiet() {
+        val feed = ThreadFeed("w1")
+        feed.receive(ServerMsg.ThreadLiveUpdate("w1", null, landed(1)), now = 100_000)
+        assertFalse(feed.quiet(100_000 + ThreadFeed.QUIET_MS - 1)); assertTrue(feed.quiet(100_000 + ThreadFeed.QUIET_MS))
+    }
+    @Test fun aTurnReachingAcrossPagesHasOneRowWithTheNewestFacts() {
+        val feed = ThreadFeed("w1"); val entries = (1L..6L).map { text("e$it", it) }
+        fun turn(from: Long, current: Boolean) = ThreadRow.Turn("turn:e1", from, from, "e1", current, if (current) "Working" else "Worked for 9s", 1, 0)
+        fun page(from: Int, current: Boolean) = ThreadPresentation(ThreadPresentation.VERSION, listOf(turn(from + 1L, current)) + entries.drop(from).map { msg(it.id, it.seq) })
+        feed.receive(page(feed, feed.latest(0)!!, entries.drop(3), hasMore = true, presentation = page(3, true)))
+        val (req, before) = feed.earlier(1)!!
+        feed.receive(page(feed, req, entries.take(3), before = before, presentation = ThreadPresentation(ThreadPresentation.VERSION, listOf(msg("e1", 1), turn(1, true), msg("e2", 2), msg("e3", 3)))))
+        assertEquals(listOf("e1", "turn:e1", "e2", "e3", "e4", "e5", "e6"), feed.state.rows.map { it.id })
+        feed.receive(page(feed, feed.latest(2)!!, entries.drop(3), hasMore = true, presentation = page(3, false)))
+        assertEquals(listOf("e1", "turn:e1", "e2", "e3", "e4", "e5", "e6"), feed.state.rows.map { it.id })
+        assertFalse(feed.state.rows.filterIsInstance<ThreadRow.Turn>().single().current)
+    }
+    @Test fun aWorkerWithoutASessionShowsItsPromptAndItsSetupUntilBothAreOnRecord() {
+        val feed = ThreadFeed("w1"); feed.startup(true, 0)
+        fun live(rev: Long, label: String) = """{"rev":$rev,"at":5,"status":"pondering","prompt":{"id":"prompt:w1:1","text":"Tidy up","since":1},"tools":[],"phase":{"kind":"operation","label":"$label"}}"""
+        val setup = Protocol.decode("""{"t":"thread.live","workerId":"w1","live":${live(1, "Setting up its worktree")}}""") as ServerMsg.ThreadLiveUpdate
+        assertNull(setup.sessionId); assertTrue(feed.receive(setup, 10))
+        fun rows() = ThreadList.build(ThreadList.Source(feed.state.rows, emptyMap(), feed.state.live, feed.state.adopted)).map { it.key }
+        val shown = listOf("prompt:w1:1", "turn:prompt:w1:1")
+        assertEquals(shown, rows()); assertEquals("Setting up its worktree", ThreadList.line(feed.state.live)?.label)
+        // The session is known and its file isn't there yet.
+        feed.receive(page(feed, feed.latest(20_000, "s1")!!, emptyList(), session = null, error = ThreadFeed.SESSION_NOT_READY), 20_000)
+        assertEquals(shown, rows()); assertNull(feed.state.error)
+        val u1 = ThreadEntry("u1", 1, ThreadRole.User, ThreadKind.Text, "Tidy up")
+        val record = ThreadPresentation(ThreadPresentation.VERSION, listOf(ThreadRow.Message("u1", 1, 1, ThreadRole.User, true), ThreadRow.Turn("turn:u1", 1, 1, "u1", true, "Working", 0, 0)))
+        feed.receive(page(feed, "push", listOf(u1), presentation = record).copy(push = true, live = landed(2, landed = mapOf("prompt:w1:1" to "u1"), after = "u1")), 21_000)
+        assertEquals("s1", feed.state.sessionId); assertEquals(shown, rows())
+    }
+    @Test fun aTurnIsKnownByItsPromptAfterThatHasLeftThePage() {
+        val feed = ThreadFeed("w1", "t")
+        val ask = text("u1", 1, ThreadRole.User)
+        val turn = ThreadRow.Turn("turn:u1", 1, 1, "u1", true, "Working", 1, 0)
+        fun page(vararg entries: ThreadEntry, hasMore: Boolean = false) = page(feed, "push", entries.toList(), hasMore, presentation = ThreadPresentation(ThreadPresentation.VERSION, listOf(turn) + entries.map { msg(it.id, it.seq) })).copy(push = true)
+        feed.receive(page(text("z", 0)).copy(live = landed(1).copy(prompt = ThreadLive.Prompt("prompt:w1:1", "Go", 1))))
+        feed.receive(page(text("z", 0), ask).copy(live = landed(2, landed = mapOf("prompt:w1:1" to "u1"))))
+        assertEquals(mapOf("u1" to "prompt:w1:1"), feed.state.adopted)
+        feed.receive(page(text("a8", 8), text("a9", 9), hasMore = true).copy(live = landed(3)))
+        assertTrue(feed.state.entries.none { it.id == "u1" })
+        assertEquals(mapOf("u1" to "prompt:w1:1"), feed.state.adopted)
     }
 }

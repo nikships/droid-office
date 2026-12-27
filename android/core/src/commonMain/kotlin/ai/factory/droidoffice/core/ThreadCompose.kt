@@ -18,6 +18,11 @@ object ThreadCompose {
     }
     fun size(paste: PastedText) = if (paste.lines > 1) "${count(paste.lines)} lines" else "${count(paste.text.length)} characters"
     fun livePastes(value: String, pastes: List<PastedText>): List<PastedText> = pastes.filter { it.token in value }
+    /** Puts messages back above what is typed, a blank line apart. A message of pictures alone adds no text. */
+    fun giveBack(typed: String, cursor: Int, messages: List<String>): Edit {
+        val back = messages.filter { it.isNotEmpty() }.joinToString("\n\n")
+        return if (back.isEmpty()) Edit(typed, cursor) else if (typed.isBlank()) Edit(back, back.length) else Edit("$back\n\n$typed", back.length + 2 + cursor)
+    }
     fun recall(prompts: List<String>, index: Int, up: Boolean, text: String, caret: Int, draft: String): Recall? {
         if (prompts.isEmpty()) return null
         if (!(index >= 0 && caret == text.length)) {

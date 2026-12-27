@@ -5,12 +5,14 @@ import { copy } from './clipboard';
 import { highlightLine } from './code-highlight';
 import { h } from './dom';
 import { icon } from './icons';
-import { firstDiffTargetLine, pairIntralineSpans, renderDiffLineCode, renderToolCodeSection, resolveDelegatedWorkerId, toWorkspaceRelPath, type ThreadCardRenderContext } from './thread-diff-view';
-import { summaryGroup, toolRow, type ToolRowState } from './thread-tool-row';
+import { enter, place, setAttr, setShown, setText } from './retained';
 import { type ThreadToolGlyph as ToolGlyph, toolGlyph } from './svg/dom';
+import { firstDiffTargetLine, pairIntralineSpans, renderDiffLineCode, renderToolCodeSection, resolveDelegatedWorkerId, toWorkspaceRelPath, type ThreadCardRenderContext } from './thread-diff-view';
+import { createToolGroup, createToolRow, type ToolGroup, type ToolRow, type ToolRowOptions, type ToolRowState, type ToolSection } from './thread-tool-row';
 type ActivityRow = Extract<ThreadRow, { kind: 'activity' }>;
 type ThoughtBlock = Extract<ThreadBlock, { kind: 'thought' }>;
 export type ThreadLiveToolView = { phase?: string; startedAt?: number; output?: string; more?: number };
+/** Everything one stretch of work shows. Rows are kept by id: a new state, count or line of output changes only itself. */
 export type ThreadActivityContext = ThreadCardRenderContext & {
   thought: (block: ThoughtBlock, entry: ThreadEntry | undefined) => HTMLElement | null;
   toolsOpen?: boolean;
@@ -18,6 +20,7 @@ export type ThreadActivityContext = ThreadCardRenderContext & {
   flatTools?: boolean;
   live?: (id: string) => ThreadLiveToolView | undefined;
 };
+type ActionInput = { action: ThreadModelAction; entry: ThreadEntry | undefined; ctx: ThreadActivityContext; rowLive: boolean; asking: boolean; nested: boolean };
 const COMMAND_CLAMP_LINES = 11;
 const PROGRESS_HINT_MS = 15_000;
 const EXIT_OK = /\n?\[Process exited with code 0\]\s*$/;
@@ -49,8 +52,8 @@ function argumentsOf(entry: ThreadEntry | undefined): Record<string, unknown> {
 }
 const missing = (what: string) => h('p.wt-detail-missing', {}, `Load earlier messages to see ${what}.`);
 function headerButton(glyph: ToolGlyph, label: string, onclick: (button: HTMLButtonElement) => void, cls = ''): HTMLButtonElement {
-  const button = h('button.wt-tr-button', { type: 'button', class: cls, title: label, 'aria-label': label, 'data-row-action': 'true' }, toolGlyph(glyph, 12));
-  return button.addEventListener('click', (event) => void (event.stopPropagation(), onclick(button))), button;
+  const button = h('button.wt-tr-button', { type: 'button', class: cls, title: label, 'aria-label': label }, toolGlyph(glyph, 12));
+  return button.addEventListener('click', () => onclick(button)), button;
 }
 function copyButton(text: () => string): HTMLButtonElement {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -63,76 +66,61 @@ function copyButton(text: () => string): HTMLButtonElement {
     });
   });
 }
-function commandOutput(action: ThreadModelAction, entry: ThreadEntry | undefined, live: ThreadLiveToolView | undefined, hasImages: boolean): string {
-  const raw = action.state === 'working' && live?.output !== undefined ? live.output : entry ? ((hasImages ? threadOutputText(entry) : entry.output) ?? '') : '';
+const commandOf = (action: ThreadModelAction) => action.command?.command || action.detail || action.title;
+function commandOutput({ action, entry, ctx }: ActionInput): string {
+  const live = ctx.live?.(action.id);
+  const raw = action.state === 'working' && live?.output !== undefined ? live.output : entry ? ((entry.images?.length ? threadOutputText(entry) : entry.output) ?? '') : '';
   return raw.replace(EXIT_OK, '').replace(/\s+$/, '');
 }
-function fillCommand(pre: HTMLElement, command: string, output: string, working: boolean, more = 0): number {
-  const lines = output ? output.split('\n') : [];
-  pre.replaceChildren(
-    h('span.wt-cmd-row', {}, h('span.wt-cmd-dollar', { 'aria-hidden': 'true' }, '$ '), h('span.wt-cmd-text', {}, highlightLine(command, 'sh'))),
-    more > 0 ? h('span.wt-cmd-row.is-muted', {}, `... ${more} more`) : '',
-    ...lines.map((line) => h('span.wt-cmd-row', { class: !line.trim() || line.startsWith('$') ? 'is-muted' : /^Tool execution cancelled/.test(line) ? 'is-cancelled' : '' }, line || '\u200b')),
-    working && !lines.length ? h('span.wt-cmd-row.wt-cmd-wait', {}, 'Waiting for command output...') : '',
-  );
-  return 1 + lines.length + (more > 0 ? 1 : 0);
+/** A command and its output, line by line: new output adds lines below the ones already there. */
+function commandSection(input: () => ActionInput): ToolSection {
+  const paint = (node: HTMLElement) => {
+    const now = input();
+    const live = now.ctx.live?.(now.action.id);
+    const working = now.action.state === 'working';
+    const output = commandOutput(now);
+    const text = output ? output.split('\n') : [];
+    const more = working ? (live?.more ?? 0) : 0;
+    const lines = node.querySelector<HTMLElement>('.wt-cmd-lines');
+    const note = node.querySelector<HTMLElement>('.wt-cmd-more');
+    const clamp = node.querySelector<HTMLElement>('.wt-cmd-clamp');
+    if (!lines || !note || !clamp) return;
+    void (setText(note, `... ${more} more`), (note.hidden = !more));
+    const wanted = text.length
+      ? text.map((line) => ({ text: line || '\u200b', cls: !line.trim() || line.startsWith('$') ? 'is-muted' : /^Tool execution cancelled/.test(line) ? 'is-cancelled' : '' }))
+      : working
+        ? [{ text: 'Waiting for command output...', cls: 'wt-cmd-wait' }]
+        : [];
+    while (lines.childElementCount > wanted.length) lines.lastElementChild?.remove();
+    wanted.forEach((line, i) => {
+      const el = lines.children[i] ?? lines.appendChild(h('span.wt-cmd-row'));
+      void (setText(el, line.text), setAttr(el, 'class', `wt-cmd-row${line.cls ? ` ${line.cls}` : ''}`));
+    });
+    clamp.classList.toggle('is-clamped', !clamp.dataset.expanded && 1 + text.length + (more ? 1 : 0) > COMMAND_CLAMP_LINES);
+  };
+  return {
+    key: 'command',
+    build: () => {
+      const { action, entry, ctx } = input();
+      if (!entry && !ctx.live?.(action.id)) return h('div.wt-cmd-body', {}, missing('what this command returned'));
+      const pre = h(
+        'pre.wt-cmd-out',
+        {},
+        h('span.wt-cmd-row', {}, h('span.wt-cmd-dollar', { 'aria-hidden': 'true' }, '$ '), h('span.wt-cmd-text', {}, highlightLine(commandOf(action), 'sh'))),
+        h('span.wt-cmd-row.is-muted.wt-cmd-more', { hidden: true }),
+        h('span.wt-cmd-lines'),
+      );
+      const expand = h('button.wt-cmd-expand', { type: 'button', 'aria-label': 'Expand command output' }, toolGlyph('chevronDown', 12));
+      const clamp = h('div.wt-cmd-clamp', {}, pre, expand);
+      expand.addEventListener('click', () => void ((clamp.dataset.expanded = 'true'), clamp.classList.remove('is-clamped')));
+      const node = h('div.wt-cmd-body', {}, clamp);
+      return paint(node), node;
+    },
+    update: paint,
+  };
 }
-function commandBody(action: ThreadModelAction, entry: ThreadEntry | undefined, ctx: ThreadActivityContext, images: HTMLElement | null): HTMLElement {
-  const command = action.command?.command || action.detail || action.title;
-  const live = ctx.live?.(action.id);
-  const working = action.state === 'working';
-  if (!entry && !live) return h('div.wt-cmd-body', {}, missing('what this command returned'));
-  const output = commandOutput(action, entry, live, !!images);
-  const pre = h('pre.wt-cmd-out', { 'data-command': command, ...(working ? { 'data-live-tool': action.id } : {}) });
-  const count = fillCommand(pre, command, output, working, live?.more);
-  const clamp = h('div.wt-cmd-clamp', { class: count > COMMAND_CLAMP_LINES ? 'is-clamped' : '' }, pre);
-  const expand = h('button.wt-cmd-expand', { type: 'button', 'aria-label': 'Expand command output' }, toolGlyph('chevronDown', 12));
-  return expand.addEventListener('click', () => void (clamp.classList.remove('is-clamped'), (clamp.dataset.expanded = 'true'), ctx.onLayoutChange?.())), clamp.append(expand), h('div.wt-cmd-body', {}, clamp, images);
-}
-export function refreshLiveOutput(root: ParentNode, live: (id: string) => ThreadLiveToolView | undefined): void {
-  for (const pre of root.querySelectorAll<HTMLElement>('pre[data-live-tool]')) {
-    const view = live(pre.dataset.liveTool ?? '');
-    if (view?.output === undefined) continue;
-    const count = fillCommand(pre, pre.dataset.command ?? '', view.output.replace(EXIT_OK, '').replace(/\s+$/, ''), true, view.more);
-    pre.parentElement?.classList.toggle('is-clamped', count > COMMAND_CLAMP_LINES && !pre.parentElement.dataset.expanded);
-  }
-}
-function executeRow(action: ThreadModelAction, entry: ThreadEntry | undefined, ctx: ThreadActivityContext, rowLive: boolean, nested: boolean): HTMLElement {
-  const command = action.command?.command || action.detail || action.title;
-  const live = ctx.live?.(action.id);
-  const state = rowState(action, rowLive, live);
-  const images = entry ? ctx.pictures(entry, action.title, command, ctx.owner) : null;
-  let hint: HTMLElement | null = null;
-  const started = live?.startedAt ?? entry?.at;
-  if (state === 'working' && started !== undefined) {
-    hint = h('span.wt-tr-hint', { hidden: true }, 'Click to see progress');
-    const show = () => {
-      if (hint) hint.hidden = false;
-    };
-    const wait = PROGRESS_HINT_MS - (Date.now() - started);
-    if (wait <= 0) show();
-    else setTimeout(show, wait);
-  }
-  return toolRow({
-    id: action.id,
-    scope: ctx.owner.id,
-    toggles: ctx.userToggles,
-    open: !!ctx.toolsOpen,
-    onLayoutChange: ctx.onLayoutChange,
-    icon: 'terminal',
-    verb: nested ? 'Ran' : '',
-    subject: action.subject || action.command?.summary || command,
-    subjectTitle: command,
-    state,
-    failedLabel: action.failedLabel ?? 'Command failed',
-    hideFailedWhenOpen: true,
-    inlineSubtitle: hint,
-    dense: nested,
-    headerEnd: copyButton(() => `$ ${command}\n${commandOutput(action, entry, ctx.live?.(action.id), !!images)}`.trimEnd()),
-    body: () => commandBody(action, entry, ctx, images),
-    testId: 'execute-row',
-  });
-}
+const pictureSection = ({ action, entry, ctx }: ActionInput, about?: string): ToolSection[] =>
+  entry?.images?.length ? [{ key: `pictures:${entry.images.map((image) => image.id).join()}`, build: () => ctx.pictures(entry, action.title, about, ctx.owner) }] : [];
 function changeVerb(change: ThreadFileChange): string {
   const count = change.additions + change.deletions;
   const verb = change.kind === 'added' ? 'Write' : change.kind === 'deleted' ? 'Delete' : 'Edit';
@@ -140,7 +128,12 @@ function changeVerb(change: ThreadFileChange): string {
 }
 const changeIcon = (change: ThreadFileChange): ToolGlyph => (change.kind === 'added' ? 'create' : change.kind === 'deleted' ? 'delete' : 'edit');
 const diffStats = (additions: number, deletions: number): HTMLElement =>
-  h('span.wt-tr-stats', { 'aria-label': `${additions} additions, ${deletions} deletions` }, h('span.wt-diff-add', {}, `+${additions}`), h('span.wt-diff-del', {}, `-${deletions}`));
+  h(
+    'span.wt-tr-stats',
+    { 'aria-label': [additions && plural(additions, 'addition'), deletions && plural(deletions, 'deletion')].filter(Boolean).join(', ') },
+    additions ? h('span.wt-diff-add', {}, `+${additions}`) : null,
+    deletions ? h('span.wt-diff-del', {}, `-${deletions}`) : null,
+  );
 function renderCompactDiff(change: ThreadFileChange): HTMLElement {
   const paired = pairIntralineSpans(change.lines);
   const numbered = change.lines.some((line) => line.oldLine !== undefined || line.newLine !== undefined);
@@ -159,225 +152,305 @@ function renderCompactDiff(change: ThreadFileChange): HTMLElement {
   const table = h('table.wt-diff-table.is-compact', { class: numbered ? '' : 'is-unnumbered' }, h('tbody', {}, ...rows));
   return h('div.wt-diff-scroll', { tabindex: 0, 'aria-label': `Diff for ${basename(change.path)}` }, table);
 }
-function changeBody(change: ThreadFileChange | undefined, action: ThreadModelAction, entry: ThreadEntry | undefined): HTMLElement {
-  const failed = action.state === 'failed' && entry?.output ? renderToolCodeSection(entry.output, { lang: 'txt', copyLabel: 'Copy error', isOutput: true }) : null;
-  if (!change) return h('div.wt-diff-body', {}, failed ?? (entry ? h('p.wt-diff-note', {}, 'No diff available') : missing('what this edit changed')));
-  return h(
-    'div.wt-diff-body',
-    {},
-    change.lines.length ? renderCompactDiff(change) : h('p.wt-diff-note', {}, 'No diff available'),
-    change.truncated ? h('p.wt-diff-note', {}, 'Diff preview truncated. Open the file to see the rest.') : null,
-    failed,
-  );
+function changeSections(change: ThreadFileChange | undefined, { action, entry }: ActionInput): ToolSection[] {
+  const failed = action.state === 'failed' && entry?.output ? entry.output : undefined;
+  const sections: ToolSection[] = [];
+  if (change)
+    sections.push({
+      key: `diff:${change.lines.length}:${change.additions}:${change.deletions}:${change.truncated ? 1 : 0}:${change.lines.some((line) => line.newLine !== undefined) ? 1 : 0}`,
+      build: () =>
+        h('div.wt-diff-body', {}, change.lines.length ? renderCompactDiff(change) : h('p.wt-diff-note', {}, 'No diff available'), change.truncated ? h('p.wt-diff-note', {}, 'Diff preview truncated. Open the file to see the rest.') : null),
+    });
+  else if (!failed)
+    sections.push(entry ? { key: 'none', build: () => h('div.wt-diff-body', {}, h('p.wt-diff-note', {}, 'No diff available')) } : { key: 'missing', build: () => h('div.wt-diff-body', {}, missing('what this edit changed')) });
+  if (failed) sections.push({ key: `error:${failed.length}`, build: () => h('div.wt-diff-body', {}, renderToolCodeSection(failed, { lang: 'txt', copyLabel: 'Copy error', isOutput: true })) });
+  return sections;
 }
-function deliverableActions(relPath: string, ctx: ThreadActivityContext): HTMLElement {
-  const stop = (fn: () => void) => (event: Event) => void (event.stopPropagation(), fn());
+function deliverableActions(relPath: string, ctx: () => ThreadActivityContext): HTMLElement {
   return h(
     'span.wt-tr-actions',
     {},
-    h('button.wt-tr-action.wt-change-preview', { type: 'button', 'data-row-action': 'true', onclick: stop(() => ctx.onOpenPath?.({ path: relPath })) }, icon('file', 12), 'Preview'),
-    ctx.sendToWhiteboard ? h('button.wt-tr-action.wt-change-board', { type: 'button', 'data-row-action': 'true', onclick: stop(() => ctx.sendToWhiteboard?.(relPath)) }, icon('board', 12), 'Send to Whiteboard') : null,
+    h('button.wt-tr-action.wt-change-preview', { type: 'button', onclick: () => ctx().onOpenPath?.({ path: relPath }) }, icon('file', 12), 'Preview'),
+    ctx().sendToWhiteboard ? h('button.wt-tr-action.wt-change-board', { type: 'button', onclick: () => ctx().sendToWhiteboard?.(relPath) }, icon('board', 12), 'Send to Whiteboard') : null,
   );
 }
-function changeRows(action: ThreadModelAction, entry: ThreadEntry | undefined, ctx: ThreadActivityContext, rowLive: boolean, nested: boolean): HTMLElement[] {
-  const state = rowState(action, rowLive, ctx.live?.(action.id));
-  const base = { scope: ctx.owner.id, toggles: ctx.userToggles, open: !!ctx.toolsOpen, onLayoutChange: ctx.onLayoutChange, state, chip: true, hideFailedWhenOpen: true, dense: nested, testId: 'change-row' } as const;
-  const changes = action.changes ?? [];
-  if (!changes.length)
-    return [toolRow({ ...base, id: action.id, icon: action.icon ?? 'edit', verb: action.verb || action.title, subject: action.subject ?? action.detail, failedLabel: action.failedLabel, body: () => changeBody(undefined, action, entry) })];
-  return changes.map((change) => {
-    const name = basename(change.path);
-    const rel = ctx.onOpenPath ? toWorkspaceRelPath(change.path, ctx.floorDir) : null;
-    const line = firstDiffTargetLine(change);
-    const open = rel ? headerButton('external', `Open ${name}`, () => ctx.onOpenPath?.({ path: rel, ...(line !== undefined ? { line } : {}) }), 'wt-change-open') : null;
-    const deliverable = rel && action.state === 'complete' && change.kind === 'added' && threadDeliverable(change.path) ? deliverableActions(rel, ctx) : null;
-    return toolRow({
-      ...base,
-      id: `change:${action.id}:${change.path}`,
-      icon: changes.length === 1 && action.icon ? action.icon : changeIcon(change),
-      verb: changes.length === 1 && action.verb ? action.verb : changeVerb(change),
-      subject: name,
-      subjectTitle: change.path,
-      chipEnd: diffStats(change.additions, change.deletions),
-      failedLabel: action.failedLabel,
-      headerEnd: open,
-      headerAlways: deliverable,
-      body: () => changeBody(change, action, entry),
-    });
-  });
-}
-function resultSections(action: ThreadModelAction, entry: ThreadEntry | undefined, ctx: ThreadActivityContext, lang: string, empty: string): (HTMLElement | null)[] {
-  if (!entry) return [missing('what this call was given and returned')];
-  const images = ctx.pictures(entry, action.title, action.detail, ctx.owner);
-  const output = images ? threadOutputText(entry) : entry.output;
+/** What a call was given and what came back, each part on its own so the result can arrive under an open row. */
+function resultSections(input: ActionInput, lang: string, empty: string): ToolSection[] {
+  const { action, entry } = input;
+  if (!entry) return [{ key: 'missing', build: () => h('div.wt-tool-body', {}, missing('what this call was given and returned')) }];
+  const images = pictureSection(input, action.detail);
+  const output = images.length ? threadOutputText(entry) : entry.output;
   const args = action.arguments ? threadArgumentsText(entry.input, action.arguments) : '';
   const field = action.arguments?.field;
   const argLang = field === 'command' ? 'sh' : field === 'patch' || field === 'input' ? 'diff' : lang;
+  const part = (key: string, label: string | undefined, build: () => HTMLElement): ToolSection => ({ key, build: () => h('div.wt-tool-body', {}, label ? h('div.wt-detail-label', {}, label) : null, build()) });
   return [
-    args ? h('div.wt-detail-label', {}, action.arguments?.label ?? 'Input') : null,
-    args ? renderToolCodeSection(args, { lang: argLang, copyLabel: `Copy ${(action.arguments?.label ?? 'input').toLowerCase()}` }) : null,
-    output || !images ? h('div.wt-detail-label', {}, action.result) : null,
-    output ? renderToolCodeSection(output, { lang, copyLabel: 'Copy output', isOutput: true }) : !images ? h('p.wt-tool-empty', {}, action.state === 'working' ? 'Pending...' : empty) : null,
-    images,
+    ...(args ? [part(`given:${args.length}`, action.arguments?.label ?? 'Input', () => renderToolCodeSection(args, { lang: argLang, copyLabel: `Copy ${(action.arguments?.label ?? 'input').toLowerCase()}` }))] : []),
+    ...(output
+      ? [part(`result:${output.length}`, action.result, () => renderToolCodeSection(output, { lang, copyLabel: 'Copy output', isOutput: true }))]
+      : images.length
+        ? []
+        : [part(`empty:${action.state}`, action.result, () => h('p.wt-tool-empty', {}, action.state === 'working' ? 'Pending...' : empty))]),
+    ...images.map((section) => ({ key: section.key, build: () => h('div.wt-tool-body', {}, section.build()) })),
   ];
 }
-function taskRow(action: ThreadModelAction, entry: ThreadEntry | undefined, ctx: ThreadActivityContext, rowLive: boolean, nested: boolean): HTMLElement {
-  const delegation = action.delegation ?? { agent: 'Subagent', summary: action.title };
-  const target = ctx.openWorker ? resolveDelegatedWorkerId(delegation, ctx.owner.id, ctx.team) : undefined;
-  const open = target ? h('button.wt-tr-action.wt-delegate-open', { type: 'button', 'data-row-action': 'true', onclick: () => ctx.openWorker?.(target) }, 'Open thread', toolGlyph('arrowRight', 12)) : null;
-  return toolRow({
-    id: action.id,
-    scope: ctx.owner.id,
-    toggles: ctx.userToggles,
-    open: !!ctx.toolsOpen,
-    onLayoutChange: ctx.onLayoutChange,
-    icon: 'bot',
-    verb: action.verb || delegation.agent,
-    subject: action.subject ?? delegation.summary,
-    state: rowState(action, rowLive, ctx.live?.(action.id)),
-    failedLabel: action.failedLabel,
-    headerAlways: open,
-    dense: nested,
-    body: () => h('div.wt-tool-body', {}, ...resultSections(action, entry, ctx, 'md', 'No report recorded in this session.')),
-    testId: 'task-row',
-  });
+type ActionView = { elements: HTMLElement[]; update: (input: ActionInput) => void };
+const base = ({ action, ctx, rowLive, nested }: ActionInput) => ({
+  id: action.id,
+  toggles: ctx.userToggles,
+  open: !!ctx.toolsOpen,
+  icon: action.icon ?? ('tool' as const),
+  state: rowState(action, rowLive, ctx.live?.(action.id)),
+  failedLabel: action.failedLabel,
+  dense: nested,
+});
+const named = (action: ThreadModelAction) => ({ verb: action.verb ?? action.title, subject: action.verb === undefined ? action.detail : action.subject });
+/** The rows of one call. Handlers read `now`, so they act on the call as it is, not as it first appeared. */
+function createActionView(explore: boolean): ActionView {
+  let now: ActionInput;
+  const rows = new Map<string, ToolRow>();
+  const rowFor = (key: string): ToolRow => {
+    let row = rows.get(key);
+    if (!row) rows.set(key, (row = createToolRow()));
+    return row;
+  };
+  const view: ActionView = { elements: [], update: () => undefined };
+  const single = (opts: ToolRowOptions) => {
+    const row = rowFor('');
+    void (row.update(opts), (view.elements = [row.element]));
+  };
+  const exploring = () => {
+    const { action, entry, ctx } = now;
+    const path = action.icon === 'read' ? argumentsOf(entry).file_path : undefined;
+    const own = base(now);
+    const rel = typeof path === 'string' && ctx.onOpenPath && own.state === 'complete' ? toWorkspaceRelPath(path, ctx.floorDir) : null;
+    const pictured = !!entry?.images?.length;
+    const openFile = () => {
+      const { offset } = argumentsOf(now.entry);
+      now.ctx.onOpenPath?.({ path: rel ?? '', ...(typeof offset === 'number' && offset > 0 ? { line: offset } : {}) });
+    };
+    single({ ...own, ...named(action), open: false, dense: true, ...(pictured ? { body: () => resultSections(now, 'txt', 'No result') } : rel ? { onActivate: openFile } : {}), testId: 'explore-row' });
+  };
+  const command = () => {
+    const { action, entry, ctx, nested } = now;
+    const line = commandOf(action);
+    const own = base(now);
+    const started = ctx.live?.(action.id)?.startedAt ?? entry?.at;
+    single({
+      ...own,
+      icon: 'terminal',
+      verb: nested ? 'Ran' : '',
+      subject: action.subject || action.command?.summary || line,
+      subjectTitle: line,
+      failedLabel: action.failedLabel ?? 'Command failed',
+      hideFailedWhenOpen: true,
+      hint: own.state === 'working' && started !== undefined && Date.now() - started >= PROGRESS_HINT_MS ? 'Click to see progress' : undefined,
+      headerEnd: { key: 'copy', build: () => copyButton(() => `$ ${commandOf(now.action)}\n${commandOutput(now)}`.trimEnd()) },
+      body: () => [commandSection(() => now), ...pictureSection(now, line)],
+      testId: 'execute-row',
+    });
+  };
+  const delegate = () => {
+    const { action, ctx } = now;
+    const delegation = action.delegation ?? { agent: 'Subagent', summary: action.title };
+    const target = ctx.openWorker ? resolveDelegatedWorkerId(delegation, ctx.owner.id, ctx.team) : undefined;
+    single({
+      ...base(now),
+      icon: 'bot',
+      verb: action.verb || delegation.agent,
+      subject: action.subject ?? delegation.summary,
+      headerAlways: target ? { key: target, build: () => h('button.wt-tr-action.wt-delegate-open', { type: 'button', onclick: () => now.ctx.openWorker?.(target) }, 'Open thread', toolGlyph('arrowRight', 12)) } : null,
+      body: () => resultSections(now, 'md', 'No report recorded in this session.'),
+      testId: 'task-row',
+    });
+  };
+  const generic = () => {
+    const { action, asking } = now;
+    const own = base(now);
+    const waiting = asking && own.state === 'working';
+    const status = action.icon === 'spec' && waiting ? 'Awaiting review' : undefined;
+    single({ ...own, ...named(action), status, body: () => resultSections(now, now.action.icon === 'spec' ? 'md' : 'txt', 'No result'), testId: 'tool-row' });
+  };
+  const change = () => {
+    const { action, ctx } = now;
+    const own = { ...base(now), chip: true, hideFailedWhenOpen: true, testId: 'change-row' };
+    const changes = action.changes ?? [];
+    if (!changes.length) return single({ ...own, icon: action.icon ?? 'edit', verb: action.verb || action.title, subject: action.subject ?? action.detail, body: () => changeSections(undefined, now) });
+    view.elements = changes.map((file, i) => {
+      const name = basename(file.path);
+      const rel = ctx.onOpenPath ? toWorkspaceRelPath(file.path, ctx.floorDir) : null;
+      const row = rowFor(i ? file.path : '');
+      const current = () => now.action.changes?.find(({ path }) => path === file.path) ?? file;
+      const open = () => {
+        const line = firstDiffTargetLine(current());
+        now.ctx.onOpenPath?.({ path: rel ?? '', ...(line !== undefined ? { line } : {}) });
+      };
+      row.update({
+        ...own,
+        id: changes.length === 1 ? action.id : `change:${action.id}:${file.path}`,
+        icon: changes.length === 1 && action.icon ? action.icon : changeIcon(file),
+        verb: changes.length === 1 && action.verb ? action.verb : changeVerb(file),
+        subject: name,
+        subjectTitle: file.path,
+        // `Write 6 lines` has said it, and only the result tells what an overwritten file lost.
+        chipEnd: action.icon === 'create' ? null : { key: `${file.additions}:${file.deletions}`, build: () => diffStats(file.additions, file.deletions) },
+        headerEnd: rel ? { key: rel, build: () => headerButton('external', `Open ${name}`, open, 'wt-change-open') } : null,
+        headerAlways: rel && action.state === 'complete' && file.kind === 'added' && threadDeliverable(file.path) ? { key: `${rel}:${!!ctx.sendToWhiteboard}`, build: () => deliverableActions(rel, () => now.ctx) } : null,
+        body: () => changeSections(current(), now),
+      });
+      return row.element;
+    });
+  };
+  const files = createActionViewLater();
+  const manyChanges = () => {
+    const { action } = now;
+    single({
+      ...base(now),
+      open: false,
+      icon: action.icon ?? 'edit',
+      verb: action.verb ?? action.title,
+      subject: `${action.changes?.length} files`,
+      body: () => [
+        {
+          key: 'files',
+          build: () => {
+            const node = h('div');
+            return files().update({ ...now, nested: true, ctx: { ...now.ctx, flatTools: false } }), place(node, files().elements), node;
+          },
+          update: (node) => void (files().update({ ...now, nested: true, ctx: { ...now.ctx, flatTools: false } }), place(node, files().elements)),
+        },
+      ],
+      testId: 'change-row',
+    });
+  };
+  view.update = (input) => {
+    now = input;
+    const card = explore ? 'explore' : input.action.card;
+    if (card === 'explore') exploring();
+    else if (card === 'change') (input.ctx.flatTools && (input.action.changes?.length ?? 0) > 1 ? manyChanges : change)();
+    else if (card === 'command') command();
+    else if (card === 'delegate') delegate();
+    else generic();
+  };
+  return view;
 }
-function genericRow(action: ThreadModelAction, entry: ThreadEntry | undefined, ctx: ThreadActivityContext, rowLive: boolean, asking: boolean, nested: boolean): HTMLElement {
-  const state = rowState(action, rowLive, ctx.live?.(action.id));
-  const name = action.icon;
-  const waiting = asking && state === 'working';
-  const status = name === 'ask' && waiting ? 'Waiting for your answer' : name === 'spec' && waiting ? 'Awaiting review' : undefined;
-  return toolRow({
-    id: action.id,
-    scope: ctx.owner.id,
-    toggles: ctx.userToggles,
-    open: !!ctx.toolsOpen,
-    onLayoutChange: ctx.onLayoutChange,
-    icon: action.icon ?? 'tool',
-    verb: action.verb ?? action.title,
-    subject: action.verb === undefined ? action.detail : action.subject,
-    state,
-    failedLabel: action.failedLabel,
-    status,
-    dense: nested,
-    body: () => h('div.wt-tool-body', {}, ...resultSections(action, entry, ctx, name === 'spec' ? 'md' : 'txt', 'No result')),
-    testId: 'tool-row',
-  });
-}
-function exploreRow(action: ThreadModelAction, entry: ThreadEntry | undefined, ctx: ThreadActivityContext, rowLive: boolean): HTMLElement {
-  const state = rowState(action, rowLive, ctx.live?.(action.id));
-  const args = argumentsOf(entry);
-  const path = action.icon === 'read' ? args.file_path : undefined;
-  const rel = typeof path === 'string' && ctx.onOpenPath && state === 'complete' ? toWorkspaceRelPath(path, ctx.floorDir) : null;
-  const offset = args.offset;
-  const withImages = !!entry?.images?.length;
-  return toolRow({
-    id: action.id,
-    scope: ctx.owner.id,
-    toggles: ctx.userToggles,
-    open: false,
-    icon: action.icon ?? 'tool',
-    verb: action.verb ?? action.title,
-    subject: action.verb === undefined ? action.detail : action.subject,
-    state,
-    failedLabel: action.failedLabel,
-    dense: true,
-    ...(withImages ? { body: () => h('div.wt-tool-body', {}, ...resultSections(action, entry, ctx, 'txt', 'No result')) } : {}),
-    ...(rel && !withImages ? { onActivate: () => ctx.onOpenPath?.({ path: rel, ...(typeof offset === 'number' && offset > 0 ? { line: offset } : {}) }) } : {}),
-    testId: 'explore-row',
-  });
-}
+const createActionViewLater = () => {
+  let view: ActionView | undefined;
+  return () => (view ??= createActionView(false));
+};
 const plainSegments = (blocks: readonly ThreadBlock[]): ThreadSegment[] =>
   blocks.flatMap((block): ThreadSegment[] => (block.kind === 'thought' ? [{ kind: 'thought', blockId: block.id }] : block.actions.map((action) => ({ kind: 'tool', blockId: block.id, actionId: action.id }))));
-export function renderThreadActivity(node: HTMLElement, row: ActivityRow, loaded: ReadonlyMap<string, ThreadEntry>, asking: boolean, ctx: ThreadActivityContext): HTMLElement {
-  node.classList.add('activity');
-  const blocks = new Map(row.blocks.map((block) => [block.id, block] as const));
-  const actions = new Map(row.blocks.flatMap((block) => (block.kind === 'tools' ? block.actions.map((action) => [action.id, { action, block }] as const) : [])));
-  const rowLive = row.live && !asking;
-  const toolNodes = (id: string, nested: boolean): HTMLElement[] => {
-    const found = actions.get(id);
-    if (!found) return [];
-    const { action, block } = found;
-    const entry = loaded.get(action.id);
-    const card = action.card ?? block.card;
-    if (ctx.flatTools && card === 'change' && (action.changes?.length ?? 0) > 1)
-      return [
-        toolRow({
-          id: action.id,
-          scope: ctx.owner.id,
-          toggles: ctx.userToggles,
-          open: false,
-          onLayoutChange: ctx.onLayoutChange,
-          icon: action.icon ?? 'edit',
-          verb: action.verb ?? action.title,
-          subject: `${action.changes?.length} files`,
-          state: rowState(action, row.live, ctx.live?.(action.id)),
-          failedLabel: action.failedLabel,
-          body: () => h('div', {}, ...changeRows(action, entry, ctx, row.live, true)),
-          testId: 'change-row',
-        }),
-      ];
-    if (card === 'change') return changeRows(action, entry, ctx, row.live, nested);
-    if (card === 'command') return [executeRow(action, entry, ctx, row.live, nested)];
-    return card === 'delegate' ? [taskRow(action, entry, ctx, row.live, nested)] : [genericRow(action, entry, ctx, row.live, asking, nested)];
+/** `unfolded`: hidden while the turn is folded. `always`: a pinned row that stays. `folded`: stands in for a pinned row inside a closed group. */
+type Cell = { el: HTMLElement; when: 'unfolded' | 'always' | 'folded' };
+export type ActivityInput = { row: ActivityRow; loaded: ReadonlyMap<string, ThreadEntry>; asking: boolean; ctx: ThreadActivityContext; tail: HTMLElement[]; fresh: boolean };
+export type ActivityView = { element: HTMLElement; update: (input: ActivityInput) => void; showTail: (tail: HTMLElement[], fresh: boolean) => void; fold: (folded: boolean, motion: boolean) => void };
+export function createActivityView(element: HTMLElement): ActivityView {
+  element.classList.add('activity');
+  const actionViews = new Map<string, ActionView>();
+  const groups = new Map<string, ToolGroup>();
+  const pictures = new Map<string, HTMLElement>();
+  let own: Cell[] = [];
+  let cells: Cell[] = [];
+  let folded = false;
+  const settle = (motion: boolean) => {
+    const open = !element.hidden;
+    const any = cells.some(({ when }) => (folded ? when !== 'unfolded' : when !== 'folded'));
+    if (any) for (const { el, when } of cells) setShown(el, folded ? when !== 'unfolded' : when !== 'folded', motion && open);
+    setShown(element, any, motion);
   };
-  let segments = (ctx.clusterSteps !== false && row.stepSegments?.length ? row.stepSegments : row.segments) ?? plainSegments(row.blocks);
-  if (ctx.flatTools) {
-    const order = new Map(row.sourceIds.map((id, index) => [id, index]));
-    const position = (segment: ThreadSegment) => order.get(segment.kind === 'tool' ? segment.actionId : segment.kind === 'thought' ? segment.blockId : '') ?? Infinity;
-    segments = plainSegments(row.blocks).sort((a, b) => position(a) - position(b));
-  }
-  const inlineReadPictures = (actionIds: readonly string[]) => {
-    const out: HTMLElement[] = [];
-    for (const id of actionIds) {
-      const action = actions.get(id)?.action;
-      const entry = loaded.get(id);
-      if (action?.icon !== 'read' || !entry?.images?.length) continue;
-      const pics = ctx.pictures(entry, action.title, action.detail, ctx.owner);
-      if (pics) out.push(pics);
-    }
-    return out;
+  /** Thoughts the transcript doesn't hold yet follow the row's own cells. */
+  const show = (tail: readonly HTMLElement[], fresh: boolean) => {
+    const known = new Set(cells.map(({ el }) => el));
+    const newborn = !cells.length;
+    cells = [...own, ...tail.filter((el) => !own.some((cell) => cell.el === el)).map((el): Cell => ({ el, when: 'unfolded' }))];
+    place(
+      element,
+      cells.map(({ el }) => el),
+    );
+    settle(false);
+    if (fresh && !newborn) for (const { el } of cells) if (!known.has(el) && !el.hidden) enter(el);
   };
-  for (const segment of segments) {
-    if (segment.kind === 'thought') {
-      const block = blocks.get(segment.blockId);
-      const thought = block?.kind === 'thought' ? ctx.thought(block, loaded.get(block.id)) : null;
-      if (thought) node.append(thought);
-      continue;
-    }
-    if (segment.kind === 'tool') {
-      node.append(...toolNodes(segment.actionId, false), ...inlineReadPictures([segment.actionId]));
-      continue;
-    }
-    const live = segment.live && rowLive;
-    const group = { id: segment.id, scope: ctx.owner.id, toggles: ctx.userToggles, open: (segment.open || !!ctx.toolsOpen) && !asking, onLayoutChange: ctx.onLayoutChange, live };
-    if (segment.kind === 'explore') {
-      const ids = new Set(segment.actionIds);
-      const rows: Node[] = [];
-      for (const blockId of segment.blockIds) {
-        const block = blocks.get(blockId);
-        if (block?.kind === 'thought') {
-          const thought = ctx.thought(block, loaded.get(block.id));
-          if (thought) rows.push(thought);
-        } else if (block) for (const action of block.actions) if (ids.has(action.id)) rows.push(exploreRow(action, loaded.get(action.id), ctx, row.live));
+  return {
+    element,
+    fold(next, motion) {
+      if (folded === next) return;
+      void ((folded = next), settle(motion));
+    },
+    showTail: show,
+    update({ row, loaded, asking, ctx, tail, fresh }) {
+      const blocks = new Map(row.blocks.map((block) => [block.id, block] as const));
+      const actions = new Map(row.blocks.flatMap((block) => (block.kind === 'tools' ? block.actions.map((action) => [action.id, action.card || !block.card ? action : { ...action, card: block.card }] as const) : [])));
+      const pinned = new Set(row.turn?.pinned ?? []);
+      const next: Cell[] = [];
+      const used = new Set<string>();
+      const rowsOf = (id: string, nested: boolean, style: 'explore' | 'tool' | 'pinned' = 'tool'): HTMLElement[] => {
+        const action = actions.get(id);
+        if (!action) return [];
+        const key = `${style}:${id}`;
+        let view = actionViews.get(key);
+        if (!view) actionViews.set(key, (view = createActionView(style === 'explore')));
+        void (used.add(key), view.update({ action, entry: loaded.get(id), ctx, rowLive: row.live, asking, nested }));
+        return view.elements;
+      };
+      const add = (els: readonly HTMLElement[], when: Cell['when'] = 'unfolded') => void next.push(...els.map((el) => ({ el, when })));
+      const inlinePictures = (ids: readonly string[]) => {
+        for (const id of ids) {
+          const action = actions.get(id);
+          const entry = loaded.get(id);
+          if (action?.icon !== 'read' || !entry?.images?.length) continue;
+          const key = `pictures:${id}`;
+          const shown = pictures.get(key) ?? ctx.pictures(entry, action.title, action.detail, ctx.owner);
+          if (shown) void (pictures.set(key, shown), used.add(key), add([shown]));
+        }
+      };
+      let segments = (ctx.clusterSteps !== false && row.stepSegments?.length ? row.stepSegments : row.segments) ?? plainSegments(row.blocks);
+      if (ctx.flatTools) {
+        const order = new Map(row.sourceIds.map((id, index) => [id, index]));
+        const position = (segment: ThreadSegment) => order.get(segment.kind === 'tool' ? segment.actionId : segment.kind === 'thought' ? segment.blockId : '') ?? Infinity;
+        segments = plainSegments(row.blocks).sort((a, b) => position(a) - position(b));
       }
-      const providers = segment.providers?.length
-        ? h('span.wt-sg-providers', {}, ...segment.providers.slice(0, 3).map((provider) => h('span.wt-sg-provider', { title: provider }, toolGlyph(provider.toLowerCase().includes('memory') ? 'memory' : 'tool', 14))))
-        : null;
-      node.append(summaryGroup({ ...group, action: segment.action, details: segment.details, lead: providers, rows, testId: 'explore-group' }), ...inlineReadPictures(segment.actionIds));
-    } else if (segment.kind === 'repeat') {
-      const rows = segment.actionIds.flatMap((id) => toolNodes(id, true));
-      node.append(summaryGroup({ ...group, action: segment.summaries.join(' → '), details: `${segment.times} times`, lead: toolGlyph('terminal', 14), rows, capped: false, testId: 'repeat-group' }));
-    } else if (segment.kind === 'step') {
-      const rows = segment.actionIds.flatMap((id) => toolNodes(id, true));
-      const pending = segment.actionIds.some((id) => ctx.live?.(id)?.phase === 'waiting_permission');
-      const end = segment.failed ? h('span.wt-sg-meta', {}, h('span.wt-sg-failed', {}, `${segment.failed} failed`)) : null;
-      node.append(summaryGroup({ ...group, open: (segment.open || pending) && !asking, action: segment.label, details: '', headerEnd: end, rows, capped: false, testId: 'step-group' }), ...inlineReadPictures(segment.actionIds));
-    } else {
-      const rows = segment.actionIds.flatMap((id) => toolNodes(id, true));
-      const end = h('span.wt-sg-meta', {}, segment.failed ? h('span.wt-sg-failed', {}, `${segment.failed} failed`) : null, h('span.wt-sg-count', {}, `${segment.settled}/${segment.actionIds.length}`));
-      node.append(summaryGroup({ ...group, action: segment.label, details: '', lead: toolGlyph('bot', 14), headerEnd: end, rows, capped: false, testId: 'tasks-group' }));
-    }
-  }
-  return node;
+      for (const segment of segments) {
+        if (segment.kind === 'thought') {
+          const block = blocks.get(segment.blockId);
+          const thought = block?.kind === 'thought' ? ctx.thought(block, loaded.get(block.id)) : null;
+          if (thought) add([thought]);
+          continue;
+        }
+        if (segment.kind === 'tool') {
+          void (add(rowsOf(segment.actionId, false), pinned.has(segment.actionId) ? 'always' : 'unfolded'), inlinePictures([segment.actionId]));
+          continue;
+        }
+        let group = groups.get(segment.id);
+        if (!group) groups.set(segment.id, (group = createToolGroup()));
+        used.add(segment.id);
+        const own = { id: segment.id, toggles: ctx.userToggles, open: segment.open || !!ctx.toolsOpen };
+        const rows = segment.actionIds.flatMap((id) => rowsOf(id, true, segment.kind === 'explore' ? 'explore' : 'tool'));
+        if (segment.kind === 'explore') {
+          const providers = segment.providers?.slice(0, 3) ?? [];
+          const lead = providers.length
+            ? { key: providers.join(), build: () => h('span.wt-sg-providers', {}, ...providers.map((provider) => h('span.wt-sg-provider', { title: provider }, toolGlyph(provider.toLowerCase().includes('memory') ? 'memory' : 'tool', 14)))) }
+            : null;
+          group.update({ ...own, action: segment.action, details: segment.details, lead, rows, testId: 'explore-group' });
+        } else if (segment.kind === 'repeat')
+          group.update({ ...own, action: segment.summaries.join(' → '), details: `${segment.times} times`, lead: { key: 'terminal', build: () => toolGlyph('terminal', 14) }, rows, capped: false, testId: 'repeat-group' });
+        else if (segment.kind === 'step') group.update({ ...own, action: segment.label, details: '', failed: segment.failed, rows, capped: false, testId: 'step-group' });
+        else
+          group.update({
+            ...own,
+            action: segment.label,
+            details: '',
+            lead: { key: 'bot', build: () => toolGlyph('bot', 14) },
+            failed: segment.failed,
+            count: `${segment.settled}/${segment.actionIds.length}`,
+            rows,
+            capped: false,
+            testId: 'tasks-group',
+          });
+        void (add([group.element]), inlinePictures(segment.actionIds));
+        for (const id of segment.actionIds) if (pinned.has(id)) add(rowsOf(id, false, 'pinned'), 'folded');
+      }
+      for (const kept of [actionViews, groups, pictures]) for (const key of kept.keys()) if (!used.has(key)) kept.delete(key);
+      void ((own = next), show(tail, fresh));
+    },
+  };
 }

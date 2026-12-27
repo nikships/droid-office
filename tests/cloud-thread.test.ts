@@ -145,14 +145,14 @@ test('projection: Factory messages become the entries a local thread has', () =>
   const rows = presentThread(entries, false);
   assert.deepEqual(
     rows.map((r) => r.kind),
-    ['message', 'activity', 'message', 'activity', 'message'],
+    ['message', 'turn', 'activity', 'message', 'activity', 'message'],
   );
-  const run = rows[3];
+  const run = rows[4];
   void (assert.ok(run.kind === 'activity'), assert.equal(run.label, 'Ran 2 commands'), assert.equal(run.state, 'complete'));
   const tools = run.blocks.find((b) => b.kind === 'tools');
   void (assert.ok(tools?.kind === 'tools'), assert.equal('plan' in tools, false));
   assert.deepEqual(
-    latestThreadPlan(entries, false)?.steps.map((s) => s.text),
+    latestThreadPlan(entries)?.steps.map((s) => s.text),
     ['Locate the prompt chips implementation and repository instructions', 'Remove the pre-saved prompt chips feature and related dead code', 'Commit, push, and open a pull request'],
   );
   assert.equal(tools.actions[0].title, 'Merge green prompt chip pull request');
@@ -257,7 +257,7 @@ test('reader: reads Factory far less often than the clients ask, and catches up 
     first.entries.map((e) => e.text),
     ['message 0', 'message 1', 'message 2', 'message 3', 'message 4'],
   ));
-  void (assert.equal(first.hasMore, false), assert.equal(first.presentation?.version, 1), assert.equal(first.presentation?.rows.length, 5), assert.equal(f.calls[0].query.get('limit'), '100'), (now += 1000));
+  void (assert.equal(first.hasMore, false), assert.equal(first.presentation?.version, THREAD_MODEL_VERSION), assert.equal(first.presentation?.rows.length, 6), assert.equal(f.calls[0].query.get('limit'), '100'), (now += 1000));
   void (await reader.read(src), assert.equal(f.calls.length, 1), all.push(say(5)), (now += 1500));
   const second = await reader.read(src);
   void (assert.equal(f.calls.length, 2), assert.equal(f.calls[1].query.get('limit'), '30'), assert.equal(second.entries.at(-1)?.text, 'message 5'), (now += 5000), await reader.read({ ...src, busy: false }));

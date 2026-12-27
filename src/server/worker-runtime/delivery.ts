@@ -1,14 +1,17 @@
+import { randomBytes } from 'node:crypto';
+import path from 'node:path';
 import type { WorkerInfo } from '../../shared/protocol.js';
 import { withImages } from '../../shared/drops.js';
 import { CTRL_ENTER, wantsCsiEnter } from '../../shared/csi-enter.js';
-import { readDroidPending, showsAs } from '../../shared/droid-queue.js';
+import { CLEAR_DROID_QUEUE, clearDroidBox, droidBox, readDroidPending, showsAs } from '../../shared/droid-queue.js';
 import { withoutReminders } from '../../shared/prompts.js';
 import { clearDroidPendingAll, driveDroidQueueItem, resolveWorkerQueue, type QueuedMessageItem, type ResolvedQueueItem, type WorkerQueueState } from '../worker-queue.js';
 import type { DropStore } from '../drops.js';
 import { readDroidScreen, type DroidScreen } from '../droid-screen.js';
 import { readSideChat } from '../../shared/thread-live.js';
 import { sideQuestion } from '../../shared/slash-commands.js';
-import { screenRows, type Worker } from './state.js';
+import { screenRows, type StoppedTurn, type Typing, type Worker } from './state.js';
+import { accountFor, submittedIn, type Account, type GivenMessage, type Message, type Said } from './undelivered.js';
 import { HOOK_VERSION } from './hook-transport.js';
 import { truncate } from './activity.js';
 type DeliveryContext = {
@@ -21,13 +24,119 @@ type DeliveryContext = {
   onManualPrompt?(info: WorkerInfo): void;
   resume(id: string, text: string): string | undefined;
   drops: Pick<DropStore, 'adopt'>;
+  /** Messages Droid never took now wait for a client. */
+  returned?(info: WorkerInfo): void;
 };
+type PromptOptions = { avoidMenu?: boolean; internal?: boolean; hint?: string };
 const NOTICE_TYPING_MS = 5000;
+const ENTER_DELAY_MS = 120;
+/** A paste right behind an Enter can reach Droid in the same read. */
+const TYPING_GAP_MS = 40;
+/** How long Droid may take to rest after Escape: with messages to give back, and without. */
+const STOP_WAIT_MS = 5000;
+const REST_WAIT_MS = 1200;
+/** Droid's box, its queue and the submit hook each catch up on their own once the turn has stopped. */
+const SETTLE_MS = 800;
+const CLEARED_MS = 1000;
+/** How long a sent prompt may show without Droid starting on it. */
+const SHOWN_MS = 5000;
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 export class WorkerDelivery {
   constructor(private context: DeliveryContext) {}
   cancelTurn(id: string): boolean {
     const w = this.context.get(id);
-    return !w?.pty || !w.term || w.info.kind !== 'agent' || w.info.status !== 'working' ? false : readDroidScreen(screenRows(w)) !== 'busy' ? false : (w.pty.write('\x1b'), (w.cancelAt = Date.now()), true);
+    return !w?.pty || !w.term || w.info.kind !== 'agent' || w.info.status !== 'working' ? false : readDroidScreen(screenRows(w)) !== 'busy' ? false : (this.escape(w), true);
+  }
+  private escape(w: Worker) {
+    void (w.pty?.write('\x1b'), (w.cancelAt = Date.now()));
+  }
+  /** Stops the turn. What Droid had not taken waits for a client in `returned`. A stop asked for while one runs joins it. */
+  stopTurn(id: string): Promise<StoppedTurn> {
+    const w = this.context.get(id);
+    if (!w?.pty) return Promise.resolve({ error: `${w?.info.name ?? 'This worker'} is not running. Nothing was stopped.`, returned: [], kept: 0 });
+    return (w.stopping ??= this.stop(w).finally(() => (w.stopping = undefined)));
+  }
+  private async stop(w: Worker): Promise<StoppedTurn> {
+    const { back, kept } = await this.halt(w, () => (this.escape(w), (w.inputEpoch = (w.inputEpoch ?? 0) + 1), true));
+    return { returned: this.keep(w, back), kept };
+  }
+  /** Presses Escape with nothing half typed, then takes back every message Droid had not taken. Prompts given meanwhile wait their turn. */
+  private async halt(w: Worker, press: () => boolean): Promise<{ pressed: boolean; back: Message[]; kept: number }> {
+    while (w.typingHeld) await pause(20);
+    w.typingHeld = true;
+    try {
+      const untyped = this.withdraw(w, () => true);
+      // An Escape between a paste and its Enter is lost.
+      while (w.pty && w.inFlight.values().next().value?.pasted) await pause(20);
+      while (w.pty && w.typedAt !== undefined && Date.now() - w.typedAt < ENTER_DELAY_MS) await pause(20);
+      this.resolvedQueue(w);
+      const shown = new Set(w.sentQueue.map((sent) => sent.id));
+      if (!press()) return { pressed: false, back: untyped, kept: 0 };
+      const { back, kept } = await this.takeBack(w, shown);
+      return { pressed: true, back: [...back, ...untyped], kept };
+    } finally {
+      w.typingHeld = false;
+      this.typeNext(w);
+    }
+  }
+  /**
+   * After a stop Droid puts the steers it still held in its input box and keeps the queued messages, which it never sends.
+   * Takes both back, each only when the office can answer for everything in it. `shown`: what Droid's queue held before the stop.
+   */
+  private async takeBack(w: Worker, shown: ReadonlySet<number>): Promise<{ back: Message[]; kept: number }> {
+    const rested = Date.now() + (w.given.length ? STOP_WAIT_MS : REST_WAIT_MS);
+    for (let screen = this.turnScreen(w.info.id); screen !== 'idle'; screen = this.turnScreen(w.info.id)) {
+      if (!w.pty || !w.term || screen === 'asking') return { back: [], kept: 0 };
+      if (Date.now() > rested) return { back: [], kept: w.given.length };
+      await pause(20);
+    }
+    const settled = Date.now() + SETTLE_MS;
+    let held: Account | undefined;
+    for (;;) {
+      if (!w.pty || !w.term) return { back: [], kept: 0 };
+      held = accountFor(screenRows(w), w.given);
+      const { box, queue } = held ?? {};
+      if (queue && box && box !== 'other' && w.given.every((message) => queue.includes(message) || (box !== 'empty' && box.includes(message)))) break;
+      if (Date.now() > settled) break;
+      await pause(25);
+    }
+    const back = new Set<GivenMessage>();
+    if (held?.queue?.length && (await this.emptied(w, CLEAR_DROID_QUEUE, () => !this.queueRows(w)))) for (const message of held.queue) back.add(message);
+    if (held && Array.isArray(held.box) && (await this.emptied(w, clearDroidBox(held.box.map((message) => message.typed).join('\n\n')), () => droidBox(screenRows(w))?.text === ''))) for (const message of held.box) back.add(message);
+    // Shown as waiting a moment ago, submitted by no hook, and nowhere on the screen: Droid dropped it.
+    if (held?.queue && held.box !== 'other' && w.hookVersion >= HOOK_VERSION)
+      for (const message of w.given) if (shown.has(message.id) && !held.queue.includes(message) && !(held.box !== 'empty' && held.box.includes(message))) back.add(message);
+    const returned = w.given.filter((message) => back.has(message));
+    const inDoubt = held?.box === 'other' ? w.given.filter((message) => shown.has(message.id) && !back.has(message) && !held.queue?.includes(message)).length : 0;
+    const kept = this.queueRows(w) + inDoubt;
+    void ((w.given = kept ? w.given.filter((message) => !back.has(message)) : []), (w.sentQueue = []), (w.queued = 0));
+    return { back: returned, kept };
+  }
+  private queueRows(w: Worker): number {
+    const pending = w.term ? readDroidPending(screenRows(w), true) : undefined;
+    return pending ? pending.items.length + pending.moreSteering + pending.moreQueued : 0;
+  }
+  private async emptied(w: Worker, keys: string, empty: () => boolean): Promise<boolean> {
+    w.pty?.write(keys);
+    for (const until = Date.now() + CLEARED_MS; Date.now() < until; await pause(20)) {
+      if (!w.pty || !w.term) return false;
+      if (empty()) return true;
+    }
+    return false;
+  }
+  /** Holds messages for this worker's draft. The office's own notes have no sender to go back to. */
+  private keep(w: Worker, messages: readonly Message[]) {
+    const items = messages.flatMap(({ said }) => said.map((one) => ({ id: randomBytes(8).toString('hex'), ...one })));
+    if (items.length) void (w.returned.push(...items), this.context.persist(), this.context.returned?.(w.info));
+    return items;
+  }
+  /** Droid submitted this prompt, so the messages in it are no longer waiting. */
+  submitted(w: Worker, prompt: string) {
+    const taken = new Set(submittedIn(prompt, w.given));
+    if (!taken.size) return;
+    w.given = w.given.filter((message) => !taken.has(message));
+    const steers = new Set([...taken].flatMap((message) => (message.group === 'steering' ? [message.id] : [])));
+    w.sentQueue = w.sentQueue.filter((sent) => !steers.has(sent.id));
   }
   turnScreen(id: string): DroidScreen | undefined {
     const w = this.context.get(id);
@@ -36,73 +145,126 @@ export class WorkerDelivery {
   private isAsking(w: Worker): boolean {
     return w.info.status === 'needs_input' || (!!w.term && w.info.kind === 'agent' && readDroidScreen(screenRows(w)) === 'asking');
   }
-  prompt(id: string, text: string, images?: readonly string[], queue = false, options?: { avoidMenu?: boolean; internal?: boolean }): string | undefined {
-    const { avoidMenu = false, internal = false } = options ?? {};
+  /** `hint`: a note for Droid that is not part of what the sender wrote. */
+  prompt(id: string, text: string, images?: readonly string[], queue = false, options: PromptOptions = {}): string | undefined {
     const w = this.context.get(id);
     if (!w) return 'No such worker';
+    const refused = this.refusal(w, options.avoidMenu);
+    if (refused) return refused;
+    const message = this.compose(w, text, images, options);
+    return message ? this.give(w, message, queue, options) : 'Empty prompt';
+  }
+  private refusal(w: Worker, avoidMenu = false): string | undefined {
     if (!w.pty) return 'Worker is not running';
     if (w.rewind) return `${w.info.name} is rewinding its conversation`;
-    if (this.context.changing(id)) return `${w.info.name} is changing a setting. Try again in a moment.`;
-    if (avoidMenu && this.isAsking(w)) return `${w.info.name} is waiting on an answer in its own terminal. Nothing was sent.`;
-    const typed = text.replace(/\r\n?/g, '\n').trim();
-    const clean = images?.length ? withImages(typed, this.context.drops.adopt(id, images)) : typed;
-    if (!clean) return 'Empty prompt';
+    if (this.context.changing(w.info.id)) return `${w.info.name} is changing a setting. Try again in a moment.`;
+    return avoidMenu && this.isAsking(w) ? `${w.info.name} is waiting on an answer in its own terminal. Nothing was sent.` : undefined;
+  }
+  private compose(w: Worker, text: string, images: readonly string[] | undefined, { internal = false, hint }: PromptOptions = {}): Message | undefined {
+    const words = text.replace(/\r\n?/g, '\n').trim();
+    const files = images?.length ? this.context.drops.adopt(w.info.id, images) : [];
+    if (!words && !files.length) return undefined;
+    return { typed: withImages(hint ? `${words}\n\n${hint}` : words, files), said: internal ? [] : [{ text: words, ...(files.length ? { files: files.map((file) => path.basename(file)) } : {}) }] };
+  }
+  private give(w: Worker, message: Message, queue: boolean, { avoidMenu = false, internal = false }: PromptOptions): undefined {
     if (!internal) {
       w.inputEpoch = (w.inputEpoch ?? 0) + 1;
       this.context.onManualPrompt?.(w.info);
     }
+    this.recoverBox(w);
+    const { typed } = message;
     const side = w.term && w.info.kind === 'agent' ? readSideChat(screenRows(w)) : undefined;
-    const question = side ? sideQuestion(clean) : undefined;
-    if (question) this.typeIn(w, question, '\r', false, undefined, avoidMenu);
+    const question = side ? sideQuestion(typed) : undefined;
+    if (question) this.typeIn(w, { typed: question, said: message.said }, { avoidMenu });
     else {
       const ctrlEnter = queue && wantsCsiEnter(w.info.kind);
-      const queuedTurn = ctrlEnter && w.info.status === 'working';
-      const pendingGroup = w.info.kind === 'agent' && w.info.status === 'working' && w.backgroundAt === undefined ? (queuedTurn ? 'queued' : 'steering') : undefined;
-      if (queuedTurn) w.queued++;
-      const submit = ctrlEnter ? CTRL_ENTER : '\r';
-      if (side) void (w.pty.write('\x1b'), setTimeout(() => this.typeIn(w, clean, submit, queuedTurn, pendingGroup, avoidMenu), 150));
-      else this.typeIn(w, clean, submit, queuedTurn, pendingGroup, avoidMenu);
+      const queued = ctrlEnter && w.info.status === 'working';
+      const group = w.info.kind === 'agent' && w.info.status === 'working' && w.backgroundAt === undefined ? (queued ? 'queued' : 'steering') : undefined;
+      if (queued) w.queued++;
+      if (!side && !group && !internal) this.showAtOnce(w, message);
+      const how = { submit: ctrlEnter ? CTRL_ENTER : '\r', queued, group, avoidMenu } as const;
+      if (side) void (w.pty?.write('\x1b'), setTimeout(() => this.typeIn(w, message, how), 150));
+      else this.typeIn(w, message, how);
     }
-    const shown = withoutReminders(typed) || 'See the attached images';
+    const shown =
+      withoutReminders(
+        message.said
+          .map((one) => one.text)
+          .filter(Boolean)
+          .join('\n\n') || (message.said.length ? '' : typed),
+      ) || 'See the attached images';
     return (w.info.activity = truncate(shown, 80)), this.context.notePrompt(w, shown), (w.info.lastInputAt = Date.now()), this.context.update(w), undefined;
   }
-  private typeIn(w: Worker, text: string, submit = '\r', queued = false, pendingGroup?: 'steering' | 'queued', avoidMenu = false) {
-    w.pty?.write(`\x1b[200~${text}\x1b[201~`);
-    const entry = {
-      text,
-      submit,
-      queued,
-      timer: setTimeout(() => {
-        w.inFlight.delete(entry);
-        if (avoidMenu && this.isAsking(w)) {
-          if (entry.queued && w.queued > 0) w.queued--;
-          // Clear the pasted draft instead of submitting a menu that opened during the 120 ms delay, and hold the message for after it closes.
-          void (w.pty?.write('\x15'), w.outbox.push(entry.text), this.context.persist());
-          return;
-        }
-        if (pendingGroup && w.info.status === 'working') {
-          w.sentQueue.push({ id: ++w.sentQueueSeq, text: entry.text, group: pendingGroup, at: Date.now() });
-          if (w.sentQueue.length > 32) w.sentQueue.splice(0, w.sentQueue.length - 32);
-        }
-        w.pty?.write(entry.submit);
-      }, 120),
+  /** Droid takes a moment to record what starts its next turn. Until then the Thread shows it as it was sent. */
+  private showAtOnce(w: Worker, { said }: Message) {
+    const [one, ...others] = said;
+    const rests = w.info.status === 'done' || w.info.status === 'idle';
+    if (w.info.kind !== 'agent' || !rests || !one?.text || one.files || others.length || /^[/!]/.test(one.text)) return;
+    const opening = { text: one.text, at: Date.now() };
+    w.opening = opening;
+    const giveUp = () => {
+      if (w.opening !== opening || (w.info.status !== 'done' && w.info.status !== 'idle')) return;
+      void ((w.opening = undefined), this.context.update(w));
     };
-    w.inFlight.add(entry);
+    setTimeout(giveUp, SHOWN_MS).unref();
   }
-  private cancelInFlightQueued(w: Worker): boolean {
-    let any = false;
-    for (const entry of [...w.inFlight]) {
-      if (!entry.queued) continue;
-      void (clearTimeout(entry.timer), w.inFlight.delete(entry));
-      if (w.queued > 0) w.queued--;
-      any = true;
+  /** A turn stopped with Escape in the terminal leaves its steers in Droid's input box, where the next prompt would join them. */
+  private recoverBox(w: Worker) {
+    if (!w.given.length || w.typingHeld || !w.term || this.turnScreen(w.info.id) !== 'idle') return;
+    const box = accountFor(screenRows(w), w.given)?.box;
+    if (!Array.isArray(box)) return;
+    w.pty?.write(clearDroidBox(box.map((message) => message.typed).join('\n\n')));
+    w.given = w.given.filter((message) => !box.includes(message));
+    this.keep(w, box);
+  }
+  private typeIn(w: Worker, message: Message, how: { submit?: string; queued?: boolean; group?: Typing['group']; avoidMenu?: boolean } = {}) {
+    w.inFlight.add({ text: message.typed, message, submit: how.submit ?? '\r', queued: how.queued ?? false, group: how.group, avoidMenu: how.avoidMenu ?? false });
+    this.typeNext(w);
+  }
+  /** Types one message at a time: pastes that overtake each other's Enter reach Droid as one message. */
+  private typeNext(w: Worker, rested = false) {
+    const next = w.inFlight.values().next().value;
+    if (!next || next.timer || w.typingHeld) return;
+    if (!rested && Date.now() - (w.typedAt ?? 0) < TYPING_GAP_MS) {
+      next.timer = setTimeout(() => void ((next.timer = undefined), this.typeNext(w, true)), TYPING_GAP_MS);
+      return;
     }
-    if (any) w.pty?.write('\x15');
-    return any;
+    void (w.pty?.write(`\x1b[200~${next.text}\x1b[201~`), (next.pasted = true), (next.timer = setTimeout(() => void (this.submit(w, next), this.typeNext(w)), ENTER_DELAY_MS)));
+  }
+  private submit(w: Worker, entry: Typing) {
+    w.inFlight.delete(entry);
+    if (entry.avoidMenu && this.isAsking(w)) {
+      if (entry.queued && w.queued > 0) w.queued--;
+      // Clear the pasted draft instead of submitting a menu that opened before its Enter, and hold the message for after it closes.
+      void (w.pty?.write(clearDroidBox(entry.text)), w.outbox.push(entry.text), this.context.persist());
+      return;
+    }
+    if (entry.group && w.info.status === 'working') {
+      const id = ++w.sentQueueSeq;
+      w.sentQueue.push({ id, text: entry.text, group: entry.group, at: Date.now() });
+      if (w.sentQueue.length > 32) w.sentQueue.splice(0, w.sentQueue.length - 32);
+      w.given.push({ ...entry.message, id, group: entry.group });
+    }
+    void (w.pty?.write(entry.submit), (w.typedAt = Date.now()));
+  }
+  /** Takes messages out before Droid has them: untyped ones (`which` picks), and with `pasted` the one waiting for its Enter too. */
+  private withdraw(w: Worker, which: (entry: Typing) => boolean, pasted = false): Message[] {
+    const out: Message[] = [];
+    for (const entry of [...w.inFlight]) {
+      if ((entry.pasted && !pasted) || !which(entry)) continue;
+      void (clearTimeout(entry.timer), w.inFlight.delete(entry), out.push(entry.message));
+      if (entry.queued && w.queued > 0) w.queued--;
+      if (entry.pasted) w.pty?.write(clearDroidBox(entry.text));
+    }
+    this.typeNext(w);
+    return out;
   }
   private resolvedQueue(w: Worker, now = Date.now()) {
     const res = resolveWorkerQueue({ outbox: w.outbox, sent: w.sentQueue, inFlight: [...w.inFlight].filter((f) => f.queued).map((f) => ({ text: f.text, queued: true })), rows: w.term ? screenRows(w) : undefined, now });
-    return (w.sentQueue = res.keptSent), res;
+    w.sentQueue = res.keptSent;
+    // Droid's own queue review can turn a queued message into a steer.
+    for (const { id, group } of w.sentQueue) for (const message of w.given) if (message.id === id) message.group = group;
+    return res;
   }
   queueState(id: string, now = Date.now()): WorkerQueueState | undefined {
     const w = this.context.get(id);
@@ -110,38 +272,34 @@ export class WorkerDelivery {
     const { count, items, moreSteering, moreQueued } = this.resolvedQueue(w, now);
     return { count, items, moreSteering, moreQueued };
   }
-  async urgentPrompt(id: string, text: string, images?: readonly string[]): Promise<{ error?: string; interrupted?: boolean }> {
+  urgentPrompt(id: string, text: string, images?: readonly string[]): Promise<{ error?: string; interrupted?: boolean }> {
+    return this.urgent(id, (w) => this.compose(w, text, images));
+  }
+  private async urgent(id: string, compose: (w: Worker) => Message | undefined): Promise<{ error?: string; interrupted?: boolean }> {
     const w = this.context.get(id);
     if (!w) return { error: 'No such worker' };
     if (w.rewind) return { error: `${w.info.name} is rewinding its conversation` };
     if (this.context.changing(id)) return { error: `${w.info.name} is changing a setting. Try again in a moment.` };
     if (w.info.status === 'starting') return { error: `${w.info.name} is still starting up: try again in a few seconds` };
     if (w.info.status === 'needs_input') return { error: `${w.info.name} is waiting on an answer in its own terminal (${w.info.activity ?? 'a prompt'}): someone has to answer it there` };
-    if (!w.pty) {
-      const typed = text.replace(/\r\n?/g, '\n').trim();
-      const clean = images?.length ? withImages(typed, this.context.drops.adopt(id, images)) : typed;
-      return !clean ? { error: 'Empty prompt' } : { error: this.context.resume(id, clean) };
-    }
+    const message = compose(w);
+    if (!message) return { error: 'Empty prompt' };
+    if (!w.pty) return { error: this.context.resume(id, message.typed) };
     let interrupted = false;
+    let back: Message[] = [];
     if (w.info.kind === 'agent' && w.info.status === 'working') {
-      void (this.cancelInFlightQueued(w), (interrupted = this.cancelTurn(id)));
-      if (!interrupted && w.activeTool.size > 0 && this.context.get(id)?.info.status !== 'needs_input') {
-        const screen = w.term ? readDroidScreen(screenRows(w)) : undefined;
-        if (screen !== 'idle' && screen !== 'asking' && this.turnScreen(id) !== 'asking') void (w.pty.write('\x1b'), (w.cancelAt = Date.now()), (interrupted = true));
-      }
-      if (interrupted) {
-        const deadline = Date.now() + 1200;
-        while (Date.now() < deadline) {
-          if (!w.pty || w.info.status !== 'working') break;
-          const screen = this.turnScreen(id);
-          if (screen === 'idle' || screen === 'asking') break;
-          await new Promise<void>((resolve) => setTimeout(resolve, 40));
-        }
-      }
-      if (this.turnScreen(id) === 'asking' || this.context.get(id)?.info.status === 'needs_input') return { error: `${w.info.name} opened an interactive prompt while stopping; check its terminal before sending` };
+      ({ pressed: interrupted, back } = await this.halt(w, () => this.cancelTurn(id) || this.escapeTool(w)));
+      const error = this.turnScreen(id) === 'asking' || this.isAsking(w) ? `${w.info.name} opened an interactive prompt while stopping; check its terminal before sending` : this.refusal(w);
+      if (error) return this.keep(w, back), { error, ...(interrupted ? { interrupted: true } : {}) };
     }
-    const error = this.prompt(id, text, images, false);
-    return { ...(error ? { error } : {}), ...(interrupted ? { interrupted: true } : {}) };
+    const all = [...back, message];
+    this.give(w, { typed: all.map((one) => one.typed).join('\n\n'), said: all.flatMap((one) => one.said) }, false, {});
+    return interrupted ? { interrupted: true } : {};
+  }
+  /** A tool can hide the busy line, so an active call is stopped unless the screen shows a menu or a turn at rest. */
+  private escapeTool(w: Worker): boolean {
+    const screen = this.turnScreen(w.info.id);
+    return !w.activeTool.size || w.info.status === 'needs_input' || screen === 'idle' || screen === 'asking' ? false : (this.escape(w), true);
   }
   async clearQueue(id: string, index?: number): Promise<{ error?: string; cleared: QueuedMessageItem[]; remaining: WorkerQueueState }> {
     const empty: WorkerQueueState = { count: 0, items: [], moreSteering: 0, moreQueued: 0 };
@@ -160,10 +318,10 @@ export class WorkerDelivery {
       return { cleared: [{ index: i, text, preview, moreLines, source, delivery }], remaining: this.queueState(id) ?? empty };
     }
     const cleared = [...current.items];
-    this.cancelInFlightQueued(w);
+    this.withdraw(w, (entry) => entry.queued, true);
     if (this.takeOutbox(w).length) this.context.persist();
     if (w.pty && w.term) await clearDroidPendingAll({ write: (d) => w.pty?.write(d), rows: () => (w.term ? screenRows(w) : undefined) });
-    return (w.queued = 0), (w.sentQueue = []), { cleared, remaining: this.queueState(id) ?? empty };
+    return (w.queued = 0), (w.sentQueue = []), (w.given = []), { cleared, remaining: this.queueState(id) ?? empty };
   }
   private async deleteSingleQueueItem(w: Worker, item: ResolvedQueueItem, droidTotal: number): Promise<string | undefined> {
     if (item.outboxIndex !== undefined) {
@@ -174,11 +332,7 @@ export class WorkerDelivery {
     if (item.inFlightIndex !== undefined) {
       const queuedEntries = [...w.inFlight].filter((f) => f.queued);
       const entry = queuedEntries[item.inFlightIndex];
-      if (entry) {
-        void (clearTimeout(entry.timer), w.inFlight.delete(entry));
-        if (w.queued > 0) w.queued--;
-        w.pty?.write('\x15');
-      }
+      this.withdraw(w, (one) => one === entry, true);
       return undefined;
     }
     if (item.droidIndex !== undefined && w.pty && w.term) {
@@ -190,11 +344,13 @@ export class WorkerDelivery {
     }
     if (item.delivery === 'after_turn' && w.queued > 0) w.queued--;
     if (item.sentId !== undefined) {
-      const pos = w.sentQueue.findIndex((s) => s.id === item.sentId);
-      if (pos >= 0) w.sentQueue.splice(pos, 1);
+      this.release(w, item.sentId);
       if (item.droidIndex === undefined && !w.sentQueue.length && !droidTotal && w.pty && w.term) await clearDroidPendingAll({ write: (d) => w.pty?.write(d), rows: () => (w.term ? screenRows(w) : undefined) });
     }
     return undefined;
+  }
+  private release(w: Worker, id: number) {
+    void ((w.sentQueue = w.sentQueue.filter((sent) => sent.id !== id)), (w.given = w.given.filter((message) => message.id !== id)));
   }
   async promoteQueue(
     id: string,
@@ -243,6 +399,7 @@ export class WorkerDelivery {
         return failWithPending(`Queued message #${previewTarget.index} was typed directly in the terminal and only its truncated preview is visible; promote without urgent first or re-send full text with urgent: true`, targetTexts);
       const joined = targetTexts.join('\n\n');
       if (!joined.trim()) return failWithPending('Empty prompt', targetTexts);
+      const said = targets.flatMap((item): Said[] => w.given.find((message) => message.id === item.sentId)?.said ?? [{ text: item.text }]);
       let droidCount = current.droid?.items.length ?? 0;
       const removedTexts: string[] = [];
       for (const item of [...targets].reverse()) {
@@ -254,7 +411,7 @@ export class WorkerDelivery {
         removedTexts.push(item.text);
         if (item.droidIndex !== undefined) droidCount = Math.max(0, droidCount - 1);
       }
-      const sent = await this.urgentPrompt(id, joined);
+      const sent = await this.urgent(id, () => ({ typed: joined, said }));
       if (sent.error) return w.outbox.push(...targetTexts), this.context.persist(), failWithPending(sent.error, targetTexts);
       return { promoted: plainItems, delivery: sent.interrupted ? 'interrupted' : 'sent', stillPending: false, remaining: this.queueState(id) ?? empty };
     }
@@ -279,9 +436,8 @@ export class WorkerDelivery {
       if (item.inFlightIndex !== undefined) {
         const entry = initialInFlight[item.inFlightIndex];
         if (entry && w.inFlight.has(entry)) {
-          void (clearTimeout(entry.timer), w.inFlight.delete(entry));
+          void ((entry.submit = '\r'), (entry.queued = false), (entry.group = 'steering'));
           if (w.queued > 0) w.queued--;
-          w.pty?.write('\r');
         }
         delivery = 'steering';
         continue;
@@ -300,10 +456,7 @@ export class WorkerDelivery {
             const goneFromScreen = afterPending !== undefined && !afterPending.reviewActive && !afterPending.items.some((r) => showsAs(r, item.text)) && afterPending.moreQueued === 0;
             if ((drainedByHook || turnEndedCleanly) && goneFromScreen && !w.outbox.includes(item.text)) {
               if (turnEndedCleanly && !drainedByHook && w.queued > 0) w.queued--;
-              if (item.sentId !== undefined) {
-                const pos = w.sentQueue.findIndex((s) => s.id === item.sentId);
-                if (pos >= 0) w.sentQueue.splice(pos, 1);
-              }
+              if (item.sentId !== undefined) this.release(w, item.sentId);
               delivery = 'already_delivered';
               continue;
             }
@@ -317,6 +470,9 @@ export class WorkerDelivery {
           if (item.sentId !== undefined) {
             const sentEntry = w.sentQueue.find((s) => s.id === item.sentId);
             if (sentEntry) sentEntry.group = 'steering';
+            // Droid puts it behind the steers it already holds.
+            const given = w.given.find((message) => message.id === item.sentId);
+            if (given) w.given = [...w.given.filter((message) => message !== given), { ...given, group: 'steering' }];
           }
         } else {
           if (this.notice(id, item.text)) delivery = 'next_step';
@@ -327,8 +483,7 @@ export class WorkerDelivery {
           }
           if (w.queued > 0) w.queued--;
           if (item.sentId !== undefined) {
-            const pos = w.sentQueue.findIndex((s) => s.id === item.sentId);
-            if (pos >= 0) w.sentQueue.splice(pos, 1);
+            this.release(w, item.sentId);
             if (!w.sentQueue.length && !(current.droid?.items.length ?? 0) && w.pty && w.term) await clearDroidPendingAll({ write: (d) => w.pty?.write(d), rows: () => (w.term ? screenRows(w) : undefined) });
           }
         }
@@ -340,7 +495,7 @@ export class WorkerDelivery {
     w.launchPrompt = undefined;
     if (!pending) return;
     if (w.pty) {
-      void ((w.info.lastInputAt = Date.now()), this.typeIn(w, pending.text));
+      void ((w.info.lastInputAt = Date.now()), this.typeIn(w, { typed: pending.text, said: [{ text: pending.text }] }));
       if (w.outbox.length) this.flushOutbox(w);
     }
     this.context.persist();

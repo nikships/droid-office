@@ -10,13 +10,18 @@ export type ThreadLivePushMsg = Extract<ServerMsg, { t: 'thread.live' }>;
 export type ThreadWatchMsg = ThreadPushMsg | ThreadDeltaMsg | ThreadLivePushMsg;
 const watchKey = (workerId: string, child?: string) => (child ? `${workerId}\0${child}` : workerId);
 export type WatchedThreadTarget = { kind: 'local' | 'cloud'; floorId: string | null; busy: boolean; local?: ThreadSession; cloudSessionId?: string };
+/** `recheckMs`: when the live state changes by itself, with no repaint or record to announce it. `took`: thinking times seen, by entry id. */
+export type ThreadLiveFrame = { live: ThreadLivePushMsg['live']; recheckMs?: number; took?: Record<string, number> };
 export type ThreadWatchOptions = {
-  workerThreads: Pick<WorkerThreadReader, 'read' | 'sessionPaths' | 'sessionPathsSync' | 'childSession'>;
+  workerThreads: Pick<WorkerThreadReader, 'read' | 'sessionPaths' | 'sessionPathsSync' | 'childSession'> & Partial<Pick<WorkerThreadReader, 'timed'>>;
   resolveWorker(workerId: string): WatchedThreadTarget | undefined;
   readCloud?(workerId: string): Promise<ThreadPage> | undefined;
+  /** The last client to watch this worker left. */
   unwatch?(workerId: string): void;
+  /** One client stopped watching this worker's own conversation. */
+  left?(clientId: string, workerId: string): void;
   send(clientId: string, msg: ThreadWatchMsg): void;
-  live?(workerId: string, entries: ThreadPushMsg['entries'], session?: ThreadSession): Promise<ThreadLivePushMsg['live'] | undefined>;
+  live?(workerId: string, page: ThreadPage, session?: ThreadSession): Promise<ThreadLiveFrame | undefined>;
   localCoalesceMs?: number;
   cloudCoalesceMs?: number;
   maxWatchesPerClient?: number;
@@ -37,6 +42,7 @@ type WorkerWatch = {
   timer?: NodeJS.Timeout;
   screenOnly?: boolean;
   workspaceTimer?: NodeJS.Timeout;
+  liveTimer?: NodeJS.Timeout;
   missingTimer?: NodeJS.Timeout;
   missingDelay?: number;
   reading: boolean;
@@ -73,6 +79,7 @@ function setBounded<K, V>(map: Map<K, V>, key: K, value: V, max: number): void {
   }
   map.set(key, value);
 }
+const NO_PAGE: ThreadPage = { entries: [], hasMore: false };
 const MISSING_POLL_MIN_MS = 250;
 const MISSING_POLL_MAX_MS = 5000;
 function sessionKeyOf(target: WatchedThreadTarget): string {
@@ -136,6 +143,8 @@ export class ThreadWatchHub {
     if (!entry || entry.closed || !sub) return;
     sub.page = page;
     if (entry.clients.size === 1) entry.hasSnapshot = true;
+    // A client reads to make up for what it may have missed, and a page brings no live state.
+    if (!entry.child) void ((sub.liveRev = undefined), this.schedule(entry, this.localCoalesceMs, true));
   }
   prepareReadReply(clientId: string, workerId: string, request: string, page: ThreadPage, opts?: { before?: number; child?: string; have?: string }): ThreadPushMsg | ThreadDeltaMsg {
     const before = opts?.before;
@@ -198,6 +207,10 @@ export class ThreadWatchHub {
       this.recentPages.delete(key);
     }
   }
+  /** Clients watching this worker's own conversation, longest first. */
+  watchers(workerId: string): string[] {
+    return [...(this.byWorker.get(workerId)?.clients ?? [])];
+  }
   watchedCount(clientId?: string): number {
     return clientId !== undefined ? (this.byClient.get(clientId)?.size ?? 0) : this.byWorker.size;
   }
@@ -215,8 +228,10 @@ export class ThreadWatchHub {
     this.clientSeeds.get(clientId)?.delete(key);
     const entry = this.byWorker.get(key);
     if (!entry) return;
-    void (entry.clients.delete(clientId), entry.subs.delete(clientId));
+    const watched = entry.clients.delete(clientId);
+    entry.subs.delete(clientId);
     if (!entry.clients.size) void (this.teardown(entry), this.byWorker.delete(key));
+    if (watched && !entry.child) this.opts.left?.(clientId, entry.workerId);
   }
   private async targetFor(entry: WorkerWatch): Promise<WatchedThreadTarget | undefined> {
     const target = this.opts.resolveWorker(entry.workerId);
@@ -321,6 +336,9 @@ export class ThreadWatchHub {
       if (target.kind === 'local') {
         if (!target.local) {
           this.closeWatchers(entry);
+          // Droid has not named its session yet. What the worker was asked and how far its setup is are known already.
+          const live = await this.liveFor(entry, NO_PAGE, target);
+          if (live?.frame) this.pushLive(entry, live.frame.live, undefined, new Set());
           return;
         }
         entry.targetFileName = `${target.local.sessionId}.jsonl`;
@@ -383,30 +401,43 @@ export class ThreadWatchHub {
   }
   private async publish(entry: WorkerWatch, page: ThreadPage, target: WatchedThreadTarget): Promise<void> {
     if (entry.closed || this.stopped) return;
-    if (!entry.child && this.opts.live) {
-      const key = sessionKeyOf(target);
-      const live = await this.opts.live(entry.workerId, page.entries, target.local);
-      if (this.stopped || entry.closed || !entry.clients.size) return;
-      const current = this.opts.resolveWorker(entry.workerId);
-      if (!current || entry.sessionKey !== key || sessionKeyOf(current) !== key || current.busy !== target.busy) {
-        entry.again = true;
-        return;
-      }
-      if (live) {
-        const sessionId = page.error && target.kind === 'cloud' ? target.cloudSessionId : page.sessionId;
-        const msg: ThreadLivePushMsg = { t: 'thread.live', workerId: entry.workerId, ...(sessionId ? { sessionId } : {}), live };
-        for (const clientId of entry.clients) {
-          const sub = entry.subs.get(clientId);
-          if (sub?.liveRev === live.rev) continue;
-          if (sub) sub.liveRev = live.rev;
-          else entry.subs.set(clientId, { liveRev: live.rev });
-          this.opts.send(clientId, msg);
-        }
-      }
-    }
-    if (!page.error || entry.hasSnapshot) this.push(entry, page);
+    const current = await this.liveFor(entry, page, target);
+    if (!current) return;
+    const live = current.frame?.live;
+    if (current.frame?.took && target.local) page = this.opts.workerThreads.timed?.(target.local, page, current.frame.took) ?? page;
+    // A failed read has no page to belong to, so its live state goes alone.
+    const together = page.error ? undefined : live;
+    const informed = !page.error || entry.hasSnapshot ? this.push(entry, page, together) : new Set<string>();
+    if (live) this.pushLive(entry, live, page.error && target.kind === 'cloud' ? target.cloudSessionId : page.sessionId, together ? informed : new Set());
   }
-  private push(entry: WorkerWatch, page: ThreadPage): void {
+  /** The live state for this page, or nothing when the worker moved on while it was computed. */
+  private async liveFor(entry: WorkerWatch, page: ThreadPage, target: WatchedThreadTarget): Promise<{ frame?: ThreadLiveFrame } | undefined> {
+    if (entry.child || !this.opts.live) return {};
+    const key = sessionKeyOf(target);
+    const frame = await this.opts.live(entry.workerId, page, target.local);
+    if (this.stopped || entry.closed || !entry.clients.size) return undefined;
+    const current = this.opts.resolveWorker(entry.workerId);
+    if (!current || entry.sessionKey !== key || sessionKeyOf(current) !== key || current.busy !== target.busy) {
+      entry.again = true;
+      return undefined;
+    }
+    clearTimeout(entry.liveTimer);
+    if (frame?.recheckMs !== undefined) entry.liveTimer = setTimeout(() => this.schedule(entry, 0, true), frame.recheckMs).unref();
+    return { ...(frame ? { frame } : {}) };
+  }
+  private pushLive(entry: WorkerWatch, live: ThreadLivePushMsg['live'], sessionId: string | undefined, informed: ReadonlySet<string>): void {
+    const msg: ThreadLivePushMsg = { t: 'thread.live', workerId: entry.workerId, ...(sessionId ? { sessionId } : {}), live };
+    for (const clientId of entry.clients) {
+      const sub = entry.subs.get(clientId);
+      const known = sub?.liveRev === live.rev;
+      if (sub) sub.liveRev = live.rev;
+      else entry.subs.set(clientId, { liveRev: live.rev });
+      if (!known && !informed.has(clientId)) this.opts.send(clientId, msg);
+    }
+  }
+  /** Sends the page to each client that doesn't hold it, and says which clients those were. */
+  private push(entry: WorkerWatch, page: ThreadPage, live?: ThreadLivePushMsg['live']): Set<string> {
+    const informed = new Set<string>();
     const state = toSnapshotState(page);
     entry.hasSnapshot = true;
     // A screen repaint often changes only the live overlay. Don't hash the
@@ -441,8 +472,10 @@ export class ThreadWatchHub {
       if (!rev) this.forgetBaseline(clientId, watchKey(entry.workerId, entry.child));
       else if (sub) sub.page = { ...state, rev };
       else entry.subs.set(clientId, { page: { ...state, rev } });
-      this.opts.send(clientId, outgoing);
+      informed.add(clientId);
+      this.opts.send(clientId, live ? { ...outgoing, live } : outgoing);
     }
+    return informed;
   }
   private closeFileWatcher(entry: WorkerWatch): void {
     if (entry.fileWatcher) {
@@ -468,6 +501,7 @@ export class ThreadWatchHub {
   }
   private closeWatchers(entry: WorkerWatch): void {
     clearTimeout(entry.workspaceTimer);
+    clearTimeout(entry.liveTimer);
     void (this.closeFileWatcher(entry), this.closeDirWatcher(entry), this.clearMissing(entry));
   }
   private teardown(entry: WorkerWatch): void {

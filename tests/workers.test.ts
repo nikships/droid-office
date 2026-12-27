@@ -108,7 +108,9 @@ test('Droid workers launch with their own hook overlay and resume the correct se
   void (assert.match(settings.hooks.SessionStart[0].hooks[0].command, /\/hooks\/droid/), assert.ok(!settings.hooks.PermissionRequest, 'Droid only receives supported hook events'));
   const hook = (event: string, data: Record<string, unknown> = {}, token = first.env.hookToken!) => workers.hookReply(worker.id, token, event, { session_id: 'droid-1', hook_event_name: event, ...data }) !== undefined;
   void (assert.equal(hook('SessionStart', { source: 'startup' }, 'wrong-token'), false), await new Promise((resolve) => setTimeout(resolve, 200)));
-  void (assert.deepEqual(pastedInto(f, first), [], 'nothing is typed before droid can take it'), assert.equal(hook('SessionStart', { source: 'startup' }), true), assert.equal(workers.get(worker.id)?.status, 'idle'));
+  void (assert.deepEqual(pastedInto(f, first), [], 'nothing is typed before droid can take it'),
+  assert.equal(hook('SessionStart', { source: 'startup' }), true),
+  assert.equal(workers.get(worker.id)?.status, 'working', 'its prompt is on the way'));
   void (await waitFor(
     () => pastedInto(f, first),
     (typed) => typed.length > 0,

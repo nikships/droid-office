@@ -19,7 +19,7 @@ import kotlinx.coroutines.*
     var copied by remember(id) { mutableStateOf(false) }
     var now by remember(id) { mutableLongStateOf(workerNowMillis()) }
     LaunchedEffect(id, at) { while (at != null) { delay(60_000); now = workerNowMillis() } }
-    Row(modifier.heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.heightIn(min = ThreadLine), verticalAlignment = Alignment.CenterVertically) {
         if (user && onRewind != null) { MessageAction(OfficeIcons.Rewind, "Rewind conversation to this message", Tags.Worker.threadMessageRewind(id), onRewind) }
         MessageAction(if (copied) OfficeIcons.Check else OfficeIcons.Copy, "Copy message", Tags.Worker.threadMessageCopy(id)) {
             scope.launch {
@@ -34,5 +34,5 @@ import kotlinx.coroutines.*
     }
 }
 @Composable private fun MessageAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, tag: String, onClick: () -> Unit) {
-    Row(Modifier.clip(RoundedCornerShape(4.dp)).clickable(role = Role.Button, onClickLabel = label, onClick = onClick).tagged(tag).size(32.dp), verticalAlignment = Alignment.CenterVertically) { Icon(icon, label, Modifier.size(32.dp).padding(8.dp), tint = ThreadPalette.TextSecondary) }
+    Row(Modifier.clip(RoundedCornerShape(4.dp)).clickable(role = Role.Button, onClickLabel = label, onClick = onClick).tagged(tag).size(ThreadLine), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) { Icon(icon, label, Modifier.size(16.dp), tint = ThreadPalette.TextSecondary) }
 }

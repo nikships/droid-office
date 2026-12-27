@@ -2,9 +2,10 @@
 .worker-thread [hidden] { display: none !important; } .wt-reply > summary { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-h-sm); color: var(--text-secondary); cursor: pointer; list-style: none; }
 .wt-reply > summary::-webkit-details-marker { display: none; } .wt-reply > summary:hover { color: var(--text); } .wt-reply[open] > summary > .wt-chevron { transform: rotate(90deg); }
 .wt-reply-preview { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wt-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: var(--space-7) var(--space-5); scrollbar-gutter: stable; mask-image: linear-gradient(transparent, #000 var(--space-7)); }
-.wt-list { max-width: var(--wt-measure); margin: 0 auto; display: flex; flex-direction: column; gap: var(--wt-entry-gap, var(--space-5)); } .wt-entry { min-width: 0; overflow-wrap: anywhere; position: relative; }
-.wt-list > .wt-entry { content-visibility: auto; contain-intrinsic-block-size: auto 160px; overflow-clip-margin: var(--space-2); }
+.wt-scroll { position: relative; flex: 1; min-height: 0; overflow: auto; overflow-anchor: none; overscroll-behavior: contain; padding: var(--space-7) var(--space-5) var(--space-3); scrollbar-gutter: stable; mask-image: linear-gradient(transparent, #000 var(--space-7)); }
+.wt-list { max-width: var(--wt-measure); margin: 0 auto; display: flex; flex-direction: column; } .wt-entry { min-width: 0; overflow-wrap: anywhere; position: relative; }
+.wt-list > .wt-entry { flex: none; margin-top: var(--wt-entry-gap, var(--space-5)); } .wt-list > .wt-entry:first-child { margin-top: 0; }
+.wt-list > .wt-entry.assistant > .wt-msg-actions { position: absolute; z-index: 1; top: 100%; right: 0; margin-top: 0; }
 .wt-entry.user { align-self: flex-end; display: flex; flex-direction: column; align-items: flex-end; max-width: 80%; } .wt-entry.user > .wt-user-text { max-width: 100%; text-align: left; }
 @container (max-width: 560px) { .wt-entry.user { max-width: 90%; } }
 .wt-list > .wt-entry > .wt-who { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
@@ -35,7 +36,8 @@ math { font-family: 'STIX Two Math', math; } .wt-math { color: var(--text); } .w
 .md.wt-md { padding: 0; font-family: var(--wt-prose-font, var(--font-sans)); font-size: calc(13px * var(--wt-text-scale, 1)); line-height: var(--wt-prose-leading, 1.725); font-weight: 400; letter-spacing: -.26px; color: var(--text); overflow-wrap: break-word; }
 .md.wt-md > :first-child { margin-top: 0; } .md.wt-md > :last-child { margin-bottom: 0; } .md.wt-md p { margin: 8px 0; }
 .md.wt-md :is(h1, h2, h3, h4, h5, h6) { margin: 24px 0 4px; padding: 0; border: 0; color: var(--text); font-weight: 600; line-height: 1.25; letter-spacing: inherit; text-transform: none; }
-.md.wt-md :is(h1, h2) { font-size: calc(14px * var(--wt-text-scale, 1)); } .md.wt-md h2 { margin-bottom: 8px; } .md.wt-md :is(h3, h4, h5, h6) { font-size: calc(13px * var(--wt-text-scale, 1)); } .md.wt-md h6 { opacity: .7; }
+/* Droid's terminal paints every heading alike, so one read from there must not change size when its level becomes known. */
+.md.wt-md :is(h1, h2, h3) { margin-bottom: 8px; font-size: calc(14px * var(--wt-text-scale, 1)); } .md.wt-md :is(h4, h5, h6) { font-size: calc(13px * var(--wt-text-scale, 1)); } .md.wt-md h6 { opacity: .7; }
 .md.wt-md :is(h1, h2, h3, h4, h5, h6) + hr { margin-top: 8px; } .md.wt-md :is(strong, b) { font-weight: 800; color: inherit; }
 .md.wt-md a { color: var(--wt-link, #50acf2); font-weight: inherit; text-decoration: none; text-underline-offset: 2px; } .md.wt-md a:hover { text-decoration: underline; } .md.wt-md :is(ul, ol) { margin: 0; padding-left: 24px; }
 .md.wt-md ol + ul { margin-left: 16px; } .md.wt-md li { margin: 4px 0 0; } .md.wt-md li:last-child { margin-bottom: 8px; } .md.wt-md li:has(> input[type=checkbox]) { list-style: none; margin-left: 0; }
@@ -46,16 +48,14 @@ math { font-family: 'STIX Two Math', math; } .wt-math { color: var(--text); } .w
 .md.wt-md img { max-width: 100%; height: auto; margin: 8px 0; border-radius: 4px; vertical-align: top; } .md.wt-md img.wt-md-img { cursor: zoom-in; }
 .md.wt-md :is(sub, sup) { position: relative; line-height: 0; vertical-align: baseline; font-size: 75%; } .md.wt-md sub { bottom: -.25em; } .md.wt-md sup { top: -.5em; }
 .md.wt-md details { margin: 8px 0; padding: 4px 12px; border: 1px solid var(--border-strong); border-radius: 4px; }
-@keyframes wt-md-enter { from { opacity: 0; } }
-.md.wt-md > [data-entering], .md.wt-md > [data-entering] :is(li, td, th) { animation: wt-md-enter 200ms cubic-bezier(.23, 1, .32, 1); }
-@media (prefers-reduced-motion: no-preference) { .md.wt-md > [data-waiting-block] { display: none; } }
 .md.wt-md .wt-md-table { position: relative; width: fit-content; max-width: calc(100% - 32px); margin: 0 0 8px; } .md.wt-md * + .wt-md-table { margin-top: 16px; } .md.wt-md :is(h1, h2, h3, h4, h5, h6) + .wt-md-table { margin-top: 8px; }
 .wt-md-table-scroll { max-width: 100%; overflow-x: auto; padding-bottom: 8px; }
 .md.wt-md table { display: table; width: auto; max-width: none; margin: 0; overflow: visible; border: 1px solid var(--border-strong); border-collapse: separate; border-spacing: 0; border-radius: 4px; font-size: calc(12px * var(--wt-text-scale, 1)); overflow-wrap: normal; word-break: normal; }
+.md.wt-md table.is-fixed { table-layout: fixed; } .md.wt-md table.is-fixed :is(th, td) { overflow-wrap: anywhere; }
 .md.wt-md :is(th, td) { min-width: 0; padding: 8px 13px; border: 0; background: none; vertical-align: top; white-space: normal; overflow-wrap: normal; word-break: normal; hyphens: none; }
 .md.wt-md :is(th, td):not([align]) { text-align: left; } .md.wt-md :is(th, td):not(:last-child) { border-right: 1px solid var(--border-strong); }
 .md.wt-md thead th, .md.wt-md tbody tr:not(:last-child) td { border-bottom: 1px solid var(--border-strong); } .md.wt-md th { background: none; color: var(--text); font-weight: 600; text-transform: none; letter-spacing: inherit; }
-.md.wt-md tr:nth-child(2n) td { background: none; }
+.md.wt-md tr:nth-child(2n) td { background: none; } .md.wt-md tr[data-ahead] { visibility: collapse; } .md.wt-md tbody tr:has(+ tr[data-ahead]) td { border-bottom: 0; }
 .wt-md-table-actions { position: absolute; top: 4px; right: -32px; width: 40px; display: flex; flex-direction: column; align-items: center; gap: 4px; opacity: 0; pointer-events: none; transition: opacity 100ms ease-out; }
 .wt-md-table:is(:hover, :focus-within) .wt-md-table-actions { opacity: 1; pointer-events: auto; transition: none; }
 @media (hover: none) { .wt-md-table-actions { opacity: 1; pointer-events: auto; } }
@@ -66,10 +66,10 @@ math { font-family: 'STIX Two Math', math; } .wt-math { color: var(--text); } .w
 .wt-md-code-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 8px; background: var(--surface); color: var(--text-tertiary); font: 400 calc(12px * var(--wt-text-scale, 1))/1.5 var(--font-mono); letter-spacing: 0; }
 .wt-md-code-lang { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wt-md-code-copy { flex: none; display: grid; place-items: center; padding: 2px; border: 0; border-radius: 4px; background: transparent; color: var(--text-tertiary); opacity: .5; cursor: pointer; transition: opacity 100ms ease-out; }
-.wt-md-code-copy:is(:hover, :focus-visible), .wt-md-code-copy.copied { opacity: 1; transition: none; } .wt-md-code-body { padding: 8px; background: var(--surface); } .wt-md-code-body.collapsed { max-height: 180px; overflow: hidden; }
+.wt-md-code-copy:is(:hover, :focus-visible), .wt-md-code-copy.copied { opacity: 1; transition: none; } .wt-md-code-body { padding: 8px; background: var(--surface); overflow: auto hidden; } .wt-md-code-body.collapsed { max-height: calc(10 * 1.725 * 12px * var(--wt-text-scale, 1) + 8px); margin-bottom: 8px; padding-bottom: 0; }
 .wt-md-code-body.expanded { max-height: 500px; overflow: auto; }
-.md.wt-md pre.wt-md-code-pre { margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--text); overflow: visible; font: 400 calc(12px * var(--wt-text-scale, 1))/1.725 var(--font-mono); letter-spacing: 0; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 2; }
-.md.wt-md pre.wt-md-code-pre :is(code, .wt-hl, .wt-hl-line) { padding: 0; border: 0; background: none; color: inherit; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; }
+.md.wt-md pre.wt-md-code-pre { width: max-content; min-width: 100%; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--text); overflow: visible; font: 400 calc(12px * var(--wt-text-scale, 1))/1.725 var(--font-mono); letter-spacing: 0; white-space: pre; tab-size: 2; }
+.md.wt-md pre.wt-md-code-pre :is(code, .wt-hl, .wt-hl-line) { padding: 0; border: 0; background: none; color: inherit; font: inherit; white-space: pre; overflow-wrap: normal; word-break: normal; }
 .wt-md-code-foot { display: flex; justify-content: center; border-top: 1px solid var(--border-strong); background: var(--surface); }
 .wt-md-code-more { margin: 2px 0; padding: 2px 4px; border: 0; border-radius: 4px; background: none; color: var(--text-secondary); font: 400 calc(12px * var(--wt-text-scale, 1))/1.5 var(--font-sans); letter-spacing: inherit; cursor: pointer; }
 .wt-md-code-more:is(:hover, :focus-visible) { color: var(--text); }
@@ -114,4 +114,4 @@ math { font-family: 'STIX Two Math', math; } .wt-math { color: var(--text); } .w
 .wt-quote-pill.above { transform: translate(-50%, -100%); }
 .wt-quote-btn { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 6px; border: 0; border-radius: 3px; background: none; color: #b5ada7; font: 500 12px/1 var(--font-sans); white-space: nowrap; cursor: pointer; }
 .wt-quote-btn:is(:hover, :focus-visible) { background: #151311; color: #fdfcfb; }
-@media (prefers-reduced-motion: reduce) { .md.wt-md > [data-entering], .md.wt-md > [data-entering] :is(li, td, th), .wt-quote-pill { animation: none; } .wt-md-table-actions, .wt-md-code-copy, .md.wt-md code.wt-file-link { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .wt-quote-pill { animation: none; } .wt-md-table-actions, .wt-md-code-copy, .md.wt-md code.wt-file-link { transition: none; } }

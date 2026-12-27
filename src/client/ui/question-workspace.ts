@@ -20,9 +20,9 @@ export type QuestionState = {
 };
 export type QuestionReply = { choice?: number; choices?: number[]; text?: string };
 const SETTLE_MS = 400;
-function feedbackMessage(state: QuestionState, name: string, hasRaw: boolean, at: number, questionCount: number, following?: QuestionStep): string {
+function feedbackMessage(state: QuestionState, hasRaw: boolean, at: number, questionCount: number, following?: QuestionStep): string {
   if (state.sending) return 'Sending your answer…';
-  if (state.answered) return state.menu.review || !following ? `Sent. ${name} is continuing.` : following.review ? 'Answer sent. Opening the review…' : `Answer sent. Opening question ${at + 2} of ${questionCount}…`;
+  if (state.answered) return state.menu.review || !following ? 'Answer sent.' : following.review ? 'Answer sent. Opening the review…' : `Answer sent. Opening question ${at + 2} of ${questionCount}…`;
   if (!state.connected) return 'Disconnected. Your draft is kept. Nothing will be sent automatically.';
   if (state.supported === false) return hasRaw ? 'This office version cannot safely submit checkbox answers. Update the host, or use Raw TTY.' : 'This office version cannot safely submit checkbox answers. Update the host.';
   return !state.current ? 'This question changed or was answered elsewhere. Review the current question before sending.' : 'Your draft stays here if you go back to the thread.';
@@ -161,7 +161,7 @@ export function openQuestionWorkspace(opts: { name: string; state: QuestionState
         });
     }
     for (const input of body.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')) input.disabled = locked();
-    void ((feedback.textContent = feedbackMessage(state, opts.name, Boolean(opts.raw), at, questionCount, following)), (review.hidden = state.current || state.sending || state.answered || !state.connected));
+    void ((feedback.textContent = feedbackMessage(state, Boolean(opts.raw), at, questionCount, following)), (review.hidden = state.current || state.sending || state.answered || !state.connected));
     void ((submit.textContent = state.sending ? 'Sending…' : state.menu.review ? 'Submit answers' : following ? 'Submit and continue' : 'Submit answer'), updateSelection());
   };
   form.addEventListener('submit', (event) => {

@@ -118,7 +118,7 @@ class MarkdownTest {
         assertEquals(listOf(Span("x || y", code = true)), t.rows[0][0])
         assertEquals(listOf(Span("one | two")), t.rows[0][1])
         assertEquals(listOf("a", "b"), Markdown.cells("| a | b |"))
-        assertEquals(listOf("a \\| b", "c"), Markdown.cells("| a \\| b | c |"))
+        assertEquals(listOf("a | b", "`ls | wc`", "c\\*"), Markdown.cells("| a \\| b | `ls \\| wc` | c\\* |"))
         assertEquals(listOf("`a", "b"), Markdown.cells("`a | b"))
     }
     @Test
@@ -290,5 +290,11 @@ class MarkdownTest {
         val last = (blocks[3] as Block.Paragraph).spans
         assertEquals(Span("\$x\$", code = true), last[0])
         assertEquals(" stays code, \$5 is a price.", last[1].text)
+    }
+    @Test
+    fun aTagThatIsNotHtmlIsShownAsWritten() {
+        for (text in listOf("Run <tool> with <file path>", "It returns Array<string>", "cp <source> <target>")) {
+            assertEquals(text, (Markdown.parse(text, paths = true, math = true).single() as Block.Paragraph).spans.joinToString("") { it.text })
+        }
     }
 }

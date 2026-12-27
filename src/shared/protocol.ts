@@ -283,6 +283,8 @@ export const PRESENT_PLACEMENTS = ['opened', 'already_visible', 'notice', 'defer
 export type PresentPlacement = (typeof PRESENT_PLACEMENTS)[number];
 export type TelemetryState = { on: boolean; path: string; bytes: number; oldest?: string; locked?: boolean; error?: string };
 export type TelemetryClientEvent = { type: 'ui.click' | 'ui.key' | 'ui.view' | 'ui.error' | 'perf.sample'; aid?: string; worker?: string; d: Record<string, unknown> };
+/** A message exactly as its sender wrote it. `images`: staged picture ids, ready for `worker.prompt`. */
+export type ReturnedMessage = { id: string; text: string; images?: string[] };
 export type ClientMsg = ClientMessage & { requestId?: string; requestFloor?: string; aid?: string };
 type ClientMessage =
   | { t: 'telemetry.batch'; events: TelemetryClientEvent[] }
@@ -311,6 +313,8 @@ type ClientMessage =
     }
   | { t: 'worker.resume'; workerId: string }
   | { t: 'worker.interrupt'; workerId: string }
+  /** These returned messages are in this worker's draft now, so the office can let go of them. */
+  | { t: 'worker.returned.taken'; workerId: string; ids: string[] }
   | { t: 'worker.fork'; workerId: string; prompt?: string }
   | { t: 'worker.kill'; workerId: string; cleanup?: WorktreeCleanup; deleteSession?: boolean }
   | { t: 'worker.shoot'; workerId: string; superShot?: boolean }
@@ -439,10 +443,14 @@ export type ServerMsg =
       error?: string;
       rev?: string;
       unchanged?: boolean;
+      /** Computed from this very page, on pushes: both belong in one paint. */
+      live?: ThreadLive;
     }
-  | ({ t: 'thread.delta'; workerId: string; request: string; before?: number; push?: boolean; child?: string } & ThreadDeltaPayload)
+  | ({ t: 'thread.delta'; workerId: string; request: string; before?: number; push?: boolean; child?: string; live?: ThreadLive } & ThreadDeltaPayload)
   | { t: 'thread.live'; workerId: string; sessionId?: string; live: ThreadLive }
   | { t: 'worker.rewound'; workerId: string; entryId: string; ok: boolean; sessionId?: string; text?: string; error?: string; note?: string }
+  /** Messages Droid never took, oldest first, for this worker's draft. They wait in the office until `worker.returned.taken` names them. */
+  | { t: 'worker.returned'; workerId: string; messages: ReturnedMessage[] }
   | { t: 'action.result'; requestId: string; ok: boolean; error?: string; workerId?: string; note?: string }
   | ({
       t: 'welcome';

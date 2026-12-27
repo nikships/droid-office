@@ -8,13 +8,15 @@ import { renderThreadMermaid } from './diagram';
 import { claimEscape, h, openModal } from './dom';
 import { extractJsonRenderBlocks, renderJsonWidget, scanMarkdownOutsideCode, uniquePrefix } from './json-render';
 import { windowHeader } from './kit';
+import { placeholderTags } from './markdown-tags';
 import { type MdIconName, mdIcon, wireIconCopy } from './thread-md-icons';
 import { openImageLightbox } from './thread-md-lightbox';
+import { openTail, tableAhead } from './thread-reveal';
 export { codePathRef, parseWorkspacePathRefs, type WorkspacePathMatch, type WorkspacePathRef } from '../../shared/path-links';
 export { type LightboxImage, openImageLightbox } from './thread-md-lightbox';
 export const CODE_COLLAPSE_LINES = 10;
 export const QUOTABLE_ATTR = 'data-response-message-id';
-const md = new Marked({ gfm: true, breaks: true });
+const md = new Marked({ gfm: true, breaks: true }, placeholderTags);
 const FORBIDDEN_TAGS = ['style', 'form', 'button', 'select', 'textarea', 'script', 'iframe', 'object', 'embed'];
 const FORBIDDEN_ATTR = ['style'];
 let purify: ReturnType<typeof DOMPurify> | undefined;
@@ -41,15 +43,17 @@ export const codeBlockCollapses = (code: string) => code.split('\n').length > CO
 export function renderMdCodeBlock(code: string, lang?: string): HTMLElement {
   const label = codeBlockLabel(lang);
   const copy = h('button.wt-md-code-copy', { type: 'button' });
-  wireIconCopy(copy, () => code, { idle: 'Copy code', done: 'Code copied' });
+  // A streamed block grows in place, so its buttons read what it holds now.
+  wireIconCopy(copy, () => copy.closest('.wt-md-code')?.querySelector('pre')?.textContent ?? code, { idle: 'Copy code', done: 'Code copied' });
   const body = h('div.wt-md-code-body', { 'data-testid': 'code-block-content' }, h('pre.wt-md-code-pre', {}, highlightCodeBlock(code, label === 'code' ? undefined : label)));
   const block = h('div.wt-md-code', { 'data-testid': 'code-block' }, h('div.wt-md-code-head', { 'data-testid': 'code-block-header' }, h('span.wt-md-code-lang', {}, label), copy), body);
   if (codeBlockCollapses(code)) {
     body.classList.add('collapsed');
     const toggle = h('button.wt-md-code-more', { type: 'button', 'aria-expanded': 'false' }, 'Show more');
     toggle.onclick = () => {
-      const open = body.classList.contains('collapsed');
-      void (body.classList.toggle('collapsed', !open), body.classList.toggle('expanded', open), (toggle.textContent = open ? 'Show less' : 'Show more'), toggle.setAttribute('aria-expanded', String(open)));
+      const box = toggle.closest('.wt-md-code')?.querySelector('.wt-md-code-body') ?? body;
+      const open = box.classList.contains('collapsed');
+      void (box.classList.toggle('collapsed', !open), box.classList.toggle('expanded', open), (toggle.textContent = open ? 'Show less' : 'Show more'), toggle.setAttribute('aria-expanded', String(open)));
     };
     block.append(h('div.wt-md-code-foot', { 'data-testid': 'code-block-footer' }, toggle));
   }
@@ -303,7 +307,8 @@ function hydratePlaceholders<T extends { placeholder: string }>(
     if (changed) t.replaceWith(frag);
   }
 }
-function postProcess(root: HTMLElement, lexed: { tables: string[]; fences: boolean[] }, richBlocks: boolean, streaming: boolean, onOpenPath?: (ref: WorkspacePathRef) => void): void {
+const tableSources = new WeakMap<Element, string>();
+function postProcess(root: HTMLElement, lexed: { tables: string[]; fences: boolean[] }, richBlocks: boolean, streaming: boolean, onOpenPath?: (ref: WorkspacePathRef) => void, message: HTMLElement = root): void {
   const pres = [...root.querySelectorAll('pre')].filter((p) => !p.closest('.wt-md-code, .jr-root, .wt-mermaid-host'));
   pres.forEach((pre, i) => {
     const complete = lexed.fences.length === pres.length ? lexed.fences[i] : true;
@@ -341,7 +346,7 @@ function postProcess(root: HTMLElement, lexed: { tables: string[]; fences: boole
   }
   const tables = [...root.querySelectorAll('table')].filter((t) => !t.closest('.jr-root, .wt-md-table'));
   tables.forEach((table, i) => {
-    const src = lexed.tables.length === tables.length ? lexed.tables[i] : undefined;
+    const src = lexed.tables.length === tables.length ? lexed.tables[i] : '';
     const scroll = h('div.wt-md-table-scroll');
     const expand = h(
       'button.wt-md-table-btn',
@@ -360,8 +365,9 @@ function postProcess(root: HTMLElement, lexed: { tables: string[]; fences: boole
       mdIcon('maximize', 14),
     );
     const copy = h('button.wt-md-table-btn', { type: 'button' });
-    wireIconCopy(copy, () => src ?? tableToMarkdown(table), { idle: 'Copy Markdown table', done: 'Markdown table copied' }, { size: 14 });
-    table.replaceWith(h('div.wt-md-table', { 'data-markdown-table-scroll': 'true' }, scroll, h('div.wt-md-table-actions', { 'data-copy-exclude': 'true', 'data-testid': 'markdown-table-actions' }, expand, copy)));
+    wireIconCopy(copy, () => tableSources.get(frame) || tableToMarkdown(table), { idle: 'Copy Markdown table', done: 'Markdown table copied' }, { size: 14 });
+    const frame = h('div.wt-md-table', { 'data-markdown-table-scroll': 'true' }, scroll, h('div.wt-md-table-actions', { 'data-copy-exclude': 'true', 'data-testid': 'markdown-table-actions' }, expand, copy));
+    void (tableSources.set(frame, src), table.replaceWith(frame));
     scroll.append(table);
   });
   for (const img of [...root.querySelectorAll('img')]) {
@@ -379,7 +385,7 @@ function postProcess(root: HTMLElement, lexed: { tables: string[]; fences: boole
     if (img.closest('a')) continue;
     void (img.classList.add('wt-md-img'), Object.entries({ tabindex: '0', role: 'button', title: 'Full size preview' }).forEach(([k, v]) => img.setAttribute(k, v)));
     const open = () => {
-      const all = [...root.querySelectorAll<HTMLImageElement>('img.wt-md-img')];
+      const all = [...message.querySelectorAll<HTMLImageElement>('img.wt-md-img')];
       openImageLightbox(
         all.map((x) => ({ src: x.currentSrc || x.src, alt: x.alt })),
         Math.max(all.indexOf(img), 0),
@@ -409,9 +415,15 @@ function postProcess(root: HTMLElement, lexed: { tables: string[]; fences: boole
       if (ref) wireFileLink(code, (code.textContent ?? '').trim(), ref, onOpenPath);
     }
 }
-export type ThreadMarkdownOptions = { onOpenPath?: (ref: WorkspacePathRef) => void; streaming?: boolean; imageUrl?: (path: string) => string; key?: string };
-function lex(src: string, imageUrl?: (path: string) => string) {
-  const tokens = md.lexer(src);
+export type ThreadMarkdownOptions = { onOpenPath?: (ref: WorkspacePathRef) => void; imageUrl?: (path: string) => string; key?: string };
+/**
+ * One rendered message or thought. `update` keeps the DOM of every block that didn't change and patches the ones that
+ * did. `whole` is all the text there is while `src` is still catching up with it: a table is laid out for all its rows. `finished` says that no more will come.
+ */
+export type ThreadMarkdownView = { element: HTMLElement; update: (src: string, streaming?: boolean, whole?: string, finished?: boolean) => void };
+type Block = { key: string; render: () => ChildNode[] };
+type Tokens = ReturnType<typeof md.lexer>;
+function describe(tokens: Tokens, imageUrl?: (path: string) => string) {
   const tables: string[] = [];
   const fences: boolean[] = [];
   md.walkTokens(tokens, (tok) => {
@@ -424,84 +436,163 @@ function lex(src: string, imageUrl?: (path: string) => string) {
     } else if (tok.type === 'table') tables.push(tok.raw.replace(/\n+$/, ''));
     else if (tok.type === 'code') fences.push(fenceClosed(tok.raw));
   });
-  return { html: md.parser(tokens), tables, fences };
+  return { tables, fences };
 }
-const cellCount = (row: string) => row.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').length;
-export function trimProvisionalTable(src: string): string {
-  if (src.endsWith('\n')) return src;
-  const lines = src.split('\n');
-  const last = lines[lines.length - 1];
-  if (!/^\s*\|/.test(last)) return src;
-  let start = lines.length - 1;
-  while (start > 0 && /^\s*\|/.test(lines[start - 1])) start--;
-  return lines.length - 1 - start < 2 || (/\|\s*$/.test(last) && cellCount(last) === cellCount(lines[start])) ? src : lines.slice(0, -1).join('\n');
+/** Top-level tokens that render on their own. Raw HTML may open in one token and close in another, so it stays together. */
+function groupTokens(tokens: Tokens): Tokens[] {
+  const groups: Tokens[] = [];
+  const first = tokens.findIndex((tok) => tok.type === 'html');
+  const last = tokens.findLastIndex((tok) => tok.type === 'html');
+  let previous = '';
+  tokens.forEach((tok, i) => {
+    if (tok.type === 'space' || tok.type === 'def') return;
+    const joins = (first >= 0 && i > first && i <= last) || (tok.type === 'text' && previous === 'text');
+    if (joins) groups[groups.length - 1].push(tok);
+    else groups.push([tok] as unknown as Tokens);
+    previous = tok.type;
+  });
+  return groups;
 }
-const renderedBlocks = new Map<string, number>();
-export function revealReplyBlocks(body: HTMLElement, onReveal: () => void) {
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const pending = [...body.children].slice(1);
-  const batch = Math.ceil(pending.length / 3);
-  for (let i = 0; i < pending.length; i += batch) {
-    const group = pending.slice(i, i + batch);
-    group.forEach((b) => b.setAttribute('data-waiting-block', ''));
-    window.setTimeout(
-      () => {
-        group.forEach((b) => (b.removeAttribute('data-waiting-block'), b.setAttribute('data-entering', '')));
-        if (body.isConnected) onReveal();
+function blocksOf(src: string, streaming: boolean, element: HTMLElement, opts: ThreadMarkdownOptions): Block[] {
+  if (!src.trim()) return [];
+  const { textWithPlaceholders: noWidgets, blocks: widgets } = extractJsonRenderBlocks(src);
+  const { textWithPlaceholders: prepared, segments: math } = extractMathSegments(noWidgets);
+  return groupTokens(md.lexer(prepared)).map((tokens) => {
+    const raw = tokens
+      .map((tok) => tok.raw)
+      .join('')
+      .trimEnd();
+    const myMath = math.filter((seg) => raw.includes(seg.placeholder));
+    const myWidgets = widgets.filter((widget) => raw.includes(widget.placeholder));
+    const restore = (text: string) => myMath.reduce((out, seg) => out.split(seg.placeholder).join(seg.raw), text);
+    const open = streaming && (myWidgets.length > 0 || /^\s*(?:`{3,}|~{3,})\s*(?:mermaid|math)\b/i.test(raw)) ? 'open|' : '';
+    return {
+      key: `${open}${myWidgets.reduce((out, widget) => out.split(widget.placeholder).join(widget.rawJson), restore(raw))}`,
+      render: () => {
+        const root = h('div');
+        const { tables, fences } = describe(tokens, opts.imageUrl);
+        root.append(sanitize(md.parser(tokens)));
+        hydratePlaceholders(
+          root,
+          myWidgets,
+          'pre, code',
+          (widget) => renderJsonWidget(widget.rawJson, !widget.complete || streaming),
+          (node, _, p) => (node ? p.replaceWith(node) : p.remove(), true),
+        );
+        hydratePlaceholders(
+          root,
+          myMath,
+          'pre, code, .jr-root',
+          (seg) => {
+            const mml = renderMathToMathMl(seg.tex, seg.display);
+            if (!mml) return seg.raw;
+            const wrap = h(seg.display ? 'span.wt-math.wt-math-display' : 'span.wt-math.wt-math-inline');
+            return wrap.append(sanitize(mml, true)), wrap.querySelector('math') ? wrap : seg.raw;
+          },
+          (node, _, p) => {
+            if (!(node instanceof Element) || !node.classList.contains('wt-math-display')) return false;
+            const block = h('div.wt-math.wt-math-block');
+            return block.append(...node.childNodes), p.replaceWith(block), true;
+          },
+        );
+        postProcess(root, { tables: tables.map(restore), fences }, true, streaming, opts.onOpenPath, element);
+        return [...root.childNodes].filter((node) => node.nodeType !== Node.TEXT_NODE || node.textContent?.trim());
       },
-      400 * (1 + i / batch),
-    );
-  }
+    };
+  });
 }
-export function threadMarkdown(src: string, opts?: ThreadMarkdownOptions): HTMLElement {
-  const root = h('div.md.wt-md', opts?.key ? { [QUOTABLE_ATTR]: opts.key } : {});
-  if (!src.trim()) return root;
-  const streaming = Boolean(opts?.streaming);
-  const { textWithPlaceholders: noWidgets, blocks: jsonBlocks } = extractJsonRenderBlocks(streaming ? trimProvisionalTable(src) : src);
-  const { textWithPlaceholders: prepared, segments: mathSegments } = extractMathSegments(noWidgets);
-  const lexed = lex(prepared, opts?.imageUrl);
-  root.append(sanitize(lexed.html));
-  hydratePlaceholders(
-    root,
-    jsonBlocks,
-    'pre, code',
-    (b) => renderJsonWidget(b.rawJson, !b.complete || streaming),
-    (node, _, p) => (node ? p.replaceWith(node) : p.remove(), true),
-  );
-  hydratePlaceholders(
-    root,
-    mathSegments,
-    'pre, code, .jr-root',
-    (seg) => {
-      const mml = renderMathToMathMl(seg.tex, seg.display);
-      if (!mml) return seg.raw;
-      const wrap = h(seg.display ? 'span.wt-math.wt-math-display' : 'span.wt-math.wt-math-inline');
-      return wrap.append(sanitize(mml, true)), wrap.querySelector('math') ? wrap : seg.raw;
-    },
-    (node, _, p) => {
-      if (!(node instanceof Element) || !node.classList.contains('wt-math-display')) return false;
-      const block = h('div.wt-math.wt-math-block');
-      return block.append(...node.childNodes), p.replaceWith(block), true;
-    },
-  );
-  lexed.tables = lexed.tables.map((t) => mathSegments.reduce((s, seg) => (s.includes(seg.placeholder) ? s.split(seg.placeholder).join(seg.raw) : s), t));
-  postProcess(root, lexed, true, streaming, opts?.onOpenPath);
-  if (opts?.key)
-    if (!opts.streaming) renderedBlocks.delete(opts.key);
-    else {
-      const before = renderedBlocks.get(opts.key);
-      if (before !== undefined) for (let i = before; i < root.children.length; i++) root.children[i].setAttribute('data-entering', '');
-      void (renderedBlocks.delete(opts.key), renderedBlocks.set(opts.key, Math.max(before ?? 0, root.children.length)));
-      if (renderedBlocks.size > 64) {
-        const oldest = renderedBlocks.keys().next().value;
-        if (oldest !== undefined) renderedBlocks.delete(oldest);
-      }
+/** Rows that are yet to come take no room, but the columns are already as wide as they need. */
+function holdRows(nodes: ChildNode[], ahead: number): ChildNode[] {
+  for (const node of nodes) if (node instanceof Element) for (const row of [...node.querySelectorAll('tbody tr')].slice(-ahead)) row.setAttribute('data-ahead', '');
+  return nodes;
+}
+type Columns = { room: number; table: number; cells: number[] };
+const fixedColumns = new WeakMap<Element, Columns>();
+let paneWidths: ResizeObserver | undefined;
+const roomOf = (box: Element) => box.parentElement?.clientWidth ?? 0;
+function readColumns(box: Element): Columns | undefined {
+  const table = box.querySelector('table');
+  const width = table?.getBoundingClientRect().width;
+  return table && width ? { room: roomOf(box), table: width, cells: [...table.querySelectorAll('thead th')].map((cell) => cell.getBoundingClientRect().width) } : undefined;
+}
+function setColumns(box: Element, columns?: Columns): void {
+  const table = box.querySelector('table');
+  const cells = [...(table?.querySelectorAll<HTMLElement>('thead th') ?? [])];
+  const kept = columns?.cells.length === cells.length ? columns : undefined;
+  if (kept) fixedColumns.set(box, kept);
+  else fixedColumns.delete(box);
+  table?.classList.toggle('is-fixed', !!kept);
+  if (table) table.style.width = kept ? `${kept.table}px` : '';
+  cells.forEach((cell, i) => void (cell.style.width = kept ? `${kept.cells[i]}px` : ''));
+  if (!kept) return void paneWidths?.unobserve(box);
+  paneWidths ??= new ResizeObserver((entries) => {
+    for (const { target } of entries) if (roomOf(target) && fixedColumns.get(target)?.room !== roomOf(target)) setColumns(target);
+  });
+  paneWidths.observe(box);
+}
+const WHOLE = '.wt-mermaid-host, .jr-root, .wt-math, .wt-md-media-fallback, img, svg, button, input, [role=link]';
+/** Makes `old` read like `next`, keeping its nodes; returns the node that is now in the document. */
+function patch(old: ChildNode, next: ChildNode): ChildNode {
+  if (old instanceof Text && next instanceof Text) {
+    if (next.data.startsWith(old.data)) old.appendData(next.data.slice(old.data.length));
+    else old.data = next.data;
+    return old;
+  }
+  if (old.isEqualNode(next)) return old;
+  const alike = old instanceof Element && next instanceof Element && old.tagName === next.tagName && !old.matches(WHOLE) && !next.matches(WHOLE);
+  if (!alike || (old.className !== next.className && !old.matches('.wt-md-code-body'))) return old.replaceWith(next), next;
+  if (old.matches('.wt-md-table')) {
+    // Columns that follow a later row would wrap the rows above it anew, so they keep the width they came with.
+    const columns = fixedColumns.get(old) ?? (old.isConnected ? readColumns(old) : undefined);
+    tableSources.set(old, tableSources.get(next) ?? '');
+    patchList(old, [...old.childNodes], [...next.childNodes]);
+    setColumns(old, columns);
+    return old;
+  }
+  // The reader may have opened a long code block; only its first growth past the limit closes it.
+  if (old.matches('.wt-md-code-body')) {
+    if (next.classList.contains('collapsed') && !old.classList.contains('expanded')) old.classList.add('collapsed');
+  } else
+    for (const { name } of [...old.attributes, ...next.attributes]) {
+      const value = next.getAttribute(name);
+      if (value === null) old.removeAttribute(name);
+      else if (old.getAttribute(name) !== value) old.setAttribute(name, value);
     }
-  return root;
+  return patchList(old, [...old.childNodes], [...next.childNodes]), old;
+}
+function patchList(parent: Element, old: readonly ChildNode[], next: readonly ChildNode[]): ChildNode[] {
+  const kept = next.map((node, i) => (i < old.length ? patch(old[i], node) : (parent.append(node), node)));
+  for (const node of old.slice(next.length)) node.remove();
+  return kept;
+}
+export function createThreadMarkdown(opts: ThreadMarkdownOptions = {}): ThreadMarkdownView {
+  const element = h('div.md.wt-md', opts.key ? { [QUOTABLE_ATTR]: opts.key } : {});
+  let shown: { key: string; nodes: ChildNode[] }[] = [];
+  return {
+    element,
+    update(text, streaming = false, whole = '', finished = false) {
+      const { src, ahead } = streaming ? tableAhead(openTail(text), whole, finished) : { src: text, ahead: 0 };
+      const next = blocksOf(src, streaming, element, opts);
+      const last = next.at(-1);
+      if (ahead && last) next[next.length - 1] = { key: `ahead ${ahead}|${last.key}`, render: () => holdRows(last.render(), ahead) };
+      const kept = next.map((block, i) => {
+        const old = shown[i];
+        return old?.key === block.key ? old : { key: block.key, nodes: patchList(element, old?.nodes ?? [], block.render()) };
+      });
+      for (const { nodes } of shown.slice(next.length)) for (const node of nodes) node.remove();
+      shown = kept;
+      // A block in the middle that gained a node put it last; this puts it where it belongs.
+      let at = element.firstChild;
+      for (const node of kept.flatMap(({ nodes }) => nodes))
+        if (node === at) at = at.nextSibling;
+        else element.insertBefore(node, at);
+    },
+  };
 }
 export function threadUserMarkdown(src: string): HTMLElement {
   const root = h('div.md.wt-md.wt-user-md');
   if (!src.trim()) return root;
-  const lexed = lex(src);
-  return root.append(sanitize(lexed.html)), postProcess(root, lexed, false, false), root;
+  const tokens = md.lexer(src);
+  const lexed = describe(tokens);
+  return root.append(sanitize(md.parser(tokens))), postProcess(root, lexed, false, false), root;
 }

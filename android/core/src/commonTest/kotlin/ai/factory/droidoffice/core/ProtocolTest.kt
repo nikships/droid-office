@@ -50,17 +50,13 @@ class ProtocolTest {
         assertEquals("Test setup", hire["prompt"]?.jsonPrimitive?.content)
     }
     @Test
-    fun liveContextAndRetryAreTransientAndValidated() {
-        fun decode(fields: String) = (Protocol.decode("""{"t":"thread.live","workerId":"w","sessionId":"session","live":{"rev":2,"at":1000,"working":"thinking","status":"pondering",$fields}}""") as ServerMsg.ThreadLiveUpdate).live
-        val retry = decode(""""label":"Retry 2 · Rate limited","context":{"used":12345,"limit":200000}""")
-        assertEquals("Retry 2 · Rate limited", retry.phase()?.label)
-        assertEquals("Context: ~12345 / 200000 tokens", retry.contextLabel())
+    fun liveContextIsValidated() {
+        fun decode(fields: String) = (Protocol.decode("""{"t":"thread.live","workerId":"w","sessionId":"session","live":{"rev":2,"at":1000,"status":"pondering",$fields}}""") as ServerMsg.ThreadLiveUpdate).live
+        assertEquals("Context: ~12345 / 200000 tokens", decode(""""context":{"used":12345,"limit":200000}""").contextLabel())
         assertEquals("Context: 0%", decode(""""contextPercent":0""").contextLabel())
         assertNull(decode(""""contextPercent":101,"context":{"used":12,"limit":0}""").contextLabel())
         assertNull(decode(""""context":{"used":"12","limit":100}""").contextLabel())
         assertNull(decode(""""context":{"used":-1,"limit":100}""").contextLabel())
-        assertEquals("Compacting conversation", retry.copy(working = "compacting_conversation").phase()?.label)
-        assertEquals("Waiting for your answer", retry.copy(waiting = ThreadLive.Waiting("question")).phase()?.label)
     }
     @Test
     fun workerContextDistinguishesZeroFromMissing() {
@@ -122,21 +118,25 @@ class ProtocolTest {
     @Test
     fun readsThreadLiveChildSnapshotsAndRewindResults() {
         val live = Protocol.decode(
-            """{"t":"thread.live","workerId":"w1","sessionId":"s1","live":{"rev":4,"at":1000,"status":"responding","working":"streaming_assistant_message","after":"a1:text","stream":{"kind":"text","text":"Working","since":900},"tools":[{"id":"tool:c1","name":"Execute","startedAt":800,"phase":"running","output":"tick"}],"settings":{"model":"claude-haiku-5-5","interactionMode":"spec"},"rewind":{"entryId":"u1:text","since":700}}}""",
+            """{"t":"thread.live","workerId":"w1","sessionId":"s1","live":{"rev":4,"at":1000,"status":"responding","after":"a1:text","pending":[{"id":"p1","kind":"text","text":"Working","since":900}],"tools":[{"id":"tool:c1","name":"Execute","startedAt":800,"phase":"running","output":"tick"}],"settings":{"model":"claude-haiku-5-5","interactionMode":"spec"}}}""",
         ) as ServerMsg.ThreadLiveUpdate
         assertEquals("w1", live.workerId)
         assertEquals(4L, live.live.rev)
         assertEquals(ThreadLive.Status.Responding, live.live.status)
-        assertEquals("Working", live.live.stream?.text)
+        assertEquals("Working", live.live.pending.single().text)
         assertEquals("tick", live.live.tools.single().output)
         assertEquals("spec", live.live.settings?.interactionMode)
-        assertEquals("u1:text", live.live.rewind?.entryId)
         val child = Protocol.decode("""{"t":"thread.snapshot","workerId":"w1","request":"push","child":"s2","entries":[],"hasMore":false}""") as ServerMsg.ThreadSnapshot
         assertEquals("s2", child.child)
         val rewound = Protocol.decode("""{"t":"worker.rewound","workerId":"w1","entryId":"u1:text","ok":true,"sessionId":"s3","text":"Try again"}""") as ServerMsg.WorkerRewound
         assertTrue(rewound.ok)
         assertEquals("s3", rewound.sessionId)
         assertEquals("Try again", rewound.text)
+        assertEquals(
+            ServerMsg.WorkerReturned("w1", listOf(ThreadReturns.Message("9f2c", "Skip three\nThen stop", listOf("80b77c54f32935bc")), ThreadReturns.Message("a1", ""))),
+            Protocol.decode("""{"t":"worker.returned","workerId":"w1","messages":[{"id":"9f2c","text":"Skip three\nThen stop","images":["80b77c54f32935bc"]},{"id":"a1","text":""}]}"""),
+        )
+        assertEquals(Json.parseToJsonElement("""{"t":"worker.returned.taken","workerId":"w1","ids":["9f2c","a1"]}"""), Json.parseToJsonElement(ClientMsg.returnedTaken("w1", listOf("9f2c", "a1"))))
     }
     @Test
     fun writesChildWatchesQueueActionsAndRewinds() {
@@ -359,7 +359,7 @@ class ProtocolTest {
     fun readsThePresentationAndOnlyRowsOfAVersionItKnows() {
         val msg = Protocol.decode(
             """{"t":"thread.snapshot","workerId":"w1","request":"ab-5","sessionId":"s1","hasMore":false,"entries":[],
-              "presentation":{"version":1,"future":true,"rows":[
+              "presentation":{"version":2,"future":true,"rows":[
                 {"kind":"message","id":"u1","from":1,"to":1,"role":"user","startsTurn":false,"extra":1},
                 {"kind":"notice","id":"n1","from":2,"to":2,"role":"system","text":"Turn cancelled","tone":"quiet"},
                 {"kind":"activity","id":"activity:t1","from":3,"to":5,"sourceIds":["t1","th","t2"],"label":"Ran a command","state":"failed","live":false,"open":false,
@@ -373,14 +373,13 @@ class ProtocolTest {
               ]}}""",
         ) as ServerMsg.ThreadSnapshot
         val p = msg.presentation!!
-        assertEquals(1, p.version)
+        assertEquals(ThreadPresentation.VERSION, p.version)
         assertEquals(listOf("u1", "n1", "activity:t1"), p.rows.map { it.id })
         assertEquals(ThreadRow.Message("u1", 1, 1, ThreadRole.User, false), p.rows[0])
         assertEquals(ThreadRow.Notice("n1", 2, 2, ThreadRole.System, "Turn cancelled", NoticeTone.Quiet), p.rows[1])
         val a = p.rows[2] as ThreadRow.Activity
         assertEquals(listOf("t1", "th", "t2"), a.sourceIds)
         assertEquals("1 failed", a.status)
-        assertNull(a.running)
         assertEquals(listOf(ThreadFailure("t2", "Read a.ts", "ENOENT")), a.failed)
         assertEquals(ThreadBlock.Thought("th", "Checking", live = false), a.blocks[0])
         val run = a.blocks[1] as ThreadBlock.Tools
@@ -388,8 +387,8 @@ class ProtocolTest {
         assertNull(run.actions.single().detail)
         val old = Protocol.decode("""{"t":"thread.snapshot","workerId":"w1","request":"ab-6","entries":[],"hasMore":false}""") as ServerMsg.ThreadSnapshot
         assertNull(old.presentation)
-        val newer = Protocol.decode("""{"t":"thread.snapshot","workerId":"w1","request":"ab-7","entries":[],"hasMore":false,"presentation":{"version":2,"rows":[{"kind":"message","id":"u1","from":1,"to":1,"role":"user","startsTurn":false}]}}""") as ServerMsg.ThreadSnapshot
-        assertEquals(ThreadPresentation(2, emptyList()), newer.presentation)
+        val newer = Protocol.decode("""{"t":"thread.snapshot","workerId":"w1","request":"ab-7","entries":[],"hasMore":false,"presentation":{"version":3,"rows":[{"kind":"message","id":"u1","from":1,"to":1,"role":"user","startsTurn":false}]}}""") as ServerMsg.ThreadSnapshot
+        assertEquals(ThreadPresentation(3, emptyList()), newer.presentation)
     }
     @Test
     fun asksForThreadPages() {
@@ -423,8 +422,9 @@ class ProtocolTest {
             {"t":"thread.delta","workerId":"w1","request":"push","push":true,"baseRev":"r1","rev":"r2","sessionId":"s1","hasMore":true,
              "dropBeforeSeq":2,
              "addedEntries":[{"id":"e3","seq":3,"role":"assistant","kind":"text","text":"Hi"}],
-             "presentationMode":"patch","presentationVersion":1,"keepRows":1,
-             "rowsTail":[{"op":"keep","prevIndex":2,"count":2},{"op":"row","row":{"kind":"message","id":"e3","from":3,"to":3,"role":"assistant","startsTurn":false}}]}
+             "presentationMode":"patch","presentationVersion":2,"keepRows":1,
+             "rowsTail":[{"op":"keep","prevIndex":2,"count":2},{"op":"row","row":{"kind":"message","id":"e3","from":3,"to":3,"role":"assistant","startsTurn":false}}],
+             "live":{"rev":7,"at":5,"status":"idle","landed":{"p1":"e3"}}}
         """.trimIndent()) as ServerMsg.ThreadDelta
         assertTrue(pageDelta.push)
         assertEquals("r1", pageDelta.baseRev)
@@ -432,6 +432,8 @@ class ProtocolTest {
         assertEquals(2L, pageDelta.dropBeforeSeq)
         assertEquals("e3", pageDelta.addedEntries.single().id)
         assertEquals(2, pageDelta.rowsTail.size)
+        assertEquals(mapOf("p1" to "e3"), pageDelta.live?.landed)
+        assertNull(pushed.live)
     }
     @Test
     fun readsToastsAndWorktrees() {

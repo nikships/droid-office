@@ -3,6 +3,7 @@ import type { Net } from '../../net';
 import { store } from '../../state';
 import { guestTokenOn } from '../../token';
 import { h } from '../dom';
+import { isShown, setShown } from '../retained';
 import { mountWorkerThread, type WorkerThread } from '../worker-thread';
 import { openTeammate, THREAD_VIEW_KEY, threadDrafts } from './state';
 export type DeskThreadController = {
@@ -78,7 +79,6 @@ export function createDeskThreadController(canThread: boolean, openingFind: bool
       const asking = w.status === 'needs_input';
       const question = thread.element.querySelector<HTMLElement>('.dash-question');
       if (!question) return;
-      question.hidden = !asking;
       if (asking && !question.childElementCount)
         question.replaceChildren(
           h(
@@ -89,7 +89,9 @@ export function createDeskThreadController(canThread: boolean, openingFind: bool
             h('button.btn.sm', { type: 'button', onclick: () => switchFn('raw') }, 'Open Raw TTY'),
           ),
         );
-      else if (!asking) question.replaceChildren();
+      if (isShown(question) === asking) return;
+      setShown(question, asking, threadView, () => !asking && question.replaceChildren());
+      thread.cardChanged();
     },
     dispose() {
       thread?.dispose();

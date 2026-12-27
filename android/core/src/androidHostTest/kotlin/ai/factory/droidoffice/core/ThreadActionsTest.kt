@@ -1,26 +1,7 @@
 package ai.factory.droidoffice.core
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-class ThreadActionsTest {
-    private val now = 1_700_000_000_000L
-    @Test fun onlyTheLastAssistantMessageBeforeTheOwnersNextEndsAReply() {
-        val rows = listOf(
-            ThreadRow.Message("u1", 1, 1, ThreadRole.User, false),
-            ThreadRow.Message("a1", 2, 2, ThreadRole.Assistant, true),
-            ThreadRow.Notice("n1", 3, 3, ThreadRole.System, "Turn cancelled", NoticeTone.Quiet),
-            ThreadRow.Message("a2", 4, 4, ThreadRole.Assistant, false),
-            ThreadRow.Message("u2", 5, 5, ThreadRole.User, false),
-            ThreadRow.Message("a3", 6, 6, ThreadRole.Assistant, true),
-        )
-        assertFalse(ThreadActions.endsReply(rows, 0))
-        assertFalse(ThreadActions.endsReply(rows, 1))
-        assertTrue(ThreadActions.endsReply(rows, 3))
-        assertTrue(ThreadActions.endsReply(rows, 5))
-        assertFalse(ThreadActions.endsReply(rows, 9))
-    }
-}
 class ThreadQueuePanelTest {
     @Test fun groupsSteeringAndQueuedAndKeepsThisPhonesWholeText() {
         val queue = ThreadQueue()

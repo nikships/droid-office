@@ -8,7 +8,7 @@ import { WorkerThreadReader } from '../src/server/worker-thread.js';
 import { withImages } from '../src/shared/drops.js';
 import { WorkerManager } from '../src/server/workers.js';
 import { LABEL_TEXT_CHARS } from '../src/shared/worker-labels.js';
-import { presentThread, threadOutputText, type ThreadModelAction } from '../src/shared/thread-presentation.js';
+import { presentThread, THREAD_MODEL_VERSION, threadOutputText, type ThreadModelAction } from '../src/shared/thread-presentation.js';
 const message = (id: string, role: string, content: unknown, extra = {}) => ({ type: 'message', id, parentId: 'previous-message', timestamp: '2026-10-26T12:00:00.000Z', message: { role, content, ...extra }, seq: 3 });
 const text = (id: string, value: string, role = 'assistant') => message(id, role, [{ type: 'text', text: value }]);
 const lines = (...rows: unknown[]) => `${rows.map((row) => JSON.stringify(row)).join('\n')}\n`;
@@ -509,8 +509,16 @@ test('discovers canonical and fallback session paths through a checkout symlink'
   void (await mkdir(alternate), await rename(file, path.join(alternate, path.basename(file))), assert.equal((await new WorkerThreadReader(root).read(alias)).entries[0].text, 'Canonical checkout'));
   assert.ok((await new WorkerThreadReader(root).read({ ...source, cwd: root })).error);
 });
+test('shows a long prompt and a long reply whole', async (t) => {
+  const long = 'A sentence of a long answer. '.repeat(2000).trim();
+  const { reader, source } = await rig(t, [text('prompt', long, 'user'), text('reply', long)]);
+  assert.deepEqual(
+    (await reader.read(source)).entries.map((entry) => entry.text),
+    [long, long],
+  );
+});
 test('bounds field/response/cache sizes and skips oversized complete records without losing later records', async (t) => {
-  const huge = 'A paragraph with spaces and unicode. '.repeat(1500);
+  const huge = 'A paragraph with spaces and unicode. '.repeat(3000);
   const { reader, source, file } = await rig(
     t,
     Array.from({ length: 200 }, (_, i) => text(`m-${i}`, huge)),
@@ -562,16 +570,16 @@ test('pages carry the presentation built over the whole window, so a group keeps
     ...Array.from({ length: 550 }, (_, i) => message(`tool-${i}`, 'assistant', [{ type: 'tool_use', id: `call-${i}`, name: 'Read', input: { file_path: `/project/file-${i}.ts` } }])),
   ]);
   const latest = await reader.read(source, undefined, true);
-  void (assert.equal(latest.entries.length, 500), assert.equal(latest.presentation?.version, 1));
-  const [row] = latest.presentation?.rows ?? [];
-  void (assert.ok(row?.kind === 'activity'), assert.equal(row.id, 'activity:tool:call-0'), assert.equal(row.label, 'Read 550 files'), assert.equal(row.live, true), assert.equal(row.running, 'Reading file-549.ts'));
-  assert.equal(latest.presentation?.rows.length, 1);
-  const idle = await reader.read(source, undefined, false);
-  assert.ok(idle.presentation?.rows[0].kind === 'activity' && idle.presentation.rows[0].state === 'incomplete');
+  void (assert.equal(latest.entries.length, 500), assert.equal(latest.presentation?.version, THREAD_MODEL_VERSION));
+  const [turn, row] = latest.presentation?.rows ?? [];
+  void (assert.ok(turn?.kind === 'turn' && row?.kind === 'activity'), assert.equal(row.id, 'activity:tool:call-0'), assert.equal(turn.from, row.from, 'the turn that began before this page opens it'), assert.equal(row.live, true));
+  assert.equal(latest.presentation?.rows.length, 2);
+  const idle = (await reader.read(source, undefined, false)).presentation?.rows[1];
+  assert.ok(idle?.kind === 'activity' && idle.state === 'incomplete' && idle.label === 'Read 550 files');
   const earlier = await reader.read(source, latest.entries[0].seq, true);
   assert.deepEqual(
     earlier.presentation?.rows.map((r) => r.id),
-    ['prompt:0', 'activity:tool:call-0'],
+    ['prompt:0', 'turn:prompt:0', 'activity:tool:call-0'],
   );
 });
 const hookRecord = (id: string, hookEventName: string, stdout: string) =>

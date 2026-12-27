@@ -34,12 +34,10 @@ export type ThreadCardRenderContext = {
   owner: WorkerInfo;
   floorDir?: string;
   userToggles: Map<string, boolean>;
-  expandedDiffs: Set<string>;
   onOpenPath?: (ref: WorkspacePathRef) => void;
   team?: readonly WorkerInfo[];
   openWorker?: (id: string) => void;
   pictures: (entry: ThreadEntry | undefined, title: string, about?: string, owner?: WorkerInfo) => HTMLElement | null;
-  onLayoutChange?: () => void;
   sendToWhiteboard?: (path: string) => void;
 };
 export const setDisclosureOpen = <T extends HTMLDetailsElement>(details: T, open: boolean): T => ((details.dataset.expectedOpen = String(open)), (details.open = open), details);

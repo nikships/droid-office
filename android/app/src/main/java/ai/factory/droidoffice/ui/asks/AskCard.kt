@@ -78,7 +78,7 @@ private fun OfficeData.askIdentity(workerId: String, sessionId: String?): String
     var polls by remember(feed) { mutableIntStateOf(0) }
     LaunchedEffect(feed) {
         connection.threads.collect {
-            if (feed.receive(it)) {
+            if (feed.receive(it, workerNowMillis())) {
                 if (feed.needsFullRefresh) polls++
                 else if (feed.state.sessionId == worker.sessionId) metadata = feed.state.entries
             }
@@ -89,7 +89,7 @@ private fun OfficeData.askIdentity(workerId: String, sessionId: String?): String
         if (!visible) return@LaunchedEffect
         while (isActive) {
             val now = workerNowMillis()
-            feed.latest(now)?.let { request -> if (!connection.send(ClientMsg.threadRead(worker.id, request, have = feed.latestHave(worker.sessionId)))) feed.unsent(request) }
+            if (feed.needsFullRefresh || feed.quiet(now)) feed.latest(now)?.let { request -> if (!connection.send(ClientMsg.threadRead(worker.id, request, have = feed.latestHave(worker.sessionId)))) feed.unsent(request) }
             feed.tick(now)
             delay(1_000)
         }
