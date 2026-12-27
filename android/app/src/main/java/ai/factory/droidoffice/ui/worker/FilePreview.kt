@@ -33,7 +33,14 @@ val LocalFilePreview = staticCompositionLocalOf<FilePreview?> { null }
     var showing by remember(w.id) { mutableStateOf<WorkspacePaths.Ref?>(null) }
     val preview = remember(w.id, readable) { if (readable) FilePreview { showing = it } else null }
     CompositionLocalProvider(LocalFilePreview provides preview, content = content)
-    showing?.let { ref -> FilePreviewSheet(w, floor, ref) { showing = null } }
+    showing?.let { ref -> val close = { showing = null }
+        when {
+            Markdown.localMedia(ref.path)?.kind == Markdown.MediaKind.Video -> ThreadVideoDialog(floor, w.id, ref.path, close)
+            // The phone draws no SVG here, but reads its source.
+            Markdown.localMedia(ref.path) != null && !ref.path.endsWith(".svg", true) -> FilePictureDialog(floor.orEmpty(), w.id, ref.path, close)
+            else -> FilePreviewSheet(w, floor, ref, close)
+        }
+    }
 }
 private sealed interface FileState {
     data object Loading : FileState

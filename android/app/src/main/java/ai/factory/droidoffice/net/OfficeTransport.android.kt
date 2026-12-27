@@ -15,6 +15,7 @@ private class AndroidTransport(base: OkHttpClient) : OfficeTransport {
     override fun pairingOrigins(bases: List<String>) = bases.filter(::canonicalOrigin).distinct()
     private fun request(r: OfficeRequest) = Request.Builder().url(r.url()).header("Origin", r.base).apply {
         r.bearer?.let { header("Authorization", it) }
+        r.range?.let { header("Range", "bytes=${it.first}-${it.last}") }
         if (r.noStore) header("Cache-Control", "no-store")
         method(r.method, r.body?.let { bytes -> object : RequestBody() {
             override fun contentType() = r.contentType?.toMediaType()

@@ -17,7 +17,7 @@ import { pictureType } from '../drops.js';
 import { isPrivateMachinePath, ThreadWorkspace } from '../thread-workspace.js';
 import { openTerminalFile, TerminalPaths } from '../terminal-paths.js';
 import type { createWhiteboardRuntime } from './whiteboard.js';
-import { imageIds, readBody, readBytes, readUpload, repoOf, send, sendSandboxed, str } from './http-utils.js';
+import { imageIds, readBody, readBytes, readUpload, repoOf, send, sendSandboxed, sendVideo, str } from './http-utils.js';
 const SEARCH_TERMINAL_HITS = 25;
 const FLOOR_EXACT = new Set([CHAT_ATTACHMENT_PATH, '/api/term/drop', '/api/term/paths', '/api/term/path/open', '/api/term/file', '/api/prompt/image', '/api/decor/picture', '/api/changes/file']);
 const FLOOR_GET = new Set(['/api/thread/image', '/api/thread/files', '/api/thread/file', '/api/jira/ticket', '/api/search']);
@@ -125,6 +125,10 @@ export function createFloorHttp({ floors, orchestrator, workerFloor, workerThrea
         }
       if (isPrivateMachinePath(target.path)) return send(res, 403, { error: 'Private files cannot be previewed.' });
       const [cwd, filename] = [path.dirname(target.path), path.basename(target.path)];
+      if (url.searchParams.get('raw') === 'video') {
+        const video = await threadWorkspace.findVideo(cwd, filename);
+        return 'error' in video ? send(res, video.status, { error: video.error }) : sendVideo(req, res, video);
+      }
       if (url.searchParams.get('raw') === 'image') {
         const image = await threadWorkspace.readImage(cwd, filename);
         return 'error' in image ? send(res, image.status, { error: image.error }) : sendSandboxed(res, image.type, image.body);
@@ -152,6 +156,10 @@ export function createFloorHttp({ floors, orchestrator, workerFloor, workerThrea
       if (url.searchParams.get('raw') === 'image') {
         const image = await threadWorkspace.readImage(cwd, relPath, { allowOutside: isOwner });
         return 'error' in image ? send(res, image.status, { error: image.error }) : sendSandboxed(res, image.type, image.body);
+      }
+      if (url.searchParams.get('raw') === 'video') {
+        const video = await threadWorkspace.findVideo(cwd, relPath, { allowOutside: isOwner });
+        return 'error' in video ? send(res, video.status, { error: video.error }) : sendVideo(req, res, video);
       }
       const r = await threadWorkspace.readPreview(cwd, relPath, { allowOutside: isOwner });
       return 'error' in r ? send(res, r.status, { error: r.error, ...(r.binary ? { binary: true } : {}) }) : send(res, 200, r);

@@ -1,4 +1,4 @@
-import { threadDeliverable } from '../../shared/thread-diff';
+import { localMedia } from '../../shared/worker-thread';
 import { withToken } from '../token';
 import { attachCopyFeedback, codeLanguageLabel, highlightLine, preloadCodeLanguage } from './code-highlight';
 import { h, type Modal, openModal } from './dom';
@@ -11,13 +11,14 @@ export function formatFilePreviewBytes(bytes: number | undefined): string {
   return bytes < 1024 ? `${Math.round(bytes)} B` : bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(bytes < 10_240 ? 1 : 0)} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 type FilePreviewUrlOptions = Pick<FilePreviewOptions, 'floor' | 'workerId' | 'path' | 'source' | 'requestPath' | 'cwdHint'>;
-function filePreviewUrl(opts: FilePreviewUrlOptions, raw?: 'image'): string {
+function filePreviewUrl(opts: FilePreviewUrlOptions, raw?: 'image' | 'video'): string {
   const endpoint = opts.source === 'terminal' ? '/api/term/file' : '/api/thread/file';
   const params = new URLSearchParams({ floor: opts.floor, worker: opts.workerId, path: opts.requestPath ?? opts.path, ...(opts.source === 'terminal' && opts.cwdHint ? { cwdHint: opts.cwdHint } : {}), ...(raw ? { raw } : {}) });
   return withToken(`${endpoint}?${params}`);
 }
 export const threadFilePreviewUrl = (opts: FilePreviewUrlOptions): string => filePreviewUrl(opts);
 export const threadFileImageUrl = (opts: FilePreviewUrlOptions): string => filePreviewUrl(opts, 'image');
+export const threadFileVideoUrl = (opts: FilePreviewUrlOptions): string => filePreviewUrl(opts, 'video');
 function splitFileLines(content: string): string[] {
   if (!content) return [];
   const normalized = content.replace(/\r\n/g, '\n');
@@ -66,11 +67,18 @@ export function openFilePreviewModal(opts: FilePreviewOptions): Modal {
   const footer = h('footer.wt-file-modal-foot', {}, metaEl, closeFooterBtn);
   const win = h('div.modal.wt-file-modal', { 'aria-label': `File preview: ${opts.path}` }, windowHeader(titleEl, subtitleParts.join(' · ') || undefined, copyPathBtn, copyFileBtn), body, footer);
   const modal = openModal(win, { size: 'xl', backdropCloses: true, reading: true, doing: `reading ${opts.path}`, onClose: () => void (controller.abort(), resetCopyPath(), resetCopyFile()) });
-  if (threadDeliverable(opts.path) === 'image') {
+  const media = localMedia(opts.path)?.kind;
+  if (media === 'image') {
     const img = h('img.wt-file-image', { src: threadFileImageUrl(opts), alt: opts.path, decoding: 'async' });
     img.addEventListener('load', () => (metaEl.textContent = `${img.naturalWidth} × ${img.naturalHeight}`));
     img.addEventListener('error', () => void (body.replaceChildren(h('div.wt-file-state', {}, emptyState('!', 'Couldn’t open file', `${opts.path} couldn’t be shown as a picture.`))), (metaEl.textContent = 'Unavailable')));
     return body.replaceChildren(h('div.wt-file-picture', {}, img)), modal;
+  }
+  if (media === 'video') {
+    const video = h('video.wt-file-image', { src: threadFileVideoUrl(opts), 'aria-label': opts.path, controls: true, playsinline: true, preload: 'metadata' });
+    video.addEventListener('loadedmetadata', () => (metaEl.textContent = `${video.videoWidth} × ${video.videoHeight}`));
+    video.addEventListener('error', () => void (body.replaceChildren(h('div.wt-file-state', {}, emptyState('!', 'Couldn’t open file', `${opts.path} couldn’t be played as a video.`))), (metaEl.textContent = 'Unavailable')));
+    return body.replaceChildren(h('div.wt-file-picture', {}, video)), modal;
   }
   const url = threadFilePreviewUrl(opts);
   void (async () => {

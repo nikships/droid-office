@@ -8,6 +8,7 @@ import { test, type TestContext } from 'node:test';
 import { createFloorHttp, isFloorHttpPath } from '../src/server/server-runtime/floor-http.js';
 import { isEnvSecretPath, ThreadWorkspace, WorkspaceTexts } from '../src/server/thread-workspace.js';
 import { ORCHESTRATOR_ID } from '../src/shared/mission-control.js';
+import { localMedia } from '../src/shared/worker-thread.js';
 async function tempDir(t: TestContext, prefix: string): Promise<string> {
   const dir = await mkdtemp(path.join(os.tmpdir(), prefix));
   return t.after(() => rm(dir, { recursive: true, force: true })), dir;
@@ -116,6 +117,18 @@ test('floor-http serves /api/thread/files and /api/thread/file for local and orc
   void (assert.deepEqual(Buffer.from(await image.arrayBuffer()), png), assert.equal((await get('/api/thread/file?floor=f1&worker=agent-1&path=index.ts&raw=image')).status, 415));
   assert.equal((await get('/api/thread/file?floor=f1&worker=agent-1&path=../chart.png&raw=image')).status, 403);
   assert.equal((await get('/api/thread/file?floor=f1&worker=agent-1&path=missing.png&raw=image')).status, 404);
+  const mp4 = Buffer.concat([Buffer.from('00000018667479706d703432', 'hex'), Buffer.from('a whole film')]);
+  await writeFile(path.join(worktreeDir, 'demo.mp4'), mp4);
+  const video = (headers: Record<string, string> = {}, file = 'demo.mp4') => fetch(`http://127.0.0.1:${port}/api/thread/file?floor=f1&worker=agent-1&path=${file}&raw=video`, { headers });
+  const film = await video();
+  void (assert.equal(film.status, 200), assert.equal(film.headers.get('content-type'), 'video/mp4'), assert.deepEqual(Buffer.from(await film.arrayBuffer()), mp4));
+  const etag = film.headers.get('etag') ?? '';
+  const part = await video({ range: 'bytes=12-16', 'if-range': etag });
+  void (assert.equal(part.status, 206), assert.equal(part.headers.get('content-range'), `bytes 12-16/${mp4.length}`), assert.equal(await part.text(), 'a who'));
+  const pastEnd = await video({ range: 'bytes=20-9999' });
+  void (assert.equal(pastEnd.headers.get('content-range'), `bytes 20-${mp4.length - 1}/${mp4.length}`), assert.equal(await pastEnd.text(), 'film'));
+  void (assert.equal((await video({ range: 'bytes=0-3', 'if-range': '"older"' })).status, 200, 'a changed video starts over'), assert.equal((await video({ range: 'bytes=999-' })).status, 416));
+  void (assert.equal((await video({}, 'index.ts')).status, 415), assert.equal((await video({}, '../demo.mp4')).status, 403), assert.equal((await video({}, 'missing.mp4')).status, 404));
   const orchRes = await get(`/api/thread/file?worker=${ORCHESTRATOR_ID}&path=notes.md`);
   void (assert.equal(orchRes.status, 200), assert.equal(orchRes.body.text, '# Mission\n'));
   const floorFilesRes = await get('/api/thread/files?floor=f1');
@@ -173,6 +186,41 @@ test('ThreadWorkspace.readImage serves absolute and ~/ image paths: workspace ru
   void (assert.equal(await status(path.join(outside, 'designs')), 415), assert.equal(await status('/etc/passwd'), 415));
   const guestImg = await ws.readImage(root, path.join(outside, 'designs/02-cozy-media-den.png'));
   assert.ok('error' in guestImg && guestImg.status === 403);
+});
+test('pictures and videos handed to the Orchestrator show to the owner, and nothing else in the office folder does', async (t) => {
+  const root = await tempDir(t, 'office-handoff-');
+  const office = path.join(await tempDir(t, 'office-handoff-out-'), 'office-info/.droid-office');
+  const png = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(24)]);
+  const mp4 = Buffer.concat([Buffer.from('00000018667479706d703432', 'hex'), Buffer.alloc(24)]);
+  const write = async (file: string, body: Buffer | string) => {
+    const abs = path.join(office, file);
+    await mkdir(path.dirname(abs), { recursive: true });
+    return await writeFile(abs, body), abs;
+  };
+  const ws = new ThreadWorkspace();
+  const status = async (reply: Promise<object>) => {
+    const r = await reply;
+    return 'status' in r ? r.status : 200;
+  };
+  const owner = { allowOutside: true };
+  const shot = await write('orchestrator/promo/08-chrome.png', png);
+  const promo = await write('orchestrator/promo/promo.mp4', mp4);
+  void (assert.equal(await status(ws.readImage(root, shot, owner)), 200), assert.equal(await status(ws.findVideo(root, promo, owner)), 200));
+  void (assert.equal(await status(ws.readImage(root, shot)), 403, 'a guest stays in the workspace'), assert.equal(await status(ws.findVideo(root, promo)), 403));
+  assert.equal(await status(ws.readPreview(root, await write('orchestrator/promo/notes.md', '# Notes'), owner)), 403);
+  assert.equal(await status(ws.findVideo(root, await write('orchestrator/promo/fake.mp4', 'token=not-a-video'), owner)), 415);
+  assert.equal(await status(ws.readImage(root, await write('orchestrator/promo/fake.png', 'token=not-a-picture'), owner)), 415);
+  for (const file of ['drops/w1/a', 'telemetry/a', 'orchestrator/.ssh/a']) {
+    assert.equal(await status(ws.readImage(root, await write(`${file}.png`, png), owner)), 403, file);
+    assert.equal(await status(ws.findVideo(root, await write(`${file}.mp4`, mp4), owner)), 403, file);
+  }
+  await symlink(path.join(office, 'drops/w1/a.mp4'), path.join(office, 'orchestrator/promo/link.mp4'));
+  assert.equal(await status(ws.findVideo(root, path.join(office, 'orchestrator/promo/link.mp4'), owner)), 403);
+});
+test('localMedia names the pictures and videos on the office machine', () => {
+  assert.deepEqual(localMedia('/Users/nik/a%20b/promo.MP4'), { path: '/Users/nik/a b/promo.MP4', kind: 'video' });
+  assert.deepEqual([localMedia('~/a.png')?.kind, localMedia('docs/a.webm')?.kind, localMedia('file:///tmp/a.mov')?.kind], ['image', 'video', 'video']);
+  for (const other of ['https://example.com/a.mp4', 'docs/a.md', 'mp4', '']) assert.equal(localMedia(other), undefined, other);
 });
 test('ThreadWorkspace.readPreview allows non-private absolute and ~/ paths outside workspace when allowOutside is true', async (t) => {
   const root = await tempDir(t, 'office-thread-ext-ws-');

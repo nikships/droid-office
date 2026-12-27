@@ -1,9 +1,10 @@
 import { execFile } from 'node:child_process';
 import type { Dirent } from 'node:fs';
-import { lstat, readFile, readdir, realpath, stat } from 'node:fs/promises';
+import { lstat, open, readFile, readdir, realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { isBinaryBuffer } from '../shared/docs.js';
+import { localMedia } from '../shared/worker-thread.js';
 import { insideCheckout } from './changes.js';
 import { pictureType } from './drops.js';
 import { cardFolderAt, isCardRelPath, officePlace } from './whiteboard/card-files.js';
@@ -21,6 +22,7 @@ const ALLOWED_ENV_TEMPLATES = new Set(['.env.example', '.env.sample', '.env.temp
 export type ThreadFilesResult = { files: string[]; dirs: string[]; truncated: boolean };
 export type ThreadFilePreview = { path: string; text: string; totalLines: number; truncated: boolean };
 export type ThreadWorkspaceImage = { type: string; body: Buffer };
+export type ThreadWorkspaceVideo = { type: string; abs: string; size: number; etag: string };
 export type ThreadWorkspaceFailure = { status: number; error: string; binary?: boolean };
 export function isEnvSecretPath(relPath: string): boolean {
   const normalized = relPath.trim().replace(/\\/g, '/');
@@ -196,11 +198,12 @@ async function workspaceRelative(cwd: string, filePath: string, knownRoots?: rea
 }
 const PRIVATE_DIRS = new Set(['.git', '.ssh', '.aws', '.gnupg', '.kube', '.docker', 'keychains']);
 const PRIVATE_FILES = new Set(['.netrc', '.npmrc', '.pypirc', '.bash_history', '.zsh_history']);
-export function isPrivateMachinePath(filePath: string): boolean {
+export function isPrivateMachinePath(filePath: string, opts: { handoffs?: boolean } = {}): boolean {
   const parts = filePath.toLowerCase().split(/[\\/]/);
   const leaf = parts[parts.length - 1] ?? '';
   const place = officePlace(parts);
-  const officeState = place.in === 'unknown' || (place.in === 'state' && !cardFolderAt(place));
+  const handoff = opts.handoffs === true && place.in === 'state' && place.sub === 'orchestrator';
+  const officeState = place.in === 'unknown' || (place.in === 'state' && !cardFolderAt(place) && !handoff);
   return isEnvSecretPath(filePath) || parts.some((seg) => PRIVATE_DIRS.has(seg)) || PRIVATE_FILES.has(leaf) || officeState;
 }
 async function readTextPreviewFile(abs: string, displayPath: string, notFoundMessage: string): Promise<ThreadFilePreview | ThreadWorkspaceFailure> {
@@ -218,21 +221,23 @@ async function readTextPreviewFile(abs: string, displayPath: string, notFoundMes
     return (err as NodeJS.ErrnoException).code === 'ENOENT' ? { status: 404, error: notFoundMessage } : { status: 500, error: (err as Error).message };
   }
 }
-async function resolvePublicMachinePath(abs: string, privateError: string): Promise<string | ThreadWorkspaceFailure> {
+async function resolvePublicMachinePath(abs: string, privateError: string, opts: { handoffs?: boolean } = {}): Promise<string | ThreadWorkspaceFailure> {
   let real: string;
   try {
     real = await realpath(abs);
   } catch {
     return { status: 404, error: 'File not found.' };
   }
-  return isPrivateMachinePath(real) ? { status: 403, error: privateError } : real;
+  return isPrivateMachinePath(real, opts) ? { status: 403, error: privateError } : real;
 }
 async function readMachinePreview(abs: string, displayPath: string): Promise<ThreadFilePreview | ThreadWorkspaceFailure> {
   const real = await resolvePublicMachinePath(abs, 'Private files cannot be previewed.');
   return typeof real !== 'string' ? real : readTextPreviewFile(real, displayPath, 'File not found.');
 }
+// Workers leave their proof for the Orchestrator in its folder. Only pictures and videos show from there: its other files stay private.
+const resolveMachineMedia = (abs: string) => resolvePublicMachinePath(abs, 'Pictures and videos in private folders cannot be shown.', { handoffs: true });
 async function readMachineImage(abs: string): Promise<ThreadWorkspaceImage | ThreadWorkspaceFailure> {
-  const real = await resolvePublicMachinePath(abs, 'Pictures in private folders cannot be shown.');
+  const real = await resolveMachineMedia(abs);
   if (typeof real !== 'string') return real;
   try {
     const info = await stat(real);
@@ -243,6 +248,29 @@ async function readMachineImage(abs: string): Promise<ThreadWorkspaceImage | Thr
     return !type ? { status: 415, error: 'Only PNG, JPEG, GIF and WebP pictures outside the workspace can be shown.' } : { type, body };
   } catch (err) {
     return { status: 500, error: (err as Error).message };
+  }
+}
+/** The type a video's own first bytes give it. */
+function videoType(head: Buffer): string | undefined {
+  if (head.toString('latin1', 4, 8) === 'ftyp') return head.toString('latin1', 8, 12) === 'qt  ' ? 'video/quicktime' : 'video/mp4';
+  if (head.readUInt32BE(0) === 0x1a45dfa3) return 'video/webm';
+  return head.toString('latin1', 0, 4) === 'OggS' ? 'video/ogg' : undefined;
+}
+async function describeVideo(abs: string): Promise<ThreadWorkspaceVideo | ThreadWorkspaceFailure> {
+  try {
+    const file = await open(abs);
+    try {
+      const info = await file.stat();
+      if (!info.isFile()) return { status: 404, error: 'That path is not a regular file.' };
+      const head = Buffer.alloc(12);
+      await file.read(head, 0, head.length, 0);
+      const type = videoType(head);
+      return type ? { type, abs, size: info.size, etag: `"${info.size.toString(36)}-${Math.trunc(info.mtimeMs).toString(36)}"` } : { status: 415, error: 'Only MP4, MOV, WebM and Ogg videos can be shown.' };
+    } finally {
+      await file.close();
+    }
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'ENOENT' ? { status: 404, error: 'File not found.' } : { status: 500, error: (err as Error).message };
   }
 }
 const ANCHOR_FILES = 64;
@@ -363,6 +391,21 @@ export class ThreadWorkspace {
     } catch (err) {
       return (err as NodeJS.ErrnoException).code === 'ENOENT' ? { status: 404, error: 'File not found in workspace.' } : { status: 500, error: (err as Error).message };
     }
+  }
+  async findVideo(cwd: string, rawPath: string, opts: { allowOutside?: boolean } = {}): Promise<ThreadWorkspaceVideo | ThreadWorkspaceFailure> {
+    let wanted = rawPath.trim();
+    if (localMedia(wanted)?.kind !== 'video') return { status: 415, error: 'Only MP4, MOV, WebM and Ogg videos can be shown.' };
+    const expanded = wanted.startsWith('~/') ? path.join(homedir(), wanted.slice(2)) : wanted;
+    if (opts.allowOutside === true && path.isAbsolute(expanded)) {
+      const rel = await workspaceRelative(cwd, expanded);
+      if (!rel) {
+        const real = await resolveMachineMedia(expanded);
+        return typeof real === 'string' ? describeVideo(real) : real;
+      }
+      wanted = rel;
+    }
+    const resolved = await resolveWorkspaceFile(cwd, wanted);
+    return 'error' in resolved ? resolved : describeVideo(resolved.abs);
   }
   private scanCached(root: string): Promise<CachedWorkspace> {
     const now = this.now();

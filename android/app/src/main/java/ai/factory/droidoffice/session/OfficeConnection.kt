@@ -280,6 +280,7 @@ private data class SessionEnd(val welcomed: Boolean, val reason: String, val unp
     suspend fun boardRenderStatus(floor: String, card: String): WbRenderStatus? { val (base, auth) = current ?: return null; return api.boardRenderStatus(base, auth, floor, card) }
     suspend fun threadImage(floor: String, worker: String, image: String): ByteArray? { val (base, auth) = current ?: return null; return api.threadImage(base, auth, floor, worker, image) }
     suspend fun threadFileImage(floor: String, worker: String, path: String): ByteArray? { val (base, auth) = current ?: return null; return api.threadFileImage(base, auth, floor, worker, path) }
+    suspend fun threadFileVideo(floor: String?, worker: String, path: String, part: suspend (ByteArray, Float) -> Unit): Result<Unit> { val (base, auth) = current ?: return Result.failure(IllegalStateException("Not connected to the office")); return api.threadFileVideo(base, auth, floor, worker, path, part) }
     suspend fun webImage(url: String): ByteArray? { val (base, auth) = current ?: return null; return api.webImage(base, auth, url) }
     suspend fun threadFiles(floor: String?, worker: String?, query: String): ThreadFiles? { val (base, auth) = current ?: return null; return api.threadFiles(base, auth, floor, worker, query) }
     suspend fun threadFile(floor: String?, worker: String, path: String): Result<Pair<Int, String>> { val (base, auth) = current ?: return Result.failure(IllegalStateException("Not connected to the office")); return api.threadFile(base, auth, floor, worker, path) }

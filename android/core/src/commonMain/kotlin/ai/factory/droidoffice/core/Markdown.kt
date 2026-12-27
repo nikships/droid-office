@@ -14,6 +14,7 @@ object Markdown {
         data class Widget(val rawJson: String, val complete: Boolean) : Block
         data class Math(val tex: String, val raw: String) : Block
         data class Image(val alt: String, val src: String) : Block
+        data class Video(val label: String, val src: String) : Block
         data object Rule : Block
         data class Table(val align: List<Align>, val header: List<List<Span>>, val rows: List<List<List<Span>>>, val raw: String = "") : Block
     }
@@ -47,6 +48,11 @@ object Markdown {
     private val rule = Regex("""^\s{0,3}([-*_])(\s*\1){2,}\s*$""")
     private val fence = Regex("""^\s{0,3}(```+|~~~+)\s*([^\s`]*)""")
     private val imageLine = Regex("""^!\[([^\]]*)]\(\s*(<[^>]+>|[^\s)]+)(?:\s+"[^"]*")?\s*\)$""")
+    private val videoOpen = Regex("""^<video((?:\s+[a-zA-Z_:][\w:.-]*(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*)\s*/?>""", RegexOption.IGNORE_CASE)
+    private val videoClose = Regex("""</video\s*>""", RegexOption.IGNORE_CASE)
+    private val sourceTag = Regex("""<source\s([^>]*)>""", RegexOption.IGNORE_CASE)
+    private val attribute = Regex("""([a-zA-Z_:][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))""")
+    private val mediaFile = Regex("""\.(?:(png|jpe?g|gif|webp|svg)|mp4|m4v|mov|webm|ogv)$""", RegexOption.IGNORE_CASE)
     private val urlScheme = Regex("""^[a-zA-Z][a-zA-Z0-9+.-]*:""")
     private val fileUrl = Regex("""^file://(?:localhost)?(?=/)""", RegexOption.IGNORE_CASE)
     private val percentEscape = Regex("""%[0-9a-fA-F]{2}""")
@@ -72,6 +78,10 @@ object Markdown {
         if (percentEscape.containsMatchIn(s)) s = UrlDecoder.decodeOrNull(s, plusIsSpace = false) ?: return null
         return s.takeIf { it.isNotEmpty() && '\u0000' !in it }
     }
+    enum class MediaKind { Image, Video }
+    data class LocalMedia(val path: String, val kind: MediaKind)
+    /** The picture or video on the office's machine that a link or a tag names, as `localMedia` in `src/shared/worker-thread.ts` finds it. */
+    fun localMedia(src: String): LocalMedia? { val path = localImagePath(src) ?: return null; val file = mediaFile.find(path) ?: return null; return LocalMedia(path, if (file.groupValues[1].isEmpty()) MediaKind.Video else MediaKind.Image) }
     fun parse(source: String, breaks: Boolean = false, paths: Boolean = false, math: Boolean = false): List<Block> {
         val normalized = source.replace("\r\n", "\n")
         val out = ArrayList<Block>()
@@ -108,6 +118,7 @@ object Markdown {
                 b is Block.Math -> b.copy(tex = restore(b.tex), raw = restore(b.raw))
                 b is Block.Table -> (mapSpans(b, ::spans) as Block.Table).copy(raw = restore(b.raw))
                 b is Block.Image -> b.copy(alt = restore(b.alt), src = restore(b.src))
+                b is Block.Video -> b.copy(label = restore(b.label), src = restore(b.src))
                 else -> mapSpans(b, ::spans)
             }
         }
@@ -125,6 +136,25 @@ object Markdown {
         val raw = s.text.trim()
         val ref = codePath(raw) ?: if (raw.none { it.isWhitespace() }) WorkspacePaths.validate(raw, true) else null
         if (ref != null) s.copy(file = ref) else s
+    }
+    private fun fileLink(url: String): WorkspacePaths.Ref? {
+        localMedia(url)?.let { return WorkspacePaths.Ref(it.path) }
+        val ref = localImagePath(url)?.let(::codePath) ?: return null
+        return ref.takeIf { url.startsWith("file://", true) || WorkspacePaths.isFileName(ref.path.substringAfterLast('/')) }
+    }
+    /** A `<video>` that opens on line [at], and what follows it on the line it ends. */
+    private fun video(lines: List<String>, at: Int): Triple<Block.Video, String, Int>? {
+        if (!lines[at].trimStart().startsWith("<video", true)) return null
+        val text = lines.subList(at, lines.size).joinToString("\n").trimStart()
+        val open = videoOpen.find(text) ?: return null
+        val from = open.range.last + 1
+        val close = videoClose.find(text, from)
+        fun attributes(tag: String) = attribute.findAll(tag).associate { m -> m.groupValues[1].lowercase() to m.groupValues.drop(2).first { it.isNotEmpty() || m.groupValues.drop(2).all(String::isEmpty) }.replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&") }
+        val own = attributes(open.groupValues[1])
+        val src = own["src"]?.ifBlank { null } ?: close?.let { sourceTag.find(text.substring(from, it.range.first)) }?.let { attributes(it.groupValues[1])["src"] }?.ifBlank { null } ?: return null
+        val label = listOf("label", "title", "aria-label").firstNotNullOfOrNull { own[it]?.trim()?.ifEmpty { null } } ?: (localImagePath(src) ?: src).substringAfterLast('/')
+        val end = close?.let { it.range.last + 1 } ?: from
+        return Triple(Block.Video(label, src.trim()), text.substring(end).substringBefore('\n'), at + text.substring(0, end).count { it == '\n' })
     }
     private fun codePath(raw: String): WorkspacePaths.Ref? {
         val text = raw.trim().replace('\\', '/')
@@ -144,7 +174,7 @@ object Markdown {
         return WorkspacePaths.Ref(path, line, end)
     }
     private fun parseChunk(source: String, breaks: Boolean): List<Block> {
-        val lines = source.split('\n')
+        val lines = source.split('\n').toMutableList()
         val out = ArrayList<Block>()
         val para = StringBuilder()
         fun flush() { if (para.isNotEmpty()) out += Block.Paragraph(inline(para.toString())); para.setLength(0) }
@@ -164,6 +194,8 @@ object Markdown {
                 out += if (lang?.equals("math", true) == true && !open && rawBody.isNotBlank()) Block.Math(rawBody.trim(), lines.subList(from, i + 1).joinToString("\n")) else Block.Code(rawBody, lang, open)
                 i++; continue
             }
+            val film = video(lines, i)
+            if (film != null) { flush(); out += film.first; i = film.third; lines[i] = film.second; if (film.second.isBlank()) i++; continue }
             val tbl = if ('|' in line && i + 1 < lines.size) table(lines, i) else null
             if (tbl != null) { flush(); out += tbl.first; i = tbl.second; continue }
             if (line.trimStart().startsWith("|")) {
@@ -360,7 +392,7 @@ object Markdown {
                 if (close > 0 && end > 0 && !s.substring(i + 1, close).contains('[')) {
                     val url = s.substring(close + 2, end).trim()
                     val web = url.startsWith("http://") || url.startsWith("https://")
-                    val file = if (!web && url.startsWith("file://", true)) localImagePath(url)?.let(::codePath) else null
+                    val file = if (web) null else fileLink(url)
                     if (web || file != null) {
                         emit()
                         parseInline(s.substring(i + 1, close), style.copy(link = if (web) url else null, file = file), out)

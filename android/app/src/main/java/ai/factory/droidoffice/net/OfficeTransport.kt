@@ -17,7 +17,7 @@ internal fun urlPart(text: String): String = buildString {
         else { append('%'); append(hex[n ushr 4]); append(hex[n and 15]) }
     }
 }
-internal class OfficeRequest(val base: String, private val path: String, private val auth: OfficeAuth? = null, private val query: List<Pair<String, String>> = emptyList(), val method: String = "GET", val body: ByteArray? = null, val contentType: String? = null, val noStore: Boolean = false, val probe: Boolean = false) {
+internal class OfficeRequest(val base: String, private val path: String, private val auth: OfficeAuth? = null, private val query: List<Pair<String, String>> = emptyList(), val method: String = "GET", val body: ByteArray? = null, val contentType: String? = null, val noStore: Boolean = false, val probe: Boolean = false, val range: LongRange? = null) {
     fun url(): String {
         check(canonicalOrigin(base) && (auth == null || base in auth.origins)) { "Not an enrolled office address" }
         require(!path.startsWith('/') && path.none { it in "\\?#" || it < ' ' }) { "Invalid office resource" }

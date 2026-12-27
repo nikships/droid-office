@@ -79,6 +79,7 @@ math { font-family: 'STIX Two Math', math; } .wt-math { color: var(--text); } .w
 .wt-md-alert-title { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; color: var(--alert); font-size: calc(13px * var(--wt-text-scale, 1)); font-weight: 500; line-height: 1.5; } .wt-md-alert-title svg { flex: none; }
 .md.wt-md .wt-md-alert > .wt-md-alert-title + * { margin-top: 0; } .md.wt-md .wt-md-alert > :last-child { margin-bottom: 0; } .md.wt-md code.wt-file-link { cursor: pointer; text-underline-offset: 2px; transition: color 100ms ease-out; }
 .md.wt-md code.wt-file-link:is(:hover, :focus-visible) { color: var(--wt-link, #50acf2); text-decoration: underline; transition: none; }
+.md.wt-md .wt-md-video { display: block; max-width: 100%; max-height: 70vh; margin: 8px 0; border: 1px solid var(--border); border-radius: 4px; background: #000; }
 .md.wt-md .wt-md-media-fallback { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; margin: 4px 0; padding: 4px 8px; border: 1px solid var(--border-strong); border-radius: 4px; color: var(--text-tertiary); font-size: calc(12px * var(--wt-text-scale, 1)); line-height: 1.5; text-decoration: none; vertical-align: middle; }
 .md.wt-md a.wt-md-media-fallback:hover { color: var(--text); text-decoration: none; } .wt-md-media-alt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); }
 .md.wt-md .wt-math-block { margin: 8px 0; padding: 0; border: 0; border-radius: 0; background: none; } .wt-mermaid-host { margin: 8px 0; min-width: 0; }

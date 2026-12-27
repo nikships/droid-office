@@ -2,7 +2,7 @@ import DOMPurify from 'dompurify';
 import katex from 'katex';
 import { Marked } from 'marked';
 import { CODE_PATH_LINE_RE, codePathRef, type WorkspacePathRef } from '../../shared/path-links';
-import { localImagePath } from '../../shared/worker-thread';
+import { localImagePath, localMedia } from '../../shared/worker-thread';
 import { highlightCodeBlock } from './code-highlight';
 import { renderThreadMermaid } from './diagram';
 import { claimEscape, h, openModal } from './dom';
@@ -250,6 +250,8 @@ function fileLinkHref(href: string): string | null {
     } catch {
       return null;
     }
+  const media = localMedia(href);
+  if (media) return `${FILE_HREF}${encodeURIComponent(media.path)}`;
   return /^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith('#') || href.startsWith('//') || !codePathRef(href) ? null : `${FILE_HREF}${encodeURIComponent(href)}`;
 }
 export function tableToMarkdown(table: HTMLTableElement): string {
@@ -307,8 +309,32 @@ function hydratePlaceholders<T extends { placeholder: string }>(
     if (changed) t.replaceWith(frag);
   }
 }
+function mediaFallback(src: string, label: string): HTMLElement {
+  const parts = [mdIcon('image', 14), h('span', {}, 'Preview unavailable'), label ? h('span.wt-md-media-alt', {}, label) : null];
+  return /^https?:/i.test(src) ? h('a.wt-md-media-fallback', { href: src, target: '_blank', rel: 'noopener noreferrer', title: src }, ...parts) : h('span.wt-md-media-fallback', { title: label }, ...parts);
+}
+/** A reply's `<video>`, which loads from the office when it names a file there. */
+function wireVideo(video: HTMLVideoElement, opts: ThreadMarkdownOptions): void {
+  const src = video.getAttribute('src') || video.querySelector('source')?.getAttribute('src') || '';
+  const local = localImagePath(src);
+  const label = video.getAttribute('label') || video.getAttribute('title') || video.getAttribute('aria-label') || (local ?? src).split('/').at(-1) || '';
+  const url = local ? opts.videoUrl?.(local) : src;
+  // Without its address the parsed tag, which only had the path, doesn't go on to load it.
+  void (video.removeAttribute('src'), video.replaceChildren());
+  if (!url) {
+    video.replaceWith(mediaFallback('', label));
+    return;
+  }
+  const poster = localImagePath(video.getAttribute('poster') ?? '');
+  const posterUrl = poster && opts.imageUrl?.(poster);
+  // The error of a source that can't play doesn't reach the video, so the video has the address itself.
+  const player = h('video.wt-md-video', { src: url, 'aria-label': label, title: label, controls: true, playsinline: true, preload: 'metadata', ...(posterUrl ? { poster: posterUrl } : {}) });
+  player.addEventListener('error', () => player.replaceWith(mediaFallback(src, label)), { once: true });
+  video.replaceWith(player);
+}
 const tableSources = new WeakMap<Element, string>();
-function postProcess(root: HTMLElement, lexed: { tables: string[]; fences: boolean[] }, richBlocks: boolean, streaming: boolean, onOpenPath?: (ref: WorkspacePathRef) => void, message: HTMLElement = root): void {
+function postProcess(root: HTMLElement, lexed: { tables: string[]; fences: boolean[] }, richBlocks: boolean, streaming: boolean, opts: ThreadMarkdownOptions = {}, message: HTMLElement = root): void {
+  const { onOpenPath } = opts;
   const pres = [...root.querySelectorAll('pre')].filter((p) => !p.closest('.wt-md-code, .jr-root, .wt-mermaid-host'));
   pres.forEach((pre, i) => {
     const complete = lexed.fences.length === pres.length ? lexed.fences[i] : true;
@@ -375,10 +401,7 @@ function postProcess(root: HTMLElement, lexed: { tables: string[]; fences: boole
     img.addEventListener(
       'error',
       () => {
-        const src = img.getAttribute('src') ?? '';
-        const alt = img.getAttribute('alt') ?? '';
-        const parts = [mdIcon('image', 14), h('span', {}, 'Preview unavailable'), alt ? h('span.wt-md-media-alt', {}, alt) : null];
-        img.replaceWith(/^https?:/i.test(src) ? h('a.wt-md-media-fallback', { href: src, target: '_blank', rel: 'noopener noreferrer', title: src }, ...parts) : h('span.wt-md-media-fallback', { title: alt }, ...parts));
+        img.replaceWith(mediaFallback(img.getAttribute('src') ?? '', img.getAttribute('alt') ?? ''));
       },
       { once: true },
     );
@@ -396,6 +419,7 @@ function postProcess(root: HTMLElement, lexed: { tables: string[]; fences: boole
       if (e.key === 'Enter' || e.key === ' ') return void (e.preventDefault(), open());
     }));
   }
+  for (const video of [...root.querySelectorAll('video')]) if (!video.closest('.jr-root')) wireVideo(video, opts);
   for (const a of [...root.querySelectorAll<HTMLAnchorElement>('a[href]')]) {
     const href = a.getAttribute('href') ?? '';
     if (!href.startsWith(FILE_HREF)) continue;
@@ -415,7 +439,7 @@ function postProcess(root: HTMLElement, lexed: { tables: string[]; fences: boole
       if (ref) wireFileLink(code, (code.textContent ?? '').trim(), ref, onOpenPath);
     }
 }
-export type ThreadMarkdownOptions = { onOpenPath?: (ref: WorkspacePathRef) => void; imageUrl?: (path: string) => string; key?: string };
+export type ThreadMarkdownOptions = { onOpenPath?: (ref: WorkspacePathRef) => void; imageUrl?: (path: string) => string; videoUrl?: (path: string) => string; key?: string };
 /**
  * One rendered message or thought. `update` keeps the DOM of every block that didn't change and patches the ones that
  * did. `whole` is all the text there is while `src` is still catching up with it: a table is laid out for all its rows. `finished` says that no more will come.
@@ -495,7 +519,7 @@ function blocksOf(src: string, streaming: boolean, element: HTMLElement, opts: T
             return block.append(...node.childNodes), p.replaceWith(block), true;
           },
         );
-        postProcess(root, { tables: tables.map(restore), fences }, true, streaming, opts.onOpenPath, element);
+        postProcess(root, { tables: tables.map(restore), fences }, true, streaming, opts, element);
         return [...root.childNodes].filter((node) => node.nodeType !== Node.TEXT_NODE || node.textContent?.trim());
       },
     };
@@ -530,7 +554,7 @@ function setColumns(box: Element, columns?: Columns): void {
   });
   paneWidths.observe(box);
 }
-const WHOLE = '.wt-mermaid-host, .jr-root, .wt-math, .wt-md-media-fallback, img, svg, button, input, [role=link]';
+const WHOLE = '.wt-mermaid-host, .jr-root, .wt-math, .wt-md-media-fallback, img, video, svg, button, input, [role=link]';
 /** Makes `old` read like `next`, keeping its nodes; returns the node that is now in the document. */
 function patch(old: ChildNode, next: ChildNode): ChildNode {
   if (old instanceof Text && next instanceof Text) {

@@ -1,10 +1,11 @@
+import { createReadStream } from 'node:fs';
 import type http from 'node:http';
-import type { Duplex } from 'node:stream';
+import { pipeline, type Duplex } from 'node:stream';
 import { PROMPT_IMAGES_MAX, PROMPT_IMAGE_ID } from '../../shared/drops.js';
 import type { Config } from '../config.js';
 import type { Floor } from '../floor.js';
 import { isLocalRequest, loopbackHost } from '../lan.js';
-import { cardResponse, type CardResponse } from '../whiteboard.js';
+import { byteRange, cardResponse, type CardResponse } from '../whiteboard.js';
 export const str = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '');
 export const repoOf = (v: unknown) => str(v, 64) || undefined;
 export const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
@@ -63,6 +64,25 @@ export function sendSandboxed(res: http.ServerResponse, type: string, body: Buff
     'cross-origin-resource-policy': 'same-origin',
   });
   res.end(body);
+}
+/** Sends a file as it is read, or the part of it a player asked for. */
+export function sendVideo(req: http.IncomingMessage, res: http.ServerResponse, video: { type: string; abs: string; size: number; etag: string }) {
+  const headers = {
+    'content-type': video.type,
+    'cache-control': 'no-store',
+    'accept-ranges': 'bytes',
+    etag: video.etag,
+    'x-content-type-options': 'nosniff',
+    'content-security-policy': "default-src 'none'; sandbox",
+    'cross-origin-resource-policy': 'same-origin',
+  };
+  const ifRange = req.headers['if-range'];
+  const range = ifRange === undefined || ifRange === video.etag ? byteRange(req.headers.range, video.size) : undefined;
+  if (range === 'unsatisfiable') return void res.writeHead(416, { ...headers, 'content-range': `bytes */${video.size}`, 'content-length': '0' }).end();
+  const [start, end] = range ?? [0, video.size - 1];
+  res.writeHead(range ? 206 : 200, { ...headers, 'content-length': String(end - start + 1), ...(range ? { 'content-range': `bytes ${start}-${end}/${video.size}` } : {}) });
+  // A player hangs up whenever it seeks; that, or a file that went away, just ends the answer.
+  pipeline(createReadStream(video.abs, { start, end }), res, () => {});
 }
 export async function serveCardFrom(req: http.IncomingMessage, res: http.ServerResponse, floors: Map<string, Floor>, rest: string, allowFloor?: (floorId: string) => boolean) {
   const slash = rest.indexOf('/');
