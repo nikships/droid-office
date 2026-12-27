@@ -96,7 +96,7 @@ The messages then wait with the worker, across restarts of the office, until a c
 
 - They are offered to one client at a time that has the worker's Thread open and may message it, first to the one that pressed Stop. A client that leaves or disconnects before it answers passes them on. With nobody there they are offered when the Thread is next opened. A guest who may only look never gets them.
 - `text` can be empty when a message was only pictures. `GET /api/prompt/image?floor=&worker=&id=` shows a picture that is waiting, with the same access as sending one.
-- Office notes nobody wrote, such as a memory reminder, are cleared and not returned. An agent's `office_worker_interrupt` gets the messages as a note.
+- The office clears automatically generated notes without returning them. An agent's `office_worker_interrupt` gets the messages as a note.
 
 ### The turn row and its steps
 

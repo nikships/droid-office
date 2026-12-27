@@ -72,9 +72,6 @@ const INPUT_ROW = /^\s*│\s?[>›]/;
 const MODEL_NAME = /^[\w.\-[\]: ]+(?: \([A-Za-z ]+\))?$/;
 const PLAN = /^Plan · \d+\/\d+/;
 const QUEUE_HEADING = /^\s*(?:Queued|Steering) messages:\s*$/;
-const MESSAGE = /^⛬\s*/;
-const THOUGHT = /^ {0,3}Thinking:\s*$/;
-const STEP_HEADER = /^ {0,3}╭ /;
 const RESULT = /^ {4}↳ ?/;
 const MORE = /^ {4}\.\.\. (\d+) more, Ctrl\+O to view/;
 const CONTINUED_ARGS = /^ {5,}&& /;
@@ -181,45 +178,6 @@ export const effortName = (effort: string): string => EFFORT_LABEL[effort.toLowe
 export function effortId(label: string): string | undefined {
   const wanted = label.trim().toLowerCase();
   return Object.keys(EFFORT_LABEL).find((id) => id !== 'off' && id !== 'none' && EFFORT_LABEL[id].toLowerCase() === wanted);
-}
-const TOOL_HEADER_VARIANTS = [
-  { head: /^ {3}[A-Z][\w.:-]*(?: |$)/, result: RESULT, continued: CONTINUED_ARGS, lookahead: 8 },
-  { head: /^ {0,3}│ [A-Z][\w.:-]*(?: |$)/, result: RAIL_RESULT, continued: RAIL_CONTINUED_ARGS, lookahead: 16 },
-] as const;
-function toolHeader(lines: readonly string[], i: number): boolean {
-  for (const variant of TOOL_HEADER_VARIANTS) {
-    if (!variant.head.test(lines[i])) continue;
-    for (let j = i + 1; j < lines.length && j <= i + variant.lookahead; j++) {
-      if (variant.result.test(lines[j])) return true;
-      if (!variant.continued.test(lines[j])) return false;
-    }
-    return false;
-  }
-  return false;
-}
-const dedent = (line: string) => line.replace(/^ {1,3}/, '');
-function screenBlock(transcript: readonly string[], row: number, thought: boolean) {
-  const body = thought ? [] : [transcript[row].replace(/^⛬ {0,2}/, '')];
-  let end = row + 1;
-  for (; end < transcript.length; end++) {
-    const line = transcript[end];
-    if (STEP_HEADER.test(line) || toolHeader(transcript, end) || MESSAGE.test(line) || THOUGHT.test(line)) break;
-    if (/^ {0,3}(?:[>›] |Hooks (?:PreToolUse|PostToolUse|UserPromptSubmit|Stop)\b)/.test(line)) break;
-    body.push(dedent(line));
-  }
-  if (!body.at(-1)) body.pop();
-  return { text: body.join('\n'), end };
-}
-export function screenMessages(transcript: readonly string[]) {
-  const blocks: { row: number; kind: 'thinking' | 'text'; text: string; closed: boolean }[] = [];
-  for (let i = 0; i < transcript.length; i++) {
-    const thought = THOUGHT.test(transcript[i]);
-    if (!thought && !MESSAGE.test(transcript[i])) continue;
-    const { text, end } = screenBlock(transcript, i, thought);
-    blocks.push({ row: i, kind: thought ? 'thinking' : 'text', text, closed: end < transcript.length });
-    i = end - 1;
-  }
-  return blocks;
 }
 export function readScreenToolOutput(transcript: readonly string[], name: string, matches: (args: string) => boolean = () => true): { output: string; more?: number } | undefined {
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

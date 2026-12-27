@@ -166,22 +166,6 @@ export function workersRows(net: Net, save: Save) {
   });
   const sendLimitSettings = (patch: Partial<LimitAutoContinueSettings>) => save(() => ({ t: 'limitAutoContinue.set', settings: { ...limitSettings(), ...patch } }), paintLimits);
   const autoContinueNote = desc();
-  const memoryChecks = radios<NonNullable<SubagentSettings['memoryChecks']>>(
-    'Memory reminders',
-    [
-      ['off', 'Off'],
-      ['messages', 'Messages'],
-      ['thoughts', 'Messages + thoughts'],
-    ] as const,
-    () => store.subagents.memoryChecks ?? 'off',
-    (mode) => save(() => ({ t: 'subagents.set', settings: { ...subagentSettings(), memoryChecks: mode } }), paintMemory),
-  );
-  const memoryNote = desc();
-  const paintMemory = () => {
-    memoryChecks.paint();
-    const missing = !store.gemini.connected || store.gemini.rejected;
-    memoryNote.textContent = `Gemini Decisions 2 checks when to remind local workers. Google receives full replies and any enabled thoughts without redaction.${missing ? ' Add a key in Connections → AI services.' : ''}`;
-  };
   const autoContinueOn = toggle(
     'Auto-continue on usage limits',
     () => limitSettings().on,
@@ -229,7 +213,6 @@ export function workersRows(net: Net, save: Save) {
           : 'Resume at the first reset. Restore the original model if Standard resets first.';
   };
   paintLimits();
-  paintMemory();
   const offs = [
     store.on('leaveOnMerge', paintLeave),
     store.on('freshMain', paintFresh),
@@ -239,8 +222,6 @@ export function workersRows(net: Net, save: Save) {
     store.on('subagents', paintReview),
     store.on('workerLabels', paintLabels),
     store.on('limitAutoContinue', paintLimits),
-    store.on('subagents', paintMemory),
-    store.on('gemini', paintMemory),
     store.on('factory', paintLimits),
   ];
   return {
@@ -256,10 +237,6 @@ export function workersRows(net: Net, save: Save) {
     guidance: [
       group(
         'Guidance',
-        card('Memory reminders', {
-          desc: memoryNote,
-          control: memoryChecks.row,
-        }),
         card('Prompts', { desc: promptsNote, control: promptsOpen }),
         card('Bundled skills', { desc: bundledSkillsNote, control: bundledSkillsOn.el, below: [bundledSkillsDisclosure] }),
         reviewRow,

@@ -70,7 +70,6 @@ export class WorkerManager {
   pullList?: () => GhPull[];
   modelGate?: (model: string | undefined) => string | undefined;
   denyTask?: () => boolean;
-  memoryChecks?: import('./worker-runtime/memory.js').MemoryChecks;
   sessionProvisioner?: SessionProvisioner;
   officeMcpOn?: () => boolean;
   sshApiKey?: () => string | undefined;
@@ -319,8 +318,6 @@ export class WorkerManager {
     });
     this.terminal = createTerminal({
       ...workerState,
-      memoryChecks: () => this.memoryChecks,
-      steer: (id, text) => this.delivery.prompt(id, text, undefined, false, { internal: true, avoidMenu: true }),
       closing: () => this.closing,
       command: (...args) => this.sessionLaunch.command(...args),
       events: this.events,
