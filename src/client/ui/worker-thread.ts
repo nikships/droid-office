@@ -48,7 +48,9 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
   const question = new QuestionWait();
   let cardTimer: ReturnType<typeof setTimeout> | undefined;
   const resolveFloorDir = (): string | undefined => (!opts.floor ? undefined : (floorDirs.get(opts.floor) ?? store.floors.find((f) => f.id === opts.floor)?.dir));
-  const canOpenFiles = (author: WorkerInfo): boolean => !readOnly && !author.cloud && (Boolean(opts.floor) || author.id === ORCHESTRATOR_ID);
+  // A cloud worker's reply shows its pictures and videos, but the office can't open its other files.
+  const canShowMedia = (author: WorkerInfo): boolean => !readOnly && (Boolean(author.cloud) || Boolean(opts.floor) || author.id === ORCHESTRATOR_ID);
+  const canOpenFiles = (author: WorkerInfo): boolean => canShowMedia(author) && !author.cloud;
   const onOpenPathFor = (author: WorkerInfo): ((ref: WorkspacePathRef) => void) | undefined =>
     canOpenFiles(author) ? (ref) => void openFilePreviewModal({ floor: opts.floor ?? '', workerId: author.id, workerName: author.name, ...ref }) : undefined;
   const ctx: ThreadContext = {
@@ -77,6 +79,7 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
     viewPrefs,
     viewRowKey,
     resolveFloorDir,
+    canShowMedia,
     canOpenFiles,
     onOpenPathFor,
     introNow: () => (history.entries.length ? undefined : opts.intro?.()),

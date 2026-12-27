@@ -12,6 +12,7 @@ const complete = (a: FactoryMessage, b: FactoryMessage): FactoryMessage => {
 export class CloudStreamMessages {
   private messages: FactoryMessage[] = [];
   private pending = new Map<string, Map<number, FactoryBlock>>();
+  private saved = new Set<string>();
   private finished = new Set<string>();
   private retracted = new Set<string>();
   private droppedOldest = false;
@@ -21,11 +22,14 @@ export class CloudStreamMessages {
     void ((this.now = now), (this.limit = limit), this.merge(messages));
   }
   values = (): FactoryMessage[] => this.messages;
+  /** Still being written: deltas arrived and no saved copy covering them has. */
+  streaming = (id: string): boolean => this.pending.has(id) && !this.saved.has(id);
   takeTrimmed = (): boolean => {
     const d = this.droppedOldest;
     return (this.droppedOldest = false), d;
   };
   merge = (page: readonly FactoryMessage[], older = false): FactoryMessage[] => {
+    for (const m of page) if (this.covers(m)) this.saved.add(m.id);
     // A fresh snapshot or disjoint history page needs just one stable sort.
     // Keep sequential reconciliation for placeholders, edits and retention.
     if (page.length > 1 && this.messages.length + page.length <= this.limit(older) && !this.messages.some((m) => m.id.startsWith('stream-tool:'))) {
@@ -71,12 +75,17 @@ export class CloudStreamMessages {
       this.messages = this.messages.filter((m) => m.id !== n.messageId);
       if (typeof n.messageId === 'string') void (this.pending.delete(n.messageId), this.finished.add(n.messageId), this.retracted.add(n.messageId));
     }
-    for (const s of [this.finished, this.retracted]) while (s.size > LIMIT * 2) s.delete(s.values().next().value!);
+    for (const s of [this.finished, this.retracted, this.saved]) while (s.size > LIMIT * 2) s.delete(s.values().next().value!);
     return this.messages;
+  }
+  private covers(saved: FactoryMessage): boolean {
+    const live = [...(this.pending.get(saved.id)?.values() ?? [])];
+    return live.every((b) => b.type !== 'text' || saved.blocks.some((s) => s.type === 'text' && s.text.startsWith(b.text)));
   }
   private delta(n: Record<string, unknown>) {
     const { messageId, blockIndex, textDelta } = n;
     if (typeof messageId !== 'string' || typeof blockIndex !== 'number' || !Number.isInteger(blockIndex) || blockIndex < 0 || blockIndex >= 128 || typeof textDelta !== 'string' || this.finished.has(messageId)) return;
+    this.saved.delete(messageId);
     let index = this.messages.length - 1;
     while (index >= 0 && this.messages[index].id !== messageId) index--;
     const prior = this.messages[index];

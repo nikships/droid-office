@@ -70,6 +70,7 @@ export type ThreadContext = {
   viewPrefs: () => ThreadViewPrefs;
   viewRowKey: () => string;
   resolveFloorDir: () => string | undefined;
+  canShowMedia: (author: WorkerInfo) => boolean;
   canOpenFiles: (author: WorkerInfo) => boolean;
   onOpenPathFor: (author: WorkerInfo) => ((ref: WorkspacePathRef) => void) | undefined;
   introNow: () => HTMLElement | undefined;

@@ -6,16 +6,18 @@ import { cloudScreen } from '../../shared/cloud-screen.js';
 import * as fc from '../../shared/factory-cloud.js';
 import { anyComputer, computerOf, type FactoryComputer, type FactoryComputersState } from '../../shared/factory-computers.js';
 import { ENV_PHASE_WORD, canStartFrom, environmentPhase, instanceName, repoFolder, type FactoryEnvironmentsState } from '../../shared/factory-environments.js';
-import { NEW_SESSION_GRACE_MS, mergeMessages, messageOf } from '../../shared/factory-sessions.js';
+import { NEW_SESSION_GRACE_MS, mergeMessages, messageOf, type FactoryMessage } from '../../shared/factory-sessions.js';
 import { forgeOf, forgeWords, repoWebUrl } from '../../shared/floors.js';
 import { PROMPTS, fillPrompt, forgeVars, type PromptId, type PromptVars } from '../../shared/prompts.js';
 import { isAgentEffort, type ClientMsg, type WorkerInfo, type WorkerStatus } from '../../shared/protocol.js';
+import { embeddedMedia } from '../../shared/worker-thread.js';
 import type { CloudWorkers } from '../cloud-workers.js';
 import { fallbackTask } from '../tasks.js';
 import type { ThreadLiveInputs } from '../thread-live.js';
 import type { ThreadPage } from '../worker-thread.js';
 import { FactoryError, type FactoryApi } from './api.js';
 import { askAnswer, askedQuestions, askMenu, type AskReply, type CloudAsk } from './cloud-ask.js';
+import { CloudMediaStore } from './cloud-media.js';
 import { CloudStream, type CloudStreamOptions } from './cloud-stream.js';
 import { record } from './cloud-stream-messages.js';
 import { CloudThreadReader } from './cloud-thread.js';
@@ -83,6 +85,10 @@ function cloudContextVars(floor: Pick<CloudFloor, 'name' | 'repo'>, name: string
   const base = branch ? `Base new work and ${w.pull}s on \`${branch}\`, the floor branch, unless the task names another.` : '';
   return { ...forgeVars(forge), name, floor: floor.name, computer: c.computerName, repo: repo ?? '', url, branch: branch ?? '', folder: c.cwd ?? '', repository, where, base };
 }
+
+/** How long after a reply is written its computer is taken to be still awake. */
+const JUST_WRITTEN_MS = 2 * 60_000;
+
 export class CloudFeature extends SliceFeature<'cloud'> {
   readonly interval = 60_000;
   readonly fastInterval = 4000;
@@ -99,6 +105,7 @@ export class CloudFeature extends SliceFeature<'cloud'> {
     asks: new Map<string, { ask: CloudAsk; answers: string[]; sending?: boolean }>(),
     wait: new Set<string>(),
   };
+  private media = new CloudMediaStore();
   readonly routes: readonly FactoryRoute[] = [
     rt('POST', '/hire', async ({ api, json, by }) => ({ worker: await this.hire(api, await json<Record<string, unknown>>(), by) })),
     rt('POST', '/:id/message', async ({ params, json }) => {
@@ -124,7 +131,10 @@ export class CloudFeature extends SliceFeature<'cloud'> {
       snapshot: (id, snap, sup) => {
         const s = record(snap.session);
         const msgs = Array.isArray(s.messages) ? s.messages : [];
-        void (this.threads.streamSnapshot(id, msgs, snap.hasOlderMessages === true), this.acceptFrom(id, msgs), this.streamMeta(id, sup.settings ? {} : record(snap.settings), sup.title ? undefined : s.title));
+        void (this.threads.streamSnapshot(id, msgs, snap.hasOlderMessages === true),
+        this.acceptFrom(id, msgs),
+        this.keepMedia(id, msgs.map(messageOf)),
+        this.streamMeta(id, sup.settings ? {} : record(snap.settings), sup.title ? undefined : s.title));
         this.st.revs.set(id, (this.st.revs.get(id) ?? 0) + 1);
         if (!sup.state) {
           if (snap.workingState === 'idle') this.clearAsk(id);
@@ -206,7 +216,16 @@ export class CloudFeature extends SliceFeature<'cloud'> {
     const { info } = found;
     void this.stream?.sync();
     if (!info.sessionId) return Promise.resolve({ entries: [], hasMore: false, error: `${info.name} has no Factory session` });
-    return this.threads.read({ sessionId: info.sessionId, createdAt: info.createdAt, busy: info.status === 'working' || info.status === 'starting' }, before);
+    const sid = info.sessionId;
+    return this.threads.read({ sessionId: sid, createdAt: info.createdAt, busy: info.status === 'working' || info.status === 'starting' }, before).then((page) => {
+      // The page's pictures are asked for as soon as it arrives. A reply just written has to be on its way by then,
+      // even when REST brought it while the stream was backing off.
+      this.keepMedia(
+        sid,
+        this.threads.saved(sid).filter((m) => this.now() - m.createdAt < JUST_WRITTEN_MS),
+      );
+      return page;
+    });
   }
   threadLive(workerId: string): ThreadLiveInputs | undefined {
     const found = this.find(workerId);
@@ -216,6 +235,26 @@ export class CloudFeature extends SliceFeature<'cloud'> {
     const background = info.status === 'working' && floor.cloud.turn(workerId)?.backgroundSince !== undefined;
     const live = this.stream?.threadLive(sessionId, info.status === 'working');
     return { sessionId, cloud: true, status: live || background ? info.status : 'idle', workingSince: info.workingSince, ask: info.ask, activeTool: new Map(), background, ...live };
+  }
+  /** The office's copy of a picture or video a cloud worker's reply embeds, fetched from its computer when there's none older than `since`. */
+  async mediaFile(id: string, filePath: string, since = 0): Promise<string | undefined> {
+    const found = this.find(id);
+    if (!found) return undefined;
+    const { floor, info } = found;
+    const read = async () => {
+      if (!info.sessionId || !info.cloud) return undefined;
+      return this.stream?.media({ computerId: info.cloud.computerId, sessionId: info.sessionId }, filePath, since > 0 && this.now() - since < JUST_WRITTEN_MS);
+    };
+    return this.media.keep(floor.cloud.mediaDir(info.id), filePath, read, () => !!floor.cloud.get(info.id), since);
+  }
+  /** Copies what replies embed while the computer that has it is still awake. A later reply can reuse a path, so it reads it again. */
+  private keepMedia(sessionId: string, messages: readonly (FactoryMessage | undefined)[]): void {
+    const found = this.session(sessionId);
+    if (!found) return;
+    for (const m of messages) {
+      if (m?.role !== 'assistant') continue;
+      for (const block of m.blocks) if (block.type === 'text') for (const filePath of embeddedMedia(block.text)) void this.mediaFile(found.info.id, filePath, m.createdAt);
+    }
   }
   private streamState(id: string, state: unknown, activity?: unknown): void {
     const found = this.session(id);
@@ -247,6 +286,7 @@ export class CloudFeature extends SliceFeature<'cloud'> {
     if (n.type === 'create_message') {
       const m = record(n.message);
       if (m.role === 'user' && m.visibility !== 'llm_only') this.st.acc.set(id, this.now());
+      this.keepMedia(id, [messageOf(m)]);
     }
     if (n.type === 'settings_updated') this.streamMeta(id, record(n.settings));
     if (n.type === 'session_title_updated') this.streamMeta(id, {}, n.title);
@@ -616,6 +656,7 @@ export class CloudFeature extends SliceFeature<'cloud'> {
         const r = await api.get<{ messages?: unknown[] }>(`/sessions/${sid}/messages`, { limit: 20 });
         messages = Array.isArray(r?.messages) ? r.messages : undefined;
       } catch {}
+    if (messages) this.keepMedia(info.sessionId!, messages.map(messageOf));
     if (this.live(info.sessionId!, floor.cloud.turn(id)) || this.st.revs.get(info.sessionId!) !== rev || floor.cloud.turn(id) !== turn) {
       if (messages) void (this.threads.absorb(info.sessionId!, messages), this.opts.onThreadChange?.(id));
       return floor.cloud.polled(id, { count, updatedAt }, floor.cloud.turn(id) ?? {}, now);
@@ -781,5 +822,6 @@ export function mountCloud(registry: FactoryRegistry, opts: Omit<CloudOptions, '
             : `☁ Couldn't delete ${t.computerName} on Factory`,
     find: (id: string) => feature.find(id),
     thread: (id: string, before?: number) => feature.thread(id, before),
+    mediaFile: (id: string, filePath: string) => feature.mediaFile(id, filePath),
   };
 }

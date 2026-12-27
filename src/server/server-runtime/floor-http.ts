@@ -14,7 +14,7 @@ import type { SearchResults } from '../../shared/protocol.js';
 import { loopbackHost } from '../lan.js';
 import { DROP_IMAGE_ID } from '../thread-images.js';
 import { pictureType } from '../drops.js';
-import { isPrivateMachinePath, ThreadWorkspace } from '../thread-workspace.js';
+import { describeVideo, isPrivateMachinePath, readPictureFile, ThreadWorkspace } from '../thread-workspace.js';
 import { openTerminalFile, TerminalPaths } from '../terminal-paths.js';
 import type { createWhiteboardRuntime } from './whiteboard.js';
 import { imageIds, readBody, readBytes, readUpload, repoOf, send, sendSandboxed, sendVideo, str } from './http-utils.js';
@@ -144,6 +144,18 @@ export function createFloorHttp({ floors, orchestrator, workerFloor, workerThrea
       const drop = DROP_IMAGE_ID.exec(id)?.[1];
       const image = !source ? undefined : drop ? owner?.dropPicture(workerId, drop) : await workerThreads.image(source, id);
       return image ? sendSandboxed(res, image.type, image.body, 'private, max-age=86400, immutable', false) : send(res, 404, { error: 'That picture is no longer in the conversation.' });
+    }
+    // A cloud worker's pictures and videos are on its Factory computer: the office serves its own copy.
+    const raw = url.searchParams.get('raw');
+    if (p === '/api/thread/file' && req.method === 'GET' && isOwner && (raw === 'image' || raw === 'video') && factory.cloud?.find(str(url.searchParams.get('worker'), 32))) {
+      const file = await factory.cloud.mediaFile(str(url.searchParams.get('worker'), 32), str(url.searchParams.get('path'), 4096));
+      if (!file) return send(res, 404, { error: "That file couldn't be read from the worker's computer." });
+      if (raw === 'video') {
+        const video = await describeVideo(file);
+        return 'error' in video ? send(res, video.status, { error: video.error }) : sendVideo(req, res, video);
+      }
+      const image = await readPictureFile(file);
+      return 'error' in image ? send(res, image.status, { error: image.error }) : sendSandboxed(res, image.type, image.body);
     }
     if ((p === '/api/thread/files' || p === '/api/thread/file') && req.method === 'GET') {
       const cwd = url.searchParams.has('worker') ? resolveThreadCwd(str(url.searchParams.get('worker'), 32), floor) : p === '/api/thread/files' ? floor?.dir : undefined;

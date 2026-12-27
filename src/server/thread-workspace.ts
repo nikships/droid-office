@@ -244,7 +244,9 @@ async function mediaInWorkspace(cwd: string, abs: string): Promise<string | unde
 }
 async function readMachineImage(abs: string): Promise<ThreadWorkspaceImage | ThreadWorkspaceFailure> {
   const real = await resolveMachineMedia(abs);
-  if (typeof real !== 'string') return real;
+  return typeof real !== 'string' ? real : readPictureFile(real);
+}
+export async function readPictureFile(real: string): Promise<ThreadWorkspaceImage | ThreadWorkspaceFailure> {
   try {
     const info = await stat(real);
     if (!info.isFile()) return { status: 404, error: 'That path is not a regular file.' };
@@ -262,7 +264,7 @@ function videoType(head: Buffer): string | undefined {
   if (head.readUInt32BE(0) === 0x1a45dfa3) return 'video/webm';
   return head.toString('latin1', 0, 4) === 'OggS' ? 'video/ogg' : undefined;
 }
-async function describeVideo(abs: string): Promise<ThreadWorkspaceVideo | ThreadWorkspaceFailure> {
+export async function describeVideo(abs: string): Promise<ThreadWorkspaceVideo | ThreadWorkspaceFailure> {
   try {
     const file = await open(abs);
     try {

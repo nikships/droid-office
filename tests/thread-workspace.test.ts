@@ -8,7 +8,7 @@ import { test, type TestContext } from 'node:test';
 import { createFloorHttp, isFloorHttpPath } from '../src/server/server-runtime/floor-http.js';
 import { isEnvSecretPath, ThreadWorkspace, WorkspaceTexts } from '../src/server/thread-workspace.js';
 import { ORCHESTRATOR_ID } from '../src/shared/mission-control.js';
-import { localMedia } from '../src/shared/worker-thread.js';
+import { embeddedMedia, localMedia } from '../src/shared/worker-thread.js';
 async function tempDir(t: TestContext, prefix: string): Promise<string> {
   const dir = await mkdtemp(path.join(os.tmpdir(), prefix));
   return t.after(() => rm(dir, { recursive: true, force: true })), dir;
@@ -281,4 +281,8 @@ test('ThreadWorkspace.readPreview allows non-private absolute and ~/ paths outsi
   void (assert.equal(ownerRes.status, 200), assert.equal((await ownerRes.json()).text, '<h1>Graded</h1>\n'), (isOwner = false));
   const guestRes = await fetch(`http://127.0.0.1:${port}/api/thread/file?${q}`);
   assert.equal(guestRes.status, 403);
+});
+test('embeddedMedia lists the absolute paths a reply embeds, not the ones it only names', () => {
+  const reply = '![a](/tmp/a.png) ![b](</tmp/b c.png> "after") <video src="/tmp/d.mp4" poster=\'/tmp/e.jpg\' controls></video> [log](/tmp/f.png) `/tmp/g.png` ![h](https://example.com/h.png) ![i](docs/i.png) ![j](/tmp/notes.md)';
+  assert.deepEqual(embeddedMedia(reply), ['/tmp/a.png', '/tmp/b c.png', '/tmp/d.mp4', '/tmp/e.jpg']);
 });
