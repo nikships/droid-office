@@ -1,0 +1,26 @@
+name: bench
+on:
+  push:
+    branches: [chore/slim-ci]
+jobs:
+  bench:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, ubuntu-latest]
+        run: ['npm test', 'npm run test:coverage']
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+      - if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - run: npm ci --prefer-offline --no-audit --no-fund
+      - run: node bin/droid-office.js browser install
+      - run: ${{ matrix.run }}
