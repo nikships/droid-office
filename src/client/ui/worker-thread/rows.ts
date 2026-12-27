@@ -6,7 +6,7 @@ import { thoughtLabel } from '../../../shared/thread-status';
 import type { ThreadEntry } from '../../../shared/worker-thread';
 import { withToken } from '../../token';
 import { h } from '../dom';
-import { threadFileImageUrl } from '../file-preview';
+import { threadFileImageUrl, threadFileVideoUrl } from '../file-preview';
 import { place, setAttr, setText } from '../retained';
 import { setDisclosureOpen } from '../thread-diff-view';
 import { entryAt, entryTook } from '../thread-live-view';
@@ -50,7 +50,12 @@ export function createRows(deps: RowDeps) {
   const thoughts = new Map<string, ThoughtView>();
   const linkOptions = (author: WorkerInfo) => ({
     onOpenPath: ctx.onOpenPathFor(author),
-    ...(ctx.canOpenFiles(author) ? { imageUrl: (path: string) => threadFileImageUrl({ floor: ctx.opts.floor ?? '', workerId: author.id, path }) } : {}),
+    ...(ctx.canOpenFiles(author)
+      ? {
+          imageUrl: (path: string) => threadFileImageUrl({ floor: ctx.opts.floor ?? '', workerId: author.id, path }),
+          videoUrl: (path: string) => threadFileVideoUrl({ floor: ctx.opts.floor ?? '', workerId: author.id, path }),
+        }
+      : {}),
   });
   const createThought = (id: string): ThoughtView => {
     const label = h('span.wt-thought-label');

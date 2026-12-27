@@ -35,6 +35,7 @@ private class AppleTransport : OfficeTransport {
             setHTTPShouldHandleCookies(false)
             setValue(r.base, "Origin")
             r.bearer?.let { setValue(it, "Authorization") }
+            r.range?.let { setValue("bytes=${it.first}-${it.last}", "Range") }
             if (r.noStore) setValue("no-store", "Cache-Control")
             r.contentType?.let { setValue(it, "Content-Type") }
             r.body?.let { setHTTPBodyStream(NSInputStream.inputStreamWithData(it.toData())); setValue(it.size.toString(), "Content-Length") }

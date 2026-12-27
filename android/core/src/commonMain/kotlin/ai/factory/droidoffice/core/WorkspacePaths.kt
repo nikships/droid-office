@@ -22,6 +22,8 @@ object WorkspacePaths {
         val dot = base.lastIndexOf('.')
         return dot in 1 until base.length - 1 && base.substring(dot + 1).lowercase() in knownExtensions
     }
+    /** Whether a link to it means a file: a folder or a bare word has nothing to preview. */
+    internal fun isFileName(name: String) = validLeaf(name) || name.lastIndexOf('.') in 1 until name.length - 1
     fun validate(raw: String, allowBareRootFile: Boolean): Ref? {
         var work = raw; var line: Long? = null; var endLine: Long? = null
         (hashLine.find(work) ?: colonLine.find(work))?.let { s -> line = s.groupValues[1].toLongOrNull()

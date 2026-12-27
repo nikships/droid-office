@@ -90,6 +90,7 @@ private fun drawn(spans: List<Markdown.Span>, count: Int): Int {
         is Markdown.Block.Widget -> Whole(count) { WidgetBlock(b, growing, mono) }
         is Markdown.Block.Math -> Whole(count) { MathBlock(b, body) }
         is Markdown.Block.Image -> Whole(count) { MarkdownImage(b.alt, b.src, body) }
+        is Markdown.Block.Video -> Whole(count) { MarkdownVideo(b, body, opener) }
         Markdown.Block.Rule -> Whole(count) { Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(1.dp).background(ThreadPalette.Border)) }
         is Markdown.Block.Table -> Table(b, body.copy(fontSize = 12.sp, lineHeight = 20.7.sp), mono, look.surface, opener, count)
     }
@@ -549,7 +550,7 @@ private fun styled(spans: List<Markdown.Span>, mono: FontFamily, opener: ((Works
         val body: AnnotatedString.Builder.() -> Unit = { withStyle(style) { if (math != null) appendMath(math) else append(s.text) } }
         when {
             link != null -> withLink(LinkAnnotation.Url(link, linkStyles), body)
-            file != null && opener != null -> withLink(LinkAnnotation.Clickable("file:${file.label}", fileLinkStyles) { opener(file) }, body)
+            file != null && opener != null -> withLink(LinkAnnotation.Clickable("file:${file.label}", if (s.code) fileLinkStyles else linkStyles) { opener(file) }, body)
             else -> body()
         }
     }

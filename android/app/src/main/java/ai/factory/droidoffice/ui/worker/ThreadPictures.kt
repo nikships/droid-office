@@ -108,20 +108,27 @@ private fun shape(image: ThreadImage, picture: ImageBitmap?): Float { val w = im
     val download = rememberThreadDownload("image", "image/*") { if (local != null && source != null) connection.threadFileImage(source.floor, source.worker, local) else connection.webImage(src) }
     if (viewing) FullscreenPictureDialog(full ?: picture, null, null, alt.ifBlank { "Image preview" }, src, onDownload = download, onClose = { viewing = false })
 }
+@Composable internal fun FilePictureDialog(floor: String, worker: String, path: String, onClose: () -> Unit) {
+    val connection = LocalGraph.current.connection
+    var failed by remember(path) { mutableStateOf(false) }
+    val picture by produceState<ImageBitmap?>(null, path) { value = connection.threadFileImage(floor, worker, path)?.let { decodeScaled(it, FULL_SIDE) }; failed = value == null }
+    val download = rememberThreadDownload(path.substringAfterLast('/'), "image/*") { connection.threadFileImage(floor, worker, path) }
+    FullscreenPictureDialog(picture, null, null, path.substringAfterLast('/'), if (failed) "The office couldn’t show this picture" else path, onDownload = download, failed = failed, onClose = onClose)
+}
 @Composable private fun PictureViewer(connection: OfficeConnection, source: PictureSource, images: List<ThreadImage>, index: Int, title: String, about: String?, onPage: (Int) -> Unit, onClose: () -> Unit) {
     val image = images[index]
     val name = if (images.size > 1) "$title · ${index + 1} of ${images.size}" else title
     val picture = rememberPicture(connection, source, image, FULL_SIDE) ?: rememberPicture(connection, source, image, THUMB_SIDE)
     val extension = image.type.substringAfter('/').replace("jpeg", "jpg")
     val download = rememberThreadDownload("image.$extension", image.type) { connection.threadImage(source.floor, source.worker, image.id) }
-    FullscreenPictureDialog(picture, image.width, image.height, name, about, index, images.size, onPage, download, onClose)
+    FullscreenPictureDialog(picture, image.width, image.height, name, about, index, images.size, onPage, download, onClose = onClose)
 }
 @Composable internal fun KittyPictureViewer(image: PageMsg.Image, about: String?, onClose: () -> Unit) {
     val picture by produceState<ImageBitmap?>(null, image) { val bytes = withContext(Dispatchers.Default) { runCatching { Base64.decode(image.data) }.getOrNull() } ?: return@produceState; value = decodeScaled(bytes, FULL_SIDE) }
     val download = rememberThreadDownload("terminal-image.png", "image/png") { runCatching { Base64.decode(image.data) }.getOrNull() }
     FullscreenPictureDialog(picture, image.width, image.height, "Terminal image", about, onDownload = download, onClose = onClose)
 }
-@Composable internal fun FullscreenPictureDialog(picture: ImageBitmap?, width: Int?, height: Int?, name: String, about: String?, page: Int = 0, pages: Int = 1, onPage: ((Int) -> Unit)? = null, onDownload: (() -> Unit)? = null, onClose: () -> Unit) {
+@Composable internal fun FullscreenPictureDialog(picture: ImageBitmap?, width: Int?, height: Int?, name: String, about: String?, page: Int = 0, pages: Int = 1, onPage: ((Int) -> Unit)? = null, onDownload: (() -> Unit)? = null, failed: Boolean = false, onClose: () -> Unit) {
     Dialog(onDismissRequest = onClose, properties = workerDialogProperties()) {
         var boxSize by remember { mutableStateOf(IntSize.Zero) }
         var transform by remember(picture) { mutableStateOf(PictureTransform()) }
@@ -170,7 +177,7 @@ private fun shape(image: ThreadImage, picture: ImageBitmap?): Float { val w = im
                         },
                         contentScale = ContentScale.Fit,
                     )
-                } else { Spinner(Modifier.size(20.dp), Palette.Accent) }
+                } else if (failed) { Icon(OfficeIcons.Picture, "Preview unavailable", tint = Palette.TextTertiary, modifier = Modifier.size(32.dp)) } else { Spinner(Modifier.size(20.dp), Palette.Accent) }
             }
             fun zoomTo(next: Float) { val target = next.coerceIn(1f, 4f); transform = PictureZoom.step(transform, target / transform.zoom, 0f, 0f, boxSize.width / 2f, boxSize.height / 2f, imgW, imgH, boxSize.width.toFloat(), boxSize.height.toFloat()) }
             Row(Modifier.align(Alignment.CenterHorizontally).padding(bottom = 24.dp).background(Palette.Surface, RoundedCornerShape(4.dp)).border(1.dp, Palette.Border, RoundedCornerShape(4.dp)).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -178,7 +185,7 @@ private fun shape(image: ThreadImage, picture: ImageBitmap?): Float { val w = im
                 Text("${(transform.zoom * 100).toInt()}%", style = LocalOfficeType.current.monoBody.copy(color = Palette.TextSecondary), modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable(role = Role.Button, onClickLabel = "Reset zoom") { transform = PictureTransform() }.padding(horizontal = 12.dp, vertical = 8.dp))
                 IconButton(onClick = { zoomTo(transform.zoom + 0.5f) }, enabled = picture != null && transform.zoom < 4f) { Icon(OfficeIcons.Plus, "Zoom in", tint = Palette.TextSecondary) }
                 IconButton(onClick = onClose, modifier = Modifier.tagged(Tags.Worker.THREAD_IMAGE_CLOSE)) { Icon(Icons.Filled.Close, contentDescription = "Close the picture", tint = Palette.TextSecondary) }
-                if (onDownload != null) IconButton(onClick = onDownload, modifier = Modifier.tagged(Tags.Worker.THREAD_IMAGE_DOWNLOAD)) { Icon(OfficeIcons.Download, "Download image", tint = Palette.TextSecondary) }
+                if (onDownload != null && !failed) IconButton(onClick = onDownload, modifier = Modifier.tagged(Tags.Worker.THREAD_IMAGE_DOWNLOAD)) { Icon(OfficeIcons.Download, "Download image", tint = Palette.TextSecondary) }
             }
         }
     }

@@ -183,7 +183,7 @@ class ThreadReveal {
             is Markdown.Block.Alert -> block.paragraphs.sumOf(::length) + 1
             is Markdown.Block.Code -> block.text.length + 1
             is Markdown.Block.Table -> length(block.header.flatten()) + block.rows.sumOf { length(it.flatten()) } + 1
-            is Markdown.Block.Widget, is Markdown.Block.Math, is Markdown.Block.Image, Markdown.Block.Rule -> 1
+            is Markdown.Block.Widget, is Markdown.Block.Math, is Markdown.Block.Image, is Markdown.Block.Video, Markdown.Block.Rule -> 1
         }
         private fun length(spans: List<Markdown.Span>) = spans.sumOf { it.text.length }
         private fun text(block: Markdown.Block): String? = when (block) {

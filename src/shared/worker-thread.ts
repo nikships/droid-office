@@ -36,3 +36,11 @@ export function localImagePath(src: string): string | undefined {
     }
   return s && !s.includes('\0') ? s : undefined;
 }
+export type LocalMedia = { path: string; kind: 'image' | 'video' };
+const MEDIA_FILE = /\.(?:(png|jpe?g|gif|webp|svg)|mp4|m4v|mov|webm|ogv)$/i;
+/** The picture or video on the office's machine that a link or a tag names. */
+export function localMedia(src: string): LocalMedia | undefined {
+  const path = localImagePath(src);
+  const file = path && MEDIA_FILE.exec(path);
+  return file ? { path, kind: file[1] ? 'image' : 'video' } : undefined;
+}

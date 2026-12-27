@@ -22,6 +22,7 @@ private fun WbFetched.field(key: String): String? = (decode<JsonObject>()?.get(k
 private fun WbFetched.requireOk(fallback: String = "The office answered $code"): WbFetched = apply { if (!ok) error(field("error") ?: fallback) }
 private fun params(vararg pairs: Pair<String, String?>) = pairs.mapNotNull { (k, v) -> v?.let { k to it } }
 private fun jsonBody(vararg fields: Pair<String, String?>) = buildJsonObject { for ((k, v) in fields) if (v != null) put(k, v) }.toString().encodeToByteArray()
+private const val VIDEO_PART = 2L * 1024 * 1024
 class OfficeApi internal constructor(private val transport: OfficeTransport) {
     fun pairingOrigins(bases: List<String>) = transport.pairingOrigins(bases)
     private suspend fun call(request: OfficeRequest): Result<WbFetched> = try { Result.success(transport.execute(request)) } catch (e: CancellationException) { throw e } catch (_: Exception) { Result.failure(IllegalStateException("Couldn't reach the office")) }
@@ -81,6 +82,22 @@ class OfficeApi internal constructor(private val transport: OfficeTransport) {
     suspend fun threadFile(base: String, auth: OfficeAuth, floor: String?, worker: String, path: String): Result<Pair<Int, String>> = call(OfficeRequest(base, "api/thread/file", auth, params("floor" to floor, "worker" to worker, "path" to path))).map { it.code to it.body.decodeToString() }
     suspend fun threadImage(base: String, auth: OfficeAuth, floor: String, worker: String, image: String): ByteArray? = read(OfficeRequest(base, "api/thread/image", auth, params("floor" to floor, "worker" to worker, "image" to image)))?.body
     suspend fun threadFileImage(base: String, auth: OfficeAuth, floor: String, worker: String, path: String): ByteArray? = read(OfficeRequest(base, "api/thread/file", auth, params("floor" to floor, "worker" to worker, "path" to path, "raw" to "image")))?.body
+    /** Reads a video on the office's machine a part at a time, so one of any length never sits in memory. [part] gets the bytes and how much of it has arrived. */
+    suspend fun threadFileVideo(base: String, auth: OfficeAuth, floor: String?, worker: String, path: String, part: suspend (ByteArray, Float) -> Unit): Result<Unit> {
+        var at = 0L
+        var version: String? = null
+        while (true) {
+            val answer = call(OfficeRequest(base, "api/thread/file", auth, params("floor" to floor, "worker" to worker, "path" to path, "raw" to "video"), noStore = true, range = at until at + VIDEO_PART)).mapCatching { it.requireOk() }.getOrElse { return Result.failure(it) }
+            val total = answer.headers["content-range"]?.substringAfter('/')?.toLongOrNull()
+            val etag = answer.headers["etag"]
+            if (answer.code != 206 || total == null || answer.body.isEmpty()) return Result.failure(IllegalStateException("The office didn't send the video"))
+            if (version != null && version != etag) return Result.failure(IllegalStateException("The video changed while it was loading"))
+            version = etag
+            at += answer.body.size
+            part(answer.body, (at.toFloat() / total).coerceAtMost(1f))
+            if (at >= total) return Result.success(Unit)
+        }
+    }
     suspend fun webImage(base: String, auth: OfficeAuth, url: String): ByteArray? = read(OfficeRequest(base, "api/image", auth, params("url" to url)))?.body
     suspend fun boardImage(base: String, auth: OfficeAuth, floor: String, card: String, thumb: Boolean, tile: Int, version: Long): ByteArray? =
         read(OfficeRequest(base, "api/whiteboard/render", auth, params("floor" to floor, "card" to card, "size" to if (thumb) "thumb" else "full", "tile" to "$tile", "v" to "$version")))?.body
