@@ -174,11 +174,10 @@ object Markdown {
         return WorkspacePaths.Ref(path, line, end)
     }
     private fun parseChunk(source: String, breaks: Boolean, paths: Boolean): List<Block> {
-        fun inline(s: String) = inline(s, paths)
         val lines = source.split('\n').toMutableList()
         val out = ArrayList<Block>()
         val para = StringBuilder()
-        fun flush() { if (para.isNotEmpty()) out += Block.Paragraph(inline(para.toString())); para.setLength(0) }
+        fun flush() { if (para.isNotEmpty()) out += Block.Paragraph(inline(para.toString(), paths)); para.setLength(0) }
         var i = 0
         while (i < lines.size) {
             val line = lines[i]
@@ -197,7 +196,7 @@ object Markdown {
             }
             val film = video(lines, i)
             if (film != null) { flush(); out += film.first; i = film.third; lines[i] = film.second; if (film.second.isBlank()) i++; continue }
-            val tbl = if ('|' in line && i + 1 < lines.size) table(lines, i) else null
+            val tbl = if ('|' in line && i + 1 < lines.size) table(lines, i, paths) else null
             if (tbl != null) { flush(); out += tbl.first; i = tbl.second; continue }
             if (line.trimStart().startsWith("|")) {
                 flush()
@@ -208,16 +207,16 @@ object Markdown {
             when {
                 line.isBlank() -> flush()
                 rule.matches(line) -> { flush(); out += Block.Rule }
-                heading.matches(line) -> { flush(); val m = heading.find(line)!!; out += Block.Heading(m.groupValues[1].length, inline(m.groupValues[2])) }
+                heading.matches(line) -> { flush(); val m = heading.find(line)!!; out += Block.Heading(m.groupValues[1].length, inline(m.groupValues[2], paths)) }
                 line.trimStart().startsWith(">") -> {
                     flush()
                     val quoted = ArrayList<String>()
                     while (i < lines.size && lines[i].trimStart().startsWith(">")) quoted += lines[i++].trimStart().removePrefix(">").removePrefix(" ")
-                    out += alert(quoted) ?: Block.Quote(inline(quoted.joinToString(" ") { it.trim() }))
+                    out += alert(quoted, paths) ?: Block.Quote(inline(quoted.joinToString(" ") { it.trim() }, paths))
                     continue
                 }
-                bullet.matches(line) -> { flush(); val m = bullet.find(line)!!; out += item("•", m.groupValues[1], m.groupValues[2]) }
-                ordered.matches(line) -> { flush(); val m = ordered.find(line)!!; out += item("${m.groupValues[2]}.", m.groupValues[1], m.groupValues[3]) }
+                bullet.matches(line) -> { flush(); val m = bullet.find(line)!!; out += item("•", m.groupValues[1], m.groupValues[2], paths) }
+                ordered.matches(line) -> { flush(); val m = ordered.find(line)!!; out += item("${m.groupValues[2]}.", m.groupValues[1], m.groupValues[3], paths) }
                 imageLine.matches(line.trim()) -> { flush(); val m = imageLine.find(line.trim())!!; out += Block.Image(m.groupValues[1], m.groupValues[2].removePrefix("<").removeSuffix(">").trim()) }
                 else -> { if (para.isNotEmpty()) para.append(if (breaks) '\n' else ' '); para.append(line.trim()) }
             }
@@ -304,7 +303,7 @@ object Markdown {
         flushText()
         return chunks
     }
-    private fun table(lines: List<String>, at: Int): Pair<Block.Table, Int>? {
+    private fun table(lines: List<String>, at: Int, paths: Boolean): Pair<Block.Table, Int>? {
         val delimiter = lines[at + 1]
         if ('|' !in delimiter || fence.containsMatchIn(lines[at])) return null
         val marks = cells(delimiter)
@@ -324,7 +323,7 @@ object Markdown {
         val body = ArrayList<List<String>>()
         while (i < lines.size && lines[i].isNotBlank() && '|' in lines[i] && fence.find(lines[i]) == null) body += cells(lines[i++])
         val width = maxOf(head.size, body.maxOfOrNull { it.size } ?: 0)
-        fun row(cells: List<String>) = List(width) { c -> inline(cells.getOrElse(c) { "" }) }
+        fun row(cells: List<String>) = List(width) { c -> inline(cells.getOrElse(c) { "" }, paths) }
         return Block.Table(List(width) { align.getOrElse(it) { Align.None } }, row(head), body.map(::row), lines.subList(at, i).joinToString("\n")) to i
     }
     internal fun cells(line: String): List<String> {
@@ -353,21 +352,21 @@ object Markdown {
         out += cell.toString().trim()
         return out
     }
-    private fun alert(quoted: List<String>): Block.Alert? {
+    private fun alert(quoted: List<String>, paths: Boolean): Block.Alert? {
         val m = alertMarker.matchEntire(quoted.first().trim()) ?: return null
         val kind = AlertKind.valueOf(m.groupValues[1].lowercase().replaceFirstChar { it.uppercase() })
         val paragraphs = ArrayList<List<Span>>()
         val para = ArrayList<String>()
         for (l in quoted.drop(1) + "") {
             if (l.isNotBlank()) para += l.trim()
-            else if (para.isNotEmpty()) { paragraphs += inline(para.joinToString(" ")); para.clear() }
+            else if (para.isNotEmpty()) { paragraphs += inline(para.joinToString(" "), paths); para.clear() }
         }
         return Block.Alert(kind, m.groupValues[2].trim().ifEmpty { null }, paragraphs)
     }
-    private fun item(marker: String, indent: String, rest: String): Block.Item {
+    private fun item(marker: String, indent: String, rest: String, paths: Boolean): Block.Item {
         val depth = indent.replace("\t", "    ").length / 2
         val t = task.find(rest)
-        return if (t != null) Block.Item(marker, depth, inline(t.groupValues[2]), checked = t.groupValues[1] != " ") else Block.Item(marker, depth, inline(rest))
+        return if (t != null) Block.Item(marker, depth, inline(t.groupValues[2], paths), checked = t.groupValues[1] != " ") else Block.Item(marker, depth, inline(rest, paths))
     }
     fun inline(s: String, paths: Boolean = false): List<Span> = ArrayList<Span>().also { parseInline(s, Span(""), it, paths) }.let(::merge)
     private fun parseInline(s: String, style: Span, out: MutableList<Span>, paths: Boolean) {

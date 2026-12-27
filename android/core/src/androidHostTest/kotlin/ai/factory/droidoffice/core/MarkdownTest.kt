@@ -49,6 +49,10 @@ class MarkdownTest {
         assertEquals(WorkspacePaths.Ref("/tmp/.droid-office/orchestrator/promo.mp4"), span("See [walkthrough](/tmp/.droid-office/orchestrator/promo.mp4)").file)
         assertEquals(WorkspacePaths.Ref("src/app.ts", 12), span("See [the app](src/app.ts:12)").file)
         assertEquals("https://x.dev/a.mp4", span("See [walkthrough](https://x.dev/a.mp4)").link)
+        val nested = Markdown.parse("- [a](/tmp/a.mp4)\n> [!NOTE]\n> [b](/tmp/b.mp4)\n\n| f |\n|---|\n| [c](/tmp/c.mp4) |", paths = true)
+        assertEquals("/tmp/a.mp4", (nested[0] as Block.Item).spans.single().file?.path)
+        assertEquals("/tmp/b.mp4", (nested[1] as Block.Alert).paragraphs[0].single().file?.path)
+        assertEquals("/tmp/c.mp4", (nested[2] as Block.Table).rows[0][0].single().file?.path)
         assertEquals("a link nothing here can open keeps its path", "See [walkthrough](/tmp/promo.mp4)", (Markdown.parse("See [walkthrough](/tmp/promo.mp4)").single() as Block.Paragraph).spans.joinToString("") { it.text })
         for (other in listOf("mailto:a@b.co", "#top", "docs/")) assertEquals(other, null, span("See [it]($other)").file)
     }
