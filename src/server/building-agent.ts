@@ -13,7 +13,22 @@ export const missionTeam = (floors: readonly { id: string; def: { name: string }
         .filter((w) => w.lead === lead)
         .map((w) => {
           const activity = workerActivity(w);
-          return { at: w.createdAt, member: { id: w.id, name: w.name, floor: f.id, floorName: f.def.name, status: w.status, ...(w.task?.name ? { title: w.task.name } : {}), ...(activity ? { activity } : {}) } };
+          const model = w.activeModel ?? w.model;
+          const effort = w.activeEffort ?? w.effort;
+          return {
+            at: w.createdAt,
+            member: {
+              id: w.id,
+              name: w.name,
+              floor: f.id,
+              floorName: f.def.name,
+              status: w.status,
+              ...(w.task?.name ? { title: w.task.name } : {}),
+              ...(activity ? { activity } : {}),
+              ...(model ? { model } : {}),
+              ...(effort ? { effort } : {}),
+            },
+          };
         }),
     )
     .sort((a, b) => a.at - b.at)

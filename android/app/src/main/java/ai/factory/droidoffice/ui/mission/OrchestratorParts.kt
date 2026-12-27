@@ -1,6 +1,7 @@
 package ai.factory.droidoffice.ui.mission
 import ai.factory.droidoffice.core.*
 import ai.factory.droidoffice.net.ModelCatalogue
+import ai.factory.droidoffice.net.nameOf
 import ai.factory.droidoffice.session.*
 import ai.factory.droidoffice.ui.*
 import ai.factory.droidoffice.ui.components.*
@@ -25,6 +26,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
@@ -57,6 +59,16 @@ internal suspend fun follow(connection: OfficeConnection, member: MissionTeamMem
         WorkerDot(look.color, m.state, 7.dp)
         Text(m.name.ifBlank { m.id }, style = MaterialTheme.typography.labelMedium, maxLines = 1)
         Text(" · ${m.floorName.ifBlank { m.floor }}", style = LocalOfficeType.current.eyebrow.copy(color = Palette.TextTertiary), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 140.dp))
+        MemberModel(m, Modifier.padding(start = 8.dp).widthIn(max = 160.dp), behind = Palette.Surface)
+    }
+}
+@Composable internal fun MemberModel(m: MissionTeamMember, modifier: Modifier = Modifier, behind: Color = Palette.Surface) {
+    val catalogue by LocalGraph.current.connection.catalogue.collectAsStateWithLifecycle()
+    val id = m.model
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        if (id != null) RoutedModelLogo(id, catalogue, Modifier.size(12.dp), behind)
+        Text((id?.let(catalogue::nameOf)?.let(Models::plainName) ?: MissionControl.OFFICE_DEFAULT).uppercase(), style = LocalOfficeType.current.eyebrow.copy(color = Palette.TextSecondary, fontSize = 10.sp), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        Effort.of(m.effort)?.let { EffortDialMark(it) }
     }
 }
 @Composable internal fun OrchestratorBlocked(reason: String) {

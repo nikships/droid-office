@@ -5,7 +5,7 @@ const val ORCHESTRATOR_ID = "orchestrator"
 const val ORCHESTRATOR_NAME = "Orchestrator"
 const val ORCHESTRATOR_COLOR = "#ee6018"
 @Serializable data class OrchestratorSettings(val on: Boolean = true, val model: String? = null, val effort: String? = null)
-@Serializable data class MissionTeamMember(val id: String = "", val name: String = "", val floor: String = "", val floorName: String = "", val status: String = "idle", val title: String? = null, val activity: String? = null) {
+@Serializable data class MissionTeamMember(val id: String = "", val name: String = "", val floor: String = "", val floorName: String = "", val status: String = "idle", val title: String? = null, val activity: String? = null, val model: String? = null, val effort: String? = null) {
     val state: WorkerStatus get() = WorkerStatus.of(status)
 }
 @Serializable data class MissionAgent(val worker: WorkerInfo, val team: List<MissionTeamMember> = emptyList(), val lastUsedAt: Long? = null, val grokBot: Boolean = false)
