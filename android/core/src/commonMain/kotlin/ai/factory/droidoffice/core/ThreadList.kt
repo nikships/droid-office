@@ -65,7 +65,7 @@ object ThreadList {
         val worker: (ThreadDelegationMeta) -> ThreadHandoff? = { null },
     )
 
-    fun turnOpen(turn: ThreadRow.Turn, open: (String) -> Boolean?, folds: Boolean): Boolean = open(turn.id) ?: (turn.current || !folds)
+    fun turnOpen(turn: ThreadRow.Turn, open: (String) -> Boolean?, folds: Boolean): Boolean = open(turn.id) ?: !folds
 
     fun build(s: Source): List<ThreadItem> {
         val out = ArrayList<ThreadItem>()
@@ -89,7 +89,7 @@ object ThreadList {
         if (prompt != null) {
             val key = if (s.hired != null && first == null) HIRED else prompt.id
             out += ThreadItem.Message(key, gap(out, ThreadRole.User), prompt.id, ThreadRole.User, prompt.text)
-            out += ThreadItem.Turn(turnKey(key), TURN_GAP, OPENING, open = true)
+            out += ThreadItem.Turn(turnKey(key), TURN_GAP, OPENING, open = !s.folds)
         }
         val folded = s.rows.any { it is ThreadRow.Turn && it.current && !turnOpen(it, s.open, s.folds) }
         for (p in s.live?.pending.orEmpty()) {

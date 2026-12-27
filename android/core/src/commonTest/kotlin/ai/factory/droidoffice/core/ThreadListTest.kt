@@ -17,11 +17,13 @@ class ThreadListTest {
     private fun thinking(id: String, text: String, until: Long? = null) = ThreadLive.Pending(id, ThreadLive.PendingKind.Thinking, text, 0, until)
     private fun keys(rows: List<ThreadRow>, live: ThreadLive? = null, adopted: Map<String, String> = emptyMap(), open: Map<String, Boolean> = emptyMap(), folds: Boolean = true) = ThreadList.build(ThreadList.Source(rows, emptyMap(), live, adopted, open::get, folds)).map { it.key }
 
+    private val expanded = mapOf("turn:u1" to true)
+
     @Test fun aLandingKeepsEveryRowInItsPlaceUnderTheSameKey() {
-        val before = keys(listOf(ask, turn(true), work("t1", current = true)), live(thinking("p1", "Hm", until = 3_000), text("p2", "All d")))
+        val before = keys(listOf(ask, turn(true), work("t1", current = true)), live(thinking("p1", "Hm", until = 3_000), text("p2", "All d")), open = expanded)
         assertEquals(listOf("u1", "turn:u1", "t1", "p1", "p2"), before)
-        assertEquals(before, keys(listOf(ask, turn(true), work("t1", "th9", current = true), reply("a9", 4)), live(), adopted = mapOf("th9" to "p1", "a9" to "p2")))
-        assertEquals(before, keys(listOf(ask, turn(true), work("t1", "th9", current = true)), live(text("p2", "All d")), adopted = mapOf("th9" to "p1")))
+        assertEquals(before, keys(listOf(ask, turn(true), work("t1", "th9", current = true), reply("a9", 4)), live(), adopted = mapOf("th9" to "p1", "a9" to "p2"), open = expanded))
+        assertEquals(before, keys(listOf(ask, turn(true), work("t1", "th9", current = true)), live(text("p2", "All d")), adopted = mapOf("th9" to "p1"), open = expanded))
     }
     @Test fun aHiredWorkersPromptKeepsItsPlaceFromTheFirstFrameUntilLongAfterItWasSaved() {
         fun shown(rows: List<ThreadRow>, live: ThreadLive?, adopted: Map<String, String> = emptyMap()) = ThreadList.build(ThreadList.Source(rows, mapOf("u1" to ThreadEntry("u1", 0, ThreadRole.User, ThreadKind.Text, text = "Tidy up")), live, adopted, hired = "Tidy up")).first() as ThreadItem.Message
@@ -37,7 +39,7 @@ class ThreadListTest {
         val waiting = build(emptyList(), live().copy(prompt = prompt))
         assertEquals(listOf("prompt:w:9", "turn:prompt:w:9"), waiting.map { it.key })
         val turn = waiting.last() as ThreadItem.Turn
-        assertTrue(turn.row.current); assertEquals("Working", turn.row.label); assertNull(turn.row.startedAt); assertEquals(0, turn.row.steps)
+        assertFalse(turn.open); assertTrue(turn.row.current); assertEquals("Working", turn.row.label); assertNull(turn.row.startedAt); assertEquals(0, turn.row.steps)
         val saved = build(listOf(ask, turn(true)), live(), mapOf("u1" to prompt.id))
         assertEquals(waiting.map { it.key to it.gap }, saved.map { it.key to it.gap })
         val hired = build(emptyList(), null, hired = "Tidy up").map { it.key }
@@ -56,7 +58,7 @@ class ThreadListTest {
     @Test fun aThoughtInProgressBelongsToTheLiveLineUntilItIsFinished() {
         val rows = listOf(ask, turn(true, steps = 0))
         assertEquals(listOf("u1", "turn:u1"), keys(rows, live(thinking("p1", "Which file?"))))
-        val done = ThreadList.build(ThreadList.Source(rows, emptyMap(), live(thinking("p1", "Which file?", until = 3_200)))).last() as ThreadItem.Thought
+        val done = ThreadList.build(ThreadList.Source(rows, emptyMap(), live(thinking("p1", "Which file?", until = 3_200)), open = expanded::get)).last() as ThreadItem.Thought
         assertEquals("p1", done.key); assertEquals(3_200L, done.tookMs)
     }
     @Test fun aSettledTurnKeepsItsMessagesAndPinnedStepsAndFoldsEveryOther() {
@@ -67,11 +69,15 @@ class ThreadListTest {
         assertEquals(all, keys(rows, folds = false))
         assertEquals(listOf("u1", "turn:u1", "t2", "a1"), keys(rows, open = mapOf("turn:u1" to false), folds = false))
     }
-    @Test fun aRunningTurnIsOpenUntilTheReaderFoldsIt() {
+    @Test fun aRunningTurnStartsFoldedOnlyWhenGroupingIsEnabled() {
         val rows = listOf(ask, turn(true), work("t1", current = true))
         val pending = live(thinking("p1", "Hm", until = 3_000), text("p2", "All d"))
-        assertEquals(listOf("u1", "turn:u1", "t1", "p1", "p2"), keys(rows, pending))
-        assertEquals(listOf("u1", "turn:u1", "p2"), keys(rows, pending, open = mapOf("turn:u1" to false)))
+        val folded = listOf("u1", "turn:u1", "p2")
+        val all = listOf("u1", "turn:u1", "t1", "p1", "p2")
+        assertEquals(folded, keys(rows, pending))
+        assertEquals(all, keys(rows, pending, open = expanded))
+        assertEquals(all, keys(rows, pending, folds = false))
+        assertEquals(folded, keys(rows, pending, open = mapOf("turn:u1" to false), folds = false))
     }
     @Test fun everyFileOfAPatchIsARowOfItsOwn() {
         fun patch(vararg paths: String) = action("t1").copy(card = ThreadCardKind.Change, changes = paths.map { ThreadFileChange(it, it, FileChangeKind.Modified, 1, 0, false) })
@@ -81,8 +87,8 @@ class ThreadListTest {
     }
     @Test fun aGroupShowsItsStepsOnlyOnceTheReaderOpensIt() {
         val rows = listOf(ask, turn(true), work("t1", "t2", current = true, segments = listOf(ThreadSegment.Explore("explore:t1", listOf("tools:t1", "tools:t2"), listOf("t1", "t2"), "Read", "2 files", live = true, open = false))))
-        assertEquals(listOf("u1", "turn:u1", "explore:t1"), keys(rows))
-        assertEquals(listOf("u1", "turn:u1", "explore:t1", "t1", "t2"), keys(rows, open = mapOf("explore:t1" to true)))
+        assertEquals(listOf("u1", "turn:u1", "explore:t1"), keys(rows, open = expanded))
+        assertEquals(listOf("u1", "turn:u1", "explore:t1", "t1", "t2"), keys(rows, open = expanded + mapOf("explore:t1" to true)))
     }
     @Test fun onlyTheLastMessageOfAReplyClosesItAndNoneWhileMoreIsBeingWritten() {
         val rows = listOf(ask, reply("a1", 2), reply("a2", 3), ThreadRow.Message("u2", 4, 4, ThreadRole.User, false), reply("a3", 5))
@@ -92,7 +98,7 @@ class ThreadListTest {
     }
     @Test fun rowsThatDidNotChangeAreHandedBackAsTheyWere() {
         val rows = listOf(ask, turn(true), work("t1", current = true))
-        fun build(live: ThreadLive) = ThreadList.build(ThreadList.Source(rows, mapOf("u1" to entry("u1", "Hi")), live))
+        fun build(live: ThreadLive) = ThreadList.build(ThreadList.Source(rows, mapOf("u1" to entry("u1", "Hi")), live, open = expanded::get))
         val first = build(live(text("p1", "The")))
         val next = ThreadList.reuse(first, build(live(text("p1", "The release"))))
         for (i in 0..2) assertSame(first[i], next[i])
