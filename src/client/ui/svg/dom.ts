@@ -121,6 +121,18 @@ export const MD_ICON_PATHS = {
 export type MdIconName = keyof typeof MD_ICON_PATHS;
 export const mdIcon = (name: MdIconName, size = 16): SVGSVGElement => strokeSvg(MD_ICON_PATHS[name], { size, strokeWidth: 2, className: 'icon' });
 export const TOOL_ICON_PATHS = {
+  report: '<path d="M5 3h14v18H5zM9 8h6M9 12h6M9 16h3"/>',
+  eye: '<path d="M2 12Q12 -3 22 12Q12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/>',
+  user: '<path d="M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21v-2a8 5 0 0 1 16 0v2"/>',
+  users: '<path d="M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M2 21v-2a7 5 0 0 1 14 0v2M17 4q6 4 0 7M19 15q3 1 3 6"/>',
+  building: '<path d="M4 21V3h11v18M15 9h5v12M2 21h20M8 7h3M8 11h3M8 15h3"/>',
+  mail: '<path d="M2 5h20v14H2zM2 6l10 8 10-8"/>',
+  chat: '<path d="M3 4h18v13H9l-6 4zM7 9h10M7 13h6"/>',
+  clock: '<path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 6v6l4 2"/>',
+  gear: '<path d="M3 7h6m4 0h8M3 17h10m4 0h4M9 5h4v4H9zM13 15h4v4h-4z"/>',
+  board: '<path d="M3 4h18v14H3zM12 18v4M7 8h4v5H7zM15 8h2"/>',
+  branch: '<path d="M6 3v14m0 0q0-6 12-8V6M8 19a2 2 0 1 1-4 0 2 2 0 1 1 4 0M20 4a2 2 0 1 1-4 0 2 2 0 1 1 4 0"/>',
+  stop: '<path d="M5 5h14v14H5z"/>',
   read: '<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>',
   search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
   glob: '<path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M4.268 21a2 2 0 0 0 1.727 1H18a2 2 0 0 0 2-2V7l-5-5H6a2 2 0 0 0-2 2v3"/><path d="m9 18-1.5-1.5"/><circle cx="5" cy="14" r="3"/>',

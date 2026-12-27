@@ -2,6 +2,7 @@ import { inputQuestions } from '../ask-question.js';
 import { extractThreadChanges, replacedLines, splitContentLines, threadShortPath, toolLeaf as leaf, type ThreadFileChange, type ThreadFileText } from '../thread-diff.js';
 import type { ThreadEntry } from '../worker-thread.js';
 import { baseName, clip, plural, sentence, str, threadToolName, threadToolPath } from './format.js';
+import { officeCall } from './office.js';
 import { argumentsOf, bookkeeping, isMemoryTool, mcpParts, threadArguments } from './tool-entry.js';
 import type { ActionKind, ActivityState, ThreadAction, ThreadCardKind, ThreadCommandMeta, ThreadDelegationMeta, ThreadModelAction, ThreadToolIcon } from './types.js';
 function extractDelegationMeta(entry: ThreadEntry, args: Record<string, unknown>): ThreadDelegationMeta {
@@ -21,17 +22,20 @@ export function threadAction(entry: ThreadEntry, live = false, cancelled = false
   const args = argumentsOf(entry);
   const path = str(args.file_path ?? args.path ?? args.directory_path ?? args.folder);
   const failed = !!entry.error && !cancelled;
+  const office = officeCall(entry.name, args, !cancelled && !failed && entry.output !== undefined);
   /** A call without a result is named, not told as done. */
   const told = (done: string, name: string) => (entry.output === undefined ? name : done);
   const action = (category: ActionKind, title: string, detail?: string, paths = path ? [path] : []): ThreadAction => ({
     type: 'action',
     entry,
     category,
+    ...(office ? { office } : {}),
     paths,
     title: clip(title, 90),
     ...(detail ? { detail: clip(detail, 70) } : {}),
     state: cancelled ? 'cancelled' : failed ? 'failed' : entry.output !== undefined ? 'complete' : live ? 'working' : 'incomplete',
   });
+  if (office && name !== 'team_hire' && name !== 'office_worker_spawn') return action('other', `${office.verb} ${office.subject}`, undefined, []);
   const file = path ? baseName(path) : 'a file';
   const detail = path ? threadShortPath(path) : undefined;
   switch (name) {
@@ -156,6 +160,7 @@ export function doingLabel(action: ThreadAction, file?: string): string {
   const entry = action.entry;
   const name = leaf(entry.name);
   const args = argumentsOf(entry);
+  if (action.office) return `Waiting for ${action.office.label}`;
   const path = str(args.file_path ?? args.path ?? args.directory_path ?? args.folder);
   const subject = file ?? (path ? baseName(path) : '');
   const files = file ?? [...new Set(action.paths.map(baseName))].join(', ');
@@ -224,7 +229,8 @@ export const cardKindFor = (category: ActionKind): ThreadCardKind | undefined =>
 export const detailedThreadAction = (entry: ThreadEntry, live: boolean): ThreadModelAction => modelAction(threadAction(entry, live, false));
 export function modelAction(action: ThreadAction, fileText?: ThreadFileText): ThreadModelAction {
   const parsed = argumentsOf(action.entry);
-  const args = leaf(action.entry.name) === 'read' && action.entry.images?.length ? undefined : threadArguments(action.entry, parsed);
+  const { office } = action;
+  const args = office ? { label: 'Input' } : leaf(action.entry.name) === 'read' && action.entry.images?.length ? undefined : threadArguments(action.entry, parsed);
   const card = cardKindFor(action.category);
   const changes = card === 'change' ? extractThreadChanges(action.entry, fileText, parsed) : undefined;
   let command: ThreadCommandMeta | undefined;
@@ -234,7 +240,7 @@ export function modelAction(action: ThreadAction, fileText?: ThreadFileText): Th
     command = { command: cmd, ...(summary ? { summary } : {}) };
   }
   const delegation = card === 'delegate' ? extractDelegationMeta(action.entry, parsed) : undefined;
-  const face = toolFace(action, changes, parsed);
+  const face = office ?? toolFace(action, changes, parsed);
   return {
     id: action.entry.id,
     title: action.title,
@@ -250,6 +256,7 @@ export function modelAction(action: ThreadAction, fileText?: ThreadFileText): Th
     ...(changes?.length ? { changes } : {}),
     ...(command ? { command } : {}),
     ...(delegation ? { delegation } : {}),
+    ...(office ? { officeTool: office.officeTool } : {}),
     ...(face.icon ? { icon: face.icon } : {}),
     verb: face.verb ?? '',
     ...(face.subject ? { subject: face.subject } : {}),

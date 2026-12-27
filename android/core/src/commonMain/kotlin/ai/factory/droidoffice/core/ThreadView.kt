@@ -102,8 +102,13 @@ object ThreadView {
         data object NotLoaded : Detail
         data class Shown(val arguments: Pair<String, String>?, val result: String, val output: String, val recorded: Boolean, val images: List<ThreadImage> = emptyList()) : Detail
     }
-    fun detail(action: ThreadModelAction, entry: ThreadEntry?, pictures: Boolean = true): Detail =
-        if (entry == null) Detail.NotLoaded else Detail.Shown(action.arguments?.let { it.label to it.text(entry.input) }, action.result, outputText(entry, pictures) ?: NO_RESULT, entry.output != null, if (pictures) entry.images else emptyList())
+    fun detail(action: ThreadModelAction, entry: ThreadEntry?, pictures: Boolean = true): Detail {
+        if (entry == null) return Detail.NotLoaded
+        val office = action.officeTool != null
+        val args = action.arguments?.let { it.label to it.text(entry.input).ifEmpty { if (office) "{}" else "" } }
+        if (office && action.state == ActivityState.Working) return Detail.Shown(args, "Progress", "Waiting for a response.", false)
+        return Detail.Shown(args, action.result, outputText(entry, pictures) ?: NO_RESULT, entry.output != null, if (pictures) entry.images else emptyList())
+    }
     fun thought(block: ThreadBlock.Thought, entry: ThreadEntry?): String = entry?.text ?: block.preview
     object Open {
         fun action(a: ThreadModelAction, choices: Map<String, Boolean>): Boolean = choices[a.id] ?: a.open

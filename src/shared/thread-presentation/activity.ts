@@ -114,14 +114,21 @@ export function activitySegments(blocks: readonly ThreadBlock[], actionsOf: Read
   let run: Item[] = [];
   const flushRun = () => {
     if (!run.length) return;
+    const office = run[0].model.officeTool;
+    if (office && run.length === 1) {
+      segments.push({ kind: 'tool', blockId: run[0].block.id, actionId: run[0].model.id });
+      run = [];
+      return;
+    }
+    const labels = office && run.length === 2 ? new Set(run.map(({ action }) => action.office?.label ?? 'call')) : undefined;
     segments.push({
       kind: 'explore',
       id: `explore:${run[0].model.id}`,
       blockIds: [...new Set(run.map((item) => item.block.id))],
       actionIds: run.map((item) => item.model.id),
-      ...exploreLabel(run.map((item) => item.action)),
+      ...(office ? { action: 'Droid Office', details: `· ${labels?.size === 2 ? sentence(threadList([...labels])) : plural(run.length, 'call')}` } : exploreLabel(run.map((item) => item.action))),
       live: run.some((item) => item.model.state === 'working'),
-      open: false,
+      open: !!office,
     });
     run = [];
   };
@@ -134,7 +141,8 @@ export function activitySegments(blocks: readonly ThreadBlock[], actionsOf: Read
     for (const [index, model] of block.actions.entries()) {
       const action = raw[index];
       const name = leaf(action?.entry.name);
-      if (action && (EXPLORE.has(name) || name === 'skill' || (mcpParts(action.entry.name) && !model.card))) run.push({ block, action, model });
+      if (!!model.officeTool !== !!run[0]?.model.officeTool) flushRun();
+      if (action && (model.officeTool || EXPLORE.has(name) || name === 'skill' || (mcpParts(action.entry.name) && !model.card))) run.push({ block, action, model });
       else void (flushRun(), segments.push({ kind: 'tool', blockId: block.id, actionId: model.id }));
     }
   }

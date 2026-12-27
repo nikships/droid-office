@@ -21,7 +21,7 @@ data class ThreadLive(
     data class Tool(val id: String?, val name: String, val startedAt: Long, val phase: String, val session: String? = null, val output: String? = null, val more: Int? = null)
     data class Waiting(val kind: String, val toolId: String? = null)
     /** What the turn is doing, worded and steadied by the office. Absent once the turn is over. */
-    data class Phase(val kind: PhaseKind, val label: String)
+    data class Phase(val kind: PhaseKind, val label: String, val startedAt: Long? = null)
     enum class PhaseKind(val wire: String) { Blocked("blocked"), Operation("operation"), Reply("reply"), Tool("tool"), Thinking("thinking"), Working("working") }
     companion object {
         internal const val BACKGROUND_LABEL = "Waiting for background work"
@@ -39,7 +39,7 @@ data class ThreadLive(
                 }.orEmpty(),
                 landed = (o["landed"] as? JsonObject)?.let { l -> l.keys.mapNotNull { k -> l.str(k)?.let { k to it } }.toMap() }.orEmpty(),
                 phase = (o["phase"] as? JsonObject)?.let { p -> val kind = PhaseKind.entries.firstOrNull { it.wire == p.str("kind") } ?: return@let null
-                    Phase(kind, p.str("label")?.takeIf { it.isNotBlank() } ?: return@let null)
+                    Phase(kind, p.str("label")?.takeIf { it.isNotBlank() } ?: return@let null, p.long("startedAt"))
                 },
                 tools = (o["tools"] as? JsonArray)?.mapNotNull { t -> val obj = t as? JsonObject ?: return@mapNotNull null
                     val name = obj.str("name") ?: return@mapNotNull null

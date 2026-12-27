@@ -1,5 +1,6 @@
 import type { ThreadFileChange } from '../thread-diff.js';
 import type { ThreadEntry } from '../worker-thread.js';
+import type { officeCall } from './office.js';
 export type ActivityState = 'working' | 'complete' | 'incomplete' | 'failed' | 'cancelled';
 export type ActionKind =
   | 'read'
@@ -24,10 +25,41 @@ export type ActionKind =
   | 'loopCancel'
   | 'other';
 export type ThreadCardKind = 'change' | 'command' | 'delegate';
-export type ThreadToolIcon = 'read' | 'search' | 'glob' | 'list' | 'web' | 'link' | 'terminal' | 'edit' | 'create' | 'delete' | 'patch' | 'ask' | 'plan' | 'bot' | 'skill' | 'spec' | 'image' | 'memory' | 'tool';
+export type ThreadToolIcon =
+  | 'read'
+  | 'search'
+  | 'glob'
+  | 'list'
+  | 'web'
+  | 'link'
+  | 'terminal'
+  | 'edit'
+  | 'create'
+  | 'delete'
+  | 'patch'
+  | 'ask'
+  | 'plan'
+  | 'bot'
+  | 'skill'
+  | 'spec'
+  | 'image'
+  | 'memory'
+  | 'tool'
+  | 'report'
+  | 'eye'
+  | 'user'
+  | 'users'
+  | 'building'
+  | 'mail'
+  | 'chat'
+  | 'clock'
+  | 'gear'
+  | 'board'
+  | 'branch'
+  | 'stop';
 export type ThreadCommandMeta = { command: string; summary?: string };
 export type ThreadDelegationMeta = { agent: string; role?: string; summary: string; workerId?: string; workerName?: string; branch?: string };
-export type ThreadAction = { type: 'action'; entry: ThreadEntry; title: string; detail?: string; category: ActionKind; state: ActivityState; paths: string[]; causedBy?: string };
+export type ThreadAction = { type: 'action'; entry: ThreadEntry; title: string; detail?: string; category: ActionKind; state: ActivityState; paths: string[]; causedBy?: string; office?: ReturnType<typeof officeCall> };
 export type PlanStep = { done: boolean; active: boolean; text: string };
 export type ActivePlan = { steps: PlanStep[]; done: number; total: number; current?: string; allDone: boolean; stale: boolean };
 export const THREAD_MODEL_VERSION = 2;
@@ -48,6 +80,7 @@ export type ThreadModelAction = {
   changes?: ThreadFileChange[];
   command?: ThreadCommandMeta;
   delegation?: ThreadDelegationMeta;
+  officeTool?: string;
   icon?: ThreadToolIcon;
   verb?: string;
   subject?: string;

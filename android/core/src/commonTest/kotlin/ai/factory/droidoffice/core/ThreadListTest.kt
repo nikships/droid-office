@@ -19,6 +19,22 @@ class ThreadListTest {
 
     private val expanded = mapOf("turn:u1" to true)
 
+    @Test fun officeGroupKeepsFailuresWhenFoldedAndShowsInputWhileWaiting() {
+        val call = assertNotNull(ThreadPresentation.action(kotlinx.serialization.json.Json.parseToJsonElement("""{"id":"t1","officeTool":"office_look","icon":"eye","state":"working","arguments":{"label":"Input"}}""")))
+        assertEquals(ToolCards.Glyph.Eye, ToolCards.glyph(call))
+        val detail = assertIs<ThreadView.Detail.Shown>(ThreadView.detail(call, entry("t1", "").copy(input = "{}")))
+        assertEquals("Input" to "{}", detail.arguments)
+        assertEquals("Progress", detail.result)
+        val group = ThreadSegment.Explore("g", listOf("b"), listOf("t1", "t2"), "Droid Office", "· 2 calls", live = true, open = true)
+        val tools = ThreadBlock.Tools("b", "", ActivityState.Failed, live = true, actions = listOf(call, call.copy(id = "t2", state = ActivityState.Failed)))
+        val row = work("t1", "t2", current = true, segments = listOf(group)).copy(blocks = listOf(tools))
+        assertEquals(listOf("g", "t1", "t2"), keys(listOf(row)))
+        val folded = ThreadList.build(ThreadList.Source(listOf(row), emptyMap(), open = { false })).single() as ThreadItem.Group
+        assertTrue(folded.office)
+        assertEquals(1, folded.failed)
+        assertEquals("Running", folded.settled)
+    }
+
     @Test fun aLandingKeepsEveryRowInItsPlaceUnderTheSameKey() {
         val before = keys(listOf(ask, turn(true), work("t1", current = true)), live(thinking("p1", "Hm", until = 3_000), text("p2", "All d")), open = expanded)
         assertEquals(listOf("u1", "turn:u1", "t1", "p1", "p2"), before)

@@ -181,6 +181,20 @@ function resultSections(input: ActionInput, lang: string, empty: string): ToolSe
   const images = pictureSection(input, action.detail);
   const output = images.length ? threadOutputText(entry) : entry.output;
   const args = action.arguments ? threadArgumentsText(entry.input, action.arguments) : '';
+  const tool = action.officeTool;
+  if (tool) {
+    const waiting = action.state === 'working';
+    const label = waiting ? 'Progress' : action.result;
+    const result = waiting ? 'Waiting for a response.' : output || (images.length ? '' : empty);
+    return [
+      {
+        key: `office:${tool}:${args}:${label}`,
+        build: () => h('div.wt-office-detail', {}, h('code', {}, tool), h('div', {}, 'Input'), h('pre', {}, args || '{}'), h('div', {}, label), h('span', {}, result)),
+        update: (node) => setText(node.lastElementChild as HTMLElement, result),
+      },
+      ...images,
+    ];
+  }
   const field = action.arguments?.field;
   const argLang = field === 'command' ? 'sh' : field === 'patch' || field === 'input' ? 'diff' : lang;
   const part = (key: string, label: string | undefined, build: () => HTMLElement): ToolSection => ({ key, build: () => h('div.wt-tool-body', {}, label ? h('div.wt-detail-label', {}, label) : null, build()) });
@@ -217,7 +231,10 @@ function createActionView(explore: boolean): ActionView {
   const view: ActionView = { elements: [], update: () => undefined };
   const single = (opts: ToolRowOptions) => {
     const row = rowFor('');
-    void (row.update(opts), (view.elements = [row.element]));
+    const { action } = now;
+    const hint = action.state === 'failed' ? action.failedLabel : action.status;
+    row.update(action.officeTool ? { ...opts, testId: 'office-row', status: '', hint } : opts);
+    view.elements = [row.element];
   };
   const exploring = () => {
     const { action, entry, ctx } = now;
@@ -256,7 +273,7 @@ function createActionView(explore: boolean): ActionView {
     const target = ctx.openWorker ? resolveDelegatedWorkerId(delegation, ctx.owner.id, ctx.team) : undefined;
     single({
       ...base(now),
-      icon: 'bot',
+      icon: action.icon ?? 'bot',
       verb: action.verb || delegation.agent,
       subject: action.subject ?? delegation.summary,
       headerAlways: target ? { key: target, build: () => h('button.wt-tr-action.wt-delegate-open', { type: 'button', onclick: () => now.ctx.openWorker?.(target) }, 'Open thread', toolGlyph('arrowRight', 12)) } : null,
@@ -424,8 +441,22 @@ export function createActivityView(element: HTMLElement): ActivityView {
         if (!group) groups.set(segment.id, (group = createToolGroup()));
         used.add(segment.id);
         const own = { id: segment.id, toggles: ctx.userToggles, open: segment.open || !!ctx.toolsOpen };
-        const rows = segment.actionIds.flatMap((id) => rowsOf(id, true, segment.kind === 'explore' ? 'explore' : 'tool'));
-        if (segment.kind === 'explore') {
+        const office = segment.kind === 'explore' && actions.get(segment.actionIds[0])?.officeTool;
+        const rows = segment.actionIds.flatMap((id) => rowsOf(id, true, segment.kind === 'explore' && !office ? 'explore' : 'tool'));
+        if (office && segment.kind === 'explore') {
+          const failed = segment.actionIds.filter((id) => actions.get(id)?.state === 'failed').length;
+          group.update({
+            ...own,
+            action: segment.action,
+            details: segment.details,
+            lead: { key: 'building', build: () => toolGlyph('building') },
+            failed,
+            count: segment.live ? 'Running' : undefined,
+            rows,
+            capped: false,
+            testId: 'office-group',
+          });
+        } else if (segment.kind === 'explore') {
           const providers = segment.providers?.slice(0, 3) ?? [];
           const lead = providers.length
             ? { key: providers.join(), build: () => h('span.wt-sg-providers', {}, ...providers.map((provider) => h('span.wt-sg-provider', { title: provider }, toolGlyph(provider.toLowerCase().includes('memory') ? 'memory' : 'tool', 14)))) }
