@@ -1,6 +1,5 @@
 import { BACKGROUND_LABEL, threadLivePhase, WORDLESS, type ThreadLivePhase, type ThreadLivePhaseInput } from '../shared/thread-live.js';
 import { runningLabel } from '../shared/thread-presentation.js';
-import { officeCall } from '../shared/thread-presentation/office.js';
 import { awaitsAnswer, isBookkeeping } from '../shared/thread-presentation/tool-entry.js';
 import type { ThreadEntry } from '../shared/worker-thread.js';
 
@@ -37,10 +36,7 @@ export function truePhase(live: Omit<ThreadLivePhaseInput, 'replied' | 'script'>
   // The one that has run longest keeps the line still while others come and go beside it.
   const running = calls.length ? runningLabel(calls[0], calls) : awaited(turn);
   const script = turn.filter((entry) => isOpen(entry) && leaf(entry.name) === 'script').at(-1);
-  const phase = threadLivePhase({ ...live, replied: replied(turn, live.pending), script: !!script && !plansOnly(turn, script) }, running);
-  if (phase?.kind === 'tool' && calls[0] && officeCall(calls[0].name, {}, false)) {
-    phase.startedAt = live.tools.find((tool) => tool.id === calls[0].id)?.startedAt ?? calls[0].at;
-  }
+  const phase = threadLivePhase({ ...live, replied: replied(turn, live.pending), script: !!script && !plansOnly(turn, script) }, running, calls[0]);
   const open = live.pending?.at(-1);
   return {
     phase,

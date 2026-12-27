@@ -451,7 +451,7 @@ export function createActivityView(element: HTMLElement): ActivityView {
             details: segment.details,
             lead: { key: 'building', build: () => toolGlyph('building') },
             failed,
-            count: segment.live ? 'Running' : undefined,
+            count: segment.actionIds.some((id) => actions.get(id)?.state === 'working') ? 'Running' : undefined,
             rows,
             capped: false,
             testId: 'office-group',

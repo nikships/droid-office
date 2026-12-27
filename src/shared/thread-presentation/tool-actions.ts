@@ -2,14 +2,14 @@ import { inputQuestions } from '../ask-question.js';
 import { extractThreadChanges, replacedLines, splitContentLines, threadShortPath, toolLeaf as leaf, type ThreadFileChange, type ThreadFileText } from '../thread-diff.js';
 import type { ThreadEntry } from '../worker-thread.js';
 import { baseName, clip, plural, sentence, str, threadToolName, threadToolPath } from './format.js';
-import { officeCall } from './office.js';
+import { hiredWorker, officeCall } from './office.js';
 import { argumentsOf, bookkeeping, isMemoryTool, mcpParts, threadArguments } from './tool-entry.js';
 import type { ActionKind, ActivityState, ThreadAction, ThreadCardKind, ThreadCommandMeta, ThreadDelegationMeta, ThreadModelAction, ThreadToolIcon } from './types.js';
 function extractDelegationMeta(entry: ThreadEntry, args: Record<string, unknown>): ThreadDelegationMeta {
   const taskObj = args.task && typeof args.task === 'object' && !Array.isArray(args.task) ? (args.task as Record<string, unknown>) : {};
   const role = str(args.subagent_type) || undefined;
   const output = entry.output ?? '';
-  const hired = /Hired ([^\n(]+?)\s+\(([a-z0-9-]+)\)/.exec(output);
+  const hired = hiredWorker(output);
   const workerName = hired?.[1]?.trim() || undefined;
   const workerId = hired?.[2]?.trim() || undefined;
   const branch = str(taskObj.branch) || str(args.branch) || /Worktree: \S+ on (\S+?)[.\s]/.exec(output)?.[1]?.trim() || undefined;
@@ -22,7 +22,7 @@ export function threadAction(entry: ThreadEntry, live = false, cancelled = false
   const args = argumentsOf(entry);
   const path = str(args.file_path ?? args.path ?? args.directory_path ?? args.folder);
   const failed = !!entry.error && !cancelled;
-  const office = officeCall(entry.name, args, !cancelled && !failed && entry.output !== undefined);
+  const office = officeCall(entry.name, args, cancelled || failed ? undefined : entry.output);
   /** A call without a result is named, not told as done. */
   const told = (done: string, name: string) => (entry.output === undefined ? name : done);
   const action = (category: ActionKind, title: string, detail?: string, paths = path ? [path] : []): ThreadAction => ({

@@ -2,8 +2,10 @@ import { clip, plural, str, threadList } from './format.js';
 import { mcpParts } from './tool-entry.js';
 import type { ThreadToolIcon } from './types.js';
 
+export const hiredWorker = (output: string) => /Hired ([^\n(]+?)\s+\(([a-z0-9-]+)\)/.exec(output);
+
 /** Only the Office provider owns these names. Keep free-form prompts and messages inside the disclosure. */
-export function officeCall(name: string | undefined, args: Record<string, unknown>, complete: boolean) {
+export function officeCall(name: string | undefined, args: Record<string, unknown>, output?: string) {
   const mcp = mcpParts(name);
   if (mcp?.server !== 'droid-office') return;
   const workers = Array.isArray(args.workers) ? args.workers.map(str).filter(Boolean) : [];
@@ -12,16 +14,22 @@ export function officeCall(name: string | undefined, args: Record<string, unknow
   const their = (what: string) => `${who ? `${who}’s` : 'worker'} ${what}`;
   const floor = str(args.floor);
   const card = str(args.title) || str(args.card);
+  const unconfirmed =
+    output !== undefined &&
+    (mcp.tool.startsWith('office_worker_') || mcp.tool === 'office_send_home') &&
+    /^(?:office_worker_\w+|Dismissal requested for .+): (?:started; no outcome yet|sent\. The office neither refused nor confirmed it)/.test(output);
   const line = (icon: ThreadToolIcon, label: string, verb: string, past: string, subject: string) => ({
     officeTool: mcp.tool,
     icon,
     label,
-    verb: complete ? past : verb,
+    verb: output === undefined ? verb : unconfirmed ? `Requested: ${verb.toLowerCase()}` : past,
     subject: clip(subject.replace(/\s+/g, ' '), 100),
     failedLabel: 'Failed',
   });
-  const tool = mcp.tool === 'team' ? (args.action === 'message' ? 'team_message' : args.action === 'dismiss' ? 'team_dismiss' : 'team_status') : mcp.tool;
+  const tool = mcp.tool === 'team' && ['status', 'message', 'dismiss'].includes(str(args.action)) ? `team_${args.action}` : mcp.tool;
   switch (tool) {
+    case 'team':
+      return line('users', 'team action', 'Run', 'Ran', 'a team action');
     case 'office_look':
       return line('eye', 'status', 'Check', 'Checked', their('status'));
     case 'office_whoami':
@@ -46,8 +54,11 @@ export function officeCall(name: string | undefined, args: Record<string, unknow
       return line('stop', 'interrupt', 'Interrupt', 'Interrupted', their('turn'));
     case 'office_worker_thread':
       return line('report', 'thread', 'Read', 'Read', their('thread'));
-    case 'team_hire':
-      return line('users', 'hire', 'Hire', 'Hired', str(args.title) ? `a worker for “${str(args.title)}”` : 'a worker');
+    case 'team_hire': {
+      const title = str((args.task as Record<string, unknown> | undefined)?.title) || str(args.title);
+      const hire = hiredWorker(output ?? '')?.[1]?.trim() || 'a worker';
+      return line('users', 'hire', 'Hire', 'Hired', title ? `${hire} for “${title}”` : hire);
+    }
     case 'team_watch':
       return args.watch === false ? line('eye', 'watch', 'Stop watching', 'Stopped watching', worker) : line('eye', 'watch', 'Watch', 'Started watching', worker);
     case 'team_status':
@@ -91,6 +102,9 @@ export function officeCall(name: string | undefined, args: Record<string, unknow
     case 'visit_look':
       return line('eye', 'visit snapshot', 'View', 'Viewed', their('terminal'));
     case 'visit_message':
+      if (output !== undefined && !/^v-[\da-f]+: delivered to /.test(output)) {
+        return /^v-[\da-f]+: queued for /.test(output) ? line('chat', 'visit message', 'Queue', 'Queued', `a message for ${worker}`) : line('chat', 'visit message', 'Message', 'Tried to message', worker);
+      }
       if (args.kind === 'ask') return line('chat', 'visit question', 'Ask', 'Asked', worker);
       if (args.kind === 'handoff') return line('chat', 'handoff', 'Offer', 'Offered', `a handoff to ${worker}`);
       return line('chat', 'visit message', 'Message', 'Messaged', worker);
@@ -99,6 +113,7 @@ export function officeCall(name: string | undefined, args: Record<string, unknow
     case 'whiteboard_read':
       return line('board', 'Whiteboard', 'Read', 'Read', args.feedbackOnly ? 'Whiteboard feedback' : card ? `card ${card}` : 'Whiteboard');
     case 'whiteboard_card': {
+      if (!args.action) return line('board', 'Whiteboard', 'Use', 'Used', 'the Whiteboard');
       const subject = card ? `card “${card}”` : 'the Whiteboard';
       switch (args.action) {
         case 'init':
@@ -125,6 +140,7 @@ export function officeCall(name: string | undefined, args: Record<string, unknow
       return line('gear', 'card state', 'Set', 'Set', subject);
     }
     case 'whiteboard_marks': {
+      if (!args.op) return line('chat', 'Whiteboard feedback', 'Manage', 'Managed', 'Whiteboard feedback');
       const mark = args.kind === 'sticky' ? 'sticky note' : args.kind === 'picture' ? 'picture' : 'comment';
       const verb = str(args.op);
       if (verb === 'reply') return line('chat', mark, 'Reply to', 'Replied to', `a ${mark}`);

@@ -98,7 +98,7 @@ export type ThreadLivePhaseInput = {
 const BLOCKED: Record<string, string> = { permission: 'Needs approval', question: 'Waiting for your answer', spec: 'Awaiting review' };
 /** Busy, with nothing true to add to the turn row, which already says so: the live line shows only its glyph. */
 export const WORDLESS: ThreadLivePhase = { kind: 'working', label: 'Working' };
-export function threadLivePhase(live: ThreadLivePhaseInput, running?: string): ThreadLivePhase | undefined {
+export function threadLivePhase(live: ThreadLivePhaseInput, running?: string, call?: { id: string; name?: string; at?: number }): ThreadLivePhase | undefined {
   const blocked = live.waiting?.kind ?? (live.working === 'waiting_for_tool_confirmation' ? 'permission' : undefined);
   if (blocked) return { kind: 'blocked', label: BLOCKED[blocked] ?? 'Needs your input' };
   if (live.working === 'idle') return undefined;
@@ -109,10 +109,13 @@ export function threadLivePhase(live: ThreadLivePhaseInput, running?: string): T
   const growing = live.pending?.at(-1)?.until === undefined ? live.pending?.at(-1)?.kind : undefined;
   if (growing === 'text') return { kind: 'reply', label: 'Writing reply' };
   const own = live.tools.filter((tool) => !tool.session);
-  if (running) return { kind: 'tool', label: running };
+  if (running) {
+    if (call && officeCall(call.name, {})) return { kind: 'tool', label: running, startedAt: own.find((tool) => tool.id === call.id)?.startedAt ?? call.at };
+    return { kind: 'tool', label: running };
+  }
   const newest = own.filter((tool) => !tool.id).at(-1);
   if (newest) {
-    const office = officeCall(newest.name, {}, false);
+    const office = officeCall(newest.name, {});
     if (office) return { kind: 'tool', label: `Waiting for ${office.label}`, startedAt: newest.startedAt };
     return { kind: 'tool', label: `Running ${threadToolName(newest.name)}` };
   }
