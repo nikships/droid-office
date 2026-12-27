@@ -447,6 +447,8 @@ export type ThreadMarkdownOptions = { onOpenPath?: (ref: WorkspacePathRef) => vo
 export type ThreadMarkdownView = { element: HTMLElement; update: (src: string, streaming?: boolean, whole?: string, finished?: boolean) => void };
 type Block = { key: string; render: () => ChildNode[] };
 type Tokens = ReturnType<typeof md.lexer>;
+// The sanitizer drops a `file:` address, so a video's becomes the path it names first.
+const VIDEO_FILE_URL = /(<(?:video|source)\b(?:"[^"]*"|'[^']*'|[^>"'])*?\ssrc\s*=\s*["']?)file:\/\/(?:localhost)?(?=\/)/gi;
 function describe(tokens: Tokens, imageUrl?: (path: string) => string) {
   const tables: string[] = [];
   const fences: boolean[] = [];
@@ -457,7 +459,8 @@ function describe(tokens: Tokens, imageUrl?: (path: string) => string) {
     } else if (tok.type === 'link') {
       const marked = fileLinkHref(tok.href);
       if (marked) tok.href = marked;
-    } else if (tok.type === 'table') tables.push(tok.raw.replace(/\n+$/, ''));
+    } else if (tok.type === 'html') tok.text = tok.text.replace(VIDEO_FILE_URL, '$1');
+    else if (tok.type === 'table') tables.push(tok.raw.replace(/\n+$/, ''));
     else if (tok.type === 'code') fences.push(fenceClosed(tok.raw));
   });
   return { tables, fences };
