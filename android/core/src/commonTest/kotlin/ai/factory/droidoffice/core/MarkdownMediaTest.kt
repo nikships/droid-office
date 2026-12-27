@@ -19,6 +19,10 @@ class MarkdownMediaTest {
         val more = Markdown.parse("<video src=\"a.mp4\"></video> after\nnext line")
         assertEquals("after next line", (more[1] as Block.Paragraph).spans.joinToString("") { it.text }.trim())
         assertEquals("after", (Markdown.parse("<video src=\"a.mp4\">\nafter")[1] as Block.Paragraph).spans.single().text)
+        for (first in listOf("<video src=\"a.mp4\" />", "<video src=\"a.mp4\">")) {
+            val two = Markdown.parse("$first\n\nbetween\n\n<video src=\"b.mp4\"></video>")
+            assertEquals(listOf("a.mp4", "between", "b.mp4"), two.map { if (it is Block.Video) it.src else (it as Block.Paragraph).spans.single().text }, first)
+        }
         for (text in listOf("<video src=\"a.mp4", "<video></video>", "<videos src=\"a.mp4\">", "`<video src=\"a.mp4\">`")) assertEquals(null, Markdown.parse(text).firstOrNull { it is Block.Video }, text)
         assertEquals("<video src=\"a.mp4\"></video>", (Markdown.parse("```\n<video src=\"a.mp4\"></video>\n```").single() as Block.Code).text)
     }

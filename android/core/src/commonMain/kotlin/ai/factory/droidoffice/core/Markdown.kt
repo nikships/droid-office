@@ -148,8 +148,9 @@ object Markdown {
         val text = lines.subList(at, lines.size).joinToString("\n").trimStart()
         val open = videoOpen.find(text) ?: return null
         val from = open.range.last + 1
-        val close = videoClose.find(text, from)
-        fun attributes(tag: String) = attribute.findAll(tag).associate { m -> m.groupValues[1].lowercase() to m.groupValues.drop(2).first { it.isNotEmpty() || m.groupValues.drop(2).all(String::isEmpty) }.replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&") }
+        // A tag that was never closed doesn't end where a later video does.
+        val close = if (open.value.endsWith("/>")) null else videoClose.find(text, from)?.takeIf { !text.substring(from, it.range.first).contains("<video", true) }
+        fun attributes(tag: String) = attribute.findAll(tag).associate { m -> m.groupValues[1].lowercase() to m.groupValues.drop(2).joinToString("").replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&") }
         val own = attributes(open.groupValues[1])
         val src = own["src"]?.ifBlank { null } ?: close?.let { sourceTag.find(text.substring(from, it.range.first)) }?.let { attributes(it.groupValues[1])["src"] }?.ifBlank { null } ?: return null
         val label = listOf("label", "title", "aria-label").firstNotNullOfOrNull { own[it]?.trim()?.ifEmpty { null } } ?: (localImagePath(src) ?: src).substringAfterLast('/')
