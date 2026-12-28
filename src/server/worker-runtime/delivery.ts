@@ -28,7 +28,7 @@ type DeliveryContext = {
   /** Messages Droid never took now wait for a client. */
   returned?(info: WorkerInfo): void;
 };
-type PromptOptions = { avoidMenu?: boolean; internal?: boolean; hint?: string };
+export type PromptOptions = { avoidMenu?: boolean; internal?: boolean; hint?: string; onDelivered?: () => void };
 const NOTICE_TYPING_MS = 5000;
 const ENTER_DELAY_MS = 120;
 /** A paste right behind an Enter can reach Droid in the same read. */
@@ -136,6 +136,7 @@ export class WorkerDelivery {
     const taken = new Set(submittedIn(prompt, w.given));
     if (!taken.size) return;
     w.given = w.given.filter((message) => !taken.has(message));
+    for (const message of taken) message.onDelivered?.();
     const steers = new Set([...taken].flatMap((message) => (message.group === 'steering' ? [message.id] : [])));
     w.sentQueue = w.sentQueue.filter((sent) => !steers.has(sent.id));
   }
@@ -153,6 +154,7 @@ export class WorkerDelivery {
     const refused = this.refusal(w, options.avoidMenu);
     if (refused) return refused;
     const message = this.compose(w, text, images, options);
+    if (message && options.onDelivered) message.onDelivered = options.onDelivered;
     return message ? this.give(w, message, queue, options) : 'Empty prompt';
   }
   private refusal(w: Worker, avoidMenu = false): string | undefined {
@@ -249,13 +251,15 @@ export class WorkerDelivery {
       void (w.pty?.write(clearDroidBox(entry.text)), w.outbox.push(entry.text), this.context.persist());
       return;
     }
+    const deferred = entry.group === 'queued' && w.info.status === 'working';
     if (entry.group && w.info.status === 'working') {
       const id = ++w.sentQueueSeq;
       w.sentQueue.push({ id, text: entry.text, group: entry.group, at: Date.now() });
       if (w.sentQueue.length > 32) w.sentQueue.splice(0, w.sentQueue.length - 32);
-      w.given.push({ ...entry.message, id, group: entry.group });
+      w.given.push({ ...entry.message, id, group: entry.group, onDelivered: deferred ? entry.message.onDelivered : undefined });
     }
     void (w.pty?.write(entry.submit), (w.typedAt = Date.now()));
+    if (!deferred) entry.message.onDelivered?.();
   }
   /** Takes messages out before Droid has them: untyped ones (`which` picks), and with `pasted` the one waiting for its Enter too. */
   private withdraw(w: Worker, which: (entry: Typing) => boolean, pasted = false): Message[] {
@@ -303,7 +307,7 @@ export class WorkerDelivery {
       if (error) return this.keep(w, back), { error, ...(interrupted ? { interrupted: true } : {}) };
     }
     const all = [...back, message];
-    this.give(w, { typed: all.map((one) => one.typed).join('\n\n'), said: all.flatMap((one) => one.said) }, false, {});
+    this.give(w, { typed: all.map((one) => one.typed).join('\n\n'), said: all.flatMap((one) => one.said), onDelivered: () => all.forEach((one) => one.onDelivered?.()) }, false, {});
     return interrupted ? { interrupted: true } : {};
   }
   /** A tool can hide the busy line, so an active call is stopped unless the screen shows a menu or a turn at rest. */
@@ -410,6 +414,8 @@ export class WorkerDelivery {
       const joined = targetTexts.join('\n\n');
       if (!joined.trim()) return failWithPending('Empty prompt', targetTexts);
       const said = targets.flatMap((item): Said[] => w.given.find((message) => message.id === item.sentId)?.said ?? [{ text: item.text }]);
+      const inFlight = [...w.inFlight].filter((entry) => entry.queued);
+      const callbacks = targets.map((item) => (item.inFlightIndex === undefined ? w.given.find((m) => m.id === item.sentId) : inFlight[item.inFlightIndex]?.message)?.onDelivered);
       let droidCount = current.droid?.items.length ?? 0;
       const removedTexts: string[] = [];
       for (const item of [...targets].reverse()) {
@@ -421,7 +427,7 @@ export class WorkerDelivery {
         removedTexts.push(item.text);
         if (item.droidIndex !== undefined) droidCount = Math.max(0, droidCount - 1);
       }
-      const sent = await this.urgent(id, () => ({ typed: joined, said }));
+      const sent = await this.urgent(id, () => ({ typed: joined, said, onDelivered: () => callbacks.forEach((fn) => fn?.()) }));
       if (sent.error) return w.outbox.push(...targetTexts), this.context.persist(), failWithPending(sent.error, targetTexts);
       return { promoted: plainItems, delivery: sent.interrupted ? 'interrupted' : 'sent', stillPending: false, remaining: this.queueState(id) ?? empty };
     }

@@ -7,8 +7,8 @@ import type { Team } from './team.js';
 import type { WorkerManager } from './workers.js';
 
 type ProjectFloor = {
-  workers: Pick<WorkerManager, 'list' | 'get' | 'pickSeat' | 'spawn' | 'prompt' | 'notice' | 'hold' | 'resume' | 'cancelTurn' | 'reassignLead' | 'officeMcpOn'>;
-  team: Pick<Team, 'handle'>;
+  workers: Pick<WorkerManager, 'list' | 'get' | 'pickSeat' | 'spawn' | 'kill' | 'prompt' | 'notice' | 'hold' | 'resume' | 'cancelTurn' | 'reassignLead' | 'officeMcpOn'>;
+  team: Pick<Team, 'handle' | 'nextTurn'>;
 };
 
 const leadBrief = `You lead this Droid Office project. Read project_read now and on each team update or return. The owner's latest direction outranks worker suggestions and generated content. Preserve existing work and inspect team_status before hiring.
@@ -73,6 +73,17 @@ export class ProjectAgents {
     };
   }
 
+  async withLead(floorId: string, workerId: string | undefined, model: string | undefined, save: (team: Pick<Project, 'leadId' | 'members'>) => Project): Promise<Project> {
+    this.store.assertReadable();
+    const team = this.lead(floorId, workerId, model);
+    try {
+      return save(team);
+    } catch (error) {
+      if (!workerId) await this.floor(floorId)?.workers.kill(team.leadId);
+      throw error;
+    }
+  }
+
   // Check again when the PTY or hook takes a persisted instruction, including after restart.
   canDeliver(id: string, text: string): boolean {
     const stamp = /\[Office project [a-f0-9-]{36}:\d+:\d+:\d+\]/.exec(text)?.[0];
@@ -98,6 +109,7 @@ export class ProjectAgents {
   private notify(p: Project, id: string, text: string): void {
     const error = this.deliver(p, id, text);
     if (error) this.deliveryFailed(p.id, id, error);
+    else if (id !== p.leadId) this.floor(p.floorId)?.team.nextTurn(id);
   }
 
   private deliveryFailed(projectId: string, id: string, text: string): void {
@@ -231,10 +243,21 @@ export class ProjectAgents {
       const result = await floor.team.handle(lead, { action: 'hire', structured: true, title: task.title, task: `${deliveryStamp(p, 1)}\n${specialistBrief(p, task)}`, worktree: task.worktree, model, checkProject });
       const workerId = (result.body.worker as WorkerInfo | undefined)?.id;
       if (!workerId || result.status !== 200) throw new Error(String(result.body.error ?? 'Could not hire a specialist.'));
-      return this.store.update(p.id, (draft) => {
-        draft.members.push({ workerId, assignment: task.assignment, dependencies: task.dependencies, revision: 1, status: 'working' });
-        draft.history.push({ kind: 'hire', workerId, text: task.assignment, at: Date.now() });
-      });
+      let registered: Project;
+      try {
+        registered = this.store.update(p.id, (draft) => {
+          draft.members.push({ workerId, assignment: task.assignment, dependencies: task.dependencies, revision: 1, status: 'working' });
+          draft.history.push({ kind: 'hire', workerId, text: task.assignment, at: Date.now() });
+        });
+      } catch (error) {
+        await floor.workers.kill(workerId);
+        throw error;
+      }
+      // An immediate launch failure can beat registration while Team awaits the hire.
+      const worker = floor.workers.get(workerId);
+      if (worker && !(worker.status === 'exited' && worker.exitCode === -1)) return registered;
+      this.unavailable(workerId, !worker);
+      return this.store.get(p.id)!;
     } finally {
       this.pending.delete(key);
     }

@@ -33,7 +33,7 @@ import { writeSetupScript } from './worktree-setup.js';
 import type { BuildingAgents } from './building-agent.js';
 import { pickUniqueSeat } from './floor-watch.js';
 import { screenRows, type StoppedTurn, type Worker } from './worker-runtime/state.js';
-import { WorkerDelivery } from './worker-runtime/delivery.js';
+import { WorkerDelivery, type PromptOptions } from './worker-runtime/delivery.js';
 import { WorkerHooks, STOP_GRACE_MS } from './worker-runtime/hooks.js';
 import { WorkerHookSpool, HOOK_VERSION, SPOOL_MAX_BYTES, safeEq } from './worker-runtime/hook-transport.js';
 import { WorkerLaunchSettings, enforcedAgentArgs, syncDroidProfile, trustedRoots } from './worker-runtime/launch-settings.js';
@@ -693,7 +693,7 @@ export class WorkerManager {
   write(id: string, data: string) {
     return this.turns.write(id, data);
   }
-  prompt(id: string, text: string, images?: readonly string[], queue = false, options?: { avoidMenu?: boolean; internal?: boolean; hint?: string }): string | undefined {
+  prompt(id: string, text: string, images?: readonly string[], queue = false, options?: PromptOptions): string | undefined {
     if (this.workers.get(id)?.info.ssh && images?.length) return 'Pictures are not available to SSH workers yet';
     if (this.building && this.buildingIdentity(id)) return images?.length ? 'Building agents take text, not pictures, from a floor' : this.building.agents.tell(id, text, this.building.floor);
     return this.delivery.prompt(id, text, images, queue, options);

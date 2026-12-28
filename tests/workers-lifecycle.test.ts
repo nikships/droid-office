@@ -694,6 +694,24 @@ test('a log read ignores a trailing partial line', (t) => {
   void (writeFileSync(f.log, `${JSON.stringify(done)}\n${tornLine.slice(0, -1)}`), assert.deepEqual(f.read(), [done]), writeFileSync(f.log, `${JSON.stringify(done)}\n${tornLine}\n`));
   assert.deepEqual(f.read(), [done, torn]);
 });
+test('a failed project write frees a new desk but preserves a promoted worker', async (t) => {
+  const f = carryOnFixture(t);
+  const workers = manager(f, []);
+  t.after(() => workers.shutdown());
+  const agents = new ProjectAgents(new ProjectStore(f.data), () => ({ workers, team: { nextTurn() {}, handle: async () => assert.fail('No hire requested') } }));
+  mkdirSync(path.join(f.data, 'projects.json'));
+  const create = (id?: string) => agents.withLead('floor', id, 'glm-5.3-flash', (team) => agents.store.create({ floorId: 'floor', name: 'Drafts', goal: 'Save drafts', ...team }));
+  await assert.rejects(create(), /EISDIR|ENOTDIR|EPERM/);
+  assert.equal(workers.list().length, 0);
+  const existing = workers.spawn('desk-1', 'test');
+  if (typeof existing === 'string') assert.fail(existing);
+  await assert.rejects(create(existing.id), /EISDIR|ENOTDIR|EPERM/);
+  assert.deepEqual(
+    workers.list().map((w) => w.id),
+    [existing.id],
+  );
+  assert.deepEqual(agents.store.list(), []);
+});
 test('a new project brief survives session provisioning and lead replacement transfers only the project team', async (t) => {
   const f = carryOnFixture(t);
   const workers = manager(f, []);
@@ -704,7 +722,7 @@ test('a new project brief survives session provisioning and lead replacement tra
       return { sessionId: `prov-${++seq}`, settings: {}, session: {} };
     },
   };
-  const agents = new ProjectAgents(new ProjectStore(f.data), () => ({ workers, team: { handle: async () => assert.fail('No hire requested') } }));
+  const agents = new ProjectAgents(new ProjectStore(f.data), () => ({ workers, team: { nextTurn() {}, handle: async () => assert.fail('No hire requested') } }));
   workers.canDeliver = (id, text) => agents.canDeliver(id, text);
   assert.throws(() => agents.lead('floor'), /model/);
   const p = agents.store.create({ floorId: 'floor', name: 'Offline', goal: 'Edit the pending draft', ...agents.lead('floor', undefined, 'glm-5.3-flash') });

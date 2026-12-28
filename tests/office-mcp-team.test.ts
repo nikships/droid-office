@@ -143,6 +143,21 @@ async function rig(t: { after(fn: () => void | Promise<void>): void }, options: 
   }
   return { dir, projects, cancelled, settings, people, hired, prompts, resumed, tails, fetched, team, connect, call, lead, hire, status, set, refuse: (reason: string) => void (refusal = reason) };
 }
+test('a specialist that fails during hiring is already blocked when delegation returns', async (t) => {
+  const r = await rig(t);
+  r.set('lead', 'working', { model: 'glm-5.3-flash' });
+  const p = r.projects.store.create({ floorId: 'floor', name: 'Drafts', goal: 'Save drafts', ...r.projects.lead('floor', 'lead') });
+  const handle = r.team.handle.bind(r.team);
+  t.mock.method(r.team, 'handle', async (...args: Parameters<Team['handle']>) => {
+    const result = await handle(...args);
+    r.set('sub1', 'exited', { exitCode: -1 });
+    r.projects.unavailable('sub1', false);
+    return result;
+  });
+  const result = await r.call(r.lead, 'project_delegate', { goalRevision: 1, title: 'Drafts', assignment: 'Check persistence' });
+  assert.equal(result.body.specialist.status, 'blocked');
+  assert.equal(r.projects.store.get(p.id)?.history.at(-1)?.kind, 'delivery_error');
+});
 test('project reports follow team wake policy once, and only questions bypass revision-bound reporting', async (t) => {
   let traffic: 'wake_immediately' | 'hold_for_batch' | 'record_silently' | 'block_and_coach' = 'wake_immediately';
   const r = await rig(t, { nudgeDelayMs: 60_000, wakeFilter: { active: () => true, decide: async () => ({ traffic, source: 'model', reason: 'test' }) } });
@@ -185,6 +200,10 @@ test('project reports follow team wake policy once, and only questions bypass re
   assert.equal((await r.call(sub, 'team_report', { text: 'Which draft?', question: true, options: ['Local', 'Remote'] })).isError, undefined);
   assert.equal(r.team.reports('lead').at(-1)?.kind, 'question');
   assert.equal(r.projects.store.get(p.id)?.members[0].status, 'partial');
+  assert.equal(r.team.questions('lead').length, 1);
+  const answer = await r.call(r.lead, 'project_assign', { revision: r.projects.store.get(p.id)!.revision, workerId: 'sub1', assignment: 'Keep the local draft' });
+  assert.equal(answer.isError, undefined, answer.output);
+  assert.deepEqual(r.team.questions('lead'), []);
 });
 test('project lead delegates concurrently, reconciles direct steering and requires current evidence for review', async (t) => {
   const r = await rig(t);

@@ -67,7 +67,13 @@ test('queue clearing cancels a bracketed paste before its delayed Ctrl+Enter sub
 });
 test('queued submissions are tracked only after the submit key, and a launch prompt is consumed once', (t) => {
   const { worker, writes, calls, delivery } = deliveryRig(t);
-  void (delivery.prompt(worker.info.id, 'next', undefined, true), assert.equal(worker.sentQueue.length, 0), t.mock.timers.tick(120), assert.deepEqual(writes, ['\x1b[200~next\x1b[201~', CTRL_ENTER]));
+  let delivered = 0;
+  void (delivery.prompt(worker.info.id, 'next', undefined, true, { onDelivered: () => delivered++ }), assert.equal(worker.sentQueue.length, 0), t.mock.timers.tick(120), assert.deepEqual(writes, ['\x1b[200~next\x1b[201~', CTRL_ENTER]));
+  delivery.submitted(worker, 'unrelated');
+  assert.equal(delivered, 0);
+  delivery.submitted(worker, 'next');
+  delivery.submitted(worker, 'next');
+  assert.equal(delivered, 1);
   void (assert.equal(worker.sentQueue[0].text, 'next'), (worker.launchPrompt = { text: 'restart message', at: Date.now() }), delivery.sendLaunchPrompt(worker), delivery.sendLaunchPrompt(worker));
   void (assert.equal(worker.launchPrompt, undefined), assert.equal(calls.filter((call) => call === 'persist').length, 1), t.mock.timers.tick(40), t.mock.timers.tick(120));
   assert.deepEqual(writes.slice(2), ['\x1b[200~restart message\x1b[201~', '\r']);

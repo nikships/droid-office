@@ -28,13 +28,17 @@ export class ProjectStore {
     }
   }
 
-  get etag(): string {
+  assertReadable(): void {
     if (this.unreadable) throw new Error('Recover projects.json before using Projects.');
+  }
+
+  get etag(): string {
+    this.assertReadable();
     return `"${this.version}"`;
   }
 
   list(): Project[] {
-    if (this.unreadable) throw new Error('Recover projects.json before using Projects.');
+    this.assertReadable();
     return structuredClone([...this.records.values()].sort((a, b) => b.updatedAt - a.updatedAt));
   }
 
@@ -74,7 +78,7 @@ export class ProjectStore {
   }
 
   private commit(p: Project): Project {
-    if (this.unreadable) throw new Error('Recover projects.json before using Projects.');
+    this.assertReadable();
     const ids = new Set([p.leadId, ...p.members.map((m) => m.workerId)]);
     if (ids.size !== p.members.length + 1) throw new Error('Duplicate project member.');
     for (const other of this.records.values()) {

@@ -9,10 +9,9 @@ function field(value: unknown, name: string, max = 20000): string {
   return value.trim();
 }
 
-function lead(agents: ProjectAgents, floorId: string, worker: unknown, model: unknown) {
+function lead(agents: ProjectAgents, floorId: string, worker: unknown, model: unknown, save: (team: Pick<Project, 'leadId' | 'members'>) => Project) {
   const id = worker == null ? undefined : field(worker, 'a worker', 128);
-  if (id && agents.store.forWorker(id)) throw new Error('That worker already belongs to a project.');
-  return agents.lead(floorId, id, id ? undefined : field(model, 'a lead model', 256));
+  return agents.withLead(floorId, id, id ? undefined : field(model, 'a lead model', 256), save);
 }
 
 function edit(agents: ProjectAgents, p: Project, body: Record<string, unknown>) {
@@ -83,15 +82,6 @@ function edit(agents: ProjectAgents, p: Project, body: Record<string, unknown>) 
       p.status = 'active';
       break;
     }
-    case 'replaceLead': {
-      requireState(working);
-      const next = lead(agents, p.floorId, body.workerId, body.model);
-      p.status = 'active';
-      text = `Replaced ${p.leadId} with ${next.leadId}`;
-      workerId = p.leadId = next.leadId;
-      p.members.push(...next.members);
-      break;
-    }
     case 'message':
     case 'requestUpdate':
       requireState(working);
@@ -134,15 +124,25 @@ export async function projectRequest(agents: ProjectAgents, req: IncomingMessage
       const floorId = field(body.floorId, 'a floor', 128);
       const goal = field(body.goal, 'a goal');
       const name = body.name ? field(body.name, 'a name', 160) : goal.split('\n')[0]!.slice(0, 80);
-      store.list();
-      const project = store.create({ floorId, goal, name, ...lead(agents, floorId, body.leadId, body.model) });
+      const project = await lead(agents, floorId, body.leadId, body.model, (team) => store.create({ floorId, goal, name, ...team }));
       agents.start(project);
       return send(res, 200, { project: store.get(project.id) });
     }
     const before = store.get(path.slice('/api/projects/'.length));
     if (!before) return send(res, 404, { error: 'Project not found' });
     if (body.revision !== before.revision) return send(res, 409, { error: 'Project changed. Refresh and try again.' });
-    const after = store.update(before.id, (p) => edit(agents, p, body));
+    let after: Project;
+    if (body.type === 'replaceLead') {
+      if (before.archived || (before.status !== 'active' && before.status !== 'review')) throw new Error('This action is unavailable in the current project state.');
+      after = await lead(agents, before.floorId, body.workerId, body.model, (next) =>
+        store.update(before.id, (p) => {
+          p.status = 'active';
+          p.history.push({ kind: 'replaceLead', workerId: next.leadId, text: `Replaced ${p.leadId} with ${next.leadId}`, at: Date.now() });
+          p.leadId = next.leadId;
+          p.members.push(...next.members);
+        }),
+      );
+    } else after = store.update(before.id, (p) => edit(agents, p, body));
     if (!['message', 'requestUpdate', 'rename', 'restore', 'restoreCanvas'].includes(after.history.at(-1)!.kind)) agents.changed(before, after);
     return send(res, 200, { project: store.get(after.id) });
   } catch (error) {
