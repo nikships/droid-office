@@ -22,15 +22,29 @@ internal fun artworkAnimates(systemScale: Float, composeScale: Float) = systemSc
     val image = portrait?.image ?: theme.image; val gray = artworkGray(image)
     val readable = if (gray == null) 0f else Glass.pictureShade(theme.glass, look.glass, theme.tint.toArgb(), theme.text.toArgb(), theme.muted.toArgb(), gray)
     val shade = if (picture) maxOf(look.dim.alpha, readable) else 0f
+    val focalX = portrait?.focalX ?: theme.x; val focalY = portrait?.focalY ?: theme.y
+    val painter = if (picture) officePainter(image) else null
     Box(full.background(theme.bg)) {
-        if (picture) Image(officePainter(image), null, if (look.blur.radiusDp > 0) full.blur(look.blur.radiusDp.dp, BlurredEdgeTreatment.Rectangle) else full, BiasAbsoluteAlignment((portrait?.focalX ?: theme.x) * 2 - 1, (portrait?.focalY ?: theme.y) * 2 - 1), ContentScale.Crop)
-        val time = if (chrome < 1f && isArtworkMotionLive()) key(theme.id) { rememberInfiniteTransition("artwork").animateFloat(0f, 600f, infiniteRepeatable(tween(600_000, easing = LinearEasing)), "seconds") } else null
+        if (painter != null) Image(painter, null, if (look.blur.radiusDp > 0) full.blur(look.blur.radiusDp.dp, BlurredEdgeTreatment.Rectangle) else full, BiasAbsoluteAlignment(focalX * 2 - 1, focalY * 2 - 1), ContentScale.Crop)
+        val showStage = chrome < 1f && (picture || !theme.stageFollowsImage)
+        val time = if (showStage && isArtworkMotionLive()) key(theme.id) { rememberInfiniteTransition("artwork").animateFloat(0f, 600f, infiniteRepeatable(tween(600_000, easing = LinearEasing)), "seconds") } else null
         Box(full.drawWithCache {
             val center = Offset(size.width * .5f, size.height * .4f); val radius = size.width * 1.2f
             val veil = Brush.radialGradient(0f to Color.Transparent, .55f to Color.Transparent, 1f to Color.Black.copy(alpha = .55f), center = center, radius = radius)
+            // Expand the stage to the selected bitmap's full bounds, including the cropped edges.
+            val extra = if (theme.stageFollowsImage && painter != null) {
+                val source = painter.intrinsicSize
+                val scaled = source * ContentScale.Crop.computeScaleFactor(source, size).scaleX
+                Size(scaled.width - size.width, scaled.height - size.height)
+            } else Size.Zero
             onDrawBehind {
-                // The stage draws the whole window behind the dim, veil and glass tint, held at time zero while Still.
-                if (chrome < 1f) theme.stage(this, (time?.value ?: 0f) * theme.speed)
+                if (showStage) {
+                    val seconds = (time?.value ?: 0f) * theme.speed
+                    if (!theme.stageFollowsImage) theme.stage(this, seconds)
+                    else inset(-extra.width * focalX, -extra.height * focalY, -extra.width * (1 - focalX), -extra.height * (1 - focalY)) {
+                        theme.stage(this, seconds)
+                    }
+                }
                 if (shade > 0f) drawRect(Color.Black, alpha = shade)
                 if (radius > 0f && size.height > 0f) withTransform({ scale(1f, size.height * .9f / radius, center) }) { drawCircle(veil, radius, center) }
                 drawRect(theme.tint, alpha = chrome)

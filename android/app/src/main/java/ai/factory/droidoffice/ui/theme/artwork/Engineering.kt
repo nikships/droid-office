@@ -22,7 +22,7 @@ private fun engineering(
     return Artwork(
         id, name, blurb, image, preview, x, y, color(bg), color(tint), text, Color(0xFFBFC2C9),
         color(accent), color(secondary), text, .74f, TerminalInk("#f5f6f8", accent, bg, selection),
-        stage = stage, portrait = PortraitArt(portrait, .5f, .5f),
+        stage = stage, portrait = PortraitArt(portrait, .5f, .5f), stageFollowsImage = true,
         luminous = LuminousComposerPalette(color(bg), color(accent), color(secondary), text, color(secondary),
             color(selection), Color.White, Color(0xFFFF545C), Color(0xFFFF9B95)),
     )
