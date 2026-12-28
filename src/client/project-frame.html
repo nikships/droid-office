@@ -21,7 +21,10 @@ addEventListener('message', function start(event) {
   const root = document.body;
   const tags = new Set(('style main article section header footer nav aside div span p h1 h2 h3 h4 h5 h6 strong em b i u s small sub sup mark blockquote pre code br hr ul ol li dl dt dd details summary figure figcaption table caption thead tbody tfoot tr th td label input textarea select option optgroup button output fieldset legend meter progress time img svg g path rect circle line polyline polygon ellipse text tspan defs linearGradient radialGradient stop clipPath title desc').split(' '));
   const attrs = new Set(('data-key class id role title lang dir style tabindex type value placeholder checked disabled readonly required selected multiple rows cols min max step maxlength for open colspan rowspan alt width height viewBox preserveAspectRatio d points x y x1 y1 x2 y2 cx cy r rx ry transform fill stroke stroke-width stroke-linecap stroke-linejoin stroke-dasharray opacity text-anchor font-size offset stop-color clip-path').split(' '));
-  let worker, gesture, composing = false, deferred, ready = false;
+  let worker, composing = false, deferred, ready = false;
+  // More than one trusted event can reach the frame before the worker responds.
+  const gestures = new Map();
+  let sequence = 0, decisionKey;
   function fail() {
     worker?.terminate();
     port.postMessage({type:'error'});
@@ -72,16 +75,18 @@ addEventListener('message', function start(event) {
   try {
     const source = render(event.data.html, true);
     const sdk = `"use strict";
+      let gesture;
       const canvas = {
         render: html => postMessage({type:'render',html}),
         escape: value => String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;'),
-        save: (key,value) => postMessage({type:'action',action:{kind:'save',key,value}}),
-        decision: text => postMessage({type:'action',action:{kind:'decision',text}})
+        save: (key,value) => postMessage({type:'action',gesture,action:{kind:'save',key,value}}),
+        decision: text => postMessage({type:'action',gesture,action:{kind:'decision',text}})
       };
       addEventListener('unhandledrejection', () => postMessage({type:'error'}));
       onmessage = ({data:msg}) => {
         if (msg.type === 'ping') postMessage({type:'pong'});
         if (msg.type === 'event') {
+          if (msg.gesture) gesture = msg.gesture;
           if (msg.event.type === 'input') canvas.drafts[msg.event.key] = msg.event.value;
           canvas.onEvent?.(msg.event);
         }
@@ -119,14 +124,22 @@ addEventListener('message', function start(event) {
           break;
         case 'pong': port.postMessage({type:'pong'}); break;
         case 'error': fail(); break;
-        case 'action':
-          if (!gesture || gesture.revision !== revision || performance.now() > gesture.until) return;
-          gesture = null;
-          port.postMessage({type:'action',revision,action:msg.action});
+        case 'action': {
+          const gesture = gestures.get(msg.gesture);
+          if (!gesture || performance.now() > gesture.until) return;
+          gestures.delete(msg.gesture);
+          if (msg.action?.kind === 'decision') decisionKey = gesture.key;
+          port.postMessage({type:'action',revision:gesture.revision,action:msg.action});
           break;
+        }
       }
     };
     port.onmessage = ({data:msg}) => {
+      if (msg.type === 'focusDecision') {
+        const target = [...root.querySelectorAll('[data-key]')].find(el => el.dataset.key === decisionKey);
+        target?.focus({preventScroll:true});
+        return;
+      }
       if (msg.type === 'data') {
         revision = msg.data.revision;
         for (const [key,value] of drafts) if (msg.data.data[key] === value) drafts.delete(key);
@@ -149,10 +162,16 @@ addEventListener('message', function start(event) {
           drafts.set(key, el.value);
           port.postMessage({type:'draft',key,value:el.value});
         }
-        if (type === 'click' || type === 'change' || (type === 'keydown' && e.key === 'Enter' && !e.repeat && !e.isComposing)) gesture = {revision,until:performance.now()+1000};
+        let gesture;
+        if (type === 'click' || type === 'change' || (type === 'keydown' && e.key === 'Enter' && !e.repeat && !e.isComposing)) {
+          const now = performance.now();
+          for (const [id, prior] of gestures) if (prior.until < now) gestures.delete(id);
+          gesture = ++sequence;
+          gestures.set(gesture, {key,revision,until:now+1000});
+        }
         if (type === 'pointerdown' && getComputedStyle(el).touchAction === 'none') el.setPointerCapture(e.pointerId);
         const {left,top,width,height} = el.getBoundingClientRect();
-        worker.postMessage({type:'event',event:{type,key,value:el.value,checked:el.checked,keyboardKey:e.key,x:e.clientX-left,y:e.clientY-top,width,height,buttons:e.buttons}});
+        worker.postMessage({type:'event',gesture,event:{type,key,value:el.value,checked:el.checked,keyboardKey:e.key,x:e.clientX-left,y:e.clientY-top,width,height,buttons:e.buttons}});
       });
     }
   } catch { fail(); }

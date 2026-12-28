@@ -12,9 +12,10 @@ function readOnly(p: Project) {
 
 export function mountProjectCanvas(container: HTMLElement, project: Project, onAction: (action: ProjectCanvasAction, expectedRevision: number) => Promise<void>) {
   const root = h('div', { style: 'display:flex;flex-direction:column;min-height:0;height:100%;width:100%' });
-  const notice = h('div.stack.tight', { role: 'status', style: 'max-height:50%;overflow:auto;overflow-wrap:anywhere' });
+  const notice = h('div.stack.tight', { role: 'status', style: 'flex:none;max-height:65%;overflow:auto;overflow-wrap:anywhere' });
+  const decision = h('div.stack.tight', { style: 'flex:none;max-height:65%;overflow:auto;overflow-wrap:anywhere' });
   const surface = h('div', { style: 'flex:1;min-height:0;overflow:auto' });
-  root.append(notice, surface);
+  root.append(decision, notice, surface);
   container.replaceChildren(root);
   const storageKey = `project-canvas:${JSON.stringify([project.floorId, project.id])}`;
   const drafts = new Map<string, string>();
@@ -36,25 +37,14 @@ export function mountProjectCanvas(container: HTMLElement, project: Project, onA
   let port: MessagePort | undefined;
   let watchdog: number | undefined;
   let destroyed = false;
-  let pending = false;
+  let cancelDecision: (() => void) | undefined;
   function stop() {
     clearInterval(watchdog);
     port?.close();
     port = undefined;
+    cancelDecision?.();
     surface.replaceChildren();
     notice.replaceChildren();
-  }
-  async function submit(action: ProjectCanvasAction, revision: number) {
-    if (destroyed || pending || revision !== project.revision || readOnly(project)) return;
-    pending = true;
-    const active = port;
-    try {
-      await onAction(action, revision);
-    } catch {
-      if (!destroyed && active === port) notice.replaceChildren(h('div.note.warn', {}, 'Could not save this change. Check the latest project and try again.'));
-    } finally {
-      pending = false;
-    }
   }
   function show(canvas?: ProjectCanvas, fallback = false) {
     stop();
@@ -67,7 +57,7 @@ export function mountProjectCanvas(container: HTMLElement, project: Project, onA
           {},
           `Canvas ${project.canvas?.revision} failed. Viewing ${canvas.revision} read-only.`,
           retry,
-          !readOnly(project) && h('button.btn.sm', { type: 'button', onclick: () => submit({ kind: 'restore', revision: canvas.revision }, project.revision) }, 'Restore this version'),
+          !readOnly(project) && h('button.btn.sm', { type: 'button', onclick: () => enqueue({ kind: 'restore', revision: canvas.revision }) }, 'Restore this version'),
         ),
       );
     }
@@ -77,6 +67,71 @@ export function mountProjectCanvas(container: HTMLElement, project: Project, onA
     port = port1;
     let ready = false;
     let missed = 0;
+    const queue: ProjectCanvasAction[] = [];
+    let chainStart = project.revision;
+    let acknowledged = project.revision;
+    function confirmDecision(text: string) {
+      return new Promise<boolean>((resolve) => {
+        const finish = (confirmed: boolean) => {
+          if (cancelDecision !== cancel) return;
+          cancelDecision = undefined;
+          const focused = decision.contains(document.activeElement);
+          decision.replaceChildren();
+          if (port === port1) {
+            frame.inert = false;
+            if (focused) port1.postMessage({ type: 'focusDecision' });
+          }
+          resolve(confirmed);
+        };
+        const cancel = () => finish(false);
+        cancelDecision = cancel;
+        frame.inert = true;
+        const back = h('button.btn.sm', { type: 'button', onclick: cancel }, 'Cancel');
+        const record = h('button.btn.sm.primary', { type: 'button', onclick: () => finish(true) }, 'Record decision');
+        const prompt = h('div.note.info.stack', { style: 'min-height:0' }, h('b', {}, 'Record this project decision?'), h('div', { style: 'white-space:pre-wrap;overflow:auto' }, text), h('div.row.wrap', {}, back, record));
+        prompt.onkeydown = (event) => {
+          if (event.key === 'Escape') cancel();
+        };
+        notice.replaceChildren();
+        decision.replaceChildren(prompt);
+        back.focus({ preventScroll: true });
+      });
+    }
+    // Each frame owns its own FIFO. Only a successful write can advance the
+    // expected revision of the remaining gestures, never a poll or a retry.
+    async function enqueue(action: ProjectCanvasAction) {
+      if (port !== port1 || readOnly(project)) return;
+      queue.push(action);
+      if (queue.length > 1) return;
+      try {
+        while (queue.length && port === port1) {
+          const next = queue[0];
+          const revision = project.revision;
+          const approved = next.kind !== 'decision' || (await confirmDecision(next.text));
+          if (port !== port1 || readOnly(project)) return;
+          if (revision !== project.revision) throw new Error('Project changed');
+          if (!approved) {
+            queue.shift();
+            continue;
+          }
+          if (revision !== acknowledged) chainStart = revision;
+          if (next.kind === 'decision') notice.replaceChildren(h('div.note', {}, 'Recording decision…'));
+          await onAction(next, revision);
+          if (port !== port1) return;
+          acknowledged = revision + 1;
+          queue.shift();
+          if (next.kind === 'decision') {
+            const receipt = h('div.note.good', {}, 'Decision recorded.');
+            notice.replaceChildren(receipt);
+            window.setTimeout(() => receipt.remove(), 4000);
+          }
+          if (queue.length && project.revision !== acknowledged) throw new Error('Project changed');
+        }
+      } catch {
+        queue.length = 0;
+        if (port === port1) notice.replaceChildren(h('div.note.warn', {}, 'Some changes were not saved. Check the latest project and try again.'));
+      }
+    }
     function fail() {
       if (port !== port1) return;
       const previous = project.canvases.find((c) => c.revision === lastGood && c.revision !== project.canvas?.revision) ?? project.canvases.at(-2);
@@ -108,39 +163,20 @@ export function mountProjectCanvas(container: HTMLElement, project: Project, onA
         else drafts.set(edit.key, edit.value);
         persist();
       }
-      if (data.type !== 'action' || data.revision !== project.revision || pending) return;
+      if (data.type !== 'action') return;
+      // A worker response can cross a save acknowledgment in transit. Only
+      // bridge that gap if every intervening revision was our own write.
+      const ownWrites = acknowledged === project.revision && data.revision >= chainStart && data.revision < acknowledged;
+      if (data.revision !== project.revision && !ownWrites) {
+        notice.replaceChildren(h('div.note.warn', {}, 'The project changed. Try this change again.'));
+        return;
+      }
       const action = parseCanvasRequest(data.action);
       if (!action) {
         notice.replaceChildren(h('div.note.warn', {}, 'The canvas requested an unsupported change. Nothing was saved.'));
         return;
       }
-      const revision = project.revision;
-      if (action.kind === 'save') return void submit(action, revision);
-      const dismiss = () => notice.replaceChildren();
-      notice.replaceChildren(
-        h(
-          'div.note.info.stack',
-          {},
-          h('b', {}, 'Record this project decision?'),
-          h('div', { style: 'white-space:pre-wrap' }, action.text),
-          h(
-            'div.row.wrap',
-            {},
-            h('button.btn.sm', { type: 'button', onclick: dismiss }, 'Cancel'),
-            h(
-              'button.btn.sm.primary',
-              {
-                type: 'button',
-                onclick: () => {
-                  dismiss();
-                  if (port === port1) void submit(action, revision);
-                },
-              },
-              'Record decision',
-            ),
-          ),
-        ),
-      );
+      void enqueue(action);
     };
     frame.onload = () => {
       if (port !== port1) return;
@@ -166,7 +202,7 @@ export function mountProjectCanvas(container: HTMLElement, project: Project, onA
       for (const [key, value] of drafts) if (project.data[key] === value) drafts.delete(key);
       persist();
       if (reload) return show(project.canvas);
-      if (notice.querySelector('.info')) notice.replaceChildren();
+      cancelDecision?.();
       port?.postMessage({ type: 'data', data: projectCanvasData(project) });
     },
     destroy() {

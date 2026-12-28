@@ -9,7 +9,7 @@ import { icon } from '../ui/icons';
 import { btn } from '../ui/kit';
 import { mdIcon, strokeSvg } from '../ui/svg/dom';
 import type { DashboardConnection } from './connection';
-import { dialog, draft, editable, projectControls, report, row, workerName, workers, type ProjectWrite } from './project-controls';
+import { dialog, draft, editable, leadFailure, projectControls, report, row, workerName, workers, type ProjectWrite } from './project-controls';
 import { projectStart } from './project-start';
 import { read, remember } from './storage';
 import '../styles/dashboard-projects.css';
@@ -18,7 +18,7 @@ function status(p: Project) {
   if (p.archived) return 'Archived';
   if (p.status !== 'active') return { paused: 'Paused', accepted: 'Complete', review: 'Ready for review' }[p.status];
   const team = new Set([p.leadId, ...p.members.map((m) => m.workerId)]);
-  return p.history.at(-1)?.kind === 'delivery_error' || workers(p.floorId).some((w) => team.has(w.id) && w.status === 'needs_input') || p.members.some((m) => m.status === 'blocked') ? 'Needs you' : 'Active';
+  return leadFailure(p) || workers(p.floorId).some((w) => team.has(w.id) && w.status === 'needs_input') || p.members.some((m) => m.status === 'blocked' || m.status === 'failed') ? 'Needs you' : 'Active';
 }
 
 export function createProjects(connection: DashboardConnection, entry: URLSearchParams, enter: () => void, openThread: (worker: string, floor: string) => void) {
@@ -63,6 +63,7 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
   );
   side.querySelector('.pj-new')?.prepend(icon('plus', 14));
   const header = h('div.pj-header');
+  const loader = h('div.pj-loading', { role: 'status' }, icon('cube', 22), 'Loading projects…');
   const error = h('div.note.warn', { role: 'alert', hidden: true });
   const main = h('main', { id: 'project-detail', tabindex: -1 }, header, error);
   const shade = h('button.pj-shade', { 'aria-label': 'Close sidebar', onclick: toggleSide });
@@ -152,6 +153,7 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
       render();
     } catch (e) {
       if (session !== epoch) return;
+      loader.remove();
       error.hidden = false;
       error.replaceChildren(
         e instanceof SyntaxError ? 'Could not load projects.' : e instanceof Error ? e.message : 'Projects unavailable.',
@@ -177,9 +179,21 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
   phone.onchange = () => {
     sideOpen = !phone.matches;
     drawer();
+    if (active) enter();
   };
   el.onkeydown = (e) => {
-    if (e.key === 'Escape' && !shade.hidden) toggleSide();
+    if (shade.hidden) return;
+    if (e.key === 'Escape') toggleSide();
+    if (e.key === 'Tab') {
+      const first = side.querySelector('button');
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        shade.focus();
+      } else if (!e.shiftKey && document.activeElement === shade) {
+        e.preventDefault();
+        first?.focus();
+      }
+    }
   };
   function sync() {
     tab.hidden = !allowed();
@@ -205,7 +219,7 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
     drawer();
     if (opening) void refresh();
     if (loaded || page) render();
-    else if (error.hidden) header.textContent = 'Loading projects…';
+    else if (error.hidden && !loader.isConnected) header.replaceChildren(loader);
   }
   function clearPage() {
     canvas?.destroy();
@@ -251,9 +265,11 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
   }
   function projectRow(p: Project, click = () => navigate(p.id)) {
     const state = status(p);
-    const item = row(p.name, `${workerName(p, p.leadId)} · ${state}`, click, icon('cube', 18));
+    const floor = store.floors.find((f) => f.id === p.floorId)?.name;
+    const item = row(p.name, [workerName(p, p.leadId), floor].filter(Boolean).join(' · '), click, icon('cube', 18));
+    item.append(h('small.pj-state', { 'data-state': state }, state));
+    item.title += ` · ${state}`;
     if (p.id === page) item.setAttribute('aria-current', 'page');
-    if (state === 'Needs you') item.classList.add('pj-urgent');
     return item;
   }
   function search() {
@@ -288,28 +304,42 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
             );
         }
       }
-      if (!results.childElementCount) results.textContent = 'No matching projects or workers.';
+      if (!results.childElementCount) results.append(h('p.pj-empty', {}, 'No matching projects or workers. Try a name or status.'));
     };
     input.oninput = filter;
+    input.onkeydown = (e) => {
+      if (e.isComposing) return;
+      const first = results.querySelector('button');
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        first?.click();
+      }
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        first?.focus();
+      }
+    };
     filter();
   }
-  function composer(p: Project) {
+  function composer(p: Project, unavailable: boolean) {
     const key = draftKey(p.floorId, `project:${p.id}:message:${p.leadId}`);
     const label = `Message ${workerName(p, p.leadId)}`;
     const input = draft(key, label);
     input.rows = 1;
-    input.placeholder = `${label}…`;
+    input.placeholder = unavailable ? 'Draft a message…' : `${label}…`;
     const send = btn(icon('arrowUp'), () => void submit(), 'accent icon', { 'aria-label': 'Send message' });
     function resize() {
       input.style.height = 'auto';
       input.style.height = `${input.scrollHeight}px`;
-      send.disabled = input.readOnly || !input.value.trim();
+      send.disabled = unavailable || input.readOnly || !input.value.trim();
     }
     async function submit() {
       const target = current();
       if (!target || target.id !== p.id || target.leadId !== p.leadId || send.disabled) return;
       const text = input.value;
       input.readOnly = true;
+      send.replaceChildren(icon('clock'));
+      send.setAttribute('aria-busy', 'true');
       resize();
       try {
         await write(target, { type: 'message', text });
@@ -319,6 +349,8 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
       } catch (e) {
         report(e);
       } finally {
+        send.replaceChildren(icon('arrowUp'));
+        send.removeAttribute('aria-busy');
         input.readOnly = false;
         resize();
       }
@@ -351,9 +383,12 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
       row('All projects', '', () => navigate('all'), icon('grid')),
       row('Archived', '', () => navigate('archive'), icon('folder')),
     );
+    if (page === 'all' || page === 'archive') links.children[page === 'all' ? 1 : 2].setAttribute('aria-current', 'page');
     if (recent.length) links.append(h('h2', {}, 'Recent projects'), ...recent.slice(0, 6).map((item) => projectRow(item)));
-    const home = btn('Projects', () => navigate('all'), 'sm ghost');
+    const home = btn(h('span', {}, 'Projects'), () => navigate('all'), 'sm ghost pj-back', { 'aria-label': 'Back to all projects', title: 'All projects' });
+    home.prepend(icon('back', 18));
     header.replaceChildren(home, icon('chevron', 12), h('strong', { title: p?.name }, p?.name ?? (page === 'new' ? 'New project' : page === 'archive' ? 'Archived' : 'All projects')));
+    if (page === 'all') header.replaceChildren(icon('search'), btn('Search projects and workers', search, 'sm ghost'));
     if (page === 'new') {
       header.append(
         btn(
@@ -377,10 +412,34 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
         h(
           'div.pj-library',
           {},
-          h('h1', {}, page === 'archive' ? 'Archived' : 'All projects'),
-          ...list.map((item) => projectRow(item)),
-          !list.length && h('p', {}, page === 'archive' ? 'No archived projects.' : 'No projects yet.'),
-          btn('New project', () => start(), 'accent'),
+          h(
+            'div.pj-library-head',
+            {},
+            h('h1', {}, page === 'archive' ? 'Archived' : 'All projects'),
+            btn('New project', () => start(), 'accent'),
+          ),
+          ...list.map((item) => {
+            const entry = projectRow(item);
+            const event = [...item.history].reverse().find((e) => e.kind !== 'save');
+            if (event) {
+              const when = new Date(event.at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+              const kind = event.kind
+                .replace(/([A-Z])/g, ' $1')
+                .replace(/_/g, ' ')
+                .toLowerCase();
+              const who = event.workerId && workerName(item, event.workerId);
+              entry.querySelector('span')?.append(h('small.pj-latest', {}, [when, who, kind].filter(Boolean).join(' · ')));
+            }
+            return entry;
+          }),
+          !list.length &&
+            h(
+              'div.pj-empty',
+              {},
+              icon(page === 'archive' ? 'folder' : 'cube', 28),
+              h('strong', {}, page === 'archive' ? 'No archived projects' : 'No projects yet'),
+              page === 'archive' ? 'Projects you archive will appear here. You can restore them at any time.' : 'Start with a new lead or turn an existing worker into a project.',
+            ),
         ),
       );
       if (!scroll.isConnected) main.append(scroll);
@@ -389,18 +448,18 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
     const lead = workerName(p, p.leadId);
     const state = status(p);
     header.append(
-      h('small', { class: state === 'Needs you' ? 'pj-urgent' : '' }, state),
+      state === 'Ready for review' ? btn('Review', () => controls.review(p), 'sm accent', { title: state }) : h('small.pj-state', { 'data-state': state, role: 'status' }, state),
       btn(icon('clock'), () => controls.history(p), 'sm ghost icon', { title: 'Project history', 'aria-label': 'Project history' }),
       btn(mdIcon('more'), () => controls.options(p), 'sm ghost icon', { title: 'Project options', 'aria-label': 'Project options' }),
     );
     links.append(
       h('h2', {}, 'In this project'),
-      row(lead, 'Project lead', () => openThread(p.leadId, p.floorId), icon('bot', 18)),
+      row(lead, 'Open lead conversation', () => openThread(p.leadId, p.floorId), icon('message', 18)),
     );
     for (const m of p.members) {
       const name = workerName(p, m.workerId);
-      const person = row(name, [m.status, m.assignment].filter(Boolean).join(' · '), () => openThread(m.workerId, p.floorId), icon('bot', 18));
-      if (m.status === 'blocked') person.classList.add('pj-urgent');
+      const person = row(name, m.status ? m.status[0].toUpperCase() + m.status.slice(1) : 'Specialist', () => openThread(m.workerId, p.floorId), icon(m.status === 'done' ? 'check' : 'bot', 18));
+      if (m.status === 'blocked' || m.status === 'failed') person.classList.add('pj-urgent');
       links.append(
         h(
           'div.pj-member',
@@ -411,11 +470,35 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
       );
     }
     if (!surface.isConnected) main.append(surface, delivery, compose);
-    const last = p.history.at(-1);
+    const failed = leadFailure(p);
+    const last = failed ?? p.history.at(-1);
     delivery.hidden = last?.kind !== 'delivery_error';
-    delivery.textContent = last?.kind === 'delivery_error' ? `Could not reach ${workerName(p, last.workerId ?? p.leadId)}: ${last.text}` : '';
+    if (last?.kind === 'delivery_error') {
+      const id = last.workerId ?? p.leadId;
+      delivery.replaceChildren(h('span', {}, `Could not reach ${workerName(p, id)}: ${last.text}`));
+      if (editable(p) && id === p.leadId)
+        delivery.append(
+          btn('Retry', () => void write(p, { type: 'requestUpdate' }).then(() => toast('Update requested.'), report), 'sm'),
+          btn('Replace lead', () => controls.replaceLead(p), 'sm'),
+        );
+    }
     if (!p.canvas) {
-      surface.replaceChildren(h('div.pj-library', {}, h('small', {}, `Project lead · ${lead}`), h('h1', {}, p.name), p.goal !== p.name && h('p.pj-prose', {}, p.goal), h('small', {}, 'No canvas published yet.')));
+      surface.replaceChildren(
+        h(
+          'div.pj-library',
+          {},
+          h('small.pj-label', {}, 'Project brief'),
+          h('h1', {}, p.name),
+          p.goal !== p.name && h('p.pj-prose', {}, p.goal),
+          h(
+            'div.pj-wait',
+            {},
+            icon('cube', 22),
+            h('span', {}, editable(p) && delivery.hidden ? 'Waiting for the first canvas' : 'No canvas published', h('small', {}, 'The workspace will appear here when the lead publishes it.')),
+            btn('Open thread', () => openThread(p.leadId, p.floorId), 'sm'),
+          ),
+        ),
+      );
     } else if (mounted !== p.id) {
       mounted = p.id;
       canvas = mountProjectCanvas(surface, p, async (action, revision) => {
@@ -424,12 +507,15 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
         await write(target, action.kind === 'restore' ? { type: 'restoreCanvas', canvasRevision: action.revision } : { type: 'canvas', action });
       });
     } else canvas?.update(p);
-    const recipient = JSON.stringify([p.leadId, lead, editable(p) ? 'compose' : p.revision]);
+    const recipient = JSON.stringify([p.leadId, lead, !!failed, editable(p) ? 'compose' : p.revision]);
     if (draftId !== recipient) {
       draftId = recipient;
       composerSize?.disconnect();
-      if (editable(p)) composer(p);
-      else compose.replaceChildren(btn(`${state} · Project options`, () => controls.options(p), 'ghost'));
+      if (editable(p)) composer(p, !!failed);
+      else {
+        const next = controls.continueProject(p);
+        compose.replaceChildren(h('div.pj-locked', {}, icon('lock'), `${state} · Read only`, btn(next.label, next.run, 'sm')));
+      }
     }
   }
   return {

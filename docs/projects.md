@@ -10,7 +10,7 @@ The lead writes the workspace for this goal and can replace it as the work chang
 
 Office MCP must be enabled. The lead uses `project_read`, `project_delegate`, `project_assign`, `project_publish` and `project_update`. Specialists use `project_report` with the goal and assignment revisions they worked against. Blocking questions use `team_report` with `question: true`. Team wake settings still apply. Hires use the lead model, normal desk capacity, worktree setup and team limits.
 
-The lead submits integrated evidence for review. Every current assignment needs evidence of completion or explicit deferral. Check deferred work before accepting. New directions, confirmed decisions, saved changes and new publications reopen active work. **Accept** records the owner's review only. It never merges or deploys.
+The lead submits integrated evidence for review. Every current assignment needs evidence of completion or explicit deferral. Open **Review** to read the lead’s evidence, expand specialist reports and check which paused assignments are excluded. Choose **Request changes** or **Accept work**. New directions, confirmed decisions, saved changes and new publications reopen active work. Acceptance records the owner's review only. It never merges or deploys.
 
 Pause stops project instructions and requests cancellation of active turns. It cannot undo a command already running outside Droid. Archive removes the project from the active library without deleting workers or worktrees. Restore does not resume work. Reopening accepted work or resuming a paused project brings the lead back to the saved evidence. Replace an unavailable lead from project options.
 

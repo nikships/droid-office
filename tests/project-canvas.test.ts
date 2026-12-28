@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { buildSync } from 'esbuild';
+import { browserStatus, closeBrowser, launchBrowser, newIsolatedContext } from '../src/server/whiteboard-browser.js';
 import { applyProjectCanvas, parseCanvasRequest, projectCanvasData } from '../src/shared/project-canvas.js';
 import type { Project } from '../src/shared/projects.js';
 
@@ -22,6 +24,60 @@ function project(): Project {
     canvases: [],
   };
 }
+
+const browser = browserStatus();
+test('rapid canvas edits serialize on acknowledged revisions and stay with the originating frame', { skip: !browser.installed && `Chromium is not installed in ${browser.path}` }, async (t) => {
+  t.after(closeBrowser);
+  const ctx = await newIsolatedContext(await launchBrowser());
+  await ctx.route('http://canvas.test/', (route) => route.fulfill({ contentType: 'text/html', body: '<main></main>' }));
+  const page = await ctx.newPage();
+  await page.goto('http://canvas.test/');
+  const bundle = buildSync({
+    bundle: true,
+    write: false,
+    loader: { '.html': 'text' },
+    stdin: {
+      resolveDir: process.cwd(),
+      contents: `
+      import { mountProjectCanvas } from './src/client/project-canvas';
+      window.start = p => {
+        const writes = [];
+        const gate = Promise.withResolvers();
+        const host = mountProjectCanvas(document.querySelector('main'), p, async (action, revision) => {
+          writes.push([action.key, action.value, revision]);
+          await gate.promise;
+          p = {...p, revision: revision + 1, data: {...p.data, [action.key]: action.value}};
+          host.update(p);
+        });
+        return { writes, release: gate.resolve, destroy: host.destroy };
+      };`,
+    },
+  });
+  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  const p = project();
+  applyProjectCanvas(p, {
+    kind: 'publish',
+    html: `<select data-key="layout"><option>List</option><option>Grid</option></select>
+    <select data-key="order"><option>Newest</option><option>Oldest</option></select>
+    <script>canvas.onEvent = e => { if (e.type === 'change') { canvas.save(e.key, e.value); if (e.key === 'order') canvas.render('Edited'); } };</script>`,
+  });
+  p.revision++;
+  type Run = { writes: unknown[]; release(): void; destroy(): void };
+  for (const leave of [false, true]) {
+    const run = await page.evaluateHandle((p) => (window as typeof window & { start(p: Project): Run }).start(p), p);
+    const frame = page.frameLocator('iframe');
+    await frame.locator('select').first().press('ArrowDown');
+    await page.waitForFunction((run) => run.writes.length === 1, run);
+    await frame.locator('select').last().press('ArrowDown');
+    await frame.getByText('Edited').waitFor();
+    const first = [['layout', 'Grid', 4]];
+    assert.deepEqual(await run.evaluate((r) => r.writes), first);
+    if (leave) await run.evaluate((r) => r.destroy());
+    await run.evaluate((r) => r.release());
+    assert.deepEqual(await run.evaluate((r) => r.writes), leave ? first : [...first, ['order', 'Oldest', 5]]);
+    if (!leave) await run.evaluate((r) => r.destroy());
+  }
+});
 
 test('restoring source creates a new revision without rolling back work or losing newer views', () => {
   const p = project();

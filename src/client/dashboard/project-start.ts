@@ -5,6 +5,7 @@ import { store } from '../state';
 import { h, toast } from '../ui/dom';
 import { icon } from '../ui/icons';
 import { btn, field } from '../ui/kit';
+import { strokeSvg } from '../ui/svg/dom';
 import { candidates, dialog, leadModel, type ProjectWrite, report, row } from './project-controls';
 import { read, remember } from './storage';
 
@@ -16,6 +17,9 @@ export function projectStart(all: () => Project[], write: ProjectWrite, open: (i
   const sub = h('p');
   const goal = h('textarea', { 'aria-label': 'Project goal', rows: 3, placeholder: 'Describe what you want to change…' });
   const picker = leadModel(update);
+  const model = h('div.pj-choice', {}, h('span', {}, 'Lead model'), picker.element);
+  const hint = h('small.pj-hint', { role: 'status' });
+  const draftNotice = h('small.pj-hint', { role: 'status', hidden: true }, 'Each floor and lead has its own draft. Switch back to resume it.');
   const start = btn('Start project', () => void submit(), 'accent pj-start');
   const refs = h('div.row.wrap');
   const check = h('select.select', { 'aria-label': 'When the manager should check in' }, ...['As needed', 'Before hiring', 'Before building', 'Before shipping'].map((x) => h('option', {}, x)));
@@ -26,11 +30,12 @@ export function projectStart(all: () => Project[], write: ProjectWrite, open: (i
       check.onchange = () => {
         remember(`${key}:check`, check.value);
         checkButton.title = check.value;
+        update();
         modal.close();
       };
     },
-    'icon ghost',
-    { 'aria-label': 'When the manager should check in' },
+    'ghost pj-check',
+    { 'aria-label': 'When the lead should check in' },
   );
   const attach = btn(
     icon('paperclip'),
@@ -44,7 +49,10 @@ export function projectStart(all: () => Project[], write: ProjectWrite, open: (i
         modal.close();
       };
       value.onkeydown = (e) => {
-        if (e.key === 'Enter' && !e.isComposing) add();
+        if (e.key === 'Enter' && !e.isComposing) {
+          e.preventDefault();
+          add();
+        }
       };
       modal.el.append(h('footer', {}, btn('Attach', add, 'accent')));
     },
@@ -61,13 +69,13 @@ export function projectStart(all: () => Project[], write: ProjectWrite, open: (i
     refs.replaceChildren(
       ...references.map((ref, i) =>
         btn(
-          ref,
+          h('span', {}, ref.split(/[?#]/)[0].split('/').filter(Boolean).at(-1) || ref),
           () => {
             references.splice(i, 1);
             showRefs();
           },
           'sm',
-          { title: `Remove ${ref}` },
+          { title: `Remove ${ref}`, 'aria-label': `Remove ${ref}` },
         ),
       ),
     );
@@ -78,6 +86,7 @@ export function projectStart(all: () => Project[], write: ProjectWrite, open: (i
     const name = lead.selectedOptions[0]?.textContent;
     const next = draftKey(floor.value, `project:new:${selected}`);
     if (next !== key) {
+      draftNotice.hidden = !key || !(goal.value || references.length || read(next));
       key = next;
       goal.value = read(key);
       references = read(`${key}:refs`).split('\n').filter(Boolean);
@@ -85,11 +94,16 @@ export function projectStart(all: () => Project[], write: ProjectWrite, open: (i
       check.value = read(`${key}:check`) || 'As needed';
       checkButton.title = check.value;
     }
-    heading.textContent = selected ? `What should ${name} take on next?` : 'What do you want to take on?';
-    sub.textContent = selected ? 'Keep the conversation, team and working branch. This worker will lead the project.' : 'Give your lead the goal. They’ll build the team and own the outcome.';
-    picker.element.hidden = !!selected;
-    start.replaceChildren(selected ? `Start with ${name}` : 'Start project', icon('arrow', 15));
+    heading.textContent = selected ? `What’s next for ${name}?` : 'What do you want to take on?';
+    sub.textContent = selected ? `${name} will lead this project with the same conversation, team and branch.` : 'Describe the outcome. Your lead will build the team and the workspace.';
+    model.hidden = !!selected;
+    list.hidden = !!selected;
+    checkButton.replaceChildren(icon('clock', 15), `Check in: ${check.value.toLowerCase()}`);
+    start.replaceChildren(pending ? 'Starting…' : selected ? `Start with ${name}` : 'Start project', icon('arrow', 15));
     start.disabled = pending || !floor.value || !goal.value.trim() || (!selected && !picker.value());
+    const instruction = pending ? 'Setting up your project…' : !floor.value ? 'Add a floor to start.' : !goal.value.trim() ? 'Add a goal to start.' : !selected && !picker.value() ? 'Choose a model for your lead.' : 'Ready to start.';
+    hint.classList.toggle('pj-ready', !start.disabled);
+    if (hint.textContent !== instruction) hint.textContent = instruction;
   }
   function refresh() {
     const floors = JSON.stringify(store.floors.map((f) => [f.id, f.name]));
@@ -149,6 +163,7 @@ export function projectStart(all: () => Project[], write: ProjectWrite, open: (i
   };
   lead.onchange = update;
   goal.oninput = () => {
+    draftNotice.hidden = true;
     remember(key, goal.value);
     update();
   };
@@ -158,9 +173,28 @@ export function projectStart(all: () => Project[], write: ProjectWrite, open: (i
       void submit();
     }
   };
-  const box = h('div.pj-box', {}, goal, refs, h('div.pj-tools', {}, attach, floor, lead, picker.element, checkButton, start));
-  const art = h('div.pj-art', { 'aria-hidden': 'true' }, icon('branch', 30), icon('cube', 56), icon('bot', 30));
-  const el = h('div.pj-scroll', {}, h('div.pj-launch', {}, art, heading, sub, box, list));
+  const box = h(
+    'div.pj-box',
+    {},
+    goal,
+    refs,
+    h('div.pj-tools', {}, h('label.pj-choice', {}, h('span', {}, 'Floor'), floor), h('label.pj-choice', {}, h('span', {}, 'Project lead'), lead), model),
+    draftNotice,
+    h('div.pj-actions', {}, attach, checkButton, start),
+  );
+  const art = h(
+    'div.pj-art',
+    { 'aria-hidden': 'true' },
+    strokeSvg(
+      `
+    <path stroke-dasharray="3 5" d="M38 50h62l25 14h110l25-14h62M100 50l25-14h110l25 14"/>
+    <g fill="var(--surface)" stroke="currentColor"><path d="m58 50 12-7 12 7v14l-12 7-12-7zm0 0 12 7 12-7M70 57v14" transform="translate(0 -7)"/><rect x="276" y="39" width="28" height="22" rx="5"/><path d="M290 39v-6h-6m1 15v5m10-5v5"/></g>
+    <g stroke="var(--accent)"><path fill="#2b160d" d="m143 65 37-20 37 20-37 20z"/><path d="m143 72 37 20 37-20" opacity=".6"/>
+    <g class="pj-core"><path fill="#92370e" d="m153 29 27-15 27 15v31l-27 15-27-15z"/><path fill="#ee6018" d="m153 29 27-15 27 15-27 15z"/><path fill="#451e0c" d="m180 44 27-15v31l-27 15z"/><path stroke="#ffac7c" d="m153 29 27 15 27-15m-27 15v31"/></g></g>`,
+      { viewBox: '0 0 360 104', size: 360, strokeWidth: 1.5 },
+    ),
+  );
+  const el = h('div.pj-scroll', {}, h('div.pj-launch', {}, art, heading, sub, box, hint, list));
   refresh();
   return { el, refresh, goal };
 }
