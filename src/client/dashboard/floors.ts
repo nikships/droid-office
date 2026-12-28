@@ -76,7 +76,7 @@ export function createFloorNavigation({ projects, connection, nativeCompanion, g
     void ((quietOpen = open), (quietPop.hidden = !open), quietTrigger.setAttribute('aria-expanded', String(open)), quietTrigger.classList.toggle('open', open));
     if (open) void (paintQuietPop(live()), positionQuietPop(), quietInput.focus({ preventScroll: true }));
     else if (refocus) {
-      const target = !quietTrigger.hidden ? quietTrigger : quietReturnFocus;
+      const target = quietTrigger.checkVisibility({ visibilityProperty: true }) ? quietTrigger : quietReturnFocus;
       target?.focus({ preventScroll: true });
     }
   }

@@ -51,7 +51,10 @@
 .pj-shell main > .note.warn { max-height: 25dvh; overflow: auto; overflow-wrap: anywhere; padding: 10px 16px; }
 .pj-locked { justify-content: center; font-size: 13px; color: var(--text-secondary); }
 .pj-prose { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 18px; line-height: 1.6; }
-.dashboard:has(.pj-shell:not([hidden]) .pj-launch) .dash-top { display: none; }
+.dashboard:has(.pj-shell:not([hidden]) .pj-launch) .dash-top {
+  position: absolute; inset: 0 0 auto; visibility: hidden;
+  & .dash-quiet-pop { position: fixed; top: env(safe-area-inset-top); visibility: visible; }
+}
 .pj-launch { display: flex; padding: 16px; container-type: inline-size; }
 .pj-launch .hire-workbench { margin: auto; min-width: 0; max-height: 100%; }
 .pj-launch .hire-task { flex-wrap: wrap; }

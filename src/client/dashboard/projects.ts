@@ -218,7 +218,10 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
     else tab.removeAttribute('aria-current');
     if (!active) return;
     drawer();
-    if (opening) void refresh();
+    if (opening) {
+      form?.goal.focus({ preventScroll: true });
+      void refresh();
+    }
     if (loaded || page) render();
     else if (error.hidden && !loader.isConnected) header.replaceChildren(loader);
   }
