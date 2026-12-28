@@ -49,6 +49,7 @@ export type TeamWorkers = {
 export type TeamOptions = {
   dataDir: string;
   dir: string;
+  suspended?(workerId: string): boolean;
   floorId?: string;
   floorName?: string;
   git: boolean;

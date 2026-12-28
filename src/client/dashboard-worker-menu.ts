@@ -3,8 +3,8 @@ import { isAsleep, isBusy } from '../shared/status';
 import { forkRefusal } from '../shared/worker-fork';
 import { h, STATUS_LABEL } from './ui/dom';
 import { icon, type IconName } from './ui/icons';
-export type WorkerMenuAction = 'open' | 'split' | 'close' | 'resume' | 'interrupt' | 'fork' | 'pr' | 'copy-name' | 'copy-branch' | 'home';
-export type WorkerMenuState = { worker: WorkerInfo; floor: string; pane: number; live: boolean; busy: boolean; native: boolean; work?: boolean };
+export type WorkerMenuAction = 'open' | 'split' | 'close' | 'resume' | 'interrupt' | 'fork' | 'pr' | 'copy-name' | 'copy-branch' | 'home' | 'project';
+export type WorkerMenuState = { worker: WorkerInfo; floor: string; pane: number; live: boolean; busy: boolean; native: boolean; work?: boolean; owner?: boolean };
 type Item = { action: WorkerMenuAction; label: string; icon: IconName; section: 'Workspace' | 'Worker' | 'Copy' | ''; disabled?: boolean; shortcut?: string; reason?: string };
 export function workerMenuItems(s: WorkerMenuState): Item[] {
   const w = s.worker;
@@ -19,6 +19,7 @@ export function workerMenuItems(s: WorkerMenuState): Item[] {
   if (asleep) items.push({ action: 'resume', label: w.kind === 'shell' ? 'Restart' : 'Resume', icon: 'play', section: 'Worker', disabled: !!w.lost });
   if (w.kind === 'agent' && isBusy(w.status)) items.push({ action: 'interrupt', label: 'Stop turn', icon: 'power', section: 'Worker' });
   if (local && w.kind === 'agent') {
+    if (s.owner && !w.remote && !w.lead && !w.lost) items.push({ action: 'project', label: 'Turn into project…', icon: 'cube', section: 'Worker' });
     const reason = forkRefusal(w);
     items.push({ action: 'fork', label: 'Fork…', icon: 'fork', section: 'Worker', disabled: !!reason, reason });
   }

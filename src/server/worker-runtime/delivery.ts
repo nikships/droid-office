@@ -18,6 +18,7 @@ type DeliveryContext = {
   get(id: string): Worker | undefined;
   closing(): boolean;
   changing(id: string): boolean;
+  canDeliver?(id: string, text: string): boolean;
   persist(): void;
   update(worker: Worker): void;
   notePrompt(worker: Worker, text: string): void;
@@ -233,6 +234,10 @@ export class WorkerDelivery {
   }
   private submit(w: Worker, entry: Typing) {
     w.inFlight.delete(entry);
+    if (this.context.canDeliver?.(w.info.id, entry.text) === false) {
+      w.pty?.write(clearDroidBox(entry.text));
+      return;
+    }
     if (entry.avoidMenu && this.isAsking(w)) {
       if (entry.queued && w.queued > 0) w.queued--;
       // Clear the pasted draft instead of submitting a menu that opened before its Enter, and hold the message for after it closes.
@@ -494,6 +499,14 @@ export class WorkerDelivery {
     const pending = w.launchPrompt;
     w.launchPrompt = undefined;
     if (!pending) return;
+    if (this.context.canDeliver?.(w.info.id, pending.text) === false) {
+      w.opening = undefined;
+      w.info.status = 'idle';
+      this.context.update(w);
+      this.context.persist();
+      this.flushOutbox(w);
+      return;
+    }
     if (w.pty) {
       void ((w.info.lastInputAt = Date.now()), this.typeIn(w, { typed: pending.text, said: [{ text: pending.text }] }));
       if (w.outbox.length) this.flushOutbox(w);
@@ -511,14 +524,16 @@ export class WorkerDelivery {
   hold(id: string, text: string): string | undefined {
     const w = this.context.get(id);
     if (!w) return 'No such worker';
-    if (!w.pty) return 'Worker is not running';
+    // During fresh session provisioning the launch has started but the PTY is not attached yet.
+    if (!w.pty && !w.provisioning) return 'Worker is not running';
     const clean = text.replace(/\r\n?/g, '\n').trim();
     return !clean ? 'Empty prompt' : (w.outbox.push(clean), this.context.persist(), undefined);
   }
   takeOutbox(w: Worker): string[] {
     void (clearTimeout(w.outboxTimer), (w.outboxTimer = undefined));
     const notes = w.outbox;
-    return (w.outbox = []), notes;
+    w.outbox = [];
+    return notes.filter((text) => this.context.canDeliver?.(w.info.id, text) !== false);
   }
   flushOutbox(w: Worker) {
     void (clearTimeout(w.outboxTimer), (w.outboxTimer = undefined));
@@ -534,6 +549,7 @@ export class WorkerDelivery {
       return;
     }
     const notes = this.takeOutbox(w);
-    void (this.prompt(w.info.id, notes.join('\n\n')), this.context.persist());
+    if (notes.length) this.prompt(w.info.id, notes.join('\n\n'));
+    this.context.persist();
   }
 }

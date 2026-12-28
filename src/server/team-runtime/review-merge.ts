@@ -138,6 +138,11 @@ export async function handleHire(ctx: TeamRuntimeContext, lead: WorkerInfo, b: R
   const check = (reserved = 0) => {
     const boss = ctx.workers.get(lead.id);
     if (!boss) return 'Its lead has left';
+    // A project can change direction while the catalogue or worktree is being prepared.
+    if (typeof b.checkProject === 'function') {
+      const reason = b.checkProject();
+      if (reason) return reason;
+    }
     const allowed = modelList(ctx.opts.settings());
     if (allowed && outsideModelList(allowed, model)) return outsideModelListMessage(model, allowed, !!asked);
     return ctx.cannotHire(boss) ?? limit(reserved);

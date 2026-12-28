@@ -15,6 +15,7 @@ import { Worktrees, workspaceOf, type WorktreeCleanup, type WorktreeState } from
 import type { DeskDef } from '../shared/layout.js';
 import type { PromptSource } from './prompts.js';
 import { isBusy } from '../shared/status.js';
+import { leadBadge, memberBadge } from '../shared/team.js';
 import { floorBranchNotice } from '../shared/prompts.js';
 import type { WorkerRuntimeSnapshot } from './worker-status.js';
 import { githubPulls } from './github.js';
@@ -84,6 +85,7 @@ export class WorkerManager {
   onManualModelSwitch?: (info: WorkerInfo, modelId: string, effort: AgentEffort | undefined) => void;
   onObserve?: () => void;
   onWorkerHalted?: (id: string) => void;
+  canDeliver?: (id: string, text: string) => boolean;
   onWorkerRemoved?: (id: string) => void;
   /** The owner deleted these pending messages (`undefined`: cleared all of them). */
   queueCleared?: (id: string, cleared: readonly QueuedMessageItem[] | undefined) => void;
@@ -166,6 +168,7 @@ export class WorkerManager {
       get: (id) => this.workers.get(id),
       closing: () => this.closing,
       changing: (id) => this.sessionSettings.changing(id),
+      canDeliver: (id, text) => this.canDeliver?.(id, text) ?? true,
       persist: () => this.persist(),
       update: (w) => this.emitUpdate(w),
       notePrompt: (w, text) => this.turns.notePrompt(w, text),
@@ -431,6 +434,20 @@ export class WorkerManager {
       void (delete w.info.lead, (changed = true), this.emitUpdate(w));
     }
     if (changed) this.persist();
+  }
+  reassignLead(previous: string, next: string, ids: string[]) {
+    const lead = this.workers.get(next);
+    if (!lead || lead.info.lead) return;
+    const members = [...this.workers.values()].filter((w) => ids.includes(w.info.id) && (!w.info.lead || w.info.lead === previous) && w !== lead);
+    if (!members.length) return;
+    const badge = leadBadge(lead.info, this.list());
+    lead.info.team = badge;
+    for (const w of members) {
+      w.info.lead = next;
+      w.info.team = memberBadge(badge);
+      this.emitUpdate(w);
+    }
+    void (this.emitUpdate(lead), this.persist());
   }
   agentFolder(id: string): string | undefined {
     const info = this.workers.get(id)?.info;

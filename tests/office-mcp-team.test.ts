@@ -8,6 +8,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { Answers } from '../src/server/answers.js';
+import { ProjectAgents } from '../src/server/project-agents.js';
+import { ProjectStore } from '../src/server/projects.js';
 import { createOfficeMcp, OFFICE_MCP_PATH, OFFICE_MCP_WORKER_HEADER, type OfficeMcpFloor } from '../src/server/office-mcp/index.js';
 import { Team, type TeamOptions, type TeamWorkers } from '../src/server/team.js';
 import { Visits } from '../src/server/visits.js';
@@ -92,7 +94,27 @@ async function rig(t: { after(fn: () => void | Promise<void>): void }, options: 
   const visits = new Visits({ ...workers, cancelTurn: () => false, turnScreen: () => undefined }, { on: () => settings.visits, emit() {} });
   const whiteboard = new WhiteboardStore(dir);
   const floor: OfficeMcpFloor = { id: 'floor', name: 'Floor', dir, workers, team, visits, whiteboard };
-  const office = createOfficeMcp({ answers: new Answers(), settings: () => settings, floor: (id) => (people.has(id) ? floor : undefined) });
+  const cancelled: string[] = [];
+  const projects = new ProjectAgents(new ProjectStore(dir), (id) =>
+    id === floor.id
+      ? {
+          team,
+          workers: {
+            ...workers,
+            prompt: (id, message) => workers.prompt(id, message),
+            notice: () => false,
+            hold: (id, message) => workers.prompt(id, message),
+            cancelTurn: (id) => Boolean(cancelled.push(id)),
+            reassignLead: (_previous, next, ids) => {
+              for (const id of ids) people.get(id)!.lead = next;
+            },
+            pickSeat: () => undefined,
+            spawn: () => assert.fail('Promotion must not spawn a second lead'),
+          },
+        }
+      : undefined,
+  );
+  const office = createOfficeMcp({ projects, answers: new Answers(), settings: () => settings, floor: (id) => (people.has(id) ? floor : undefined) });
   const http = createServer((req, res) => {
     if (req.url === OFFICE_MCP_PATH) void office.handle(req, res);
     else res.writeHead(404).end();
@@ -119,8 +141,167 @@ async function rig(t: { after(fn: () => void | Promise<void>): void }, options: 
     const w = people.get(id)!;
     void (Object.assign(w, extra, { status }), team.onWorker({ ...w }));
   }
-  return { dir, settings, people, hired, prompts, resumed, tails, fetched, team, connect, call, lead, hire, status, set, refuse: (reason: string) => void (refusal = reason) };
+  return { dir, projects, cancelled, settings, people, hired, prompts, resumed, tails, fetched, team, connect, call, lead, hire, status, set, refuse: (reason: string) => void (refusal = reason) };
 }
+test('project reports follow team wake policy once, and only questions bypass revision-bound reporting', async (t) => {
+  let traffic: 'wake_immediately' | 'hold_for_batch' | 'record_silently' | 'block_and_coach' = 'wake_immediately';
+  const r = await rig(t, { nudgeDelayMs: 60_000, wakeFilter: { active: () => true, decide: async () => ({ traffic, source: 'model', reason: 'test' }) } });
+  await r.hire({ worktree: false });
+  const p = r.projects.store.create({ floorId: 'floor', name: 'Drafts', goal: 'Edit offline', ...r.projects.lead('floor', 'lead') });
+  const sub = await r.connect('sub1');
+  const checkpoint = () => r.team.beforeStop(r.people.get('lead')!);
+  const report = async () => {
+    const result = await r.call(sub, 'project_report', { goalRevision: 1, assignmentRevision: 1, status: 'partial', evidence: `Progress ${traffic}` });
+    assert.equal(result.isError, undefined, result.output);
+    assert.deepEqual(r.prompts, [], 'only Team may wake the lead');
+  };
+  await report();
+  assert.equal(checkpoint(), undefined, 'wakeLead disabled');
+  r.team.inbox(
+    'lead',
+    r.team.reports('lead').map((e) => e.seq),
+  );
+  r.settings.wakeLead = true;
+  traffic = 'record_silently';
+  await report();
+  traffic = 'block_and_coach';
+  await report();
+  assert.equal(checkpoint(), undefined);
+  traffic = 'hold_for_batch';
+  await report();
+  assert.equal(checkpoint(), undefined);
+  r.team.flushHolds();
+  assert.ok(checkpoint());
+  assert.equal(checkpoint(), undefined);
+  traffic = 'wake_immediately';
+  await report();
+  assert.ok(checkpoint());
+  assert.equal(checkpoint(), undefined);
+  const count = r.team.reports('lead').length;
+  assert.equal((await r.call(sub, 'team_report', { text: 'Old result' })).isError, true);
+  assert.equal((await r.call(sub, 'team_report', { text: 'Old progress', progress: true })).isError, true);
+  assert.equal((await r.call(sub, 'team_report', { text: 'Done?', question: true, result: { status: 'ok', summary: 'Old result' } })).isError, true);
+  assert.equal(r.team.reports('lead').length, count);
+  assert.equal((await r.call(sub, 'team_report', { text: 'Which draft?', question: true, options: ['Local', 'Remote'] })).isError, undefined);
+  assert.equal(r.team.reports('lead').at(-1)?.kind, 'question');
+  assert.equal(r.projects.store.get(p.id)?.members[0].status, 'partial');
+});
+test('project lead delegates concurrently, reconciles direct steering and requires current evidence for review', async (t) => {
+  const r = await rig(t);
+  r.set('lead', 'working', { model: 'glm-5.3-flash' });
+  const { projects, call, lead } = r;
+  const p = projects.store.create({ floorId: 'floor', name: 'Drafts', goal: 'Support offline replies', ...projects.lead('floor', 'lead') });
+  const current = () => projects.store.get(p.id)!;
+  projects.start(p);
+  const other = await r.connect('other');
+  assert.equal((await call(other, 'project_read')).body.code, 'permission_denied');
+  assert.equal((await r.hire()).body.code, 'permission_denied');
+  const hire = (assignment: string) => call(lead, 'project_delegate', { goalRevision: 1, title: 'Offline', assignment });
+  const [first, second] = await Promise.all([hire('Build drafts'), hire('Check reconnect')]);
+  assert.equal(first.isError, undefined, first.output);
+  assert.equal(second.isError, undefined, second.output);
+  assert.equal((await hire(' BUILD   drafts ')).isError, true);
+  assert.equal(r.hired.length, 2);
+  assert.ok(r.hired.every((args) => args[3] && args[4].model === 'glm-5.3-flash'));
+  const a = first.body.specialist.workerId;
+  const b = second.body.specialist.workerId;
+  const web = await r.connect(a);
+  const qa = await r.connect(b);
+  const publish = { revision: current().revision, html: '<article>Try a draft</article>' };
+  assert.equal((await call(web, 'project_publish', publish)).body.code, 'permission_denied');
+  assert.equal((await call(lead, 'project_publish', publish)).isError, undefined);
+  assert.equal((await call(lead, 'project_publish', publish)).isError, true);
+  const report = (client: Client, goalRevision: number, assignmentRevision: number, status = 'done') => call(client, 'project_report', { goalRevision, assignmentRevision, status, evidence: 'Reconnected with a saved draft' });
+  const review = () => call(lead, 'project_update', { revision: current().revision, text: 'Verified the combined flow', review: true });
+  r.prompts.length = 0;
+  projects.direct(a, 'Allow editing while offline');
+  assert.deepEqual(
+    r.prompts.map(([id]) => id),
+    ['lead'],
+  );
+  assert.equal((await report(web, 1, 1)).isError, true);
+  assert.equal((await report(web, 1, 2, 'blocked')).isError, undefined);
+  assert.equal((await report(qa, 1, 1)).isError, undefined);
+  assert.equal((await review()).isError, true);
+  assert.equal((await call(lead, 'project_assign', { revision: current().revision, workerId: b, assignment: 'Defer reconnect', paused: true })).isError, undefined);
+  assert.deepEqual(r.cancelled, [b]);
+  r.prompts.length = 0;
+  const change = await call(lead, 'project_update', { revision: current().revision, goal: 'Offline replies remain editable', text: 'Preserve unfinished drafts' });
+  assert.equal(change.body.goalRevision, 2);
+  assert.deepEqual(
+    r.prompts.map(([id]) => id),
+    [a],
+  );
+  assert.equal((await report(web, 1, 2)).isError, true);
+  assert.equal((await report(qa, 2, 2)).isError, true);
+  assert.equal((await report(web, 2, 2)).isError, undefined);
+  assert.equal(r.team.reports('lead').length, 3);
+  assert.equal((await review()).body.status, 'review');
+  const saved = new ProjectStore(r.dir).get(p.id)!;
+  assert.equal(saved.canvas?.html, publish.html);
+  assert.ok(saved.history.some((event) => event.kind === 'direction' && event.workerId === a));
+  assert.equal(saved.members.find((m) => m.workerId === b)?.status, 'paused');
+  projects.direct('lead', 'Change the reviewed spec');
+  assert.equal(current().status, 'active');
+  assert.equal((await call(lead, 'project_update', { revision: saved.revision, text: 'Outdated review', review: true })).isError, true);
+});
+test('reassigning an upstream specialist invalidates downstream evidence once, leaving independent work alone', async (t) => {
+  const r = await rig(t);
+  const { projects, lead, call } = r;
+  const members = [[], ['a'], ['a', 'b'], []].map((dependencies, i) => ({ workerId: 'abcd'[i], assignment: `Task ${i}`, dependencies, revision: 1, status: 'done' as const, evidence: 'verified' }));
+  for (const m of members) r.people.set(m.workerId, worker(m.workerId, { lead: 'lead' }));
+  const p = projects.store.create({ floorId: 'floor', name: 'Drafts', goal: 'Edit offline', leadId: 'lead', members });
+  const assign = { revision: 1, workerId: 'a', assignment: 'Preserve edits' };
+  assert.equal((await call(lead, 'project_assign', { ...assign, dependencies: ['c'] })).isError, true);
+  assert.equal((await call(lead, 'project_assign', { ...assign, dependencies: ['other'] })).isError, true);
+  assert.equal((await call(lead, 'project_assign', assign)).isError, undefined);
+  assert.deepEqual(
+    r.prompts.map(([id]) => id),
+    ['a', 'b', 'c'],
+  );
+  const next = projects.store.get(p.id)!;
+  assert.deepEqual(
+    next.members.map((m) => m.revision),
+    [2, 2, 2, 1],
+  );
+  assert.deepEqual(
+    next.members.map((m) => m.evidence),
+    [undefined, undefined, undefined, 'verified'],
+  );
+  const qa = await r.connect('c');
+  const report = { goalRevision: 1, assignmentRevision: 2, status: 'done', evidence: 'Old test run' };
+  assert.equal((await call(qa, 'project_report', report)).isError, true);
+  projects.direct('a', 'Preserve drafts on mobile too');
+  assert.deepEqual(
+    projects.store.get(p.id)!.members.map((m) => m.revision),
+    [3, 3, 3, 1],
+  );
+  assert.equal((await call(qa, 'project_report', { ...report, status: 'partial' })).isError, true);
+});
+test('promotion retains a busy team and rejects an in-flight hire when the owner pauses', async (t) => {
+  const r = await rig(t);
+  await r.hire();
+  r.set('lead', 'working', { activeModel: 'glm-5.3-flash' });
+  const { projects } = r;
+  const p = projects.store.create({ floorId: 'floor', name: 'Rework', goal: 'Compare approaches', ...projects.lead('floor', 'lead') });
+  assert.deepEqual(
+    p.members.map((m) => m.workerId),
+    ['sub1'],
+  );
+  assert.throws(() => projects.lead('floor', 'lead'), /already belongs/);
+  const task = { title: 'Inspect', assignment: 'Investigate options' };
+  const pending = projects.delegate(p, r.people.get('lead')!, task);
+  const duplicate = projects.delegate(p, r.people.get('lead')!, task);
+  const paused = projects.store.update(p.id, (draft) => {
+    draft.status = 'paused';
+  });
+  projects.changed(p, paused);
+  await assert.rejects(duplicate, /Already assigned/);
+  await assert.rejects(pending, /Project changed/);
+  assert.deepEqual(r.cancelled, ['lead', 'sub1']);
+  assert.equal(r.hired.length, 1);
+  assert.equal((await r.call(r.lead, 'project_update', { revision: paused.revision, text: 'Still active' })).body.code, 'permission_denied');
+});
 test('team models describes costs, notes, efforts, images, default and unavailable catalogues', async (t) => {
   const r = await rig(t);
   r.settings.models = [{ id: 'claude-opus-5-5' }, { id: 'glm-5.3-flash', note: 'tests and docs' }, { id: 'custom:mine' }];

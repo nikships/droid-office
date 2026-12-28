@@ -333,7 +333,7 @@ export class Team {
     return finishCheck(this.runtimeCtx, w, 'prompt')?.text;
   }
   beforeStop(w: WorkerInfo): string | undefined {
-    if (this.opts.settings().officeMcp === false) return undefined;
+    if (this.opts.settings().officeMcp === false || this.opts.suspended?.(w.id)) return undefined;
     const lead = w.lead ? this.workers.get(w.lead) : undefined;
     if (lead) return this.spoke.has(w.id) ? undefined : officePrompt(this.opts.prompts, 'subagent.report', { lead: lead.name });
     if (!this.opts.settings().wakeLead) return undefined;

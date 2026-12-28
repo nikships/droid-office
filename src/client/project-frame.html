@@ -1,0 +1,160 @@
+<!doctype html>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-__CANVAS_NONCE__'; worker-src blob:; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; connect-src 'none'">
+<meta name="referrer" content="no-referrer">
+<style>
+  :root { color-scheme: light dark; font: 16px/1.45 system-ui; overflow-wrap: anywhere }
+  * { box-sizing: border-box } body { margin: 0 } button, input, select, textarea { font: inherit; max-width: 100% }
+  button { cursor: pointer } img, svg { max-width: 100% }
+</style>
+<body>
+<script nonce="__CANVAS_NONCE__">
+'use strict';
+// Only this adapter touches the DOM or holds the host port. The generated script runs
+// in a blob worker inheriting this opaque document's CSP, without a Window to navigate.
+addEventListener('message', function start(event) {
+  if (parent === window || event.source !== parent || !event.ports[0]) return;
+  removeEventListener('message', start);
+  const port = event.ports[0];
+  const drafts = new Map(Object.entries(event.data.drafts));
+  const root = document.body;
+  const tags = new Set(('style main article section header footer nav aside div span p h1 h2 h3 h4 h5 h6 strong em b i u s small sub sup mark blockquote pre code br hr ul ol li dl dt dd details summary figure figcaption table caption thead tbody tfoot tr th td label input textarea select option optgroup button output fieldset legend meter progress time img svg g path rect circle line polyline polygon ellipse text tspan defs linearGradient radialGradient stop clipPath title desc').split(' '));
+  const attrs = new Set(('data-key class id role title lang dir style tabindex type value placeholder checked disabled readonly required selected multiple rows cols min max step maxlength for open colspan rowspan alt width height viewBox preserveAspectRatio d points x y x1 y1 x2 y2 cx cy r rx ry transform fill stroke stroke-width stroke-linecap stroke-linejoin stroke-dasharray opacity text-anchor font-size offset stop-color clip-path').split(' '));
+  let worker, gesture, composing = false, deferred, ready = false;
+  function fail() {
+    worker?.terminate();
+    port.postMessage({type:'error'});
+    port.close();
+  }
+  function render(html, initial = false) {
+    if (typeof html !== 'string' || html.length > 524288) throw Error('Invalid markup');
+    if (composing) { deferred = html; return; }
+    const template = document.createElement('template');
+    template.innerHTML = html;
+    const fragment = template.content;
+    const scripts = fragment.querySelectorAll('script');
+    if (initial && (scripts.length > 1 || scripts[0]?.hasAttribute('src'))) throw Error('Expected one inline script');
+    const source = scripts[0]?.textContent || '';
+    // Never reparse sanitized markup. In particular, never insert navigation, nested
+    // browsing contexts, event attributes, SVG animation or arbitrary resource URLs.
+    for (const el of fragment.querySelectorAll('*')) {
+      if (!tags.has(el.localName) || !['http://www.w3.org/1999/xhtml','http://www.w3.org/2000/svg'].includes(el.namespaceURI)) {
+        el.remove();
+        continue;
+      }
+      for (const {name, value} of [...el.attributes]) {
+        if (attrs.has(name) || name.startsWith('aria-')) continue;
+        if (el.localName === 'img' && name === 'src' && /^data:image\/(png|jpeg|gif|webp);base64,/i.test(value)) continue;
+        el.removeAttribute(name);
+      }
+      if (el instanceof HTMLInputElement && !['text','number','range','checkbox','radio','date','time','color','search'].includes(el.type)) el.type = 'text';
+      if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+        el.autocomplete = 'off';
+        const key = el.dataset.key;
+        if (key && (el.maxLength < 0 || el.maxLength > 64000)) el.maxLength = 64000;
+        if (drafts.has(key)) el.value = drafts.get(key);
+      }
+      if ((event.data.readOnly || event.data.data.archived) && el.matches('input,textarea,select,button')) el.disabled = true;
+    }
+    if (initial) document.head.append(...fragment.querySelectorAll('style'));
+    const active = document.activeElement;
+    const key = active?.dataset.key;
+    const selection = active?.selectionStart == null ? null : [active.selectionStart, active.selectionEnd];
+    root.replaceChildren(fragment);
+    if (key) {
+      const next = [...root.querySelectorAll('[data-key]')].find(el => el.dataset.key === key);
+      next?.focus({preventScroll:true});
+      if (selection && next?.selectionStart != null) next.setSelectionRange(...selection);
+    }
+    return source;
+  }
+  try {
+    const source = render(event.data.html, true);
+    const sdk = `"use strict";
+      const canvas = {
+        render: html => postMessage({type:'render',html}),
+        escape: value => String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;'),
+        save: (key,value) => postMessage({type:'action',action:{kind:'save',key,value}}),
+        decision: text => postMessage({type:'action',action:{kind:'decision',text}})
+      };
+      addEventListener('unhandledrejection', () => postMessage({type:'error'}));
+      onmessage = ({data:msg}) => {
+        if (msg.type === 'ping') postMessage({type:'pong'});
+        if (msg.type === 'event') {
+          if (msg.event.type === 'input') canvas.drafts[msg.event.key] = msg.event.value;
+          canvas.onEvent?.(msg.event);
+        }
+        if (msg.type === 'data') {
+          canvas.data = msg.data;
+          for (const [key,value] of Object.entries(canvas.drafts)) if (msg.data.data[key] === value) delete canvas.drafts[key];
+          canvas.onData?.(canvas.data);
+        }
+        if (msg.type === 'start') {
+          canvas.data = msg.data;
+          canvas.drafts = Object.assign(Object.create(null), msg.drafts);
+          (function(canvas){\n${source}\n})(canvas);
+          postMessage({type:'ready'});
+        }
+      };`;
+    const url = URL.createObjectURL(new Blob([sdk], {type:'text/javascript'}));
+    worker = new Worker(url);
+    URL.revokeObjectURL(url);
+    let revision = event.data.data.revision;
+    worker.onerror = fail;
+    let renders = 0, since = performance.now();
+    worker.onmessage = ({data:msg}) => {
+      switch (msg?.type) {
+        case 'render':
+          if (performance.now() - since >= 1000) { renders = 0; since = performance.now(); }
+          if (++renders > 240) return fail();
+          try { render(msg.html); } catch { fail(); }
+          break;
+        case 'ready':
+          if (ready) return;
+          if (!root.innerText.trim() && !root.querySelector('input,textarea,button,select,img,svg,meter,progress,[data-key]')) return fail();
+          ready = true;
+          if (event.data.scrollY) scrollTo(0,event.data.scrollY);
+          port.postMessage({type:'ready'});
+          break;
+        case 'pong': port.postMessage({type:'pong'}); break;
+        case 'error': fail(); break;
+        case 'action':
+          if (!gesture || gesture.revision !== revision || performance.now() > gesture.until) return;
+          gesture = null;
+          port.postMessage({type:'action',revision,action:msg.action});
+          break;
+      }
+    };
+    port.onmessage = ({data:msg}) => {
+      if (msg.type === 'data') {
+        revision = msg.data.revision;
+        for (const [key,value] of drafts) if (msg.data.data[key] === value) drafts.delete(key);
+      }
+      worker.postMessage(msg);
+    };
+    worker.postMessage({type:'start',data:event.data.data,drafts:event.data.drafts});
+    if (event.data.trackScroll) addEventListener('scroll', () => port.postMessage({type:'scroll',y:scrollY}));
+    root.addEventListener('compositionstart', () => { composing = true; });
+    root.addEventListener('compositionend', () => {
+      composing = false;
+      if (deferred !== undefined) { render(deferred); deferred = undefined; }
+    });
+    for (const type of ['input','change','click','keydown','pointerdown','pointermove','pointerup','pointercancel']) {
+      root.addEventListener(type, e => {
+        const el = e.target.closest('[data-key]');
+        if (!e.isTrusted || !el) return;
+        const key = el.dataset.key;
+        if (type === 'input' && (el instanceof HTMLTextAreaElement || ['text','search','number'].includes(el.type))) {
+          drafts.set(key, el.value);
+          port.postMessage({type:'draft',key,value:el.value});
+        }
+        if (type === 'click' || type === 'change' || (type === 'keydown' && e.key === 'Enter' && !e.repeat && !e.isComposing)) gesture = {revision,until:performance.now()+1000};
+        if (type === 'pointerdown' && getComputedStyle(el).touchAction === 'none') el.setPointerCapture(e.pointerId);
+        const {left,top,width,height} = el.getBoundingClientRect();
+        worker.postMessage({type:'event',event:{type,key,value:el.value,checked:el.checked,keyboardKey:e.key,x:e.clientX-left,y:e.clientY-top,width,height,buttons:e.buttons}});
+      });
+    }
+  } catch { fail(); }
+});
+</script>

@@ -196,6 +196,9 @@ test('the badge says shared view, view only or can edit, and the expiry when the
 test('a view-only worker menu offers only opening and copying', () => {
   const worker = { id: 'pixel', name: 'Pixel', color: '#a8d354', kind: 'agent', status: 'working', sessionId: 's', worktree: { branch: 'b', path: '/tmp/w' } } as WorkerInfo;
   const base = { worker, floor: 'f', pane: 0, live: true, busy: false, native: false };
+  assert.ok(workerMenuItems({ ...base, owner: true }).some((item) => item.action === 'project'));
+  assert.ok(!workerMenuItems({ ...base, work: true, owner: false }).some((item) => item.action === 'project'));
+  assert.ok(!workerMenuItems({ ...base, worker: { ...worker, lead: 'other' }, owner: true }).some((item) => item.action === 'project'));
   assert.deepEqual(
     workerMenuItems({ ...base, work: false }).map((i) => i.action),
     ['open', 'split', 'close', 'copy-name', 'copy-branch'],

@@ -1,0 +1,25 @@
+# Projects in the web Companion
+
+On Android, use the existing team and worker conversations to manage and message the lead and specialists. Creation, project navigation and generated workspaces belong to the web Companion.
+
+Open **Projects** before the floor tabs. Choose a floor, describe the outcome and pick a model for a new lead, or promote a local independent Droid. Promotion keeps the worker, thread, team and checkout. On the web, ⌘N starts a project while Projects is selected and hires a worker on a floor. ⌘K switches floors.
+
+The lead writes the workspace for this goal and can replace it as the work changes. Use the Composer to steer the lead without leaving the page. Open project options for the full conversation, brief, history, review and lifecycle controls. Open a specialist to talk directly or edit their assignment. Direction sent through the owner prompt flow goes into project history and invalidates affected results. A terminal keystroke is not a project edit.
+
+## Work and review
+
+Office MCP must be enabled. The lead uses `project_read`, `project_delegate`, `project_assign`, `project_publish` and `project_update`. Specialists use `project_report` with the goal and assignment revisions they worked against. Blocking questions use `team_report` with `question: true`. Team wake settings still apply. Hires use the lead model, normal desk capacity, worktree setup and team limits.
+
+The lead submits integrated evidence for review. Every current assignment needs evidence of completion or explicit deferral. Check deferred work before accepting. New directions, confirmed decisions, saved changes and new publications reopen active work. **Accept** records the owner's review only. It never merges or deploys.
+
+Pause stops project instructions and requests cancellation of active turns. It cannot undo a command already running outside Droid. Archive removes the project from the active library without deleting workers or worktrees. Restore does not resume work. Reopening accepted work or resuming a paused project brings the lead back to the saved evidence. Replace an unavailable lead from project options.
+
+## Data and recovery
+
+The office stores projects in its own `.droid-office/projects.json`, separate from floor and team logs. Each change replaces the file atomically. Clients post the revision they saw to `/api/projects/:id`; a conflict returns 409. Reopen the latest version before retrying. If the file cannot be read, the office refuses project writes rather than replacing it. Stop the office and recover the file from a known good backup before restarting.
+
+Canvas revisions hold source. Restoring a layout creates another revision without rolling back decisions, assignments or saved fields. History retains earlier saved values. Unsent drafts are local to the device. Use the same field keys across layouts to retain edits. When a page fails, project options and the Composer remain outside it; restore an earlier revision or ask the lead to publish a repair.
+
+## Canvas boundary
+
+The web Companion loads a sandboxed frame. Generated scripts run in a worker. The frame filters markup, blocks network access and forwards keyed interactions. The host supplies only the current project's workspace data. It validates the project, revision, state and allowed operation. A gesture may save a field or request a decision; only the owner's confirmation records a decision. The frame cannot choose a project, publish code, hire workers or send worker prompts. The host does not verify the factual accuracy or functionality of generated examples.

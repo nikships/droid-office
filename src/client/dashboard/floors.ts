@@ -8,6 +8,7 @@ import { h } from '../ui/dom';
 import { icon } from '../ui/icons';
 import type { DashboardConnection } from './connection';
 type FloorNavigationOptions = {
+  projects: HTMLButtonElement;
   connection: DashboardConnection;
   nativeCompanion: boolean;
   goFloor(id: string): void;
@@ -20,7 +21,7 @@ type FloorNavigationOptions = {
   openAcross(id: string, floor: string): void;
   openHere(id: string, focus?: boolean): void;
 };
-export function createFloorNavigation({ connection, nativeCompanion, goFloor, showFloorOrder, addFloor, showLayouts, closeWorkerMenu, toggleSide, focusedWorker, openAcross, openHere }: FloorNavigationOptions) {
+export function createFloorNavigation({ projects, connection, nativeCompanion, goFloor, showFloorOrder, addFloor, showLayouts, closeWorkerMenu, toggleSide, focusedWorker, openAcross, openHere }: FloorNavigationOptions) {
   const { live } = connection;
   const gitPill = h('a.dash-git-pill', { hidden: true, target: '_blank', rel: 'noopener noreferrer' });
   const pulseNeedsCount = h('span');
@@ -61,7 +62,7 @@ export function createFloorNavigation({ connection, nativeCompanion, goFloor, sh
     quietList,
     h('div.dash-quiet-foot', {}, h('span', {}, nativeCompanion ? '⌘ − / ⌘ + step adjacent floors' : '⇧ ⌘ 1–0 jump directly'), h('span.dash-quiet-actions', {}, quietReorderBtn, quietAddBtn)),
   );
-  const lowerDeck = h('div.dash-top-lower', { hidden: true }, sideToggleBay, floors, quietTrigger, floorTrack, reorderFloors, addFloorBtn, quietPop);
+  const lowerDeck = h('div.dash-top-lower', { hidden: true }, sideToggleBay, projects, floors, quietTrigger, floorTrack, reorderFloors, addFloorBtn, quietPop);
   function positionQuietPop() {
     if (!quietOpen) return;
     const lowerRect = lowerDeck.getBoundingClientRect();
@@ -136,7 +137,7 @@ export function createFloorNavigation({ connection, nativeCompanion, goFloor, sh
     const size = stripSize ?? measureFloorStrip();
     if (!size) return;
     const chips = [...floors.querySelectorAll<HTMLButtonElement>('button.dash-floor-chip')];
-    const available = size.deck - size.fixed - size.reserved;
+    const available = size.deck - size.fixed - size.reserved - projects.offsetWidth;
     const current = store.floor && store.floor !== ROOF ? store.floor : null;
     const fit = fitTabs({ widths: chips.map((c) => ({ id: c.dataset.floor ?? '', width: size.tabs.get(c.dataset.floor ?? '') ?? 0 })), ranked: latestRanked, current, available, more: size.more });
     const shown = new Set(fit.shown);
@@ -290,8 +291,9 @@ export function createFloorNavigation({ connection, nativeCompanion, goFloor, sh
       void ((floorListKey = key), (stripSize = undefined));
     }
     for (const button of floors.querySelectorAll<HTMLButtonElement>('button')) {
-      void ((button.disabled = !up), button.classList.toggle('on', button.dataset.floor === store.floor));
-      if (button.dataset.floor === store.floor) button.setAttribute('aria-current', 'page');
+      const selected = !projects.hasAttribute('aria-current') && button.dataset.floor === store.floor;
+      void ((button.disabled = !up), button.classList.toggle('on', selected));
+      if (selected) button.setAttribute('aria-current', 'page');
       else button.removeAttribute('aria-current');
     }
     void ((quietTrigger.disabled = !up), (floorTrackText.textContent = store.floors.length ? '' : 'No floors yet — add a project or folder'), fitFloorStrip());

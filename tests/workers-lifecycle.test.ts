@@ -8,6 +8,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { HOOK_VERSION, SPOOL_MAX_BYTES, STOP_GRACE_MS, type WorkerManager, setupFailedNote } from '../src/server/workers.js';
 import { Team } from '../src/server/team.js';
+import { ProjectAgents } from '../src/server/project-agents.js';
+import { ProjectStore } from '../src/server/projects.js';
 import type { ToolRefresh } from '../src/server/hook-refresh.js';
 import { Worktrees } from '../src/server/worktrees.js';
 import type { PromptSource } from '../src/server/prompts.js';
@@ -691,6 +693,54 @@ test('a log read ignores a trailing partial line', (t) => {
   const tornLine = JSON.stringify(torn);
   void (writeFileSync(f.log, `${JSON.stringify(done)}\n${tornLine.slice(0, -1)}`), assert.deepEqual(f.read(), [done]), writeFileSync(f.log, `${JSON.stringify(done)}\n${tornLine}\n`));
   assert.deepEqual(f.read(), [done, torn]);
+});
+test('a new project brief survives session provisioning and lead replacement transfers only the project team', async (t) => {
+  const f = carryOnFixture(t);
+  const workers = manager(f, []);
+  t.after(() => workers.shutdown());
+  let seq = 0;
+  workers.sessionProvisioner = {
+    async provisionSession() {
+      return { sessionId: `prov-${++seq}`, settings: {}, session: {} };
+    },
+  };
+  const agents = new ProjectAgents(new ProjectStore(f.data), () => ({ workers, team: { handle: async () => assert.fail('No hire requested') } }));
+  workers.canDeliver = (id, text) => agents.canDeliver(id, text);
+  assert.throws(() => agents.lead('floor'), /model/);
+  const p = agents.store.create({ floorId: 'floor', name: 'Offline', goal: 'Edit the pending draft', ...agents.lead('floor', undefined, 'glm-5.3-flash') });
+  agents.start(p);
+  agents.message(p, 'Obsolete before launch');
+  workers.hold(p.leadId, 'Independent note');
+  const paused = agents.store.update(p.id, (draft) => {
+    draft.status = 'paused';
+  });
+  agents.changed(p, paused);
+  const resumed = agents.store.update(p.id, (draft) => {
+    draft.status = 'active';
+  });
+  agents.changed(paused, resumed);
+  const [launch] = await waitFor(
+    () => launchesOf(f),
+    (entries) => entries.length > 0,
+  );
+  const brief = (await startedWith(f, workers, launch, 'prov-1')) ?? '';
+  assert.match(brief, /Resume from saved evidence/);
+  assert.match(brief, /Independent note/);
+  assert.doesNotMatch(brief, /Obsolete before launch|Edit the pending draft/);
+  assert.equal(pastedInto(f, launch).length, 1);
+  const [first, second, third] = ['desk-3', 'desk-4', 'desk-5'].filter((id) => !workers.deskOccupied(id));
+  const specialist = workers.spawn(first, 'test', 'Investigate', false, 'agent', undefined, undefined, [], p.leadId);
+  const other = workers.spawn(second, 'test', 'Separate task', false, 'agent', undefined, undefined, [], p.leadId);
+  const replacement = workers.spawn(third, 'test');
+  if (typeof specialist === 'string' || typeof other === 'string' || typeof replacement === 'string') assert.fail('Could not seat workers');
+  workers.reassignLead(p.leadId, replacement.id, [specialist.id]);
+  assert.equal(workers.get(specialist.id)?.lead, replacement.id);
+  assert.equal(workers.get(specialist.id)?.team?.id, replacement.id);
+  assert.equal(workers.get(other.id)?.lead, p.leadId);
+  await waitFor(
+    () => launchesOf(f),
+    (entries) => entries.length === 4,
+  );
 });
 test('the hook command subscribes every event, says its version, and refuses Task both at provisioning and with a PreToolUse hook', async (t) => {
   const f = carryOnFixture(t);
