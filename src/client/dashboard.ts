@@ -67,7 +67,7 @@ const projects = createProjects(
   entry,
   () => {
     sidebar.compactThread(window.innerWidth <= 800);
-    workspace.selectProject(projects.selected, true);
+    workspace.selectProject(projects.selected, true, true);
     showingWorkers = false;
     showQuiet(false);
     showLayouts(false);
@@ -379,7 +379,7 @@ function paintNow() {
   title.textContent = officeName;
   const up = live();
   projects.sync();
-  workspace.selectProject(projects.selected);
+  workspace.selectProject(projects.selected, false, projects.active || showingWorkers);
   if (authorized) workspace.sync();
   const artifact = projects.active && (!projects.selected || !visibleSlots(workspace.ws).some(Boolean));
   projects.el.hidden = !artifact;
@@ -436,6 +436,12 @@ function paintWorkspace() {
   const rects = rectsFor(ws.layout, ws.col, ws.row);
   const shown = count ? visibleSlots(ws) : [];
   const candidates = ordered().filter((w) => !shown.includes(w.id));
+  if (projects.selected) {
+    for (const id of shown) {
+      const parked = id && workspace.resumePane(id);
+      if (parked) panes.push(parked);
+    }
+  }
   reconcilePanes(panes, shown);
   for (let i = 0; i < count; i++) {
     const p = panes[i] ?? createPane(paneHost, i);

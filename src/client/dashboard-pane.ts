@@ -188,6 +188,10 @@ export function createPane(host: PaneHost, index: number): Pane {
     boardPresented: content.boardPresented,
     presentBoardCard: content.presentBoardCard,
     restoreBoardCard: content.restoreBoardCard,
+    suspend() {
+      content.suspend();
+      el.remove();
+    },
     dispose() {
       if (disposed) return;
       void (offContext(), content.teardown(), (disposed = true), el.remove());

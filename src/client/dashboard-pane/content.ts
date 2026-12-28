@@ -45,6 +45,7 @@ export function createPaneContent({ host, works, owns, pinned, tty, slot, worker
   let term: InlineTerminalHandle | undefined;
   let opening: { focusFrom: Element | null | undefined } | undefined;
   let wb: InlineWhiteboardHandle | undefined;
+  let savedCard: string | undefined;
   let wbOpening = false;
   let pendingPresent: { card: string; ready: (open?: () => boolean) => void } | undefined;
   let thread: WorkerThread | undefined;
@@ -180,6 +181,7 @@ export function createPaneContent({ host, works, owns, pinned, tty, slot, worker
     wb = ui.openWhiteboard(host.net, {
       mount: stage,
       floor: intended,
+      card: savedCard,
       queueOffline: false,
       readOnly: !works,
       focus: takeFocus && !hasPending,
@@ -344,7 +346,12 @@ export function createPaneContent({ host, works, owns, pinned, tty, slot, worker
     mode: () => mode,
     thread: () => thread,
     teardown,
+    suspend() {
+      savedCard = wb?.cardId() ?? undefined;
+      teardown(true);
+    },
     reset() {
+      savedCard = undefined;
       void (teardown(), (mode = ''));
     },
     boardFloor: () => wb?.floor,
@@ -366,6 +373,7 @@ export function createPaneContent({ host, works, owns, pinned, tty, slot, worker
       if (!w) return paintEmpty(s);
       if (mode === 'terminal') void openTerm(w.id, s);
       else if (mode === 'thread') {
+        thread?.activate(true);
         thread?.update(w, host.live());
         const blocked = !!orchestratorBlocked(host.mission());
         const open = host.live() && !blocked;

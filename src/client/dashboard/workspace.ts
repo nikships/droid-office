@@ -36,6 +36,7 @@ export function createWorkspace(connection: DashboardConnection, paint: () => vo
   let ws: Workspace = emptyWorkspace();
   let wsFloor = '';
   const panes: (Pane | undefined)[] = [];
+  const parked: (Pane | undefined)[] = [];
   let takeFocus = true;
   const names = new Map<string, string>();
   const onFloor = new Map<string, number>();
@@ -48,8 +49,14 @@ export function createWorkspace(connection: DashboardConnection, paint: () => vo
     return store.workersOn(project.floorId).filter((w) => ids.has(w.id));
   }
   const ordered = () => workersByTeam(listed());
-  function selectProject(next?: Project, returnToArtifact = false) {
+  function selectProject(next?: Project, returnToArtifact = false, hideFloor = false) {
     const reset = next?.id !== project?.id;
+    if (!project && (next || hideFloor)) {
+      for (const pane of panes.splice(0)) {
+        pane?.suspend();
+        parked.push(pane);
+      }
+    }
     if (next && !project) suspended = { floor: wsFloor, ws };
     connection.net.projectFloor = next?.floorId !== status.floor ? next?.floorId : undefined;
     project = next;
@@ -58,13 +65,13 @@ export function createWorkspace(connection: DashboardConnection, paint: () => vo
       ws = emptyWorkspace('single');
       ws.auto = false;
     }
-    if (!reset) return;
-    disposePanes();
-    if (!next) {
+    if (reset) for (const pane of panes.splice(0)) pane?.dispose();
+    if (reset && !next) {
       if (suspended?.floor === status.floor) ws = suspended.ws;
       else loadWorkspace(status.floor);
       suspended = undefined;
     }
+    if (!next && !hideFloor) panes.push(...parked.splice(0));
   }
   const staff = () => ordered().map((w) => w.id);
   function loadWorkspace(f: string) {
@@ -81,6 +88,7 @@ export function createWorkspace(connection: DashboardConnection, paint: () => vo
     void (saveWorkspace(), paint());
   }
   function disposePanes() {
+    for (const p of parked.splice(0)) p?.dispose();
     for (const p of panes) p?.dispose();
     panes.length = 0;
   }
@@ -195,6 +203,10 @@ export function createWorkspace(connection: DashboardConnection, paint: () => vo
     listed,
     ordered,
     selectProject,
+    resumePane(id: string) {
+      const index = parked.findIndex((pane) => pane?.workerId() === id);
+      if (index >= 0) return parked.splice(index, 1)[0];
+    },
     get workerFloor() {
       return project?.floorId ?? status.floor;
     },
@@ -237,7 +249,7 @@ export function createWorkspace(connection: DashboardConnection, paint: () => vo
     paneControls,
     focusedWorker: () => focusedWorker(ws) ?? undefined,
     scopeChanged() {
-      if (panes.length) disposePanes();
+      disposePanes();
       suspended = undefined;
       wsFloor = '';
     },
