@@ -4,22 +4,21 @@ import { draftKey } from '../browser-session';
 import { store } from '../state';
 import { h, toast } from '../ui/dom';
 import { icon } from '../ui/icons';
-import { btn, field } from '../ui/kit';
-import { strokeSvg } from '../ui/svg/dom';
-import { candidates, dialog, leadModel, type ProjectWrite, report, row } from './project-controls';
+import { btn, field, groupRow, windowHeader } from '../ui/kit';
+import { agentPicker } from '../ui/models';
+import { candidates, dialog, type ProjectWrite, report, row } from './project-controls';
 import { read, remember } from './storage';
 
 export function projectStart(all: () => Project[], write: ProjectWrite, open: (id: string) => void, initialFloor: string, initialLead?: WorkerInfo) {
   const floor = h('select.select', { 'aria-label': 'Starting floor' });
   const lead = h('select.select', { 'aria-label': 'Project lead' });
-  const list = h('div.pj-candidates');
-  const heading = h('h1');
-  const sub = h('p');
-  const goal = h('textarea', { 'aria-label': 'Project goal', rows: 3, placeholder: 'Describe what you want to change…' });
-  const picker = leadModel(update);
-  const model = h('div.pj-choice', {}, h('span', {}, 'Lead model'), picker.element);
-  const hint = h('small.pj-hint', { role: 'status' });
-  const draftNotice = h('small.pj-hint', { role: 'status', hidden: true }, 'Each floor and lead has its own draft. Switch back to resume it.');
+  const list = h('div.hire-recent');
+  const sub = h('span');
+  const goal = h('textarea.input', { 'aria-label': 'Project goal', rows: 5, placeholder: 'Describe what you want to change…' });
+  const picker = agentPicker('project-lead-model');
+  const model = h('div.group-row.block', {}, picker.element);
+  const hint = h('span.grow', { role: 'status' });
+  const draftNotice = h('small.field-hint', { role: 'status', hidden: true }, 'Each floor and lead has its own draft. Switch back to resume it.');
   const start = btn('Start project', () => void submit(), 'accent pj-start');
   const refs = h('div.row.wrap');
   const check = h('select.select', { 'aria-label': 'When the manager should check in' }, ...['As needed', 'Before hiring', 'Before building', 'Before shipping'].map((x) => h('option', {}, x)));
@@ -38,7 +37,7 @@ export function projectStart(all: () => Project[], write: ProjectWrite, open: (i
     { 'aria-label': 'When the lead should check in' },
   );
   const attach = btn(
-    icon('paperclip'),
+    'Attach reference',
     () => {
       const value = h('input.input', { placeholder: 'docs/brief.md or https://…' });
       const modal = dialog('Attach a reference', field('Project file path or link', value));
@@ -56,9 +55,10 @@ export function projectStart(all: () => Project[], write: ProjectWrite, open: (i
       };
       modal.el.append(h('footer', {}, btn('Attach', add, 'accent')));
     },
-    'icon ghost',
+    'sm',
     { title: 'Attach a reference', 'aria-label': 'Attach a reference' },
   );
+  attach.prepend(icon('paperclip', 14));
   let references: string[] = [];
   let key = '';
   let pending = false;
@@ -94,14 +94,13 @@ export function projectStart(all: () => Project[], write: ProjectWrite, open: (i
       check.value = read(`${key}:check`) || 'As needed';
       checkButton.title = check.value;
     }
-    heading.textContent = selected ? `What’s next for ${name}?` : 'What do you want to take on?';
-    sub.textContent = selected ? `${name} will lead this project with the same conversation, team and branch.` : 'Describe the outcome. Your lead will build the team and the workspace.';
+    sub.textContent = selected ? `${name} keeps the same conversation, team and branch.` : 'Your lead will build the team and the workspace.';
     model.hidden = !!selected;
-    list.hidden = !!selected;
+    list.hidden = !!selected || !list.childElementCount;
     checkButton.replaceChildren(icon('clock', 15), `Check in: ${check.value.toLowerCase()}`);
-    start.replaceChildren(pending ? 'Starting…' : selected ? `Start with ${name}` : 'Start project', icon('arrow', 15));
-    start.disabled = pending || !floor.value || !goal.value.trim() || (!selected && !picker.value());
-    const instruction = pending ? 'Setting up your project…' : !floor.value ? 'Add a floor to start.' : !goal.value.trim() ? 'Add a goal to start.' : !selected && !picker.value() ? 'Choose a model for your lead.' : 'Ready to start.';
+    start.textContent = pending ? 'Starting…' : selected ? 'Promote & start' : 'Start project';
+    start.disabled = pending || !floor.value || !goal.value.trim();
+    const instruction = pending ? 'Setting up your project…' : !floor.value ? 'Add a floor to start.' : !goal.value.trim() ? 'Add a goal to start.' : '';
     hint.classList.toggle('pj-ready', !start.disabled);
     if (hint.textContent !== instruction) hint.textContent = instruction;
   }
@@ -121,7 +120,7 @@ export function projectStart(all: () => Project[], write: ProjectWrite, open: (i
     lead.replaceChildren(h('option', { value: '' }, 'New lead'), ...people.map((w) => h('option', { value: w.id, selected: w.id === selected }, w.name)));
     if (selected && !lead.value) toast('This worker is no longer available for promotion.', 'warn');
     list.replaceChildren(
-      ...(people.length ? [h('p', {}, 'Or continue from a worker')] : []),
+      ...(people.length ? [h('div.eyebrow', {}, icon('bot', 14), 'Or continue from a worker')] : []),
       ...people.map((w) =>
         row(
           w.title || w.name,
@@ -139,13 +138,15 @@ export function projectStart(all: () => Project[], write: ProjectWrite, open: (i
   }
   async function submit() {
     if (start.disabled || pending) return;
+    const refused = !lead.value && picker.cannotRun();
+    if (refused) return toast(`${refused}. Pick another model.`, 'warn');
     const originalKey = key;
     const text = [goal.value.trim(), ...references.map((ref) => `Reference: ${ref}`), check.selectedIndex > 0 ? `Check in with me ${check.value.toLowerCase()}.` : ''].filter(Boolean).join('\n\n');
     pending = true;
     box.inert = true;
     update();
     try {
-      const project = await write(undefined, { floorId: floor.value, goal: text, ...(lead.value ? { leadId: lead.value } : { model: picker.value() }) });
+      const project = await write(undefined, { floorId: floor.value, goal: text, ...(lead.value ? { leadId: lead.value } : picker.choice()) });
       for (const suffix of ['', ':refs', ':check']) remember(originalKey + suffix, '');
       if (box.isConnected && key === originalKey) open(project.id);
       else toast(`Created ${project.name}.`);
@@ -173,28 +174,20 @@ export function projectStart(all: () => Project[], write: ProjectWrite, open: (i
       void submit();
     }
   };
-  const box = h(
-    'div.pj-box',
-    {},
-    goal,
-    refs,
-    h('div.pj-tools', {}, h('label.pj-choice', {}, h('span', {}, 'Floor'), floor), h('label.pj-choice', {}, h('span', {}, 'Project lead'), lead), model),
-    draftNotice,
-    h('div.pj-actions', {}, attach, checkButton, start),
-  );
-  const art = h(
-    'div.pj-art',
-    { 'aria-hidden': 'true' },
-    strokeSvg(
-      `
-    <path stroke-dasharray="3 5" d="M38 50h62l25 14h110l25-14h62M100 50l25-14h110l25 14"/>
-    <g fill="var(--surface)" stroke="currentColor"><path d="m58 50 12-7 12 7v14l-12 7-12-7zm0 0 12 7 12-7M70 57v14" transform="translate(0 -7)"/><rect x="276" y="39" width="28" height="22" rx="5"/><path d="M290 39v-6h-6m1 15v5m10-5v5"/></g>
-    <g stroke="var(--accent)"><path fill="#2b160d" d="m143 65 37-20 37 20-37 20z"/><path d="m143 72 37 20 37-20" opacity=".6"/>
-    <g class="pj-core"><path fill="#92370e" d="m153 29 27-15 27 15v31l-27 15-27-15z"/><path fill="#ee6018" d="m153 29 27-15 27 15-27 15z"/><path fill="#451e0c" d="m180 44 27-15v31l-27 15z"/><path stroke="#ffac7c" d="m153 29 27 15 27-15m-27 15v31"/></g></g>`,
-      { viewBox: '0 0 360 104', size: 360, strokeWidth: 1.5 },
-    ),
-  );
-  const el = h('div.pj-scroll', {}, h('div.pj-launch', {}, art, heading, sub, box, hint, list));
+  const editor = h('div.hire-editor.stack', {}, h('div.hire-task.row.between', {}, h('b', {}, 'Project goal'), checkButton), h('div.prompt-input', {}, goal, h('div.prompt-attach', {}, attach), refs), draftNotice, list);
+  const settings = h('aside.hire-settings', {}, h('div.eyebrow', {}, icon('settings', 14), 'Lead settings'), h('div.group.prompt-opts', {}, model, groupRow('Floor', null, floor), groupRow('Project lead', null, lead)));
+  const cancel = () => open('all');
+  const header = windowHeader('New project', sub);
+  header.prepend(h('img.hire-glyph', { src: '/factory-glyph.svg', alt: '' }));
+  header.append(btn('✕', cancel, 'close', { 'aria-label': 'Close' }));
+  const box = h('section.modal.prompt-box.hire-workbench.xl', { 'aria-label': 'New project' }, header, h('div.body.flush', {}, h('div.hire-columns', {}, editor, settings)), h('footer', {}, hint, btn('Cancel', cancel, 'ghost'), start));
+  const el = h('div.pj-scroll.pj-launch', {}, box);
+  box.onkeydown = (event) => {
+    if (event.key === 'Escape' && !event.defaultPrevented && !event.isComposing && !pending) {
+      event.stopPropagation();
+      cancel();
+    }
+  };
   refresh();
   return { el, refresh, goal };
 }

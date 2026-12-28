@@ -68,13 +68,6 @@ export function draft(key: string, label: string, initial = '') {
   input.addEventListener('input', () => remember(key, input.value));
   return input;
 }
-export function leadModel(onChange?: (value: string) => void) {
-  const picker = modelPicker({ label: 'Lead model', placeholder: 'Choose model', models: [], small: true, allowCustom: true, onChange });
-  void droidCatalogue()
-    .then((c) => picker.setModels(c.models.map(pickerModel)))
-    .catch(() => toast('Could not load lead models. Check the office connection.', 'warn'));
-  return picker;
-}
 export function report(error: unknown) {
   toast(error instanceof Error ? error.message : 'Could not update project.', 'warn');
 }
@@ -199,7 +192,10 @@ export function projectControls(all: () => Project[], write: ProjectWrite, openT
   }
   function replaceLead(p: Project) {
     const select = h('select.select', {}, h('option', { value: '' }, 'Hire a new lead'), ...candidates(p.floorId, all()).map((w) => h('option', { value: w.id }, w.name)));
-    const picker = leadModel();
+    const picker = modelPicker({ label: 'Lead model', placeholder: 'Choose model', models: [], small: true, allowCustom: true });
+    void droidCatalogue()
+      .then((c) => picker.setModels(c.models.map(pickerModel)))
+      .catch(() => toast('Could not load lead models. Check the office connection.', 'warn'));
     select.onchange = () => {
       picker.element.hidden = !!select.value;
     };
