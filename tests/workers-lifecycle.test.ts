@@ -700,7 +700,7 @@ test('a failed project write frees a new desk but preserves a promoted worker', 
   t.after(() => workers.shutdown());
   const agents = new ProjectAgents(new ProjectStore(f.data), () => ({ workers, team: { nextTurn() {}, handle: async () => assert.fail('No hire requested') } }));
   mkdirSync(path.join(f.data, 'projects.json'));
-  const create = (id?: string) => agents.withLead('floor', id, 'glm-5.3-flash', (team) => agents.store.create({ floorId: 'floor', name: 'Drafts', goal: 'Save drafts', ...team }));
+  const create = (id?: string) => agents.withLead('floor', id, undefined, (team) => agents.store.create({ floorId: 'floor', name: 'Drafts', goal: 'Save drafts', ...team }));
   await assert.rejects(create(), /EISDIR|ENOTDIR|EPERM/);
   assert.equal(workers.list().length, 0);
   const existing = workers.spawn('desk-1', 'test');
@@ -724,8 +724,8 @@ test('a new project brief survives session provisioning and lead replacement tra
   };
   const agents = new ProjectAgents(new ProjectStore(f.data), () => ({ workers, team: { nextTurn() {}, handle: async () => assert.fail('No hire requested') } }));
   workers.canDeliver = (id, text) => agents.canDeliver(id, text);
-  assert.throws(() => agents.lead('floor'), /model/);
-  const p = agents.store.create({ floorId: 'floor', name: 'Offline', goal: 'Edit the pending draft', ...agents.lead('floor', undefined, 'glm-5.3-flash') });
+  assert.throws(() => agents.lead('floor', undefined, { model: '' }), /model/);
+  const p = agents.store.create({ floorId: 'floor', name: 'Offline', goal: 'Edit the pending draft', ...agents.lead('floor', undefined, { model: 'glm-5.3-flash' }) });
   agents.start(p);
   agents.message(p, 'Obsolete before launch');
   workers.hold(p.leadId, 'Independent note');

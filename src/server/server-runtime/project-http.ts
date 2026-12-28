@@ -1,6 +1,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { applyProjectCanvas, parseCanvasRequest } from '../../shared/project-canvas.js';
 import type { Project } from '../../shared/projects.js';
+import { isAgentEffort } from '../../shared/protocol.js';
+import { DROID_MODEL_MAX } from '../agents.js';
 import { checkProjectReview, invalidateDependents, type ProjectAgents } from '../project-agents.js';
 import { readJsonObj, send } from './http-utils.js';
 
@@ -9,9 +11,11 @@ function field(value: unknown, name: string, max = 20000): string {
   return value.trim();
 }
 
-function lead(agents: ProjectAgents, floorId: string, worker: unknown, model: unknown, save: (team: Pick<Project, 'leadId' | 'members'>) => Project) {
+function lead(agents: ProjectAgents, floorId: string, worker: unknown, { model, effort }: Record<string, unknown>, save: (team: Pick<Project, 'leadId' | 'members'>) => Project) {
   const id = worker == null ? undefined : field(worker, 'a worker', 128);
-  return agents.withLead(floorId, id, id ? undefined : field(model, 'a lead model', 256), save);
+  if (id) return agents.withLead(floorId, id, undefined, save);
+  if (effort !== undefined && !isAgentEffort(effort)) throw new Error('Choose a valid lead effort.');
+  return agents.withLead(floorId, undefined, { model: model === undefined ? undefined : field(model, 'a lead model', DROID_MODEL_MAX), effort }, save);
 }
 
 function edit(store: ProjectAgents['store'], p: Project, body: Record<string, unknown>) {
@@ -128,7 +132,7 @@ export async function projectRequest(agents: ProjectAgents, req: IncomingMessage
       const floorId = field(body.floorId, 'a floor', 128);
       const goal = field(body.goal, 'a goal');
       const name = body.name ? field(body.name, 'a name', 160) : goal.split('\n')[0]!.slice(0, 80);
-      const project = await lead(agents, floorId, body.leadId, body.model, (team) => store.create({ floorId, goal, name, ...team }));
+      const project = await lead(agents, floorId, body.leadId, body, (team) => store.create({ floorId, goal, name, ...team }));
       agents.start(project);
       return send(res, 200, { project: store.get(project.id) });
     }
@@ -138,7 +142,7 @@ export async function projectRequest(agents: ProjectAgents, req: IncomingMessage
     let after: Project;
     if (body.type === 'replaceLead') {
       if (before.archived || (before.status !== 'active' && before.status !== 'review')) throw new Error('This action is unavailable in the current project state.');
-      after = await lead(agents, before.floorId, body.workerId, body.model, (next) =>
+      after = await lead(agents, before.floorId, body.workerId, body, (next) =>
         store.update(before.id, (p) => {
           p.status = 'active';
           p.history.push({ kind: 'replaceLead', workerId: next.leadId, text: `Replaced ${p.leadId} with ${next.leadId}`, at: Date.now() });

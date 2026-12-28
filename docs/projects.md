@@ -2,7 +2,7 @@
 
 On Android, use the existing team and worker conversations to manage and message the lead and specialists. Creation, project navigation and generated workspaces belong to the web Companion.
 
-Open **Projects** before the floor tabs. Choose a floor, describe the outcome and pick a model for a new lead, or promote a local independent Droid. Promotion keeps the worker, thread, team and checkout. On the web, ⌘N starts a project while Projects is selected and hires a worker on a floor. ⌘K switches floors.
+Open **Projects** before the floor tabs. Choose a floor and describe the outcome. Pick the model and effort for a new lead just as you would in **Hire a worker**, or use the office defaults. Promoting a local independent Droid keeps its model, effort, thread, team and checkout. On the web, ⌘N starts a project while Projects is selected and hires a worker on a floor. ⌘K switches floors.
 
 The lead writes the workspace for this goal and can replace it as the work changes. Use the Composer to steer the lead without leaving the page. Open project options for the full conversation, brief, history, review and lifecycle controls. Open a specialist to talk directly or edit their assignment. Direction sent through the owner prompt flow goes into project history and invalidates affected results. A terminal keystroke is not a project edit.
 

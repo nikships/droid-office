@@ -1,6 +1,6 @@
 import { nextFreeSeat } from '../shared/layout.js';
 import type { Project, ProjectMember } from '../shared/projects.js';
-import type { WorkerInfo } from '../shared/protocol.js';
+import type { AgentChoice, WorkerInfo } from '../shared/protocol.js';
 import { isAsleep } from '../shared/status.js';
 import type { ProjectStore } from './projects.js';
 import type { Team } from './team.js';
@@ -51,15 +51,14 @@ export class ProjectAgents {
     private readonly floor: (floorId: string) => ProjectFloor | undefined,
   ) {}
 
-  lead(floorId: string, workerId?: string, model?: string): Pick<Project, 'leadId' | 'members'> {
+  lead(floorId: string, workerId?: string, choice?: AgentChoice): Pick<Project, 'leadId' | 'members'> {
     const workers = this.floor(floorId)?.workers;
     if (!workers) throw new Error('Open the project floor first.');
     if (workers.officeMcpOn?.() === false) throw new Error('Enable Office MCP before starting a project lead.');
     if (!workerId) {
-      if (!model?.trim()) throw new Error('Select a model for the project lead.');
       const desk = workers.pickSeat(nextFreeSeat);
       if (!desk) throw new Error('No free desk on this floor.');
-      const lead = workers.spawn(desk.id, 'Projects', undefined, false, 'agent', model);
+      const lead = workers.spawn(desk.id, 'Projects', undefined, false, 'agent', choice?.model, choice?.effort);
       if (typeof lead === 'string') throw new Error(lead);
       return { leadId: lead.id, members: [] };
     }
@@ -73,9 +72,9 @@ export class ProjectAgents {
     };
   }
 
-  async withLead(floorId: string, workerId: string | undefined, model: string | undefined, save: (team: Pick<Project, 'leadId' | 'members'>) => Project): Promise<Project> {
+  async withLead(floorId: string, workerId: string | undefined, choice: AgentChoice | undefined, save: (team: Pick<Project, 'leadId' | 'members'>) => Project): Promise<Project> {
     this.store.assertReadable();
-    const team = this.lead(floorId, workerId, model);
+    const team = this.lead(floorId, workerId, choice);
     try {
       return save(team);
     } catch (error) {
