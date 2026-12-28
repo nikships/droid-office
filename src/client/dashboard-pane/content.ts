@@ -45,7 +45,7 @@ export function createPaneContent({ host, works, owns, pinned, tty, slot, worker
   let term: InlineTerminalHandle | undefined;
   let opening: { focusFrom: Element | null | undefined } | undefined;
   let wb: InlineWhiteboardHandle | undefined;
-  let savedCard: string | undefined;
+  let savedCard: { id: string; presented: boolean } | undefined;
   let wbOpening = false;
   let pendingPresent: { card: string; ready: (open?: () => boolean) => void } | undefined;
   let thread: WorkerThread | undefined;
@@ -181,13 +181,17 @@ export function createPaneContent({ host, works, owns, pinned, tty, slot, worker
     wb = ui.openWhiteboard(host.net, {
       mount: stage,
       floor: intended,
-      card: savedCard,
       queueOffline: false,
       readOnly: !works,
       focus: takeFocus && !hasPending,
       onCardChange: (cardId: string | null) => void (wbBackBtn.hidden = !cardId),
       onLeavePresented: (cardId: string) => void host.onBoardLeavePresented?.(cardId),
     });
+    if (savedCard && wb && !pendingPresent) {
+      if (savedCard.presented) wb.present(savedCard.id);
+      else wb.showCard(savedCard.id);
+    }
+    savedCard = undefined;
     if (pendingPresent) {
       const { card, ready } = pendingPresent;
       void ((pendingPresent = undefined), ready(() => wb?.present(card) ?? false));
@@ -347,7 +351,8 @@ export function createPaneContent({ host, works, owns, pinned, tty, slot, worker
     thread: () => thread,
     teardown,
     suspend() {
-      if (wb) savedCard = wb.cardId() ?? undefined;
+      const id = wb?.cardId();
+      if (wb && id) savedCard = { id, presented: wb.isPresented() };
       teardown(true);
       mode = '';
     },
