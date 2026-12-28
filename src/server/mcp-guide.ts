@@ -72,6 +72,14 @@ A message reaches a busy worker at its next step. A needs_input item says only
 that a worker is waiting at its terminal: questions_list has the question, a
 moment after the menu appears. Permission prompts need the owner at the desk.
 
+## Images
+
+Send one, then pass its id as "images":["<id>"] when you hire or message a
+worker. Fetch one a worker reported by the id in its report.
+
+  base64 -i shot.png | jq -R '{data: .}' | office call office_image -
+  office call office_image '{"id":"<id>"}' | jq -r '.images[0].data' | base64 -d > shot.png
+
 ## Finish
 
 1. Read the full report and check the evidence. A finished turn is not proof.

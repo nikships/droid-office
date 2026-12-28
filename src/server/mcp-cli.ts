@@ -132,12 +132,18 @@ async function run({ command, name, input, bot: wanted, home, project }: ReturnT
     if (!tool) throw new Error(`No tool is called ${name}. Run droid-office mcp tools to list them.`);
     return { value: tool };
   }
-  const result = (await rpc(localPort, bot, 'tools/call', { name, arguments: params })) as { isError?: boolean; structuredContent?: Record<string, unknown>; content?: Array<{ type: string; text?: string }> };
+  const result = (await rpc(localPort, bot, 'tools/call', { name, arguments: params })) as {
+    isError?: boolean;
+    structuredContent?: Record<string, unknown>;
+    content?: Array<{ type: string; text?: string; data?: string; mimeType?: string }>;
+  };
   const said = (result.content ?? []).flatMap((part) => (part.type === 'text' && part.text ? [part.text] : [])).join('\n');
   if (result.isError) return { value: { error: said, ...result.structuredContent }, failed: true };
+  const images = (result.content ?? []).flatMap(({ type, data, mimeType }) => (type === 'image' ? [{ data, mimeType }] : []));
   const { structuredContent } = result;
   // Terminal reads put the lines only in the text and their size in the fields.
-  return { value: structuredContent && !('terminalBytes' in structuredContent) ? structuredContent : { ...structuredContent, text: said } };
+  const value = structuredContent && !('terminalBytes' in structuredContent) ? structuredContent : { ...structuredContent, text: said };
+  return { value: images.length ? { ...value, images } : value };
 }
 
 const write = (stream: NodeJS.WriteStream, line: string) => new Promise<void>((resolve, reject) => stream.write(line, (err) => (err ? reject(err) : resolve())));
