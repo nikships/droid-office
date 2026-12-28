@@ -248,6 +248,8 @@ test('project lead delegates concurrently, reconciles direct steering and requir
   r.prompts.length = 0;
   const change = await call(lead, 'project_update', { revision: current().revision, goal: 'Offline replies remain editable', text: 'Preserve unfinished drafts' });
   assert.equal(change.body.goalRevision, 2);
+  assert.equal(current().history.at(-1)?.kind, 'update', 'lead notes cannot confirm an owner choice');
+  assert.match((await call(lead, 'project_read', {})).body.canvasGuide, /canvas\.onData/);
   assert.deepEqual(
     r.prompts.map(([id]) => id),
     [a],

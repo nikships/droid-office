@@ -1,17 +1,29 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Project } from '../shared/projects.js';
+
+function replaceFile(file: string, text: string) {
+  const tmp = `${file}.${randomUUID()}.tmp`;
+  try {
+    writeFileSync(tmp, text, { mode: 0o600, flag: 'wx', flush: true });
+    renameSync(tmp, file);
+  } finally {
+    rmSync(tmp, { force: true });
+  }
+}
 
 /** Single office writer. Never expose a mutable reference to a committed revision. */
 export class ProjectStore {
   private readonly records = new Map<string, Project>();
   private readonly file: string;
+  private readonly sources: string;
   private unreadable = false;
   private version = randomUUID();
 
   constructor(directory: string) {
     this.file = join(directory, 'projects.json');
+    this.sources = join(directory, 'project-canvases');
     mkdirSync(directory, { recursive: true });
     if (!existsSync(this.file)) return;
     try {
@@ -44,6 +56,18 @@ export class ProjectStore {
 
   get(id: string): Project | undefined {
     return structuredClone(this.records.get(id));
+  }
+
+  canvas(id: string, revision: unknown) {
+    const entry = this.records.get(id)?.canvases.find((c) => c.revision === revision);
+    if (!entry) return;
+    if (entry.html !== undefined) return { revision: entry.revision, html: entry.html };
+    if (!entry.source || !/^[a-f0-9]{64}$/.test(entry.source)) throw new Error('Invalid canvas reference.');
+    const text = readFileSync(join(this.sources, entry.source), 'utf8');
+    if (createHash('sha256').update(text).digest('hex') !== entry.source) throw new Error('Damaged canvas source.');
+    const html: unknown = JSON.parse(text);
+    if (typeof html !== 'string') throw new Error('Invalid canvas source.');
+    return { revision: entry.revision, html };
   }
 
   forWorker(workerId: string): Project | undefined {
@@ -84,15 +108,20 @@ export class ProjectStore {
     for (const other of this.records.values()) {
       if (other.id !== p.id && (ids.has(other.leadId) || other.members.some((m) => ids.has(m.workerId)))) throw new Error('A worker can only belong to one project.');
     }
+    // Write immutable pages before replacing the index. A failed commit leaves
+    // the previous index and its sources intact. Restores reuse identical content.
+    for (const [index, entry] of p.canvases.entries()) {
+      if (entry.html === undefined) continue;
+      const text = JSON.stringify(entry.html);
+      const source = createHash('sha256').update(text).digest('hex');
+      mkdirSync(this.sources, { recursive: true });
+      const file = join(this.sources, source);
+      if (!existsSync(file) || readFileSync(file, 'utf8') !== text) replaceFile(file, text);
+      p.canvases[index] = { revision: entry.revision, source };
+    }
     const committed = structuredClone(p);
     const next = new Map(this.records).set(p.id, committed);
-    const tmp = `${this.file}.${randomUUID()}.tmp`;
-    try {
-      writeFileSync(tmp, JSON.stringify([...next.values()]), { mode: 0o600, flag: 'wx', flush: true });
-      renameSync(tmp, this.file);
-    } finally {
-      rmSync(tmp, { force: true });
-    }
+    replaceFile(this.file, JSON.stringify([...next.values()]));
     this.records.set(p.id, committed);
     this.version = randomUUID();
     return p;

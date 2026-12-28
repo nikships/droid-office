@@ -77,6 +77,15 @@ test('rapid canvas edits serialize on acknowledged revisions and stay with the o
     assert.deepEqual(await run.evaluate((r) => r.writes), leave ? first : [...first, ['order', 'Oldest', 5]]);
     if (!leave) await run.evaluate((r) => r.destroy());
   }
+  // Only the current page travels with the project. Recover the last working
+  // page by revision even when the intervening layout never loaded here.
+  await ctx.route('http://canvas.test/api/projects/one/canvases/4', (route) => route.fulfill({ json: p.canvas }));
+  const broken = { ...p, revision: 6, canvas: { revision: 6, html: '<script>throw Error()</script>' }, canvases: [{ revision: 4 }, { revision: 5 }, { revision: 6 }] };
+  const recovery = await page.evaluateHandle((p) => (window as typeof window & { start(p: Project): Run }).start(p), broken);
+  await page.getByText('Canvas 6 failed. Viewing 4 read-only.').waitFor({ timeout: 5000 });
+  await page.frameLocator('iframe').locator('select').first().waitFor({ timeout: 5000 });
+  assert.deepEqual(await recovery.evaluate((r) => r.writes), []);
+  await recovery.evaluate((r) => r.destroy());
 });
 
 test('restoring source creates a new revision without rolling back work or losing newer views', () => {

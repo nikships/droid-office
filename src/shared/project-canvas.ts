@@ -35,11 +35,11 @@ export function parseCanvasRequest(input: unknown) {
 }
 
 // The project transaction checks caller, lifecycle and expected revision, then stamps history.
-export function applyProjectCanvas(project: Project, input: unknown): string {
+export function applyProjectCanvas(project: Project, input: unknown, archived?: ProjectCanvas): string {
   if (!input || typeof input !== 'object') throw new Error('Invalid canvas action');
   const { kind, html, revision } = input as Record<string, unknown>;
   if (kind === 'publish' || kind === 'restore') {
-    const source = kind === 'publish' ? html : project.canvases.find((c) => c.revision === revision)?.html;
+    const source = kind === 'publish' ? html : archived && archived.revision === revision ? archived.html : project.canvases.find((c) => c.revision === revision)?.html;
     if (typeof source !== 'string' || !source.trim() || utf8Length(source) > MAX_STATE_BYTES) throw new Error('Missing canvas or source exceeds 256 KiB');
     // Catch common authoring mistakes without executing generated code. The frame still
     // enforces real gestures and the host validates the actual payload at runtime.

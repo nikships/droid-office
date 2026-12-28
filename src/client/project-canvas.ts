@@ -1,6 +1,7 @@
 import { parseCanvasRequest, projectCanvasData, type ProjectCanvas, type ProjectCanvasAction } from '../shared/project-canvas';
 import type { Project } from '../shared/projects';
 import runtime from './project-frame.html?raw';
+import { withToken } from './token';
 import { h } from './ui/dom';
 import { makeNonce } from './ui/whiteboard-surface/storage';
 
@@ -132,12 +133,20 @@ export function mountProjectCanvas(container: HTMLElement, project: Project, onA
         if (port === port1) notice.replaceChildren(h('div.note.warn', {}, 'Some changes were not saved. Check the latest project and try again.'));
       }
     }
-    function fail() {
+    async function fail() {
       if (port !== port1) return;
       const previous = project.canvases.find((c) => c.revision === lastGood && c.revision !== project.canvas?.revision) ?? project.canvases.at(-2);
-      if (!fallback && previous) return show(previous, true);
       stop();
       surface.append(h('div.empty-state', {}, h('b', {}, 'Canvas unavailable'), h('p', {}, 'Project history and conversations are still available.'), retry));
+      if (fallback || !previous) return;
+      try {
+        const response = await fetch(withToken(`/api/projects/${encodeURIComponent(project.id)}/canvases/${previous.revision}`), { signal: AbortSignal.timeout(10000) });
+        if (!response.ok) return;
+        const page: ProjectCanvas = await response.json();
+        if (!destroyed && !port && page.revision === previous.revision && project.canvas?.revision === canvas?.revision) show(page, true);
+      } catch {
+        // Retry and project history remain available offline.
+      }
     }
     port1.onmessage = ({ data }) => {
       if (port !== port1) return;

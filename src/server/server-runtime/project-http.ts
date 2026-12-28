@@ -14,7 +14,7 @@ function lead(agents: ProjectAgents, floorId: string, worker: unknown, model: un
   return agents.withLead(floorId, id, id ? undefined : field(model, 'a lead model', 256), save);
 }
 
-function edit(p: Project, body: Record<string, unknown>) {
+function edit(store: ProjectAgents['store'], p: Project, body: Record<string, unknown>) {
   const { type } = body;
   if (typeof type !== 'string') throw new Error('Choose a project action.');
   const working = p.status === 'active' || p.status === 'review';
@@ -93,7 +93,7 @@ function edit(p: Project, body: Record<string, unknown>) {
       requireState(working);
       const action = type === 'restoreCanvas' ? { kind: 'restore', revision: body.canvasRevision } : parseCanvasRequest(body.action);
       if (!action || !p.canvas) throw new Error('Invalid canvas action');
-      text = applyProjectCanvas(p, action);
+      text = applyProjectCanvas(p, action, type === 'restoreCanvas' ? store.canvas(p.id, body.canvasRevision) : undefined);
       if (action.kind !== 'restore') p.status = 'active';
       if (type === 'canvas') kind = action.kind;
       break;
@@ -115,6 +115,11 @@ export async function projectRequest(agents: ProjectAgents, req: IncomingMessage
         return;
       }
       return send(res, 200, { projects: store.list() }, { etag });
+    }
+    if (req.method === 'GET') {
+      const match = /^\/api\/projects\/([^/]+)\/canvases\/(\d+)$/.exec(path);
+      const canvas = match && store.canvas(match[1], Number(match[2]));
+      return canvas ? send(res, 200, canvas) : send(res, 404, { error: 'Canvas not found' });
     }
     if (req.method !== 'POST') return send(res, 405, { error: 'Use POST' });
     const body = await readJsonObj(req, 512 * 1024);
@@ -141,7 +146,7 @@ export async function projectRequest(agents: ProjectAgents, req: IncomingMessage
           p.members.push(...next.members);
         }),
       );
-    } else after = store.update(before.id, (p) => edit(p, body));
+    } else after = store.update(before.id, (p) => edit(store, p, body));
     const event = after.history.at(-1)!;
     if (event.kind === 'message' || event.kind === 'requestUpdate') agents.message(after, event.text);
     else if (!['rename', 'restore', 'restoreCanvas'].includes(event.kind)) agents.changed(before, after);

@@ -25,6 +25,6 @@ export interface Project {
   updatedAt: number;
   history: Array<{ at: number; kind: string; text: string; workerId?: string }>;
   canvas?: ProjectCanvas;
-  canvases: ProjectCanvas[];
+  canvases: { revision: number; html?: string; source?: string }[];
   data: Record<string, string>;
 }

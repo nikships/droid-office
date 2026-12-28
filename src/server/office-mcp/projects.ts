@@ -56,6 +56,7 @@ export function register(server: OfficeMcpServer, agents: ProjectAgents): void {
       return {
         ...project,
         you: caller.worker.id,
+        ...(caller.worker.id === p.leadId ? { canvasGuide: PROJECT_CANVAS_GUIDE } : {}),
         history: history.slice(start, end),
         before: start || undefined,
         canvas: args.source ? canvas : canvas?.revision,
@@ -67,7 +68,7 @@ export function register(server: OfficeMcpServer, agents: ProjectAgents): void {
       };
     },
   );
-  tool('project_publish', `Replace this project's homepage while preserving drafts and history. Use revision from project_read. ${PROJECT_CANVAS_GUIDE}`, { revision, html: z.string().min(1) }, 'lead', (p, args) => {
+  tool('project_publish', `Replace this project's homepage while preserving drafts and history. Read canvasGuide and revision from project_read first.`, { revision, html: z.string().min(1) }, 'lead', (p, args) => {
     const next = store.update(p.id, (draft) => {
       const text = applyProjectCanvas(draft, { kind: 'publish', html: args.html });
       draft.status = 'active';
@@ -160,7 +161,7 @@ export function register(server: OfficeMcpServer, agents: ProjectAgents): void {
   );
   tool(
     'project_update',
-    'Record a decision, rationale, failed experiment or integrated review evidence. Only change goal for an agreed scope change: this invalidates results and redirects all unpaused specialists. Set review after verifying the integrated result. Only the owner accepts.',
+    'Record new lead reasoning, failed experiments or integrated review evidence. Owner decisions are already saved. Act on them without repeating them here. Only change goal for an agreed scope change: this invalidates results and redirects all unpaused specialists. Set review after verifying the integrated result. Only the owner accepts.',
     {
       revision,
       text,
@@ -186,7 +187,7 @@ export function register(server: OfficeMcpServer, agents: ProjectAgents): void {
           checkProjectReview(draft);
           draft.status = 'review';
         } else draft.status = 'active';
-        draft.history.push({ at: Date.now(), kind: args.review ? 'review' : 'decision', text: args.text, workerId: p.leadId });
+        draft.history.push({ at: Date.now(), kind: args.review ? 'review' : 'update', text: args.text, workerId: p.leadId });
       });
       agents.changed(p, next, true);
       return { revision: store.get(p.id)!.revision, goalRevision: next.goalRevision, status: next.status };
