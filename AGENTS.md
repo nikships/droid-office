@@ -64,9 +64,10 @@ Run from the repository root with npm (`package-lock.json` is the sole lockfile)
 - `npm run lint` runs Oxlint (`.oxlintrc.json`) and Biome (`biome.jsonc`).
 - `npm run typecheck` uses the npm-locked `bun` binary across all five projects. After `npm ci --ignore-scripts`, run `npm rebuild bun` first.
 
-## Companion parity
+## Companion testing and parity
 
-When a web companion (`/dashboard`) fix or feature applies to mobile, implement and verify the matching Android change in the same work. Centralize shared logic in `src/shared/` where practical; where platform boundaries prevent sharing, keep behavior aligned and tested on both sides.
+- Test the Mac Companion and web Companion (`/dashboard`) UI only at a full-screen 16:10 MacBook Pro viewport. Never test either at phone or other mobile sizes or require additional viewport checks.
+- Android is the mobile app. When a web Companion fix or feature applies to Android, implement and verify the matching Android change in the same work. Centralize shared logic in `src/shared/` where practical; where platform boundaries prevent sharing, keep behavior aligned and tested on both sides.
 
 ## Testing the running office
 
