@@ -28,7 +28,7 @@ sealed interface ThreadItem {
     ) : ThreadItem
     data class Group(
         override val key: String, override val gap: Int, val action: String, val details: String, val open: Boolean,
-        val failed: Int = 0, val settled: String? = null, val cards: Boolean = false, val depth: Int = 0,
+        val failed: Int = 0, val settled: String? = null, val cards: Boolean = false, val depth: Int = 0, val office: Boolean = false,
     ) : ThreadItem
 }
 /** The teammate a hand-off went to. */
@@ -153,9 +153,9 @@ object ThreadList {
             out += ThreadItem.Thought(place(id), stepGap(out), id, ThreadView.thought(block, entry), entry?.tookMs, depth)
         }
         if (!shown) { row.turn?.pinned?.forEach { tool(it) }; return }
-        fun group(id: String, action: String, details: String, open: Boolean, failed: Int = 0, settled: String? = null, cards: Boolean = true, children: () -> Unit) {
+        fun group(id: String, action: String, details: String, open: Boolean, failed: Int = 0, settled: String? = null, cards: Boolean = true, office: Boolean = false, children: () -> Unit) {
             val isOpen = s.open(id) ?: open
-            out += ThreadItem.Group(id, stepGap(out), action, details, isOpen, failed, settled, cards)
+            out += ThreadItem.Group(id, stepGap(out), action, details, isOpen, failed, settled, cards, office = office)
             if (isOpen) children()
         }
         fun summary(id: String, label: String, open: Boolean, failed: Int, settled: String?, actions: List<String>) {
@@ -170,7 +170,10 @@ object ThreadList {
         for (seg in segments) when (seg) {
             is ThreadSegment.Thought -> thought(seg.blockId)
             is ThreadSegment.Tool -> tool(seg.actionId)
-            is ThreadSegment.Explore -> group(seg.id, seg.action, seg.details, seg.open, cards = false) {
+            is ThreadSegment.Explore -> if (seg.actionIds.firstOrNull()?.let { tools[it]?.second?.officeTool } != null) {
+                val failed = seg.actionIds.count { tools[it]?.second?.state == ActivityState.Failed }
+                group(seg.id, seg.action, seg.details, seg.open, failed, if (seg.live) "Running" else null, office = true) { seg.actionIds.forEach { tool(it, 1) } }
+            } else group(seg.id, seg.action, seg.details, seg.open, cards = false) {
                 for (id in seg.blockIds) if (id in thoughts) thought(id, 1) else row.blocks.firstOrNull { it.id == id }?.let { block ->
                     (block as ThreadBlock.Tools).actions.forEach { if (seg.actionIds.isEmpty() || it.id in seg.actionIds) tool(it.id, 1) }
                 }

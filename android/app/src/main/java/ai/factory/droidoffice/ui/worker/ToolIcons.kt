@@ -33,7 +33,21 @@ internal object ToolIcons {
     val TriangleAlert = icon("TriangleAlert", "M10.3 3.7L2.6 17a2 2 0 0 0 1.7 3h15.4a2 2 0 0 0 1.7-3L13.7 3.7a2 2 0 0 0-3.4 0z", "M12 9v4", "M12 17h.01")
     val CircleAlert = icon("CircleAlert", "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z", "M12 8v4", "M12 16h.01")
     val MoreHorizontal = icon("MoreHorizontal", "M5 12h.01", "M12 12h.01", "M19 12h.01")
+    private val Eye = icon("Eye", "M2 12Q12 -3 22 12Q12 27 2 12Z", "M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0")
+    private val User = icon("User", "M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21v-2a8 5 0 0 1 16 0v2")
+    private val Stop = icon("Stop", "M5 5h14v14H5z")
     fun of(glyph: ToolCards.Glyph): ImageVector = when (glyph) {
+        ToolCards.Glyph.Eye -> Eye
+        ToolCards.Glyph.User -> User
+        ToolCards.Glyph.Users -> OfficeIcons.Workers
+        ToolCards.Glyph.Building -> OfficeIcons.Building
+        ToolCards.Glyph.Mail -> OfficeIcons.Mail
+        ToolCards.Glyph.Chat -> OfficeIcons.Comment
+        ToolCards.Glyph.Clock -> OfficeIcons.Clock
+        ToolCards.Glyph.Gear -> OfficeIcons.Sliders
+        ToolCards.Glyph.Board -> OfficeIcons.Whiteboard
+        ToolCards.Glyph.Branch -> OfficeIcons.Branch
+        ToolCards.Glyph.Stop -> Stop
         ToolCards.Glyph.Read -> BookOpen
         ToolCards.Glyph.Search -> OfficeIcons.Search
         ToolCards.Glyph.Glob -> FileSearch

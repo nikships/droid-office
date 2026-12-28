@@ -1,5 +1,6 @@
 import { isAsleep, isBusy } from '../../../shared/status';
 import { contextLabel, type ThreadLivePhase, type ThreadPending } from '../../../shared/thread-live';
+import { turnDuration } from '../../../shared/thread-status';
 import type { ThreadRow, ThreadSegment, ThreadTurnRow } from '../../../shared/thread-presentation';
 import type { ThreadEntry } from '../../../shared/worker-thread';
 import { showOfficeTeam } from '../../team-thread';
@@ -506,13 +507,15 @@ export function mountTranscript(deps: TranscriptDeps): TranscriptController {
     const usage = ctx.opts.contextInHeader && ctx.viewPrefs().showContext && worker.contextPercent !== undefined ? undefined : liveView?.contextPercent;
     const preview = phase?.kind === 'thinking' && thinking === 'folded' && thought?.kind === 'thinking' && thought.until === undefined ? sentences.read(thought.id, thought.text, performance.now()) : undefined;
     clearTimeout(nextSentence);
-    if (preview?.dueMs) nextSentence = setTimeout(() => mark('live'), preview.dueMs);
+    const elapsed = phase?.startedAt === undefined ? undefined : Math.max(0, Date.now() - (liveView?.skew ?? 0) - phase.startedAt);
+    const due = elapsed !== undefined && ctx.connected() && ctx.active() && !document.hidden ? 1000 - (elapsed % 1000) : preview?.dueMs;
+    if (due) nextSentence = setTimeout(() => mark('live'), due);
     if (!card && (synced || lost || !liveView || !ctx.connected() || ctx.history.historical))
       live.update({
         phase: phase ?? (opening && ctx.connected() ? GLYPH_ONLY : undefined),
         quiet: spoken,
         cut: born.length > 0 || changed.length > 0,
-        detail: preview?.sentence,
+        detail: elapsed === undefined ? preview?.sentence : `· ${turnDuration(elapsed)}`,
         context: phase && phase.kind !== 'blocked' ? contextLabel(liveView?.context, usage) : undefined,
       });
     guestTools.paint(synced);
@@ -569,6 +572,7 @@ export function mountTranscript(deps: TranscriptDeps): TranscriptController {
     },
     dispose: () => {
       disposed = true;
+      clearTimeout(nextSentence);
       for (const { turn } of views.values()) turn?.dispose();
       void (cancelAnimationFrame(frame), position.dispose(), search.dispose(), resize.disconnect());
     },

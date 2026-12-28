@@ -42,7 +42,7 @@ data class ThreadModelAction(
     val status: String, val causedBy: String? = null, val arguments: ThreadArgumentsRef? = null, val result: String,
     val open: Boolean = false, val card: ThreadCardKind? = null, val changes: List<ThreadFileChange>? = null,
     val command: ThreadCommandMeta? = null, val delegation: ThreadDelegationMeta? = null, val icon: String? = null,
-    val verb: String? = null, val subject: String? = null, val failedLabel: String? = null,
+    val verb: String? = null, val subject: String? = null, val failedLabel: String? = null, val officeTool: String? = null,
 )
 sealed interface ThreadSegment {
     val id: String
@@ -152,7 +152,7 @@ data class ThreadPresentation(val version: Int, val rows: List<ThreadRow>) {
                 changes = (o["changes"] as? JsonArray)?.mapNotNull(::fileChange),
                 command = (o["command"] as? JsonObject)?.let { c -> c.str("command")?.let { ThreadCommandMeta(it, c.str("summary")) } },
                 delegation = (o["delegation"] as? JsonObject)?.let { d -> ThreadDelegationMeta(d.str("agent") ?: return@let null, d.str("role"), d.str("summary") ?: return@let null, d.str("workerId"), d.str("workerName"), d.str("branch")) },
-                icon = o.str("icon"), verb = o.str("verb"), subject = o.str("subject"), failedLabel = o.str("failedLabel"),
+                icon = o.str("icon"), verb = o.str("verb"), subject = o.str("subject"), failedLabel = o.str("failedLabel"), officeTool = o.nonEmpty("officeTool"),
             )
         }
         private fun fileChange(e: JsonElement): ThreadFileChange? {

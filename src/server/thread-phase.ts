@@ -36,7 +36,7 @@ export function truePhase(live: Omit<ThreadLivePhaseInput, 'replied' | 'script'>
   // The one that has run longest keeps the line still while others come and go beside it.
   const running = calls.length ? runningLabel(calls[0], calls) : awaited(turn);
   const script = turn.filter((entry) => isOpen(entry) && leaf(entry.name) === 'script').at(-1);
-  const phase = threadLivePhase({ ...live, replied: replied(turn, live.pending), script: !!script && !plansOnly(turn, script) }, running);
+  const phase = threadLivePhase({ ...live, replied: replied(turn, live.pending), script: !!script && !plansOnly(turn, script) }, running, calls[0]);
   const open = live.pending?.at(-1);
   return {
     phase,

@@ -64,15 +64,17 @@ private fun Modifier.bleed(x: Dp) = this.layout { m, c -> if (!c.hasBoundedWidth
     inline: (@Composable RowScope.() -> Unit)? = null,
     endLabel: String? = null,
     failed: Boolean = false,
+    office: Boolean = false,
     end: (@Composable RowScope.() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().tagged(tag)) {
         Row(Modifier.bleed(BLEED).clip(Rounded4).disclosure(isOpen, onToggle).tagged(toggleTag).heightIn(min = ThreadLine).padding(horizontal = BLEED), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (glyph != null) Icon(ToolIcons.of(glyph), null, Modifier.size(14.dp), tint = ToolLabel)
-            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) { Text(line, style = toolStyle(), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = if (lineWeighted) Modifier.weight(1f, fill = false) else Modifier); inline?.invoke(this); Chevron(isOpen) }
-            if (endLabel != null && (failed || !isOpen)) Text(endLabel, style = if (failed) endStyle().copy(color = ThreadPalette.Danger) else endStyle(), maxLines = 1)
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) { Text(line, style = toolStyle(), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = if (lineWeighted) Modifier.weight(1f, fill = false) else Modifier); inline?.invoke(this); if (!office) Chevron(isOpen) }
+            if (endLabel != null && (failed || office || !isOpen)) Text(endLabel, style = if (failed) endStyle().copy(color = ThreadPalette.Danger) else endStyle(), maxLines = 1)
             end?.invoke(this)
+            if (office) Chevron(isOpen)
         }
         Disclosed(isOpen) { Column(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 6.dp)) { content() } }
     }
@@ -82,7 +84,7 @@ private fun Modifier.bleed(x: Dp) = this.layout { m, c -> if (!c.hasBoundedWidth
     val a = t.action
     val isOpen = ThreadView.Open.action(a, page.open)
     val (verb, subject) = ToolCards.words(a)
-    ToolRow(ToolCards.glyph(a), remember(verb, subject) { toolLine(verb, subject) }, isOpen, { page.flip(a.id, isOpen, t.key) }, Tags.Worker.threadEntry(a.id), Tags.Worker.threadToggle(a.id), endLabel = ToolCards.endLabel(a) ?: a.status.takeIf { it.isNotEmpty() }, failed = a.state == ActivityState.Failed) {
+    ToolRow(ToolCards.glyph(a), remember(verb, subject) { toolLine(verb, subject) }, isOpen, { page.flip(a.id, isOpen, t.key) }, Tags.Worker.threadEntry(a.id), Tags.Worker.threadToggle(a.id), endLabel = ToolCards.endLabel(a) ?: a.status.takeIf { it.isNotEmpty() }, failed = a.state == ActivityState.Failed, office = a.officeTool != null) {
         ToolBox { ActionDetailsBody(a, t.entry, Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) }
     }
 }
@@ -308,8 +310,8 @@ private fun formatDiffLines(lines: List<ThreadDiffLine>, lang: String?, digits: 
     val isOpen = ThreadView.Open.action(a, page.open)
     val open = page.openWorker
     ToolRow(
-        ToolCards.Glyph.Bot, remember(verb, subject) { toolLine(verb, subject) }, isOpen, { page.flip(a.id, isOpen, t.key) }, Tags.Worker.threadEntry(a.id), Tags.Worker.threadToggle(a.id),
-        endLabel = ToolCards.endLabel(a), failed = a.state == ActivityState.Failed,
+        ToolCards.glyph(a), remember(verb, subject) { toolLine(verb, subject) }, isOpen, { page.flip(a.id, isOpen, t.key) }, Tags.Worker.threadEntry(a.id), Tags.Worker.threadToggle(a.id),
+        endLabel = ToolCards.endLabel(a) ?: a.status.takeIf { a.officeTool != null && it.isNotEmpty() }, failed = a.state == ActivityState.Failed, office = a.officeTool != null,
         end = if (open == null) null else t.worker?.let { to ->
             {
                 Row(Modifier.clip(Rounded4).clickable(onClickLabel = "Open ${to.name}", role = Role.Button) { open(to.id) }.tagged(Tags.Worker.threadDelegateOpen(a.id)).heightIn(min = ThreadLine).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) { Text("Open", style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, color = ToolDetail)); Icon(ToolIcons.Maximize, null, Modifier.size(10.dp), tint = ToolDetail) }
@@ -320,6 +322,7 @@ private fun formatDiffLines(lines: List<ThreadDiffLine>, lang: String?, digits: 
 @Composable private fun ActionDetailsBody(a: ThreadModelAction, entry: ThreadEntry?, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         val canShow = LocalPictureSource.current != null
+        a.officeTool?.let { Text(it, style = LocalOfficeType.current.monoBody.copy(fontSize = 12.sp, color = ToolLabel)) }
         when (val d = remember(a, entry?.input, entry?.output, entry?.images, canShow) { ThreadView.detail(a, entry, canShow) }) {
             ThreadView.Detail.NotLoaded -> Text(ThreadView.NOT_LOADED, style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, color = ToolDetail), modifier = Modifier.tagged(Tags.Worker.threadNotLoaded(a.id)))
             is ThreadView.Detail.Shown -> {

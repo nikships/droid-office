@@ -1,4 +1,5 @@
 import { threadToolName } from './thread-presentation/format.js';
+import { officeCall } from './thread-presentation/office.js';
 export type ThreadLiveStatus = 'idle' | 'pondering' | 'responding' | 'waiting' | 'compacting';
 export type ThreadLiveWorking = 'idle' | 'working' | 'thinking' | 'streaming_assistant_message' | 'waiting_for_tool_confirmation' | 'executing_tool' | 'compacting_conversation' | 'awaiting_background_work';
 export type ThreadLiveTool = { id?: string; name: string; startedAt: number; phase: 'running' | 'waiting_permission'; session?: string; output?: string; more?: number };
@@ -6,7 +7,7 @@ export type ThreadSessionSettings = { model?: string; modelName?: string; reason
 /** Something the turn has written that the transcript doesn't hold yet. */
 export type ThreadPending = { id: string; kind: 'thinking' | 'text'; text: string; since: number; until?: number };
 export type ThreadLivePhaseKind = 'blocked' | 'operation' | 'reply' | 'tool' | 'thinking' | 'working';
-export type ThreadLivePhase = { kind: ThreadLivePhaseKind; label: string };
+export type ThreadLivePhase = { kind: ThreadLivePhaseKind; label: string; startedAt?: number };
 export type ThreadLiveSide = { text: string };
 export type ThreadLive = {
   rev: number;
@@ -85,11 +86,19 @@ export function spinnerWorking(label: string): ThreadLiveWorking {
   return /^Streaming/i.test(label) ? 'streaming_assistant_message' : /^(Executing|Invoking tools|Running)/i.test(label) ? 'executing_tool' : /^Thinking/i.test(label) ? 'thinking' : 'working';
 }
 /** `replied`: the newest thing the turn has to show is a reply. `script`: one runs that has no call to name. */
-export type ThreadLivePhaseInput = { working: string; label?: string; waiting?: { kind: string }; pending?: readonly ThreadPending[]; replied?: boolean; script?: boolean; tools: readonly { id?: string; name: string; session?: string }[] };
+export type ThreadLivePhaseInput = {
+  working: string;
+  label?: string;
+  waiting?: { kind: string };
+  pending?: readonly ThreadPending[];
+  replied?: boolean;
+  script?: boolean;
+  tools: readonly { id?: string; name: string; session?: string; startedAt?: number }[];
+};
 const BLOCKED: Record<string, string> = { permission: 'Needs approval', question: 'Waiting for your answer', spec: 'Awaiting review' };
 /** Busy, with nothing true to add to the turn row, which already says so: the live line shows only its glyph. */
 export const WORDLESS: ThreadLivePhase = { kind: 'working', label: 'Working' };
-export function threadLivePhase(live: ThreadLivePhaseInput, running?: string): ThreadLivePhase | undefined {
+export function threadLivePhase(live: ThreadLivePhaseInput, running?: string, call?: { id: string; name?: string; at?: number }): ThreadLivePhase | undefined {
   const blocked = live.waiting?.kind ?? (live.working === 'waiting_for_tool_confirmation' ? 'permission' : undefined);
   if (blocked) return { kind: 'blocked', label: BLOCKED[blocked] ?? 'Needs your input' };
   if (live.working === 'idle') return undefined;
@@ -100,9 +109,16 @@ export function threadLivePhase(live: ThreadLivePhaseInput, running?: string): T
   const growing = live.pending?.at(-1)?.until === undefined ? live.pending?.at(-1)?.kind : undefined;
   if (growing === 'text') return { kind: 'reply', label: 'Writing reply' };
   const own = live.tools.filter((tool) => !tool.session);
-  if (running) return { kind: 'tool', label: running };
+  if (running) {
+    if (call && officeCall(call.name, {})) return { kind: 'tool', label: running, startedAt: own.find((tool) => tool.id === call.id)?.startedAt ?? call.at };
+    return { kind: 'tool', label: running };
+  }
   const newest = own.filter((tool) => !tool.id).at(-1);
-  if (newest) return { kind: 'tool', label: `Running ${threadToolName(newest.name)}` };
+  if (newest) {
+    const office = officeCall(newest.name, {});
+    if (office) return { kind: 'tool', label: `Waiting for ${office.label}`, startedAt: newest.startedAt };
+    return { kind: 'tool', label: `Running ${threadToolName(newest.name)}` };
+  }
   if (live.script) return { kind: 'working', label: 'Running a script' };
   if (own.length || live.working === 'executing_tool') return WORDLESS;
   if (live.working === 'working' && /^Planning/i.test(live.label ?? '')) return { kind: 'working', label: 'Planning next steps' };

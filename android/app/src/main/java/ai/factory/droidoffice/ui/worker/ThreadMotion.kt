@@ -105,11 +105,12 @@ internal fun Modifier.nested(depth: Int): Modifier = if (depth == 0) this else t
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(toolLine(g.action, g.details), style = toolStyle(), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).then(if (g.cards) Modifier else Modifier.tagged(Tags.Worker.threadGroupSummary(g.key))))
+            if (g.office) Icon(OfficeIcons.Building, null, Modifier.size(14.dp), tint = ThreadPalette.TextSecondary)
+            Text(toolLine(g.action, g.details), style = toolStyle(), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = g.office).then(if (g.cards) Modifier else Modifier.tagged(Tags.Worker.threadGroupSummary(g.key))))
             Chevron(g.open)
         }
         if (g.failed > 0) Text("${g.failed} failed", style = endStyle().copy(color = ThreadPalette.Danger), maxLines = 1)
-        g.settled?.let { Text(it, style = endStyle(), maxLines = 1) }
+        if (!g.office || !g.open) g.settled?.let { Text(it, style = endStyle(), maxLines = 1) }
     }
 }
 

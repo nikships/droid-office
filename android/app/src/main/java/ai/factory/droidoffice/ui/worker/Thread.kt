@@ -267,7 +267,7 @@ private const val PLAN_BAR = "thread.plan.bar"
                     if (state.newerTrimmed) Column(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) { Text("Newer messages were let go to make room for older ones.", style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center); QuietButton("Back to the latest", OfficeIcons.ArrowDown, Tags.Worker.THREAD_NEWER, connected, ::newer, Modifier.padding(top = 8.dp)) }
                 }
                 // One place for both, so the card takes over from the line in one motion.
-                item(key = LIVE) { ThreadPlace(stage, LIVE) { LiveSlot(line, live, context, stage, card = ask != null); Question(w, ask, state.entries, canAnswer, connected, if (rawTty) onTty else null) } }
+                item(key = LIVE) { ThreadPlace(stage, LIVE) { LiveSlot(line, live, context, page, card = ask != null); Question(w, ask, state.entries, canAnswer, connected, if (rawTty) onTty else null) } }
                 item(key = TEAM) { ThreadPlace(stage, TEAM) { if (team.isNotEmpty()) Team(team) } }
                 item(key = END) { Spacer(stage.under.height(16.dp)) }
             }
@@ -297,12 +297,22 @@ private const val PLAN_BAR = "thread.plan.bar"
     }
 }
 /** The live line, quiet about a reply from the moment its words can be read and after it is written. While a [card] asks, it makes way. */
-@Composable private fun LiveSlot(line: ThreadLiveLine?, live: ThreadLive?, context: String?, stage: ThreadStage, card: Boolean) {
+@Composable private fun LiveSlot(line: ThreadLiveLine?, live: ThreadLive?, context: String?, page: ThreadPage, card: Boolean) {
+    val stage = page.stage
     val told = untilCard(line, card)
     val texts by remember(live?.pending, stage) { derivedStateOf { live?.pending.orEmpty().filter { it.kind == ThreadLive.PendingKind.Text }.map { text -> stage.text(text.id)?.begun ?: stage.rows.any { it.key == text.id } } } }
     val stands by remember(stage) { derivedStateOf { (stage.rows.lastOrNull() as? ThreadItem.Message)?.let { it.role == ThreadRole.Assistant && stage.text(it.key)?.begun != false } == true } }
     val silence = liveSilence(told, texts, stands)
-    Disclosed(!card, stays = true) { LiveLine(told, silence, context) }
+    val start = live?.phase?.startedAt
+    var elapsed by remember(start) { mutableStateOf<String?>(null) }
+    LaunchedEffect(start, page.ticking) {
+        if (start != null) while (page.ticking) {
+            val ms = (workerNowMillis() - page.skew - start).coerceAtLeast(0)
+            elapsed = "· ${ThreadTurnLine.duration(ms)}"
+            delay(1_000 - ms % 1_000)
+        }
+    }
+    Disclosed(!card, stays = true) { LiveLine(if (start != null && told?.kind == ThreadLive.PhaseKind.Tool) told.copy(said = elapsed) else told, silence, context) }
 }
 /** A question is on record a moment before its card can be drawn. The line has nothing to say until then, nor from when the card is gone until the turn goes on. */
 @Composable private fun untilCard(line: ThreadLiveLine?, card: Boolean): ThreadLiveLine? {

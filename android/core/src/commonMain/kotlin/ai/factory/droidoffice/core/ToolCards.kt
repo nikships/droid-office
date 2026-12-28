@@ -1,6 +1,6 @@
 package ai.factory.droidoffice.core
 object ToolCards {
-    enum class Glyph { Read, Search, Glob, List, Globe, Link, Terminal, Edit, Create, Delete, Patch, Help, Plan, Bot, Wrench, Spec, Image, File }
+    enum class Glyph { Read, Search, Glob, List, Globe, Link, Terminal, Edit, Create, Delete, Patch, Help, Plan, Bot, Wrench, Spec, Image, File, Eye, User, Users, Building, Mail, Chat, Clock, Gear, Board, Branch, Stop }
     data class Live(val startedAt: Long, val output: String? = null, val more: Int = 0, val waitingPermission: Boolean = false)
     data class OutLine(val text: String, val dim: Boolean)
     sealed interface DiffRow {
@@ -19,6 +19,9 @@ object ToolCards {
         else -> Glyph.File
     }
     fun glyph(action: ThreadModelAction): Glyph = when (action.icon) {
+        "report" -> Glyph.Spec; "eye" -> Glyph.Eye; "user" -> Glyph.User; "users" -> Glyph.Users
+        "building" -> Glyph.Building; "mail" -> Glyph.Mail; "chat" -> Glyph.Chat; "clock" -> Glyph.Clock
+        "gear" -> Glyph.Gear; "board" -> Glyph.Board; "branch" -> Glyph.Branch; "stop" -> Glyph.Stop
         "read" -> Glyph.Read; "search" -> Glyph.Search; "glob" -> Glyph.Glob; "list" -> Glyph.List
         "web" -> Glyph.Globe; "link" -> Glyph.Link; "terminal" -> Glyph.Terminal; "edit" -> Glyph.Edit
         "create" -> Glyph.Create; "delete" -> Glyph.Delete; "patch" -> Glyph.Patch; "ask" -> Glyph.Help
