@@ -171,6 +171,7 @@ export function createPane(host: PaneHost, index: number): Pane {
     mode: () => content.mode() || 'empty',
     update(s) {
       if (disposed) return;
+      el.hidden = false;
       const w = s.worker;
       void (el.classList.toggle('focused', s.focused), el.classList.toggle('maximized', s.maximized), el.classList.toggle('covered', s.covered), el.classList.toggle('attn', !!w && needsOwnerInput(w)));
       void (el.toggleAttribute('inert', s.covered), (badge.title = `Pane ${index + 1}`));
@@ -189,6 +190,12 @@ export function createPane(host: PaneHost, index: number): Pane {
     presentBoardCard: content.presentBoardCard,
     restoreBoardCard: content.restoreBoardCard,
     suspend() {
+      // Keep the card, its unsent comments and presentation engagement state intact.
+      if (content.mode() === 'whiteboard') {
+        el.hidden = true;
+        el.inert = true;
+        return;
+      }
       content.suspend();
       el.remove();
       // Measuring a reading anchor during the usual scale-in moves it on every return.
