@@ -16,7 +16,7 @@ import { WorkerStateStore } from '../src/server/worker-runtime/persistence.js';
 import { writePlan } from '../src/server/worktree-setup.js';
 import { midTurn, newWorker, type Worker } from '../src/server/worker-runtime/state.js';
 const info = (): WorkerInfo => ({ id: 'worker', kind: 'agent', name: 'Pixel', deskId: 'desk-1', color: '#ff8a5b', status: 'working', sessionId: 'session', acked: true, createdBy: 'test', createdAt: 1, cols: 136, rows: 39, open: false });
-function deliveryRig(t: TestContext) {
+function deliveryRig(t: TestContext, canDeliver?: (id: string, text: string) => boolean) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 10_000 });
   const worker = newWorker(info(), 'test-hook-token');
   const writes: string[] = [];
@@ -27,6 +27,7 @@ function deliveryRig(t: TestContext) {
   let resumeError: string | undefined;
   worker.pty = { id: 'pty', pid: 1, write: (data) => writes.push(data), resize() {}, kill() {}, onData() {}, onExit() {} };
   const delivery = new WorkerDelivery({
+    canDeliver,
     get: (id) => (id === current.info.id ? current : undefined),
     closing: () => closing,
     changing: () => changing,
@@ -87,6 +88,21 @@ test('urgent promotion restores removed notices in their original order when res
     result.remaining.items.map((item) => item.text),
     worker.outbox,
   );
+});
+test('pausing between paste and Enter preserves unrelated held notes in order', (t) => {
+  let paused = false;
+  const { worker, writes, delivery } = deliveryRig(t, (_, text) => !paused || !text.includes('project instruction'));
+  worker.info.status = 'idle';
+  worker.outbox.push('first\n\nparagraph', 'project instruction', 'last');
+  delivery.flushOutbox(worker);
+  assert.match(writes[0], /project instruction/);
+  paused = true;
+  t.mock.timers.tick(120);
+  t.mock.timers.tick(5000);
+  t.mock.timers.tick(120);
+  assert.match(writes[1], /^\x15+$/);
+  assert.deepEqual(writes.slice(2), ['\x1b[200~first\n\nparagraph\n\nlast\x1b[201~', '\r']);
+  assert.deepEqual(worker.outbox, []);
 });
 test('outbox delivery waits for typing and rejects callbacks from a replaced or closed manager', (t) => {
   const rig = deliveryRig(t);

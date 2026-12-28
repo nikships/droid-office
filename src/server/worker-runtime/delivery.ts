@@ -176,7 +176,7 @@ export class WorkerDelivery {
     const { typed } = message;
     const side = w.term && w.info.kind === 'agent' ? readSideChat(screenRows(w)) : undefined;
     const question = side ? sideQuestion(typed) : undefined;
-    if (question) this.typeIn(w, { typed: question, said: message.said }, { avoidMenu });
+    if (question) this.typeIn(w, { ...message, typed: question }, { avoidMenu });
     else {
       const ctrlEnter = queue && wantsCsiEnter(w.info.kind);
       const queued = ctrlEnter && w.info.status === 'working';
@@ -234,8 +234,13 @@ export class WorkerDelivery {
   }
   private submit(w: Worker, entry: Typing) {
     w.inFlight.delete(entry);
-    if (this.context.canDeliver?.(w.info.id, entry.text) === false) {
+    // A pause can invalidate just one note between a batched paste and its Enter.
+    const notes = entry.message.outboxNotes ?? [entry.text];
+    const valid = notes.filter((text) => this.context.canDeliver?.(w.info.id, text) !== false);
+    if (valid.length !== notes.length) {
       w.pty?.write(clearDroidBox(entry.text));
+      if (entry.queued && w.queued > 0) w.queued--;
+      if (valid.length) void (w.outbox.unshift(...valid), this.context.persist(), this.flushOutbox(w));
       return;
     }
     if (entry.avoidMenu && this.isAsking(w)) {
@@ -549,7 +554,10 @@ export class WorkerDelivery {
       return;
     }
     const notes = this.takeOutbox(w);
-    if (notes.length) this.prompt(w.info.id, notes.join('\n\n'));
+    if (notes.length) {
+      const typed = notes.join('\n\n');
+      this.give(w, { typed, said: [{ text: typed }], outboxNotes: notes }, false, {});
+    }
     this.context.persist();
   }
 }
