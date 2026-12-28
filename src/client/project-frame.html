@@ -170,19 +170,18 @@ addEventListener('message', function start(event) {
     };
     port.onmessage = ({data:msg}) => {
       if (msg.type === 'history') {
-        // Count overlapping waits once. Failed reads share one request timeout
-        // so an immediate retry works but a retry loop cannot renew a click.
+        // Include queue time and count overlapping waits once. Allow one
+        // failed wait per entry, so a retry loop cannot renew a click.
         const gesture = gestures.get(sequence);
         const start = gesture?.reads.get(msg.index);
         if (typeof start === 'number') {
-          const now = performance.now();
-          let waited = now - Math.max(start, gesture.lastReply);
           if (msg.text === null) {
             gesture.reads.delete(msg.index);
-            waited = Math.min(waited, gesture.retryBudget);
-            gesture.retryBudget -= waited;
+            if (gesture.failed.has(msg.index)) return worker.postMessage(msg);
+            gesture.failed.add(msg.index);
           } else gesture.reads.set(msg.index, msg.text);
-          gesture.until += waited;
+          const now = performance.now();
+          gesture.until += now - Math.max(start, gesture.lastReply);
           gesture.lastReply = now;
         }
       }
@@ -218,7 +217,7 @@ addEventListener('message', function start(event) {
           const now = performance.now();
           for (const [id, prior] of gestures) if (prior.until < now) gestures.delete(id);
           gesture = ++sequence;
-          gestures.set(gesture, {key,revision,until:now+1000,reads:new Map(),lastReply:now,retryBudget:15000});
+          gestures.set(gesture, {key,revision,until:now+1000,reads:new Map(),failed:new Set(),lastReply:now});
         }
         if (type === 'pointerdown' && getComputedStyle(el).touchAction === 'none') el.setPointerCapture(e.pointerId);
         const {left,top,width,height} = el.getBoundingClientRect();
