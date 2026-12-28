@@ -53,7 +53,6 @@ export const STILL_TIMES: Record<ThemeShader, number> = {
   embers: 16,
   foundry: 16,
   caustics: 7,
-  petals: 13,
   rain: 2.1,
 };
 

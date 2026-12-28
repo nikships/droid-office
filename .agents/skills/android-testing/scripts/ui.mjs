@@ -454,7 +454,7 @@ if (cmd === 'dump') {
   console.log(`TYPED into ${hit.id}: ${textVal}`);
 } else if (cmd === 'theme') {
   const rawTheme = rest[0];
-  if (!rawTheme) die('theme requires <theme-id|default|original> (e.g. orbital-foundry, kyoto-firefly, sakura-mist, default)');
+  if (!rawTheme) die('theme requires <theme-id|default|original> (e.g. orbital-foundry, kyoto-firefly, default)');
   const themeId = rawTheme === 'original' ? 'default' : rawTheme;
   const choiceTag = `artwork.choice/${themeId}`;
 

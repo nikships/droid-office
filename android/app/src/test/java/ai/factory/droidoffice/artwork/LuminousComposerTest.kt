@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 class LuminousComposerTest {
     @Test fun everyArtworkDefinesHighContrastLuminousComposerPalette() {
-        assertEquals(8, Artworks.all.size)
+        assertEquals(7, Artworks.all.size)
         for (theme in Artworks.all) {
             val l = theme.luminous
             assertTrue("${theme.id} needs >= 3 rim stops", l.rimStops.size >= 3)

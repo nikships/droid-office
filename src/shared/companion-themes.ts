@@ -5,10 +5,9 @@ import { KYOTO_FIREFLY_LUMINOUS } from './luminous-themes/kyoto-firefly.js';
 import { NEO_TOKYO_LUMINOUS } from './luminous-themes/neo-tokyo.js';
 import { NIGHTLY_ORBIT_LUMINOUS } from './luminous-themes/nightly-orbit.js';
 import { ORBITAL_FOUNDRY_LUMINOUS } from './luminous-themes/orbital-foundry.js';
-import { SAKURA_MIST_LUMINOUS } from './luminous-themes/sakura-mist.js';
 import type { ThemeLuminous } from './luminous-themes/types.js';
 export type { ThemeLuminous };
-export const THEME_SHADERS = ['nebula', 'starfield', 'fireflies', 'embers', 'foundry', 'caustics', 'petals', 'rain'] as const;
+export const THEME_SHADERS = ['nebula', 'starfield', 'fireflies', 'embers', 'foundry', 'caustics', 'rain'] as const;
 export type ThemeShader = (typeof THEME_SHADERS)[number];
 export type ThemeStageSpec = { shader: ThemeShader; colors: readonly string[]; speed: number; opacity: number; blend: 'normal' | 'screen' | 'plus-lighter' | 'soft-light' | 'overlay' };
 export type ThemeBackdrop = { gradient: string; image?: string; position?: string; stage?: ThemeStageSpec; veil?: string };
@@ -268,37 +267,6 @@ export const COMPANION_THEMES = [
       imprint: '"✧  VESPER CHAPEL" / ""',
     },
     luminous: ASTRAL_CATHEDRAL_LUMINOUS,
-  },
-  {
-    id: 'sakura-mist',
-    name: 'Sakura Mist',
-    blurb: 'Cherry boughs in bloom, plum silk and petals on the wind.',
-    family: 'artwork',
-    bg: '#1a1117',
-    tint: '#22161e',
-    text: '#fff4f8',
-    muted: '#e4cdd4',
-    accent: '#efacc0',
-    accent2: '#ffd1e0',
-    line: '#ffe0ec',
-    glass: 0.84,
-    backdrop: {
-      gradient: 'radial-gradient(90% 42% at 68% 50%, #ca9cb47d, transparent 75%), linear-gradient(163deg, #48415b, #84536b 51%, #453549 80%, #2c2031)',
-      image: '/themes/sakura-mist.jpg',
-      position: '50% 50%',
-      stage: overlay('petals', ['#f8bbcf', '#ffe4d8', '#da8fac'], { opacity: 0.87, speed: 0.56, blend: 'normal' }),
-      veil: 'linear-gradient(175deg, #59314d59, #ad668322 39%, transparent 53%, #452c4b66), radial-gradient(105% 86% at 62% 38%, transparent 44%, #31192a78)',
-    },
-    terminal: { foreground: '#fff4f8', cursor: '#efacc0', background: '#160e13', selection: '#63374d' },
-    immersive: {
-      'heading-font': 'Iowan Old Style, Palatino Linotype, Palatino, Georgia, serif',
-      'chrome-finish': 'repeating-linear-gradient(168deg, transparent 0 4px, #f1cbcf08 4px 5px, transparent 5px 9px), linear-gradient(112deg, #372231eb, #503042dc 32%, #372335de 62%, #583c4ee0)',
-      'panel-edge': 'linear-gradient(90deg, transparent 2%, #be8e9f77 14%, #edb5c7 27%, #fff0de 29%, #b3869e 33%, #966b8866 58%, transparent 94%)',
-      'badge-face': 'conic-gradient(from 26deg at 35% 28%, #854f67, #533448 15%, #694459 35%, #462e43 55%, #75465f 79%, #a16b80)',
-      'badge-ink': '#ffebdc',
-      imprint: '"HANAMI   /   花見" / ""',
-    },
-    luminous: SAKURA_MIST_LUMINOUS,
   },
 ] as const satisfies readonly CompanionTheme[];
 export type CompanionThemeId = (typeof COMPANION_THEMES)[number]['id'];

@@ -35,7 +35,6 @@ private fun sliderColors(artwork: Artwork?): SliderColors = when (artwork?.id) {
     "orbital-foundry" -> SliderColors(lg(0xD6242C38, 0xE611151D, 0xDB2C1814), c(0x29FFD9CC), c(0xC7090A0E), c(0x1FFFD9CC), listOf(c(0xFF4370A6), c(0xFFA5523B), c(0xFFFF803B), c(0xFFFFB347)), c(0x9EFFB347), c(0x4DFFD9CC), c(0x94100805))
     "abyssal-biolume" -> SliderColors(lg(0xD6082A36, 0xEB030F1A), c(0x382EE6D6), c(0xCC020B14), c(0x24C9F4FF), listOf(c(0xFF6254DC), c(0xFF229FC4), c(0xFF2EE6D6)), c(0xA62EE6D6), c(0x52C9F4FF), c(0x9E020B14))
     "astral-cathedral" -> SliderColors(lg(0xD6301D42, 0xEB150D21), c(0x3DF0CB91), c(0xCC0B0814), c(0x26E6DBFF), listOf(c(0xFF7E59B2), c(0xFFBF83AA), c(0xFFF0CB91)), c(0x9EF0CB91), c(0x52E6DBFF), c(0x9E0D0A16))
-    "sakura-mist" -> SliderColors(lg(0xD6402234, 0xEB231420), c(0x42EFACC0), c(0xC7160D13), c(0x29FFE0EC), listOf(c(0xFF8B4366), c(0xFFC86B8E), c(0xFFEFACC0)), c(0x9EEFACC0), c(0x57FFE0EC), c(0x991A1117))
     else -> SliderColors(Brush.verticalGradient(listOf(c(0x0DFFFFFF), c(0x07FFFFFF))), c(0x1CFFFFFF), c(0x14FFFFFF), c(0x14FFFFFF), listOf(c(0xFFCF4E0E), c(0xFFEE6018), c(0xFFFF7C3A)), c(0x85EE6018), c(0x47FFFFFF), c(0x9EFFFFFF))
 }
 @Composable fun EffortSlider(label: String, options: List<EffortSliderOption>, selectedWire: String?, onSelect: (String?) -> Unit, tagFor: (String) -> String, modifier: Modifier = Modifier, meta: String? = null, pinSelected: Boolean = false) {

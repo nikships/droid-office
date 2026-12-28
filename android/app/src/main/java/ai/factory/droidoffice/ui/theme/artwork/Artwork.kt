@@ -16,11 +16,11 @@ data class Artwork(
     val x: Float, val y: Float, val bg: Color, val tint: Color, val text: Color, val muted: Color,
     val accent: Color, val accent2: Color, val line: Color, val glass: Float, val terminal: TerminalInk,
     val speed: Float = 1f, val stage: DrawScope.(Float) -> Unit, val luminous: LuminousComposerPalette,
-    val shade: Float = 0f, val veilStart: Float = .55f, val veil: Color = Color.Black.copy(alpha = .55f), val portrait: PortraitArt? = null,
+    val portrait: PortraitArt? = null,
 ) {
     internal fun phoneArt(isPortrait: Boolean, smallestWidthDp: Int) = portrait?.takeIf { isPortrait && smallestWidthDp in 1 until 600 }
 }
 object Artworks {
-    val all = listOfNotNull(CarbonsCopy, NightlyOrbit, NeoTokyo, KyotoFirefly, OrbitalFoundry, AbyssalBiolume, AstralCathedral, SakuraMist)
+    val all = listOfNotNull(CarbonsCopy, NightlyOrbit, NeoTokyo, KyotoFirefly, OrbitalFoundry, AbyssalBiolume, AstralCathedral)
     fun find(id: String?) = all.find { it.id == id }
 }

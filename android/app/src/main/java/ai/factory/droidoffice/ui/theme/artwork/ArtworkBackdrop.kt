@@ -21,13 +21,13 @@ internal fun artworkAnimates(systemScale: Float, composeScale: Float) = systemSc
     val chrome = Glass.chrome(theme.glass, look.glass); val picture = look.wallpaper == WallpaperSource.Artwork
     val image = portrait?.image ?: theme.image; val gray = artworkGray(image)
     val readable = if (gray == null) 0f else Glass.pictureShade(theme.glass, look.glass, theme.tint.toArgb(), theme.text.toArgb(), theme.muted.toArgb(), gray)
-    val shade = if (picture) maxOf(theme.shade, look.dim.alpha, readable) else theme.shade
+    val shade = if (picture) maxOf(look.dim.alpha, readable) else 0f
     Box(full.background(theme.bg)) {
         if (picture) Image(officePainter(image), null, if (look.blur.radiusDp > 0) full.blur(look.blur.radiusDp.dp, BlurredEdgeTreatment.Rectangle) else full, BiasAbsoluteAlignment((portrait?.focalX ?: theme.x) * 2 - 1, (portrait?.focalY ?: theme.y) * 2 - 1), ContentScale.Crop)
         val time = if (chrome < 1f && isArtworkMotionLive()) key(theme.id) { rememberInfiniteTransition("artwork").animateFloat(0f, 600f, infiniteRepeatable(tween(600_000, easing = LinearEasing)), "seconds") } else null
         Box(full.drawWithCache {
             val center = Offset(size.width * .5f, size.height * .4f); val radius = size.width * 1.2f
-            val veil = Brush.radialGradient(0f to Color.Transparent, theme.veilStart to Color.Transparent, 1f to theme.veil, center = center, radius = radius)
+            val veil = Brush.radialGradient(0f to Color.Transparent, .55f to Color.Transparent, 1f to Color.Black.copy(alpha = .55f), center = center, radius = radius)
             onDrawBehind {
                 // The stage draws the whole window behind the dim, veil and glass tint, held at time zero while Still.
                 if (chrome < 1f) theme.stage(this, (time?.value ?: 0f) * theme.speed)
