@@ -110,7 +110,8 @@ export function createPaneQuestion(host: PaneHost, question: HTMLElement, stage:
       if (!host.live() || questionReplying || answered || !host.usable(w.id, intended)) return;
       void ((questionReplying = true), (questionKey = ''), paintQuestion());
       const error = await host.action({ t: 'worker.answer', workerId: w.id, menu: answerMenu, ...value }, w.id, intended, 'Answer sent.');
-      if (workerId() !== w.id || host.floor() !== intended) return;
+      // A parked pane still owns this answer even when Projects shows another floor.
+      if (workerId() !== w.id) return;
       void ((questionReplying = false), clearTimeout(answerSettleTimer), (answerSettleTimer = undefined));
       if (error) toast(error, 'warn');
       else {

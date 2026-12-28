@@ -42,6 +42,7 @@ export type ComposerController = {
   dispose: () => void;
 };
 const shortcut = (key: string, label: string) => h('span.wt-shortcut', {}, h('span.key', {}, key), label);
+const draftPictures = new Map<string, ReturnType<typeof promptImages>>();
 export function mountThreadComposer(deps: ComposerDeps): ComposerController {
   const { ctx } = deps;
   const screen = ctx.cloud ? undefined : ctx.opts.screen;
@@ -88,6 +89,8 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
   };
   const queuePanel = mountQueuePanel({ ctx, screen, onEditMessage: (text) => void ((input.value = text), edited(), input.focus()), updateControls: deps.updateControls });
   const images = promptImages(input, ctx.worker().id, ctx.opts.floor);
+  const pictureKey = `${ctx.opts.floor}:${ctx.worker().id}`;
+  draftPictures.set(pictureKey, images);
   const file = h('input.hidden', { type: 'file', accept: 'image/png,image/jpeg,image/gif,image/webp', multiple: true, 'aria-label': 'Choose pictures' });
   file.addEventListener('change', () => void (images.add([...(file.files ?? [])]), (file.value = '')));
   const attach = h('button.btn.icon.sm.ghost.wt-attach', { type: 'button', 'data-tel': 'worker.attach', 'aria-label': 'Add files and images', title: 'Add files and images', onclick: () => file.click() }, icon('plus', 15));
@@ -161,8 +164,11 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
     const result = await ctx.opts.send({ t: 'worker.prompt', workerId: current.id, prompt: text, images: pictures, queue: queueSend });
     sending = false;
     if (result) {
-      images.attach(pictures);
-      if (ctx.disposed()) images.part();
+      const destination = draftPictures.get(pictureKey);
+      if (pictures.length && !destination?.attach(pictures)) {
+        images.attach(pictures);
+        if (ctx.disposed()) images.part();
+      }
     } else {
       if (pendingGroup) queuePanel.recordSent(text, pictures.length > 0, after, pendingGroup);
       clearDraft();
@@ -292,6 +298,7 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
     },
     dispose: () => {
       if (readyTimer) clearTimeout(readyTimer);
+      if (draftPictures.get(pictureKey) === images) draftPictures.delete(pictureKey);
       void (assist.dispose(), detachQuote?.(), images.part());
     },
   };
