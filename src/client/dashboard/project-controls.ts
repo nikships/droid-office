@@ -4,10 +4,19 @@ import { projectHistoryText } from '../project-canvas';
 import { store } from '../state';
 import { h, openModal, toast, type Child } from '../ui/dom';
 import { icon, type IconName } from '../ui/icons';
-import { field, windowHeader } from '../ui/kit';
+import { disclosure, field, windowHeader } from '../ui/kit';
 import { modelPicker } from '../ui/model-picker';
 import { droidCatalogue, pickerModel } from '../ui/models';
+import { projectPicker } from './project-picker';
 import { read, remember } from './storage';
+
+export function activityLabel(kind: string) {
+  return kind
+    .replace(/([A-Z])/g, ' $1')
+    .replace(/_/g, ' ')
+    .toLowerCase()
+    .replace(/^./, (c) => c.toUpperCase());
+}
 
 export function workers(floor: string) {
   return floor === store.floor ? [...store.workers.values()] : (store.building.get(floor)?.workers ?? []);
@@ -37,19 +46,20 @@ export function candidates(floor: string, projects: Project[]) {
 export function row(label: string, note: string, click: () => void, mark?: Node) {
   return h('button.pj-row', { type: 'button', onclick: click, title: [label, note].filter(Boolean).join(' · ') }, mark, h('span', {}, h('b', {}, label), note && h('small', {}, note)));
 }
-export function rememberDrawerFocus() {
+export function rememberProjectFocus() {
   const button = document.activeElement;
-  const nav = button?.closest('.pj-side nav');
+  const nav = button?.closest('.pj-side nav, .pj-header, .pj-scroll, .pj-compose');
   if (!(button instanceof HTMLButtonElement) || !nav) return;
   const key = button.dataset.nav ?? button.title;
   return () => {
     const buttons = [...nav.querySelectorAll('button')];
-    (buttons.find((item) => (item.dataset.nav ?? item.title) === key) ?? buttons[0])?.focus();
+    const target = buttons.find((item) => (item.dataset.nav ?? item.title) === key) ?? buttons.find((item) => !item.disabled);
+    (target ?? nav.querySelector('textarea'))?.focus({ preventScroll: true });
   };
 }
 export function dialog(title: string, ...children: Child[]) {
   const opener = document.activeElement;
-  const restore = rememberDrawerFocus();
+  const restore = rememberProjectFocus();
   const body = h('div.body.stack', {}, ...children);
   const el = h('div.modal.pj-dialog', { role: 'dialog', 'aria-modal': 'true', 'aria-label': title }, windowHeader(title), body);
   const modal = openModal(el, {
@@ -85,9 +95,12 @@ export function projectControls(all: () => Project[], write: ProjectWrite, openT
         onclick: async () => {
           const body = submit();
           if (!body) {
-            error.textContent = 'Complete the required fields first.';
+            const missing = [...modal.body.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input.input, textarea.input')].find((field) => !field.readOnly && !field.value.trim());
+            error.textContent = missing ? 'Complete the required fields first.' : 'Choose a lead or a model first.';
+            missing?.focus();
             return;
           }
+          error.textContent = '';
           save.disabled = true;
           save.textContent = 'Saving…';
           try {
@@ -105,6 +118,9 @@ export function projectControls(all: () => Project[], write: ProjectWrite, openT
       },
       label,
     );
+    modal.body.oninput = () => {
+      error.textContent = '';
+    };
     const cancel = h('button.btn.ghost', { onclick: modal.close }, 'Cancel');
     modal.el.append(h('footer', {}, cancel, save));
     return { cancel, close: modal.close };
@@ -132,11 +148,7 @@ export function projectControls(all: () => Project[], write: ProjectWrite, openT
   function assignment(p: Project, m: ProjectMember) {
     const key = draftKey(p.floorId, `project:${p.id}:assignment:${m.workerId}`);
     const text = draft(key, 'Assignment', m.assignment);
-    const details = [
-      field('Assignment', text),
-      !!m.dependencies?.length && h('p', {}, `Depends on: ${m.dependencies.map((id) => workerName(p, id)).join(', ')}`),
-      m.evidence && h('details', {}, h('summary', {}, 'Worker report'), h('p.pj-prose', {}, m.evidence)),
-    ];
+    const details = [field('Assignment', text), !!m.dependencies?.length && h('p', {}, `Depends on: ${m.dependencies.map((id) => workerName(p, id)).join(', ')}`), m.evidence && disclosure('Worker report', h('p.pj-prose', {}, m.evidence))];
     if (!editable(p)) {
       text.value = m.assignment;
       text.readOnly = true;
@@ -146,12 +158,14 @@ export function projectControls(all: () => Project[], write: ProjectWrite, openT
     edit(p, workerName(p, m.workerId), 'Update assignment', details, () => (text.value.trim() ? { type: 'assign', workerId: m.workerId, assignment: text.value.trim() } : undefined), key);
   }
   function briefDetails(p: Project) {
-    return h('details', {}, h('summary', {}, `Project brief · revision ${p.goalRevision}`), h('p.pj-prose', {}, p.goal));
+    const brief = disclosure('Project brief', h('p.pj-prose', {}, p.goal));
+    brief.meta.textContent = `Revision ${p.goalRevision}`;
+    return brief;
   }
   function history(p: Project) {
     const modal = dialog('Project history', briefDetails(p));
     if (p.canvases.length) {
-      const list = h('details', {}, h('summary', {}, `Canvas revisions (${p.canvases.length})`));
+      const list = h('details.disclosure', {}, h('summary', {}, `Canvas revisions (${p.canvases.length})`));
       const versions = p.history.filter((e) => e.kind === 'publish' || e.kind === 'restoreCanvas');
       for (const c of [...p.canvases].reverse()) {
         const current = c.revision === p.canvas?.revision;
@@ -173,7 +187,7 @@ export function projectControls(all: () => Project[], write: ProjectWrite, openT
       const start = Math.max(0, end - 50);
       for (let index = end - 1; index >= start; index--) {
         const event = p.history[index];
-        const title = event.kind.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
+        const title = activityLabel(event.kind);
         const time = new Date(event.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
         const text = h('p.pj-prose', {}, event.text);
         const details = event.source || event.text.length > 180 ? h('details', {}, h('summary', {}, `${event.text.slice(0, 90)}…`), text) : undefined;
@@ -192,7 +206,10 @@ export function projectControls(all: () => Project[], write: ProjectWrite, openT
             }
           };
         }
-        modal.body.append(h('section.pj-event', {}, h('strong', {}, title), h('small', {}, [event.workerId && workerName(p, event.workerId), time].filter(Boolean).join(' · ')), details ?? text));
+        const lifecycle = ['pause', 'resume', 'archive', 'restore', 'reopen', 'accept'].includes(event.kind);
+        modal.body.append(
+          h('section.pj-event', {}, h('strong', {}, title), h('small', {}, [event.workerId && workerName(p, event.workerId), time].filter(Boolean).join(' · ')), details ?? ((!lifecycle || event.text !== event.kind) && text)),
+        );
       }
       end = start;
       if (end) modal.body.append(more);
@@ -201,15 +218,15 @@ export function projectControls(all: () => Project[], write: ProjectWrite, openT
     page();
   }
   function replaceLead(p: Project) {
-    const select = h('select.select', {}, h('option', { value: '' }, 'Hire a new lead'), ...candidates(p.floorId, all()).map((w) => h('option', { value: w.id }, w.name)));
     const picker = modelPicker({ label: 'Lead model', placeholder: 'Choose model', models: [], small: true, allowCustom: true });
+    const select = projectPicker('New lead', () => {
+      picker.element.hidden = !!select.value;
+    });
+    select.set([{ id: '', name: 'Hire a new lead' }, ...candidates(p.floorId, all())], '');
     void droidCatalogue()
       .then((c) => picker.setModels(c.models.map(pickerModel)))
       .catch(() => toast('Could not load lead models. Check the office connection.', 'warn'));
-    select.onchange = () => {
-      picker.element.hidden = !!select.value;
-    };
-    edit(p, 'Replace project lead', 'Replace lead', [field('New lead', select), picker.element, 'The new lead takes over this project and its history.'], () =>
+    edit(p, 'Replace project lead', 'Replace lead', [field('New lead', select.element), picker.element, 'The new lead takes over this project and its history.'], () =>
       select.value ? { type: 'replaceLead', workerId: select.value } : picker.value() ? { type: 'replaceLead', model: picker.value() } : undefined,
     );
   }
@@ -224,7 +241,7 @@ export function projectControls(all: () => Project[], write: ProjectWrite, openT
         h('strong', {}, `From ${workerName(p, p.leadId)}`),
         h('p.pj-prose', {}, evidence?.text || 'No review notes were recorded.'),
         !!excluded.length && h('div.note.warn', {}, h('strong', {}, 'Paused assignments outside this review'), ...excluded.map((m) => h('p.pj-prose', {}, `${workerName(p, m.workerId)}: ${m.assignment}`))),
-        ...p.members.filter((m) => m.evidence && m.status !== 'paused').map((m) => h('details', {}, h('summary', {}, workerName(p, m.workerId)), h('p.pj-prose', {}, m.evidence))),
+        ...p.members.filter((m) => m.evidence && m.status !== 'paused').map((m) => disclosure(workerName(p, m.workerId), h('p.pj-prose', {}, m.evidence))),
         h('small', {}, 'Acceptance marks this project complete. It does not merge or deploy.'),
       ],
       () => ({ type: 'accept' }),
@@ -287,7 +304,7 @@ export function projectControls(all: () => Project[], write: ProjectWrite, openT
       action('pause', 'Pause project', 'Keep conversations and drafts.', 'moon');
       if (!failed) option('Replace lead', lead, () => replaceLead(p), 'bot');
     }
-    action('archive', 'Archive project', 'Move this project to Archived. You can restore it later.', 'folder');
+    action('archive', 'Archive project', 'Move this project to Archived. You can restore it later.', 'projectArchive');
   }
   return { options, history, assignment, replaceLead, review, continueProject };
 }
