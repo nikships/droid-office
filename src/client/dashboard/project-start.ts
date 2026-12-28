@@ -6,6 +6,7 @@ import { h, toast } from '../ui/dom';
 import { icon } from '../ui/icons';
 import { btn, field, groupRow, windowHeader } from '../ui/kit';
 import { agentPicker } from '../ui/models';
+import { mdIcon } from '../ui/svg/dom';
 import { candidates, dialog, type ProjectWrite, report, row } from './project-controls';
 import { read, remember } from './storage';
 
@@ -175,11 +176,22 @@ export function projectStart(all: () => Project[], write: ProjectWrite, open: (i
     }
   };
   const editor = h('div.hire-editor.stack', {}, h('div.hire-task.row.between', {}, h('b', {}, 'Project goal'), checkButton), h('div.prompt-input', {}, goal, h('div.prompt-attach', {}, attach), refs), draftNotice, list);
-  const settings = h('aside.hire-settings', {}, h('div.eyebrow', {}, icon('settings', 14), 'Lead settings'), h('div.group.prompt-opts', {}, model, groupRow('Floor', null, floor), groupRow('Project lead', null, lead)));
+  const assignment = h('div.pj-assignment', {}, groupRow('Floor', null, floor), groupRow('Project lead', null, lead));
+  const settings = h('aside.hire-settings', {}, h('div.eyebrow', {}, icon('settings', 14), 'Lead settings'), h('div.group.prompt-opts', {}, model, assignment));
   const cancel = () => open('all');
   const header = windowHeader('New project', sub);
   header.prepend(h('img.hire-glyph', { src: '/factory-glyph.svg', alt: '' }));
-  header.append(btn('✕', cancel, 'close', { 'aria-label': 'Close' }));
+  const help = btn(
+    mdIcon('info', 18),
+    () =>
+      dialog(
+        'How projects work',
+        'Describe the outcome and choose a floor. Hire a lead with a model or promote an existing worker. The lead builds your workspace and coordinates specialists. Use Project options to review work or open the lead’s conversation.',
+      ),
+    'icon ghost',
+    { title: 'How projects work', 'aria-label': 'How projects work' },
+  );
+  header.append(help, btn('✕', cancel, 'close', { 'aria-label': 'Close' }));
   const box = h('section.modal.prompt-box.hire-workbench.xl', { 'aria-label': 'New project' }, header, h('div.body.flush', {}, h('div.hire-columns', {}, editor, settings)), h('footer', {}, hint, btn('Cancel', cancel, 'ghost'), start));
   const el = h('div.pj-scroll.pj-launch', {}, box);
   box.onkeydown = (event) => {

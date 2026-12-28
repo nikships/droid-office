@@ -51,11 +51,15 @@
 .pj-shell main > .note.warn { max-height: 25dvh; overflow: auto; overflow-wrap: anywhere; padding: 10px 16px; }
 .pj-locked { justify-content: center; font-size: 13px; color: var(--text-secondary); }
 .pj-prose { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 18px; line-height: 1.6; }
+.dashboard:has(.pj-shell:not([hidden]) .pj-launch) .dash-top { display: none; }
 .pj-launch { display: flex; padding: 16px; container-type: inline-size; }
 .pj-launch .hire-workbench { margin: auto; min-width: 0; max-height: 100%; }
 .pj-launch .hire-task { flex-wrap: wrap; }
 .pj-launch .pj-check { font: 400 12px var(--font-sans); text-transform: none; letter-spacing: normal; padding: 0; min-height: 22px; }
 .pj-launch .hire-settings .select { width: 100%; min-width: 0; text-overflow: ellipsis; }
+.pj-assignment { display: grid; grid-template-columns: repeat(auto-fit, minmax(138px, 1fr)); column-gap: var(--space-3); }
+.pj-launch .pj-assignment .group-row { border-top: 0; padding-bottom: 0; }
+.pj-launch .group-row:not([hidden]) + .pj-assignment { border-top: 1px solid var(--border); }
 .pj-launch .prompt-input .btn { min-width: 0; max-width: 100%; }
 .pj-launch .prompt-input .btn span { overflow: hidden; text-overflow: ellipsis; }
 .pj-launch .prompt-input .btn svg { flex: none; }
@@ -135,9 +139,7 @@
   .pj-shell main > .note.warn:not([hidden]) { gap: 6px; }
   .pj-shell main > .note.warn button { flex: 1; }
   .pj-dialog :is(.select,.mp-trigger) { min-height: 44px; }
-  .pj-launch { padding: 0; }
-  .pj-shell main:has(.pj-launch) .pj-header strong { display: none; }
-  .pj-shell main:has(.pj-launch) .pj-back { margin-right: auto; }
+  .pj-launch { padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
   .pj-launch .hire-workbench { height: 100%; border: 0; border-radius: 0; }
   .pj-launch footer .grow { display: none; }
   .pj-launch footer .btn { min-height: 44px; }

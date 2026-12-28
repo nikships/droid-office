@@ -165,11 +165,12 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
   }
   setInterval(() => void refresh(), 3000);
   function drawer() {
-    side.hidden = !sideOpen;
-    shade.hidden = !sideOpen || !phone.matches;
+    side.hidden = page === 'new' || !sideOpen;
+    shade.hidden = side.hidden || !phone.matches;
     main.inert = !shade.hidden;
   }
   function toggleSide() {
+    if (page === 'new') return;
     sideOpen = !sideOpen;
     drawer();
     enter();
@@ -241,14 +242,13 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
     render();
     drawer();
     if (phone.matches && active) enter();
-    main.focus({ preventScroll: true });
+    if (!form) main.focus({ preventScroll: true });
   }
   function start(worker?: WorkerInfo, floor = store.floor ?? '') {
     clearPage();
     page = 'new';
     form = projectStart(() => projects, write, navigate, floor, worker);
     navigate('new');
-    form?.goal.focus();
   }
   function promote(worker: WorkerInfo, floor: string) {
     const existing = projects.find((p) => p.leadId === worker.id || p.members.some((m) => m.workerId === worker.id));
@@ -391,26 +391,20 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
     );
     if (page === 'all' || page === 'archive') links.children[page === 'all' ? 1 : 2].setAttribute('aria-current', 'page');
     if (recent.length) links.append(h('h2', {}, 'Recent projects'), ...recent.slice(0, 6).map((item) => projectRow(item)));
-    const home = btn(h('span', {}, 'Projects'), () => navigate('all'), 'sm ghost pj-back', { 'aria-label': 'Back to all projects', title: 'All projects' });
-    home.prepend(icon('back', 18));
-    header.replaceChildren(home, icon('chevron', 12), h('strong', { title: p?.name }, p?.name ?? (page === 'new' ? 'New project' : page === 'archive' ? 'Archived' : 'All projects')));
-    if (page === 'all') header.replaceChildren(icon('search'), btn('Search projects and workers', search, 'sm ghost'));
     if (page === 'new') {
-      header.append(
-        btn(
-          'How projects work',
-          () =>
-            dialog(
-              'How projects work',
-              'Describe the outcome and choose a floor. Hire a lead with a model or promote an existing worker. The lead builds your workspace and coordinates specialists. Use Project options to review work or open the lead’s conversation.',
-            ),
-          'sm ghost',
-        ),
-      );
+      drawer();
+      header.remove();
       form ??= projectStart(() => projects, write, navigate, store.floor ?? '');
-      if (!form.el.isConnected) main.append(form.el);
+      if (!form.el.isConnected) {
+        main.append(form.el);
+        form.goal.focus({ preventScroll: true });
+      }
       return;
     }
+    const home = btn(h('span', {}, 'Projects'), () => navigate('all'), 'sm ghost pj-back', { 'aria-label': 'Back to all projects', title: 'All projects' });
+    home.prepend(icon('back', 18));
+    header.replaceChildren(home, icon('chevron', 12), h('strong', { title: p?.name }, p?.name ?? (page === 'archive' ? 'Archived' : 'All projects')));
+    if (page === 'all') header.replaceChildren(icon('search'), btn('Search projects and workers', search, 'sm ghost'));
     if (!p) {
       const list = projects.filter((item) => item.archived === (page === 'archive'));
       const scroll = main.querySelector('.pj-scroll') ?? h('div.pj-scroll');
