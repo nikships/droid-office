@@ -621,7 +621,8 @@ test('external-bot tools/list returns exactly the supported tools and their docu
   const r = rig(t);
   const hostname = 'office.example.ts.net';
   const owner = { mission: () => [], tail: () => undefined, act: async () => ({ notes: [] }) };
-  const server = remoteMcpListener({ answers: new Answers(), owner, remote: r.office, remoteTransport: { hostname: () => hostname, owner: () => undefined }, floor: r.floor, settings: () => r.settings });
+  const hostUpdates = { request: () => Promise.reject(new Error('unused')), keepsTerminals: async () => undefined };
+  const server = remoteMcpListener({ answers: new Answers(), owner, hostUpdates, remote: r.office, remoteTransport: { hostname: () => hostname, owner: () => undefined }, floor: r.floor, settings: () => r.settings });
   const url = new URL('/office/mcp', await listening(t, server));
   const client = new Client({ name: 'doc-sync', version: '1' });
   t.after(() => client.close());
@@ -632,6 +633,7 @@ test('external-bot tools/list returns exactly the supported tools and their docu
     'office_floors',
     'office_inbox',
     'office_status',
+    'office_update',
     'team_models',
     'team_hire',
     'team_watch',
@@ -657,7 +659,7 @@ test('external-bot tools/list returns exactly the supported tools and their docu
     'office_worker_thread',
     'whiteboard_read',
   ];
-  void (assert.equal(listed.length, 28), assert.deepEqual(new Set(listed.map((tool) => tool.name)), new Set(expected)));
+  void (assert.equal(listed.length, 29), assert.deepEqual(new Set(listed.map((tool) => tool.name)), new Set(expected)));
   t.diagnostic(
     `external-bot tools/list: ${listed.length} tools, exact set equality passed: ${listed
       .map((tool) => tool.name)
