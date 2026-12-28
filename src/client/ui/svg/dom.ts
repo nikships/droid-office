@@ -65,6 +65,11 @@ export const UI_ICON_PATHS = {
   bolt: '<path d="M13 2 3 14h9l-1 8 10-12h-9z"/>',
   moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"/>',
   cube: '<path d="M12 2 3 7v10l9 5 9-5V7z"/><path d="m3 7 9 5 9-5M12 12v10"/>',
+  projectCube: '<g fill="currentColor" stroke="none"><path d="M12 1 22 6.5 12 12 2 6.5Z"/><path opacity=".55" d="M2 9 11 14v9l-9-5Z"/><path d="m13 14 9-5v9l-9 5v-4l5.5-3v-2L13 17Z"/></g>',
+  projectGrid:
+    '<g fill="currentColor" stroke="none"><rect x="2" y="2" width="8" height="12" rx="2"/><rect x="14" y="10" width="8" height="12" rx="2"/><path opacity=".6" d="M14 2h6q2 0 2 2v2q0 1-1 1h-7q-1 0-1-1V3q0-1 1-1ZM4 22q-2 0-2-2v-2q0-1 1-1h7q1 0 1 1v3q0 1-1 1Z"/></g>',
+  projectArchive:
+    '<path fill="currentColor" fill-opacity=".32" d="M2 16V6q0-2 2-2h5l3 3h7q2 0 2 2v2"/><path fill="currentColor" fill-rule="evenodd" stroke="none" d="M2 10h19q2 0 1.6 2l-1.4 7q-.4 2-2.4 2H4q-2 0-2.2-2L1 12q-.2-2 1-2Zm7 3a1 1 0 0 0 0 2h6a1 1 0 0 0 0-2Z"/>',
   minus: LUCIDE_SHARED.minus,
   frame: '<path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"/>',
   arrow: '<path d="M5 12h14M13 5l7 7-7 7"/>',

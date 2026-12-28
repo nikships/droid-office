@@ -157,7 +157,8 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
   }
   setInterval(() => void refresh(), 3000);
   function drawer() {
-    side.hidden = page === 'new' || !sideOpen;
+    side.hidden = page === 'new' || (phone.matches && !sideOpen);
+    side.inert = !sideOpen;
     shade.hidden = side.hidden || !phone.matches;
     main.inert = !shade.hidden;
   }
@@ -166,7 +167,7 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
     sideOpen = !sideOpen;
     drawer();
     enter();
-    if (sideOpen) links.querySelector('button')?.focus();
+    if (sideOpen) links.querySelector('button')?.focus({ preventScroll: true });
     else main.focus();
   }
   phone.onchange = () => {
@@ -244,7 +245,7 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
     const previous = page === 'archive' ? 'archive' : 'all';
     const cancel = () => {
       navigate(previous);
-      (fromSidebar && !side.hidden ? sidebarStart : libraryStart).focus();
+      (fromSidebar && sideOpen ? sidebarStart : libraryStart).focus();
     };
     return projectStart(() => projects, write, navigate, cancel, floor, worker);
   }
@@ -271,7 +272,7 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
   function projectRow(p: Project, click = () => navigate(p.id)) {
     const state = status(p);
     const floor = store.floors.find((f) => f.id === p.floorId)?.name;
-    const item = row(p.name, [workerName(p, p.leadId), floor].filter(Boolean).join(' · '), click, icon('cube', 18));
+    const item = row(p.name, [workerName(p, p.leadId), floor].filter(Boolean).join(' · '), click, icon('projectCube', 18));
     item.dataset.nav = p.id;
     item.append(h('small.pj-state', { 'data-state': state }, state));
     item.title += ` · ${state}`;
@@ -391,8 +392,8 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
     const recent = projects.filter((item) => !item.archived);
     links.replaceChildren(
       row('Search', '', search, icon('search')),
-      row('All projects', '', () => navigate('all'), icon('grid')),
-      row('Archived', '', () => navigate('archive'), icon('folder')),
+      row('All projects', '', () => navigate('all'), icon('projectGrid')),
+      row('Archived', '', () => navigate('archive'), icon('projectArchive')),
     );
     if (page === 'all' || page === 'archive') links.children[page === 'all' ? 1 : 2].setAttribute('aria-current', 'page');
     if (recent.length) links.append(h('h2', {}, 'Recent projects'), ...recent.slice(0, 6).map((item) => projectRow(item)));
