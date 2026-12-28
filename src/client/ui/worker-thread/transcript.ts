@@ -194,7 +194,12 @@ export function mountTranscript(deps: TranscriptDeps): TranscriptController {
   scroll.addEventListener(DISCLOSE, (event) => {
     const { open, settled } = (event as CustomEvent<DiscloseDetail>).detail;
     if (open && !settled) position.reveal(event.target as HTMLElement);
-    else if (!open && settled) position.rejoin();
+    else if (!open && settled) {
+      // Repeats of the call that closed may now join it, and nothing else may arrive to repaint its row.
+      const closed = [...views.values()].find((view) => view.activity && view.element.contains(event.target as Node));
+      if (closed) void ((closed.key = ''), mark('rows'));
+      position.rejoin();
+    }
     if (settled && event.target instanceof HTMLElement) updateClamps(event.target);
   });
   // `toggle` comes a frame late; the page must not have moved on by then.

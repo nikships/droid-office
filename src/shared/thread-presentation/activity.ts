@@ -96,8 +96,8 @@ function exploreLabel(actions: readonly ThreadAction[]): { action: string; detai
   const [[action, details], ...rest] = phrases;
   return { action, details: [details, ...rest.map(([verb, what]) => `${verb.charAt(0).toLowerCase()}${verb.slice(1)} ${what}`)].join(', '), ...(providers.length ? { providers } : {}) };
 }
-function repeatPeriod(summaries: readonly string[], at: number): number {
-  for (let period = 1; period <= EXECUTE_PERIOD && at + period * 2 <= summaries.length; period++) {
+function repeatPeriod(summaries: readonly string[], at: number, longest: number): number {
+  for (let period = 1; period <= longest && at + period * 2 <= summaries.length; period++) {
     let same = true;
     for (let i = at + period; i < at + period * 2; i++) if (summaries[i] !== summaries[i - period]) same = false;
     if (same) return period;
@@ -105,8 +105,8 @@ function repeatPeriod(summaries: readonly string[], at: number): number {
   return 0;
 }
 /**
- * A turn's rows, in the order things happened. While the turn runs they are only ever added to: `settled` is what
- * allows the folds that swallow rows already there.
+ * A turn's rows, in the order things happened. While the turn runs calls are only ever added, and a command that says
+ * the same as the one before it joins its row. `settled` allows the folds that swallow rows that say something else.
  */
 export function activitySegments(blocks: readonly ThreadBlock[], actionsOf: ReadonlyMap<string, ThreadAction[]>, settled: boolean): ThreadSegment[] {
   type Item = { block: ThreadBlock; action: ThreadAction; model: ThreadModelAction };
@@ -147,10 +147,9 @@ export function activitySegments(blocks: readonly ThreadBlock[], actionsOf: Read
     }
   }
   flushRun();
-  if (!settled) return segments;
   const models = new Map(blocks.flatMap((block) => (block.kind === 'tools' ? block.actions.map((model) => [model.id, model] as const) : [])));
   const raws = new Map([...actionsOf.values()].flat().map((action) => [action.entry.id, action] as const));
-  return foldTools(segments, models, raws);
+  return foldTools(segments, models, raws, settled);
 }
 /** `told` holds the steps earlier rows have named. A step that a message split goes on under its calls' own names. */
 export function activityStepSegments(blocks: readonly ThreadBlock[], actionsOf: ReadonlyMap<string, ThreadAction[]>, settled: boolean, told: Set<string>): ThreadSegment[] | undefined {
@@ -212,7 +211,7 @@ export function activityStepSegments(blocks: readonly ThreadBlock[], actionsOf: 
   void (flushStep(), flushPlain());
   return segments;
 }
-function foldTools(segments: ThreadSegment[], models: ReadonlyMap<string, ThreadModelAction>, raws: ReadonlyMap<string, ThreadAction>): ThreadSegment[] {
+function foldTools(segments: ThreadSegment[], models: ReadonlyMap<string, ThreadModelAction>, raws: ReadonlyMap<string, ThreadAction>, settled: boolean): ThreadSegment[] {
   const out: ThreadSegment[] = [];
   const nameOf = (segment: ThreadSegment) => (segment.kind === 'tool' ? leaf(raws.get(segment.actionId)?.entry.name) : '');
   const summaryOf = (segment: ThreadSegment) => (segment.kind === 'tool' ? (models.get(segment.actionId)?.command?.summary ?? '') : '');
@@ -224,7 +223,7 @@ function foldTools(segments: ThreadSegment[], models: ReadonlyMap<string, Thread
       const run = segments.slice(at, end);
       const summaries = run.map(summaryOf);
       for (let i = 0; i < run.length; ) {
-        const period = repeatPeriod(summaries, i);
+        const period = repeatPeriod(summaries, i, settled ? EXECUTE_PERIOD : 1);
         if (!period) {
           void (out.push(run[i]), i++);
           continue;
@@ -232,21 +231,32 @@ function foldTools(segments: ThreadSegment[], models: ReadonlyMap<string, Thread
         let stop = i + period * 2;
         while (stop < summaries.length && summaries[stop] === summaries[stop - period]) stop++;
         const ids = run.slice(i, stop).map((item) => (item.kind === 'tool' ? item.actionId : ''));
-        void (out.push({ kind: 'repeat', id: `repeat:${ids[0]}`, actionIds: ids, summaries: summaries.slice(i, i + period).map(sentence), times: Math.ceil(ids.length / period), live: false, open: false }), (i = stop));
+        const states = ids.map((id) => models.get(id)?.state);
+        void (out.push({
+          kind: 'repeat',
+          id: `repeat:${ids[0]}`,
+          actionIds: ids,
+          summaries: summaries.slice(i, i + period).map(sentence),
+          times: Math.ceil(ids.length / period),
+          failed: states.filter((state) => state === 'failed').length,
+          live: states.includes('working'),
+          open: false,
+        }),
+        (i = stop));
       }
       at = end;
       continue;
     }
-    if (nameOf(segment) === 'task') {
+    if (settled && nameOf(segment) === 'task') {
       let end = at;
       while (end < segments.length && nameOf(segments[end]) === 'task') end++;
       if (end - at >= TASK_GROUP_MIN) {
         const ids = segments.slice(at, end).map((item) => (item.kind === 'tool' ? item.actionId : ''));
         const tasks = ids.map((id) => models.get(id));
         const types = [...new Set(tasks.map((task) => task?.delegation?.role).filter(Boolean))];
-        const settled = tasks.filter((task) => task && task.state !== 'working' && task.state !== 'incomplete').length;
+        const done = tasks.filter((task) => task && task.state !== 'working' && task.state !== 'incomplete').length;
         const label = `Ran ${types.length === 1 ? `${plural(ids.length, `${types[0]} subagent`)}` : plural(ids.length, 'subagent')}`;
-        void (out.push({ kind: 'tasks', id: `tasks:${ids[0]}`, actionIds: ids, label, settled, failed: tasks.filter((task) => task?.state === 'failed').length, live: false, open: true }), (at = end));
+        void (out.push({ kind: 'tasks', id: `tasks:${ids[0]}`, actionIds: ids, label, settled: done, failed: tasks.filter((task) => task?.state === 'failed').length, live: false, open: true }), (at = end));
         continue;
       }
     }

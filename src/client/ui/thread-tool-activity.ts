@@ -376,7 +376,7 @@ export function createActivityView(element: HTMLElement): ActivityView {
     setShown(element, any, motion);
   };
   /** Thoughts the transcript doesn't hold yet follow the row's own cells. */
-  const show = (tail: readonly HTMLElement[], fresh: boolean) => {
+  const show = (tail: readonly HTMLElement[], fresh: boolean, standIns?: ReadonlySet<HTMLElement>) => {
     const known = new Set(cells.map(({ el }) => el));
     const newborn = !cells.length;
     cells = [...own, ...tail.filter((el) => !own.some((cell) => cell.el === el)).map((el): Cell => ({ el, when: 'unfolded' }))];
@@ -385,7 +385,7 @@ export function createActivityView(element: HTMLElement): ActivityView {
       cells.map(({ el }) => el),
     );
     settle(false);
-    if (fresh && !newborn) for (const { el } of cells) if (!known.has(el) && !el.hidden) enter(el);
+    if (fresh && !newborn) for (const { el } of cells) if (!known.has(el) && !standIns?.has(el) && !el.hidden) enter(el);
   };
   return {
     element,
@@ -393,13 +393,15 @@ export function createActivityView(element: HTMLElement): ActivityView {
       if (folded === next) return;
       void ((folded = next), settle(motion));
     },
-    showTail: show,
+    showTail: (tail, fresh) => show(tail, fresh),
     update({ row, loaded, asking, ctx, tail, fresh }) {
       const blocks = new Map(row.blocks.map((block) => [block.id, block] as const));
       const actions = new Map(row.blocks.flatMap((block) => (block.kind === 'tools' ? block.actions.map((action) => [action.id, action.card || !block.card ? action : { ...action, card: block.card }] as const) : [])));
       const pinned = new Set(row.turn?.pinned ?? []);
       const next: Cell[] = [];
       const used = new Set<string>();
+      /** Groups that take the place of a row already on the page, so they don't fade in. */
+      const standIns = new Set<HTMLElement>();
       const rowsOf = (id: string, nested: boolean, style: 'explore' | 'tool' | 'pinned' = 'tool'): HTMLElement[] => {
         const action = actions.get(id);
         if (!action) return [];
@@ -426,6 +428,10 @@ export function createActivityView(element: HTMLElement): ActivityView {
         const position = (segment: ThreadSegment) => order.get(segment.kind === 'tool' ? segment.actionId : segment.kind === 'thought' ? segment.blockId : '') ?? Infinity;
         segments = plainSegments(row.blocks).sort((a, b) => position(a) - position(b));
       }
+      // A call the reader opened stays where it is: its repeats join it once it is closed.
+      segments = segments.flatMap((segment): ThreadSegment[] =>
+        segment.kind === 'repeat' && !ctx.userToggles.has(segment.id) && segment.actionIds.some((id) => ctx.userToggles.get(id)) ? segment.actionIds.map((actionId) => ({ kind: 'tool', blockId: '', actionId })) : [segment],
+      );
       for (const segment of segments) {
         if (segment.kind === 'thought') {
           const block = blocks.get(segment.blockId);
@@ -438,7 +444,10 @@ export function createActivityView(element: HTMLElement): ActivityView {
           continue;
         }
         let group = groups.get(segment.id);
-        if (!group) groups.set(segment.id, (group = createToolGroup()));
+        if (!group) {
+          groups.set(segment.id, (group = createToolGroup()));
+          if (segment.kind === 'repeat' && actionViews.has(`tool:${segment.actionIds[0]}`)) standIns.add(group.element);
+        }
         used.add(segment.id);
         const own = { id: segment.id, toggles: ctx.userToggles, open: segment.open || !!ctx.toolsOpen };
         const office = segment.kind === 'explore' && actions.get(segment.actionIds[0])?.officeTool;
@@ -463,7 +472,17 @@ export function createActivityView(element: HTMLElement): ActivityView {
             : null;
           group.update({ ...own, action: segment.action, details: segment.details, lead, rows, testId: 'explore-group' });
         } else if (segment.kind === 'repeat')
-          group.update({ ...own, action: segment.summaries.join(' → '), details: `${segment.times} times`, lead: { key: 'terminal', build: () => toolGlyph('terminal', 14) }, rows, capped: false, testId: 'repeat-group' });
+          group.update({
+            ...own,
+            action: segment.summaries.join(' → '),
+            details: `× ${segment.times}`,
+            // A settled row keeps the groups it had, and a call's result can change as the turn ends.
+            failed: segment.actionIds.filter((id) => actions.get(id)?.state === 'failed').length,
+            lead: { key: 'terminal', build: () => toolGlyph('terminal', 14) },
+            rows,
+            capped: false,
+            testId: 'repeat-group',
+          });
         else if (segment.kind === 'step') group.update({ ...own, action: segment.label, details: '', failed: segment.failed, rows, capped: false, testId: 'step-group' });
         else
           group.update({
@@ -481,7 +500,7 @@ export function createActivityView(element: HTMLElement): ActivityView {
         for (const id of segment.actionIds) if (pinned.has(id)) add(rowsOf(id, false, 'pinned'), 'folded');
       }
       for (const kept of [actionViews, groups, pictures]) for (const key of kept.keys()) if (!used.has(key)) kept.delete(key);
-      void ((own = next), show(tail, fresh));
+      void ((own = next), show(tail, fresh, standIns));
     },
   };
 }

@@ -100,13 +100,14 @@ internal fun Modifier.nested(depth: Int): Modifier = if (depth == 0) this else t
 @Composable internal fun GroupRow(g: ThreadItem.Group, page: ThreadPage) {
     val words = "${g.action} ${g.details}".trim()
     Row(
-        Modifier.fillMaxWidth().tagged(if (g.cards) Tags.Worker.threadCardGroup(g.key) else Tags.Worker.threadGroup(g.key)).nested(g.depth).clip(RoundedCornerShape(4.dp)).disclosure(g.open) { page.flip(g.key, g.open) }
-            .tagged(if (g.cards) Tags.Worker.threadCardGroupToggle(g.key) else Tags.Worker.threadGroupToggle(g.key)).semantics { contentDescription = "${if (g.open) "Collapse" else "Expand"} $words" }.heightIn(min = ThreadLine),
+        Modifier.fillMaxWidth().tagged(if (g.cards) Tags.Worker.threadCardGroup(g.id) else Tags.Worker.threadGroup(g.id)).nested(g.depth).clip(RoundedCornerShape(4.dp)).disclosure(g.open) { page.flip(g.id, g.open, g.key) }
+            .tagged(if (g.cards) Tags.Worker.threadCardGroupToggle(g.id) else Tags.Worker.threadGroupToggle(g.id)).semantics { contentDescription = "${if (g.open) "Collapse" else "Expand"} $words" }.heightIn(min = ThreadLine),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (g.office) Icon(OfficeIcons.Building, null, Modifier.size(14.dp), tint = ThreadPalette.TextSecondary)
-            Text(toolLine(g.action, g.details), style = toolStyle(), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = g.office).then(if (g.cards) Modifier else Modifier.tagged(Tags.Worker.threadGroupSummary(g.key))))
+            if (g.command) Icon(ToolIcons.of(ToolCards.Glyph.Terminal), null, Modifier.size(14.dp), tint = ThreadPalette.TextSecondary)
+            Text(toolLine(g.action, g.details), style = toolStyle(), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = g.office).then(if (g.cards) Modifier else Modifier.tagged(Tags.Worker.threadGroupSummary(g.id))))
             Chevron(g.open)
         }
         if (g.failed > 0) Text("${g.failed} failed", style = endStyle().copy(color = ThreadPalette.Danger), maxLines = 1)

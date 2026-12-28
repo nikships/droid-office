@@ -219,6 +219,7 @@ class ThreadGoldenTest {
                     put("actionIds", strings(s.actionIds))
                     put("summaries", strings(s.summaries))
                     put("times", s.times)
+                    put("failed", s.failed)
                     put("live", s.live)
                     put("open", s.open)
                 }

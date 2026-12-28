@@ -49,7 +49,7 @@ sealed interface ThreadSegment {
     data class Explore(override val id: String, val blockIds: List<String>, val actionIds: List<String>, val action: String, val details: String, val providers: List<String> = emptyList(), val live: Boolean, val open: Boolean) : ThreadSegment
     data class Thought(val blockId: String) : ThreadSegment { override val id get() = blockId }
     data class Tool(val blockId: String, val actionId: String) : ThreadSegment { override val id get() = actionId }
-    data class Repeat(override val id: String, val actionIds: List<String>, val summaries: List<String>, val times: Int, val live: Boolean, val open: Boolean) : ThreadSegment
+    data class Repeat(override val id: String, val actionIds: List<String>, val summaries: List<String>, val times: Int, val failed: Int = 0, val live: Boolean, val open: Boolean) : ThreadSegment
     data class Tasks(override val id: String, val actionIds: List<String>, val label: String, val settled: Int, val failed: Int, val live: Boolean, val open: Boolean) : ThreadSegment
     data class Step(override val id: String, val actionIds: List<String>, val label: String, val count: Int, val failed: Int, val live: Boolean, val open: Boolean) : ThreadSegment
 }
@@ -122,7 +122,7 @@ data class ThreadPresentation(val version: Int, val rows: List<ThreadRow>) {
                 "explore" -> ThreadSegment.Explore(o.nonEmpty("id") ?: return null, o.strings("blockIds"), o.strings("actionIds"), o.str("action").orEmpty(), o.str("details").orEmpty(), o.strings("providers"), o.bool("live") ?: false, o.bool("open") ?: false)
                 "thought" -> ThreadSegment.Thought(o.nonEmpty("blockId") ?: return null)
                 "tool" -> ThreadSegment.Tool(o.nonEmpty("blockId") ?: return null, o.nonEmpty("actionId") ?: return null)
-                "repeat" -> ThreadSegment.Repeat(o.nonEmpty("id") ?: return null, o.strings("actionIds"), o.strings("summaries"), o.int("times") ?: 0, o.bool("live") ?: false, o.bool("open") ?: false)
+                "repeat" -> ThreadSegment.Repeat(o.nonEmpty("id") ?: return null, o.strings("actionIds"), o.strings("summaries"), o.int("times") ?: 0, o.int("failed") ?: 0, o.bool("live") ?: false, o.bool("open") ?: false)
                 "tasks" -> ThreadSegment.Tasks(o.nonEmpty("id") ?: return null, o.strings("actionIds"), o.str("label").orEmpty(), o.int("settled") ?: 0, o.int("failed") ?: 0, o.bool("live") ?: false, o.bool("open") ?: false)
                 "step" -> ThreadSegment.Step(o.nonEmpty("id") ?: return null, o.strings("actionIds"), o.str("label").orEmpty(), o.int("count") ?: 0, o.int("failed") ?: 0, o.bool("live") ?: false, o.bool("open") ?: false)
                 else -> null

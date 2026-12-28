@@ -105,7 +105,7 @@ export type ThreadSegment =
   | { kind: 'explore'; id: string; blockIds: string[]; actionIds: string[]; action: string; details: string; providers?: string[]; live: boolean; open: boolean }
   | { kind: 'thought'; blockId: string }
   | { kind: 'tool'; blockId: string; actionId: string }
-  | { kind: 'repeat'; id: string; actionIds: string[]; summaries: string[]; times: number; live: boolean; open: boolean }
+  | { kind: 'repeat'; id: string; actionIds: string[]; summaries: string[]; times: number; failed: number; live: boolean; open: boolean }
   | { kind: 'tasks'; id: string; actionIds: string[]; label: string; settled: number; failed: number; live: boolean; open: boolean }
   | { kind: 'step'; id: string; actionIds: string[]; label: string; count: number; failed: number; live: boolean; open: boolean };
 export type ThreadFailure = { id: string; title: string; preview: string };
