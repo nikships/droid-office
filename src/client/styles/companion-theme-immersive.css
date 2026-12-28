@@ -9,6 +9,14 @@
 .themed .dash-side-sub { text-shadow: 0 1px 8px rgba(0, 0, 0, .45); } .themed .dash-side-fx { position: absolute; inset: 0; pointer-events: none; overflow: hidden; contain: strict; }
 .themed .dash-side-fx-svg { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; display: block; }
 .themed .dash-side-fx-edge { position: absolute; z-index: 3; inset: auto 0 0; height: 3px; overflow: hidden; pointer-events: none; }
+.themed .dash-side-fx:has(.sc-instrument) { opacity: .24; }
+.themed .sc-instrument { animation: sc-breath 7s ease-in-out -2s infinite; }
+.themed .dash-side-fx:has(.sc-instrument) .dash-side-fx-edge::before { background: linear-gradient(90deg, transparent, var(--th-accent2), transparent); animation: sc-edge-sweep 9s ease-in-out -3s infinite; }
+.themed:is([data-theme="launch-control"], [data-theme="local-inference"], [data-theme="droid-foundry"], [data-theme="monocoque"], [data-theme="first-silicon"]) .effort-card {
+  --ep-card-bg: linear-gradient(120deg, var(--surface-raised), var(--bg)); --ep-card-border: var(--border-strong);
+  --ep-track-bg: var(--bg); --ep-track-border: var(--border-strong); --ep-fill: linear-gradient(90deg, var(--th-accent2), var(--accent));
+  --ep-fill-shadow: 0 0 12px var(--th-glow); --ep-glow: var(--th-focus); --ep-dot: var(--text-tertiary); --ep-dot-on: var(--bg); --ep-dot-on-hover: var(--bg);
+}
 .themed .dash-side-fx-edge::before { content: ''; position: absolute; inset: 0; width: 52%; will-change: transform, opacity; } .themed[data-theme="carbons-copy"] .dash-side-head { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .07); }
 .themed[data-theme="carbons-copy"] .dash-side-head::before { background: linear-gradient(112deg, #ff792e, #e5530d); box-shadow: inset 0 1px 0 rgba(255, 224, 194, .34); }
 .themed[data-theme="carbons-copy"] .sc-cc-sheen { animation: sc-sweep-diag 11s ease-in-out -3.4s infinite; will-change: transform, opacity; }

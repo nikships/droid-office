@@ -17,10 +17,11 @@ data class Artwork(
     val accent: Color, val accent2: Color, val line: Color, val glass: Float, val terminal: TerminalInk,
     val speed: Float = 1f, val stage: DrawScope.(Float) -> Unit, val luminous: LuminousComposerPalette,
     val portrait: PortraitArt? = null,
+    val stageFollowsImage: Boolean = false,
 ) {
     internal fun phoneArt(isPortrait: Boolean, smallestWidthDp: Int) = portrait?.takeIf { isPortrait && smallestWidthDp in 1 until 600 }
 }
 object Artworks {
-    val all = listOfNotNull(CarbonsCopy, NightlyOrbit, NeoTokyo, KyotoFirefly, OrbitalFoundry, AbyssalBiolume, AstralCathedral)
+    val all = listOfNotNull(CarbonsCopy, NightlyOrbit, NeoTokyo, KyotoFirefly, OrbitalFoundry, AbyssalBiolume, AstralCathedral, LaunchControl, LocalInference, DroidFoundry, Monocoque, FirstSilicon)
     fun find(id: String?) = all.find { it.id == id }
 }

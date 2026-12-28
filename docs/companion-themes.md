@@ -1,6 +1,6 @@
 # Companion themes
 
-**Settings → Look & sound → Appearance** styles `/dashboard` in a browser or the Mac companion. Android has its own native look; the 3D office is not themed by this registry. Android's **Appearance** sheet ports the seven artworks and the Glass levels (the same `glassAlpha`, `chromeAlpha` and `pictureShade` math in `core/Appearance.kt`), Wallpaper (artwork or none, with Dim and Blur) and Motion; it has no custom picture, and its glass changes opacity only, without a backdrop blur.
+**Settings → Look & sound → Appearance** styles `/dashboard` in a browser or the Mac companion. Android has its own native look; the 3D office is not themed by this registry. Android's **Appearance** sheet ports the twelve artworks and the Glass levels (the same `glassAlpha`, `chromeAlpha` and `pictureShade` math in `core/Appearance.kt`), Wallpaper (artwork or none, with Dim and Blur) and Motion; it has no custom picture, and its glass changes opacity only, without a backdrop blur.
 
 The iOS companion compiles this same Compose sheet and backdrop, bundles the Android WebPs and Geist fonts, and honors iOS Reduce Motion. The wallpaper sits beneath the native terminal: on a themed phone it shows through Raw TTY with the worker pane’s glass tint. Original keeps the black terminal, and explicit terminal program backgrounds stay opaque.
 
@@ -10,7 +10,7 @@ preferences, even in the same browser.
 
 ## Signature themes
 
-The seven `family: 'artwork'` entries in [`companion-themes.ts`](../src/shared/companion-themes.ts) are the wallpaper signatures. Each owns its full-size JPEG and crop, gradient fallback, veil, animated overlay, two accents, text, lines, glass tint and opacity, and terminal foreground, cursor, background and selection. The stage also owns its colors, blend, speed and opacity.
+The twelve `family: 'artwork'` entries in [`companion-themes.ts`](../src/shared/companion-themes.ts) are the wallpaper signatures. Each owns its full-size JPEG and crop, gradient fallback, veil, animated overlay, two accents, text, lines, glass tint and opacity, and terminal foreground, cursor, background and selection. The stage also owns its colors, blend, speed and opacity.
 
 | Theme (registry ID) | Artwork and signature surfaces | Running companion: comparison and detail |
 | --- | --- | --- |
@@ -21,6 +21,11 @@ The seven `family: 'artwork'` entries in [`companion-themes.ts`](../src/shared/c
 | Orbital Foundry (`orbital-foundry`) | Ring forge and embers; a heat-blued floor plate stamped **ORBITAL FOUNDRY**, with a faint straw-to-blue temper sheen and a 3 px temper-color bottom edge. Headings and badges use the standard kit. | [Before](assets/companion-themes/orbital-foundry/before.webp) · [After](assets/companion-themes/orbital-foundry/after.webp) |
 | Abyssal (`abyssal-biolume`) | Trench caustics; depth soundings and a luminous survey plate | [Before](assets/companion-themes/abyssal-biolume/before.webp) · [After](assets/companion-themes/abyssal-biolume/after.webp) · [Focus](assets/companion-themes/abyssal-biolume/focus.webp) · [Layout](assets/companion-themes/abyssal-biolume/layout.webp) |
 | Astral Cathedral (`astral-cathedral`) | Floating monoliths and nebula; vaulted chapel arches in plum and gold | [Before](assets/companion-themes/astral-cathedral/before.webp) · [After](assets/companion-themes/astral-cathedral/after.webp) · [Card](assets/companion-themes/astral-cathedral/detail.webp) · [Directory](assets/companion-themes/astral-cathedral/directory.webp) |
+| Launch Control (`launch-control`) | Tesla Roadster at dusk, red gauge and warm highlights | [Preview](../src/client/public/themes/previews/launch-control.webp) |
+| Local Inference (`local-inference`) | Four RTX 5090s, silver fan and graphite glass | [Preview](../src/client/public/themes/previews/local-inference.webp) |
+| Droid Foundry (`droid-foundry`) | Factory glyph in machined graphite with an orange inlay | [Preview](../src/client/public/themes/previews/droid-foundry.webp) |
+| Monocoque (`monocoque`) | Jesko Attack cockpit, carbon and lime stripes | [Preview](../src/client/public/themes/previews/monocoque.webp) |
+| First Silicon (`first-silicon`) | Wafer under inspection, teal grid and violet reflections | [Preview](../src/client/public/themes/previews/first-silicon.webp) |
 
 **OG** is the Classic theme and the default for new or unrecognized saved theme IDs. It paints no overrides. For artwork themes, **Glass** offers six optical levels from sharpest to opaque (`Crystal`, `Clear`, `Tinted`, `Frosted`, `Smoked`, `Solid`; default `Frosted`) and **Motion** controls whether ambient light moves (Live) or holds one frame (Still).
 
@@ -37,6 +42,7 @@ The stage maps the window back into the bundled painting's crop. A 512 × 286 li
 - **Abyssal:** two jellyfish pulse at different depths. The bells refract the light behind them, tentacles trail each stroke, and caustics move across rock ledges.
 - **Astral Cathedral:** faceted fragments orbit the suspended monoliths. The nearest surfaces catch amber light, mist drifts between arches, and the moving light reflects off the flagstones.
 - **Carbon’s Copy:** a highlight travels along the metal fold and throws off curling copper flakes. Reflected light follows the raised weave on the adjacent face.
+- **Engineering Studies:** reflections follow the Roadster canopy, GPU fans, Factory inlay, Jesko sill and wafer surface. A custom wallpaper gets only diffuse light. Phones use separate portrait compositions.
 
 Live keeps the full device-pixel buffer and follows the display's refresh rate without a frame cap. The stage updates only the clock on steady frames, folds `plus-lighter` and `screen` overlays into premultiplied normal compositing, skips drawing when opaque `Solid` panels cover the full viewport, and stops on macOS whenever the companion window is occluded or on an inactive Space (`OcclusionWatcher` + `CompanionOcclusion`). When workspace panels cover the viewport (or on `Crystal`), glass blur and saturation are applied once to the static backdrop layer rather than via per-frame `backdrop-filter` passes, and the fragment shaders skip particle work outside exact silhouettes or where the light is far below one 8-bit color step. Compare matched frames at the same shader times and measure the running companion at the same resolution, glass level and actual drawn frame rate.
 
@@ -44,9 +50,9 @@ Live keeps the full device-pixel buffer and follows the display's refresh rate w
 
 The wallpaper and the floor nameplate identify the theme. The work controls identify what you can do. Start by **deleting** overrides, not by replacing one button skin with another.
 
-Orbital Foundry omits `heading-font`, `badge-face` and `badge-ink` and uses the kit defaults for those surfaces; the other seven artwork themes use the treatments below.
+Orbital Foundry omits `heading-font`, `badge-face` and `badge-ink` and uses the kit defaults for those surfaces; the other eleven artwork themes use the treatments below.
 
-| Surface | Budget for all seven artwork themes |
+| Surface | Budget for all twelve artwork themes |
 | --- | --- |
 | Sidebar floor / branch / theme card | `.dash-side-head` uses `chrome-finish` for the base material, `panel-edge` for its 3 px bottom edge, `imprint` on `::before` and `heading-font` on `.dash-side-title`. Each animated theme pairs that nameplate with a bespoke, GPU-composited inline SVG scene and bottom-edge shimmer (`src/client/ui/side-card.ts`, gated on `.themed[data-theme="<id>"]`), plus per-theme imprint badge framing. All card motion pauses on a composed still frame when **Motion** is **Still** (`data-motion="still"`) or system reduced motion is enabled. The branch in `.dash-side-sub` keeps its original mono type. Do not reuse the face, edge, imprint or animated card layer on other panels. |
 | Wallpaper and small badges | Keep the artwork, crop and backdrop. Preserve `badge-face` on `.dash-mission-mark` and `.dash-empty-icon`, and `badge-ink` on the empty icon. These are separate from the floor nameplate. |

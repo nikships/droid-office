@@ -54,6 +54,11 @@ export const STILL_TIMES: Record<ThemeShader, number> = {
   foundry: 16,
   caustics: 7,
   rain: 2.1,
+  canopy: 0,
+  fans: 0,
+  inlay: 0,
+  sill: 0,
+  wafer: 0,
 };
 
 /** The longest gap one frame advances the clock by, so a stalled tab never jumps the picture. */

@@ -7,7 +7,7 @@ import { NIGHTLY_ORBIT_LUMINOUS } from './luminous-themes/nightly-orbit.js';
 import { ORBITAL_FOUNDRY_LUMINOUS } from './luminous-themes/orbital-foundry.js';
 import type { ThemeLuminous } from './luminous-themes/types.js';
 export type { ThemeLuminous };
-export const THEME_SHADERS = ['nebula', 'starfield', 'fireflies', 'embers', 'foundry', 'caustics', 'rain'] as const;
+export const THEME_SHADERS = ['nebula', 'starfield', 'fireflies', 'embers', 'foundry', 'caustics', 'rain', 'canopy', 'fans', 'inlay', 'sill', 'wafer'] as const;
 export type ThemeShader = (typeof THEME_SHADERS)[number];
 export type ThemeStageSpec = { shader: ThemeShader; colors: readonly string[]; speed: number; opacity: number; blend: 'normal' | 'screen' | 'plus-lighter' | 'soft-light' | 'overlay' };
 export type ThemeBackdrop = { gradient: string; image?: string; position?: string; stage?: ThemeStageSpec; veil?: string };
@@ -34,6 +34,41 @@ export type CompanionTheme = {
 };
 const overlay = (shader: ThemeShader, colors: readonly string[], opts: Partial<Omit<ThemeStageSpec, 'shader' | 'colors'>> = {}): ThemeStageSpec => ({ shader, colors, speed: 1, opacity: 0.85, blend: 'screen', ...opts });
 const VIGNETTE = 'radial-gradient(120% 90% at 50% 40%, transparent 55%, rgba(0, 0, 0, .55) 100%)';
+function engineeringTheme<const Id extends string>(id: Id, name: string, blurb: string, imprint: string, shader: ThemeShader, position: string, palette: readonly [string, string, string, string, string]) {
+  const [bg, tint, selection, accent, accent2] = palette;
+  const text = '#f5f6f8';
+  return {
+    id,
+    name,
+    blurb,
+    family: 'artwork',
+    bg,
+    tint,
+    text,
+    muted: '#bfc2c9',
+    accent,
+    accent2,
+    line: text,
+    glass: 0.74,
+    backdrop: {
+      image: `/themes/${id}.jpg`,
+      position,
+      veil: VIGNETTE,
+      gradient: `radial-gradient(ellipse at 80% 30%, ${accent}40, transparent 60%), linear-gradient(135deg, ${tint}, ${bg})`,
+      stage: overlay(shader, [accent, accent2], { opacity: 0.8 }),
+    },
+    terminal: { foreground: text, background: bg, cursor: accent, selection },
+    immersive: {
+      'heading-font': 'var(--font-mono)',
+      'chrome-finish': `linear-gradient(115deg, ${bg}ef 12%, ${tint}d9 70%, ${selection}b0)`,
+      'panel-edge': `linear-gradient(90deg, ${accent} 0 14%, transparent 14% 15%, ${accent} 15% 17%, transparent 17% 18%, ${accent2}80 18%, transparent)`,
+      'badge-face': `linear-gradient(130deg, ${selection}, ${bg} 80%)`,
+      'badge-ink': accent2,
+      imprint: `"${imprint}" / ""`,
+    },
+    luminous: { surface: bg, core: accent, mid: accent2, hi: text, mix: accent2, accent2: selection, incandescent: '#ffffff', stop: '#ff545c', stopHi: '#ff9b95' },
+  } as const satisfies CompanionTheme;
+}
 export const COMPANION_THEMES = [
   {
     id: 'og',
@@ -268,6 +303,11 @@ export const COMPANION_THEMES = [
     },
     luminous: ASTRAL_CATHEDRAL_LUMINOUS,
   },
+  engineeringTheme('launch-control', 'Launch Control', 'A red Tesla Roadster on the test track at dusk.', 'LAUNCH  /  01', 'canopy', '62% 50%', ['#0b0b10', '#21151e', '#642338', '#f35a45', '#edc19a']),
+  engineeringTheme('local-inference', 'Local Inference', 'Four RTX 5090s in brushed silver and graphite.', 'RTX  /  5090 × 4', 'fans', '75% 50%', ['#08090c', '#171a20', '#494d56', '#d9e2ed', '#9da5b0']),
+  engineeringTheme('droid-foundry', 'Droid Foundry', 'Factory orange glowing through machined graphite.', 'FACTORY  /  DROID', 'inlay', '50% 50%', ['#101011', '#1d1c1e', '#57301e', '#ff630a', '#ffe4c1']),
+  engineeringTheme('monocoque', 'Monocoque', 'Inside a carbon Jesko Attack with a lime pinstripe.', 'JESKO  /  ATTACK', 'sill', '46% 57%', ['#06080b', '#151a1e', '#38432a', '#c3dc39', '#abb4bc']),
+  engineeringTheme('first-silicon', 'First Silicon', 'A wafer under inspection, lit in teal and violet.', 'DIE  /  001', 'wafer', '30% 60%', ['#090a0d', '#17191e', '#40334f', '#86bec0', '#bda0cd']),
 ] as const satisfies readonly CompanionTheme[];
 export type CompanionThemeId = (typeof COMPANION_THEMES)[number]['id'];
 export const COMPANION_THEME_IDS: readonly CompanionThemeId[] = COMPANION_THEMES.map((t) => t.id);
