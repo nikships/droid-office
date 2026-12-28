@@ -155,6 +155,7 @@ If the app keeps its office somewhere else, pass that folder: `--home` for an of
 A scheduled check is therefore `office_inbox`, then `questions_list` for prompts still waiting, then acknowledge what was handled. A `needs_input` item says only that a worker is waiting at its terminal; `questions_list` has the question and its options, a moment after the menu appears. Nothing starts the coordinator between its checks.
 
 The same listener accepts plain HTTP on the loopback address, at `http://127.0.0.1:<localPort>/office/mcp` with `localPort` from `.droid-office/remote-mcp.json`. Send the bot's key as usual. A loopback request that carries an `Origin`, `Tailscale-*` or `X-Forwarded-*` header is refused.
+
 ## Reaching it from outside the tailnet
 
 The office never turns on [Tailscale Funnel](https://tailscale.com/kb/1223/funnel) and refuses any request that comes through it: a public URL in front of a key that can hire agents on the owner's machine is too much exposure to be a default. Bots outside the tailnet have two options, both set up by the owner and outside the office.
