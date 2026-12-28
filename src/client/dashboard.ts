@@ -381,7 +381,10 @@ function paintNow() {
   projects.sync();
   workspace.selectProject(projects.selected, false, projects.active || showingWorkers);
   if (authorized) workspace.sync();
-  const artifact = projects.active && (!projects.selected || !visibleSlots(workspace.ws).some(Boolean));
+  const slots = visibleSlots(workspace.ws);
+  // Capture the reading anchor while the transcript still has a viewport.
+  if (projects.selected) workspace.parkBorrowed(slots);
+  const artifact = projects.active && (!projects.selected || !slots.some(Boolean));
   projects.el.hidden = !artifact;
   projects.back.hidden = !projects.active || artifact;
   mainEl.hidden = artifact;
@@ -437,7 +440,6 @@ function paintWorkspace() {
   const shown = count ? visibleSlots(ws) : [];
   const candidates = ordered().filter((w) => !shown.includes(w.id));
   if (projects.selected) {
-    workspace.parkBorrowed(shown);
     for (const id of shown) {
       const parked = id && workspace.resumePane(id);
       if (parked) panes.push(parked);
