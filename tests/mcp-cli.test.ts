@@ -8,6 +8,7 @@ import { request } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { text } from 'node:stream/consumers';
+import { officeFunction } from '../src/server/mcp-guide.js';
 import { REMOTE_MCP_FILE, RemoteMcp } from '../src/server/remote-mcp-http.js';
 import { RemoteOffice } from '../src/server/remote-office.js';
 import { RemoteWorkers } from '../src/server/remote-workers.js';
@@ -112,4 +113,28 @@ test('loopback needs a bot key and refuses browsers and forwarded requests', asy
   assert.equal(await status({ authorization: `Bearer ${'0'.repeat(64)}` }), 401);
   for (const extra of [{ origin: 'http://localhost' }, { host: 'evil.example' }, { 'tailscale-funnel-request': '?1' }, { 'tailscale-user-login': 'other@example.com' }, { 'x-forwarded-for': '100.64.0.9' }])
     assert.notEqual(await status({ authorization, ...extra }), 200, JSON.stringify(extra));
+});
+
+test('the guide needs no running office, repeats the caller’s own flags, and its examples match the real tools', async () => {
+  const nowhere = path.join(os.tmpdir(), 'my office');
+  const printed = await cli(nowhere, ['guide', '--bot', 'Dot']);
+  assert.equal(printed.code, 0, printed.stderr);
+  assert.match(printed.stdout, /office\(\) \{ .*src\/server\/cli\.ts mcp "\$@" --bot Dot --home '.*my office'; \}/);
+
+  // remote-mcp.test.ts holds this reference to the tools a bot is really offered.
+  const reference = readFileSync('docs/guide/remote-mcp.md', 'utf8');
+  const calls = [...printed.stdout.matchAll(/office call ([a-z_]+)(?: '(\{.*?\})'| - <<'JSON'\n\s*(\{.*\}))?/g)];
+  assert.ok(calls.length > 20);
+  for (const [, name, inline, piped] of calls) {
+    const section = reference.split(`\n### \`${name}\`\n`)[1]?.split('\n### ')[0];
+    assert.ok(section, `${name} is not a documented tool`);
+    for (const arg of Object.keys(JSON.parse(inline ?? piped ?? '{}') as object)) assert.ok(section.includes(`| \`${arg}\` |`), `${name} takes no ${arg}`);
+  }
+});
+
+test('the guide’s shell function runs the Mac app’s own Node and quotes its paths', () => {
+  assert.equal(
+    officeFunction({ bot: 'Nik’s Dot', project: '/Users/nik' }, { exec: '/Applications/Droid Office.app/Contents/MacOS/Droid Office', script: '/Applications/Droid Office.app/x.js', electron: true }),
+    `office() { ELECTRON_RUN_AS_NODE=1 '/Applications/Droid Office.app/Contents/MacOS/Droid Office' '/Applications/Droid Office.app/x.js' mcp "$@" --bot 'Nik’s Dot' --project /Users/nik; }`,
+  );
 });

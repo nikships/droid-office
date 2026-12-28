@@ -37,7 +37,7 @@ Usage:
   droid-office prune [dir] [--dry-run] [--force]
   droid-office browser <install|status|path|apparmor-profile>
   droid-office telemetry <status|tail|around|trace|mcp|clicks|errors> [options]
-  droid-office mcp <tools|call> [options]
+  droid-office mcp <guide|tools|call> [options]
 
 Runs the office. Every project is a floor of the building: ride the elevator and
 pick one of the git checkouts you already have in your workspace folder. The
@@ -57,7 +57,7 @@ Commands:
                           Off unless enabled in Settings → Office & floors.
                           DROID_OFFICE_TELEMETRY=on or off overrides Settings.
   mcp                     Call the running office's MCP tools as one of its bots,
-                          with JSON in and out (see mcp --help)
+                          with JSON in and out (start with mcp guide)
   setup                   Pick the folder your projects are in and which of them
                           are floors: a walkthrough in a terminal, or just
                           --projects / --project for scripts (see setup --help)
