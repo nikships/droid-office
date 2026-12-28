@@ -1,5 +1,5 @@
 import type { WorkerInfo, WorkerStatus } from '../../shared/protocol.js';
-import { countCtrlEnterInputs, isCancelInput, isClearQueueInput } from '../../shared/kitty.js';
+import { countCtrlEnterInputs, isCancelInput, isClearQueueInput, isDeleteQueueInput } from '../../shared/kitty.js';
 import { fallbackTask } from '../tasks.js';
 import { todosFinished } from '../../shared/todos.js';
 import type { DroidSessionReader } from '../droid-session.js';
@@ -34,6 +34,8 @@ export function createWorkerTurns(ctx: WorkerTurnsDependencies) {
     const w = ctx.workers.get(id);
     if (!w?.pty) return false;
     if (!/^(?:\x1b\[[IO])+$/.test(data)) w.inputEpoch = (w.inputEpoch ?? 0) + 1;
+    // Observe visible rows before Droid removes one, even if no queue viewer is open.
+    if (w.sentQueue.length && isDeleteQueueInput(data)) ctx.delivery.queueState(id);
     w.pty.write(data);
     if (w.info.kind === 'agent' && w.info.status === 'working') w.queued += countCtrlEnterInputs(data);
     if (isClearQueueInput(data)) void ((w.queued = 0), (w.sentQueue = []), (w.given = []), ctx.persist());

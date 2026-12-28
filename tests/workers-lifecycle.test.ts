@@ -13,7 +13,7 @@ import { ProjectStore } from '../src/server/projects.js';
 import type { ToolRefresh } from '../src/server/hook-refresh.js';
 import { Worktrees } from '../src/server/worktrees.js';
 import type { PromptSource } from '../src/server/prompts.js';
-import { CLEAR_DROID_QUEUE } from '../src/shared/droid-queue.js';
+import { CLEAR_DROID_QUEUE, REVIEW_DROID_QUEUE } from '../src/shared/droid-queue.js';
 import { PROMPTS } from '../src/shared/prompts.js';
 import { SUBAGENT_DEFAULTS, type GhPull, type WorkerInfo } from '../src/shared/protocol.js';
 import {
@@ -992,6 +992,31 @@ test('a resting screen ends the turn soon after its owner stopped it, even as th
   void (pass(1500), rests(), assert.equal(status(), 'working', 'nobody stopped it'));
   void (workers.write(worker.id, '\x1b'), pass(3500), hook('PreToolUse', { tool_name: 'Execute' }), rests(), assert.equal(status(), 'working', 'Droid went on'));
   void (workers.write(worker.id, '\x1b'), pass(200), hook('PreToolUse', { tool_name: 'Execute' }), pass(200), hook('PostToolUse', { tool_name: 'Execute' }), rests(), assert.equal(status(), 'done'));
+});
+test('deleting a fresh queued prompt in terminal review lets Stop finish before the queue grace expires', async (t) => {
+  const { workers, worker, hook, status } = await liveWorker(t, 'delete');
+  const { id } = worker;
+  hook('SessionStart', { source: 'startup' });
+  hook('UserPromptSubmit', { prompt: 'first' });
+  workers.resize(id, 110, 9);
+  workers.prompt(id, 'then this', [], true);
+  await waitFor(
+    () => workers.tail(id, 2000) ?? '',
+    (tail) => tail.includes('13;5u'),
+  );
+  workers.write(id, REVIEW_DROID_QUEUE);
+  const busy = [
+    '  ⠋ Working… (Press ESC to stop · Enter to steer · Ctrl+Enter to queue)',
+    '╭──────────────────────────────────────────────╮',
+    '│ >                                            │',
+    '╰──────────────────────────────────────────────╯',
+  ];
+  await show(workers, id, ['', '   Queued messages:', '   then this', '   ↑↓ scroll · Enter send now · Ctrl+D delete · Esc/Ctrl+R exit', ...busy].join('\r'), busy[3]);
+  workers.write(id, '\x1b[100;5u'); // Kitty Ctrl+D; a literal EOT closes the fixture's cooked PTY.
+  await show(workers, id, ['\r'.repeat(9), ...busy, 'still working'].join('\r'), 'still working');
+  hook('Stop');
+  workers.reconcile(Date.now() + 10 * STOP_GRACE_MS);
+  assert.equal(status(), 'done');
 });
 test('a cleared queue lets the next Stop finish the turn', async (t) => {
   const { workers, worker, status, token } = await liveWorker(t, 'cleared');
