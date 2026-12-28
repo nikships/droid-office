@@ -49,8 +49,22 @@ export function createWorkspace(connection: DashboardConnection, paint: () => vo
     return store.workersOn(project.floorId).filter((w) => ids.has(w.id));
   }
   const ordered = () => workersByTeam(listed());
+  // A floor worker can also be opened from its project. Keep the same thread
+  // instance when that project pane is replaced or closed.
+  function parkBorrowed(shown: readonly (string | null)[]) {
+    if (!suspended) return;
+    for (const [i, pane] of panes.entries()) {
+      const id = pane?.workerId();
+      if (pane && id && suspended.ws.slots.includes(id) && !shown.includes(id)) {
+        pane.suspend();
+        parked.push(pane);
+        panes[i] = undefined;
+      }
+    }
+  }
   function selectProject(next?: Project, returnToArtifact = false, hideFloor = false) {
     const reset = next?.id !== project?.id;
+    if (project && reset) parkBorrowed([]);
     if (!project && (next || hideFloor)) {
       for (const pane of panes.splice(0)) {
         pane?.suspend();
@@ -203,6 +217,7 @@ export function createWorkspace(connection: DashboardConnection, paint: () => vo
     listed,
     ordered,
     selectProject,
+    parkBorrowed,
     resumePane(id: string) {
       const index = parked.findIndex((pane) => pane?.workerId() === id);
       if (index >= 0) return parked.splice(index, 1)[0];

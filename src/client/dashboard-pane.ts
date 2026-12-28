@@ -191,6 +191,8 @@ export function createPane(host: PaneHost, index: number): Pane {
     suspend() {
       content.suspend();
       el.remove();
+      // Measuring a reading anchor during the usual scale-in moves it on every return.
+      el.style.animationName = 'fade';
     },
     dispose() {
       if (disposed) return;

@@ -437,6 +437,7 @@ function paintWorkspace() {
   const shown = count ? visibleSlots(ws) : [];
   const candidates = ordered().filter((w) => !shown.includes(w.id));
   if (projects.selected) {
+    workspace.parkBorrowed(shown);
     for (const id of shown) {
       const parked = id && workspace.resumePane(id);
       if (parked) panes.push(parked);
