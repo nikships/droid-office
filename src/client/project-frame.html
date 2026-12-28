@@ -125,7 +125,6 @@ addEventListener('message', function start(event) {
     let revision = event.data.data.revision;
     worker.onerror = fail;
     let renders = 0, since = performance.now(), started = false;
-    const reading = new Map();
     function checkReady() {
       if (ready || !started || (!root.innerText.trim() && !root.querySelector('input,textarea,button,select,img,svg,meter,progress,[data-key]'))) return;
       ready = true;
@@ -146,8 +145,8 @@ addEventListener('message', function start(event) {
         case 'pong': port.postMessage({type:'pong'}); break;
         case 'history': {
           const gesture = gestures.get(msg.gesture);
-          // Only reads started during the original gesture can extend it.
-          if (gesture && performance.now() <= gesture.readUntil) reading.set(msg.index, gesture);
+          const now = performance.now();
+          if (gesture && now <= gesture.until && !gesture.reads.has(msg.index)) gesture.reads.set(msg.index, now);
           port.postMessage({type:'history',index:msg.index});
           break;
         }
@@ -164,9 +163,16 @@ addEventListener('message', function start(event) {
     };
     port.onmessage = ({data:msg}) => {
       if (msg.type === 'history') {
-        const gesture = reading.get(msg.index);
-        reading.delete(msg.index);
-        if (gesture && gesture === gestures.get(sequence) && msg.text !== null) gesture.until = performance.now() + 1000;
+        // Exclude only time actually spent waiting, once per entry. Parallel
+        // reads overlap, and a consumed or superseded gesture stays expired.
+        const gesture = gestures.get(sequence);
+        const start = gesture?.reads.get(msg.index);
+        if (start != null && msg.text !== null) {
+          const now = performance.now();
+          gesture.until += now - Math.max(start, gesture.lastReply);
+          gesture.lastReply = now;
+          gesture.reads.set(msg.index, null);
+        }
       }
       if (msg.type === 'focusDecision') {
         const target = [...root.querySelectorAll('[data-key]')].find(el => el.dataset.key === decisionKey);
@@ -200,7 +206,7 @@ addEventListener('message', function start(event) {
           const now = performance.now();
           for (const [id, prior] of gestures) if (prior.until < now) gestures.delete(id);
           gesture = ++sequence;
-          gestures.set(gesture, {key,revision,until:now+1000,readUntil:now+1000});
+          gestures.set(gesture, {key,revision,until:now+1000,reads:new Map(),lastReply:now});
         }
         if (type === 'pointerdown' && getComputedStyle(el).touchAction === 'none') el.setPointerCapture(e.pointerId);
         const {left,top,width,height} = el.getBoundingClientRect();

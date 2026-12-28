@@ -160,9 +160,16 @@ export function mountProjectCanvas(container: HTMLElement, project: Project, onA
     if (port !== port1) return;
     const pending = new Set<number>();
     const waiting: number[] = [];
-    const startupDeadline = performance.now() + 20000;
+    const startupReads = new Set<number>();
+    let startupDeadline = 0;
     async function readHistory(index: number) {
       while (port === port1) {
+        // Give each distinct startup read its fetch timeout. A loop reading
+        // the same entry must not keep a blank page alive indefinitely.
+        if (!ready && !startupReads.has(index)) {
+          startupReads.add(index);
+          startupDeadline = performance.now() + 15000;
+        }
         const text = await projectHistoryText(project, index).catch(() => null);
         pending.delete(index);
         if (port !== port1) return;
@@ -186,6 +193,7 @@ export function mountProjectCanvas(container: HTMLElement, project: Project, onA
       if (data.type === 'error') return fail();
       if (data.type === 'ready' && !ready) {
         ready = true;
+        startupReads.clear();
         missed = 0;
         if (!fallback) {
           lastGood = canvas.revision;
