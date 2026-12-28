@@ -9,7 +9,7 @@ import { icon } from '../ui/icons';
 import { btn } from '../ui/kit';
 import { mdIcon, strokeSvg } from '../ui/svg/dom';
 import type { DashboardConnection } from './connection';
-import { dialog, draft, editable, leadFailure, projectControls, rememberDrawerFocus, report, row, workerName, workers, type ProjectWrite } from './project-controls';
+import { activityLabel, dialog, draft, editable, leadFailure, projectControls, rememberProjectFocus, report, row, workerName, workers, type ProjectWrite } from './project-controls';
 import { projectStart } from './project-start';
 import { read, remember } from './storage';
 import '../styles/dashboard-projects.css';
@@ -55,7 +55,7 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
   const libraryStart = btn('New project', () => start(), 'accent');
   const side = h('aside.pj-side', {}, links, h('footer', {}, sidebarStart, keys));
   const header = h('div.pj-header');
-  const loader = h('div.pj-loading', { role: 'status' }, icon('cube', 22), 'Loading projects…');
+  const loader = h('div.pj-loading', { role: 'status' }, icon('projectCube', 22), 'Loading projects…');
   const error = h('div.note.warn', { role: 'alert', hidden: true });
   const main = h('main', { id: 'project-detail', tabindex: -1 }, header, error);
   const shade = h('button.pj-shade', { 'aria-label': 'Close sidebar', onclick: toggleSide });
@@ -141,8 +141,10 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
         }
         toast('That worker is no longer available.', 'warn');
       }
-      if (!page) page = projects.find((p) => p.id === read('droid-office.project'))?.id ?? (projects.length ? 'all' : 'new');
+      const firstProject = !page && !projects.length;
+      if (!page) page = projects.find((p) => p.id === read('droid-office.project'))?.id ?? 'all';
       render();
+      if (firstProject) start();
     } catch (e) {
       if (session !== epoch) return;
       loader.remove();
@@ -157,13 +159,13 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
   }
   setInterval(() => void refresh(), 3000);
   function drawer() {
-    side.hidden = page === 'new' || (phone.matches && !sideOpen);
+    side.hidden = phone.matches && !sideOpen;
     side.inert = !sideOpen;
     shade.hidden = side.hidden || !phone.matches;
     main.inert = !shade.hidden;
   }
   function toggleSide() {
-    if (page === 'new') return;
+    if (form) return;
     sideOpen = !sideOpen;
     drawer();
     enter();
@@ -197,6 +199,7 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
       loaded = false;
       projects = [];
       page = stamp = etag = '';
+      form?.close();
       clearPage();
       links.replaceChildren();
     }
@@ -211,17 +214,14 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
     else tab.removeAttribute('aria-current');
     if (!active) return;
     drawer();
-    if (opening) {
-      form?.goal.focus({ preventScroll: true });
-      void refresh();
-    }
+    if (opening) void refresh();
     if (loaded || page) render();
     else if (error.hidden && !loader.isConnected) header.replaceChildren(loader);
   }
   function clearPage() {
     canvas?.destroy();
     composerSize?.disconnect();
-    canvas = form = undefined;
+    canvas = undefined;
     mounted = draftId = '';
     surface.replaceChildren();
     compose.replaceChildren();
@@ -240,21 +240,20 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
     if (phone.matches && active) enter();
     if (!form) main.focus({ preventScroll: true });
   }
-  function creationForm(worker?: WorkerInfo, floor = store.floor ?? '') {
-    const fromSidebar = document.activeElement === sidebarStart;
-    const previous = page === 'archive' ? 'archive' : 'all';
-    const cancel = () => {
-      navigate(previous);
-      (fromSidebar && sideOpen ? sidebarStart : libraryStart).focus();
-    };
-    return projectStart(() => projects, write, navigate, cancel, floor, worker);
-  }
   function start(worker?: WorkerInfo, floor = store.floor ?? '') {
-    const next = creationForm(worker, floor);
-    clearPage();
-    page = 'new';
-    form = next;
-    navigate('new');
+    if (form) return;
+    if (!page) navigate('all');
+    form = projectStart(
+      () => projects,
+      write,
+      navigate,
+      () => {
+        form = undefined;
+        if (document.activeElement === document.body) (libraryStart.isConnected ? libraryStart : main).focus({ preventScroll: true });
+      },
+      floor,
+      worker,
+    );
   }
   function promote(worker: WorkerInfo, floor: string) {
     const existing = projects.find((p) => p.leadId === worker.id || p.members.some((m) => m.workerId === worker.id));
@@ -280,8 +279,8 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
     return item;
   }
   function search() {
-    const input = h('input.input', { type: 'search', placeholder: 'Search by name or status…', 'aria-label': 'Search projects and workers' });
-    const results = h('div');
+    const input = h('input.input', { type: 'search', placeholder: 'Search by project, goal, status or worker…', 'aria-label': 'Search projects and workers' });
+    const results = h('div.pj-results');
     const modal = dialog('Find a project or worker', input, results);
     const filter = () => {
       results.replaceChildren();
@@ -311,19 +310,20 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
             );
         }
       }
-      if (!results.childElementCount) results.append(h('p.pj-empty', {}, 'No matching projects or workers. Try a name or status.'));
+      if (!results.childElementCount) results.append(h('p.pj-empty', { role: 'status' }, projects.length ? 'No matching projects or workers. Try a name or status.' : 'No projects to search yet.'));
     };
     input.oninput = filter;
-    input.onkeydown = (e) => {
-      if (e.isComposing) return;
-      const first = results.querySelector('button');
-      if (e.key === 'Enter') {
+    modal.body.onkeydown = (e) => {
+      if (e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (e.key === 'Enter' && e.target === input) {
         e.preventDefault();
-        first?.click();
+        results.querySelector('button')?.click();
       }
-      if (e.key === 'ArrowDown') {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
-        first?.focus();
+        const items = [input, ...results.querySelectorAll('button')];
+        const index = items.indexOf(e.target as HTMLInputElement | HTMLButtonElement);
+        items[(index + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
       }
     };
     filter();
@@ -384,7 +384,7 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
     const next = JSON.stringify([page, projects.map((item) => [item.id, item.revision, status(item), workerName(item, item.leadId)]), p?.members.map((m) => workerName(p, m.workerId))]);
     if (next === stamp) return;
     stamp = next;
-    const restore = rememberDrawerFocus();
+    const restore = rememberProjectFocus();
     renderPage(p);
     restore?.();
   }
@@ -397,20 +397,14 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
     );
     if (page === 'all' || page === 'archive') links.children[page === 'all' ? 1 : 2].setAttribute('aria-current', 'page');
     if (recent.length) links.append(h('h2', {}, 'Recent projects'), ...recent.slice(0, 6).map((item) => projectRow(item)));
-    if (page === 'new') {
-      drawer();
-      header.remove();
-      form ??= creationForm();
-      if (!form.el.isConnected) {
-        main.append(form.el);
-        form.goal.focus({ preventScroll: true });
-      }
-      return;
-    }
     const home = btn(h('span', {}, 'Projects'), () => navigate('all'), 'sm ghost pj-back', { 'aria-label': 'Back to all projects', title: 'All projects' });
     home.prepend(icon('back', 18));
     header.replaceChildren(home, icon('chevron', 12), h('strong', { title: p?.name }, p?.name ?? (page === 'archive' ? 'Archived' : 'All projects')));
-    if (page === 'all') header.replaceChildren(icon('search'), btn('Search projects and workers', search, 'sm ghost'));
+    if (page === 'all') {
+      const find = btn('Search projects and workers', search, 'sm ghost');
+      find.prepend(icon('search'));
+      header.replaceChildren(find);
+    }
     if (!p) {
       const list = projects.filter((item) => item.archived === (page === 'archive'));
       const scroll = main.querySelector('.pj-scroll') ?? h('div.pj-scroll');
@@ -424,10 +418,7 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
             const event = [...item.history].reverse().find((e) => e.kind !== 'save');
             if (event) {
               const when = new Date(event.at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-              const kind = event.kind
-                .replace(/([A-Z])/g, ' $1')
-                .replace(/_/g, ' ')
-                .toLowerCase();
+              const kind = activityLabel(event.kind);
               const who = event.workerId && workerName(item, event.workerId);
               entry.querySelector('span')?.append(h('small.pj-latest', {}, [when, who, kind].filter(Boolean).join(' · ')));
             }
@@ -437,7 +428,7 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
             h(
               'div.pj-empty',
               {},
-              icon(page === 'archive' ? 'folder' : 'cube', 28),
+              icon(page === 'archive' ? 'projectArchive' : 'projectCube', 28),
               h('strong', {}, page === 'archive' ? 'No archived projects' : 'No projects yet'),
               page === 'archive' ? 'Projects you archive will appear here. You can restore them at any time.' : 'Start with a new lead or turn an existing worker into a project.',
             ),
@@ -506,7 +497,7 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
           h(
             'div.pj-wait',
             {},
-            icon('cube', 22),
+            icon('projectCube', 22),
             h('span', {}, editable(p) && delivery.hidden ? 'Waiting for the first canvas' : 'No canvas published', h('small', {}, 'The workspace will appear here when the lead publishes it.')),
             btn('Open thread', () => openThread(p.leadId, p.floorId), 'sm'),
           ),
@@ -540,6 +531,7 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
     promote,
     leave() {
       active = false;
+      form?.close();
       if (phone.matches) sideOpen = false;
     },
     get active() {
