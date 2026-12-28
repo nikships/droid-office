@@ -1,5 +1,3 @@
-import type { ProjectCanvas } from './project-canvas.js';
-
 export interface ProjectMember {
   workerId: string;
   assignment: string;
@@ -24,7 +22,7 @@ export interface Project {
   createdAt: number;
   updatedAt: number;
   history: Array<{ at: number; kind: string; text: string; workerId?: string }>;
-  canvas?: ProjectCanvas;
+  canvas?: { revision: number };
   canvases: { revision: number; html?: string; source?: string }[];
   data: Record<string, string>;
 }

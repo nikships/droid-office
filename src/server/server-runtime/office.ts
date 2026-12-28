@@ -1939,7 +1939,7 @@ export async function startServer(cfg: Config) {
           const err = 'Choose either queue: true (after turn) or urgent: true (interrupt and steer now), not both.';
           return warn(c, err), done(err, w?.wid);
         }
-        const direction = !!(w && c.owner && projectAgents.store.forWorker(w.wid));
+        const direction = !!(w && !c.guest && projectAgents.store.forWorker(w.wid));
         const finishPrompt = (target: typeof w, err: string | undefined, infoText?: string, fallbackFloor = w?.floor) => {
           void ((target?.floor ?? fallbackFloor)?.workers.unstage(images), warn(c, err));
           if (!err && infoText) sendTo(c, { t: 'toast', text: infoText, level: 'info' });

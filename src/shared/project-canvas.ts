@@ -54,7 +54,7 @@ export function applyProjectCanvas(project: Project, input: unknown, archived?: 
     }
     const canvas = { revision: project.revision + 1, html: source };
     project.canvases.push(canvas);
-    project.canvas = canvas;
+    project.canvas = { revision: canvas.revision };
     return kind === 'publish' ? `Published canvas ${canvas.revision}` : `Restored canvas ${revision} as ${canvas.revision}`;
   }
   const action = parseCanvasRequest(input);

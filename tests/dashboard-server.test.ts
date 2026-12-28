@@ -514,6 +514,32 @@ test('the building roster can fork an idle worker without visiting the source fl
     workerId,
   );
 });
+test('a Companion Thread message reaches project history once after promotion', async (t) => {
+  const o = await missionOffice(t);
+  const owner = await ownerWindow(t, o.base);
+  owner.send({ t: 'worker.spawn', deskId: 'auto', requestId: 'hire' });
+  const workerId = (await owner.wait('action.result', (m) => m.requestId === 'hire')).workerId!;
+  const launch = await o.launched(workerId);
+  await o.hook(launch, 'SessionStart');
+  const call = await o.mcp(launch);
+  const response = await fetch(`${o.base}/api/projects`, {
+    method: 'POST',
+    headers: { origin: o.base },
+    body: JSON.stringify({ floorId: o.server.floors()[0].id, leadId: workerId, goal: 'Review the release' }),
+  });
+  assert.equal(response.status, 200, await response.text());
+  const dash = socket(t, o.base, 'client=dashboard');
+  await dash.wait('welcome');
+  const prompt = 'Include the rollback plan';
+  dash.send({ t: 'worker.prompt', workerId, prompt, requestId: 'redirect' });
+  assert.equal((await dash.wait('action.result', (m) => m.requestId === 'redirect')).ok, true);
+  const deadline = Date.now() + 5000;
+  while (!o.typed(workerId).includes(prompt) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 25));
+  assert.ok(o.typed(workerId).includes(prompt));
+  await o.hook(launch, 'UserPromptSubmit', { prompt });
+  const history = (await call('project_read')).data.history as { kind: string; text: string }[];
+  assert.equal(history.filter((e) => e.kind === 'direction' && e.text === prompt).length, 1);
+});
 test('local telemetry follows the owner switch across boots and joins Droid actions and MCP without copying session content', async (t) => {
   const o = await missionOffice(t);
   const owner = await ownerWindow(t, o.base);

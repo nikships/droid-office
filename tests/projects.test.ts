@@ -73,8 +73,8 @@ test('Project owner edits require the current revision, survive restart and neve
   await post('message', { text: 'blocked' }, 400);
   await post('resume');
   store.update(first.id, (draft) => applyProjectCanvas(draft, { kind: 'publish', html: '<b>New page</b>' }));
-  assert.doesNotMatch(await (await fetch(url)).text(), /<b>Editor<\/b>/);
-  assert.doesNotMatch(readFileSync(join(dir, 'projects.json'), 'utf8'), /<b>Editor<\/b>/);
+  assert.doesNotMatch(await (await fetch(url)).text(), /<b>(Editor|New page)<\/b>/);
+  assert.doesNotMatch(readFileSync(join(dir, 'projects.json'), 'utf8'), /<b>(Editor|New page)<\/b>/);
   assert.equal((await fetch(`${url}/${other.id}/canvases/2`)).status, 404);
   assert.deepEqual(await (await fetch(`${url}/${first.id}/canvases/2`)).json(), { revision: 2, html: '<b>Editor</b>' });
   await post('restoreCanvas', { canvasRevision: 999, html: 'spoof' }, 400);
@@ -85,7 +85,7 @@ test('Project owner edits require the current revision, survive restart and neve
   assert.equal(p.status, 'active');
   assert.equal(p.name, 'New brief');
   assert.equal(p.goalRevision, 2);
-  assert.equal(p.canvas?.html, '<b>Editor</b>');
+  assert.equal(reopened.canvas(p.id, p.canvas?.revision)?.html, '<b>Editor</b>');
   assert.equal(p.data.draft, 'wording');
   assert.ok(p.history.some((e) => e.kind === 'save' && e.text.endsWith('\nfirst wording')));
   assert.deepEqual(

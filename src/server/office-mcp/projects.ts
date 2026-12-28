@@ -20,16 +20,16 @@ export function register(server: OfficeMcpServer, agents: ProjectAgents): void {
   ) {
     server.tool(
       { name, description, inputSchema: z.strictObject(shape), annotations: { readOnlyHint: role === 'all' } },
-      (caller) => {
-        const p = store.forWorker(caller.worker.id);
-        if (!p || p.floorId !== caller.floor?.id) return 'Only a member of this project can use project tools.';
-        if (role === 'all') return;
-        if ((role === 'lead') !== (p.leadId === caller.worker.id)) return `Only a project ${role} can do that.`;
-        if (p.archived || p.status === 'paused' || p.status === 'accepted') return 'The owner must resume or reopen this project first.';
-        return undefined;
-      },
+      // Droid caches tools/list at connection time, before a busy worker can
+      // be promoted. Advertise the schemas, but authorize each invocation.
+      (caller) => (!caller.floor || (role === 'lead' && caller.worker.lead) ? 'Only a project lead on this floor can do that.' : undefined),
       async (args, caller) => {
-        const p = store.forWorker(caller.worker.id)!;
+        const p = store.forWorker(caller.worker.id);
+        if (!p || p.floorId !== caller.floor?.id) return officeError('Only a member of this project can use project tools.', 'permission_denied');
+        if (role !== 'all') {
+          if ((role === 'lead') !== (p.leadId === caller.worker.id)) return officeError(`Only a project ${role} can do that.`, 'permission_denied');
+          if (p.archived || p.status === 'paused' || p.status === 'accepted') return officeError('The owner must resume or reopen this project first.', 'permission_denied');
+        }
         if (('revision' in args && args.revision !== p.revision) || ('goalRevision' in args && args.goalRevision !== p.goalRevision))
           return officeError('Stale project revision. Read project_read and reconcile the latest changes before continuing.');
         try {
@@ -59,7 +59,7 @@ export function register(server: OfficeMcpServer, agents: ProjectAgents): void {
         ...(caller.worker.id === p.leadId ? { canvasGuide: PROJECT_CANVAS_GUIDE } : {}),
         history: history.slice(start, end),
         before: start || undefined,
-        canvas: args.source ? canvas : canvas?.revision,
+        canvas: args.source && canvas ? store.canvas(p.id, canvas.revision) : canvas?.revision,
         canvasRevisions: canvases.map((c) => c.revision),
         members: members.map((m) => {
           const worker = caller.floor!.workers.get(m.workerId);

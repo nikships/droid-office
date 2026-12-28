@@ -47,7 +47,7 @@ export function mountProjectCanvas(container: HTMLElement, project: Project, onA
     surface.replaceChildren();
     notice.replaceChildren();
   }
-  function show(canvas?: ProjectCanvas, fallback = false) {
+  async function show(canvas?: Project['canvas'], fallback = false) {
     stop();
     if (!canvas) return;
     const retry = h('button.btn.sm', { type: 'button', onclick: () => show(project.canvas) }, 'Retry');
@@ -133,21 +133,23 @@ export function mountProjectCanvas(container: HTMLElement, project: Project, onA
         if (port === port1) notice.replaceChildren(h('div.note.warn', {}, 'Some changes were not saved. Check the latest project and try again.'));
       }
     }
-    async function fail() {
+    function fail() {
       if (port !== port1) return;
       const previous = project.canvases.find((c) => c.revision === lastGood && c.revision !== project.canvas?.revision) ?? project.canvases.at(-2);
+      if (!fallback && previous) return void show(previous, true);
       stop();
       surface.append(h('div.empty-state', {}, h('b', {}, 'Canvas unavailable'), h('p', {}, 'Project history and conversations are still available.'), retry));
-      if (fallback || !previous) return;
-      try {
-        const response = await fetch(withToken(`/api/projects/${encodeURIComponent(project.id)}/canvases/${previous.revision}`), { signal: AbortSignal.timeout(10000) });
-        if (!response.ok) return;
-        const page: ProjectCanvas = await response.json();
-        if (!destroyed && !port && page.revision === previous.revision && project.canvas?.revision === canvas?.revision) show(page, true);
-      } catch {
-        // Retry and project history remain available offline.
-      }
     }
+    let page: ProjectCanvas;
+    try {
+      const response = await fetch(withToken(`/api/projects/${encodeURIComponent(project.id)}/canvases/${canvas.revision}`), { signal: AbortSignal.timeout(10000) });
+      if (!response.ok) return fail();
+      page = await response.json();
+      if (page.revision !== canvas.revision || typeof page.html !== 'string') return fail();
+    } catch {
+      return fail();
+    }
+    if (port !== port1) return;
     port1.onmessage = ({ data }) => {
       if (port !== port1) return;
       if (data.type === 'error') return fail();
@@ -190,7 +192,7 @@ export function mountProjectCanvas(container: HTMLElement, project: Project, onA
     frame.onload = () => {
       if (port !== port1) return;
       frame.onload = fail;
-      frame.contentWindow?.postMessage({ html: canvas.html, data: projectCanvasData(project), drafts: Object.fromEntries(drafts), readOnly: fallback || readOnly(project), trackScroll: true, scrollY: positions.get(positionKey) }, '*', [
+      frame.contentWindow?.postMessage({ html: page.html, data: projectCanvasData(project), drafts: Object.fromEntries(drafts), readOnly: fallback || readOnly(project), trackScroll: true, scrollY: positions.get(positionKey) }, '*', [
         port2,
       ]);
     };

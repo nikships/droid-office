@@ -210,6 +210,9 @@ test('project lead delegates concurrently, reconciles direct steering and requir
   const r = await rig(t);
   r.set('lead', 'working', { model: 'glm-5.3-flash' });
   const { projects, call, lead } = r;
+  const initial = (await lead.listTools()).tools.map((tool) => tool.name);
+  for (const name of ['project_read', 'project_update', 'project_assign', 'project_publish', 'project_delegate']) assert.ok(initial.includes(name), name);
+  assert.equal((await call(lead, 'project_read')).body.code, 'permission_denied');
   const p = projects.store.create({ floorId: 'floor', name: 'Drafts', goal: 'Support offline replies', ...projects.lead('floor', 'lead') });
   const current = () => projects.store.get(p.id)!;
   projects.start(p);
@@ -260,7 +263,7 @@ test('project lead delegates concurrently, reconciles direct steering and requir
   assert.equal(r.team.reports('lead').length, 3);
   assert.equal((await review()).body.status, 'review');
   const saved = new ProjectStore(r.dir).get(p.id)!;
-  assert.equal(saved.canvas?.html, publish.html);
+  assert.equal((await call(lead, 'project_read', { source: true })).body.canvas.html, publish.html);
   assert.ok(saved.history.some((event) => event.kind === 'direction' && event.workerId === a));
   assert.equal(saved.members.find((m) => m.workerId === b)?.status, 'paused');
   projects.direct('lead', 'Change the reviewed spec');
@@ -552,7 +555,7 @@ test('hire refusals are actionable errors and do not take a desk', async (t) => 
   void (assert.equal(full.isError, true), assert.match(full.output, /team_dismiss/), assert.equal(r.hired.length, 1));
   const sub = await r.connect('sub1');
   const tools = (await sub.listTools()).tools.map((tool) => tool.name).filter((name) => !name.startsWith('whiteboard_'));
-  void (assert.deepEqual(tools, ['team_board', 'team_note', 'office_whoami', 'team_report']), assert.equal((await r.call(sub, 'team_hire', { title: 'No', brief: 'No' })).isError, true));
+  void (assert.deepEqual(tools.sort(), ['office_whoami', 'project_read', 'project_report', 'team_board', 'team_note', 'team_report']), assert.equal((await r.call(sub, 'team_hire', { title: 'No', brief: 'No' })).isError, true));
   void (assert.equal((await r.call(sub, 'team_models')).isError, true), assert.equal((await r.call(sub, 'team', { action: 'status' })).isError, true));
   void (assert.equal((await r.call(r.lead, 'team_report', { text: 'No' })).isError, true), (r.settings.on = false), assert.match((await r.hire()).output, /Settings/));
   assert.equal((await r.status()).isError, undefined, 'existing leads can still manage their team');
