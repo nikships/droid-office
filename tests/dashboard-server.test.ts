@@ -560,6 +560,9 @@ test('a Companion Thread message reaches project history once after promotion', 
   assert.ok(floor && floor !== requestFloor);
   dash.send({ t: 'floor.go', floor });
   await dash.wait('floor.enter', (m) => m.arrival.floor === floor);
+  dash.messages.length = 0;
+  dash.send({ t: 'worker.attach', workerId, stream: false });
+  await dash.wait('screen', (m) => m.workerId === workerId && !!m.full);
   const prompt = 'Include the rollback plan';
   dash.send({ t: 'worker.prompt', workerId, prompt, requestId: 'stale', requestFloor: floor });
   assert.equal((await dash.wait('action.result', (m) => m.requestId === 'stale')).ok, false);
@@ -571,6 +574,7 @@ test('a Companion Thread message reaches project history once after promotion', 
   await o.hook(launch, 'UserPromptSubmit', { prompt });
   const history = (await call('project_read')).data.history as { kind: string; text: string }[];
   assert.equal(history.filter((e) => e.kind === 'direction' && e.text === prompt).length, 1);
+  assert.ok(!dash.messages.some((m) => m.t === 'floor.enter'));
 });
 test('local telemetry follows the owner switch across boots and joins Droid actions and MCP without copying session content', async (t) => {
   const o = await missionOffice(t);

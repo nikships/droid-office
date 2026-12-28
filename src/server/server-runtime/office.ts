@@ -822,8 +822,8 @@ export async function startServer(cfg: Config) {
     },
     offFloorScreen: broadcastOffFloorScreen,
     screenChanged: (id) => threadWatches.screenChanged(id),
-    hasScreenViewer: (floor) => {
-      for (const c of clients.values()) if (c.floor === floor.id && c.ws.readyState === WebSocket.OPEN) return true;
+    hasScreenViewer: (floor, workerId) => {
+      for (const c of clients.values()) if (c.ws.readyState === WebSocket.OPEN && (c.floor === floor.id || (workerId && c.dashboard && !c.guest && !c.owner && c.attached.has(workerId)))) return true;
       return false;
     },
     connections: (floor) => [...clients.values()].filter((c) => c.floor === floor.id && !c.guest).length,
@@ -1921,7 +1921,14 @@ export async function startServer(cfg: Config) {
       case 'worker.attach': {
         const wid = str(msg.workerId, 32);
         if (msg.stream === false || c.guest) {
-          if (workersOf(wid)?.open(wid, c.id, !c.guest)) void (c.attached.add(wid), c.stale.delete(wid));
+          if (workersOf(wid)?.open(wid, c.id, !c.guest)) {
+            void (c.attached.add(wid), c.stale.delete(wid));
+            // Off-floor Threads need the current pending queue before the first delta.
+            if (c.dashboard && !c.guest && !c.owner && targetFloor && targetFloor.id !== c.floor) {
+              const frame = targetFloor.workers.fullScreen(wid);
+              if (frame) sendTo(c, { t: 'screen', workerId: wid, ...frame, full: true });
+            }
+          }
           break;
         }
         sendCheckpoint(wid, c, msg.additional);
