@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { CloudWorkers } from '../src/server/cloud-workers.js';
 import { FactoryApi } from '../src/server/factory/api.js';
 import { CloudFeature, type CloudOptions } from '../src/server/factory/cloud.js';
+import { CloudMediaStore } from '../src/server/factory/cloud-media.js';
 import { CloudStream, type CloudStreamClient, type CloudStreamSource } from '../src/server/factory/cloud-stream.js';
 import { CloudStreamMessages } from '../src/server/factory/cloud-stream-messages.js';
 import { askAnswer, askMenu, cloudAsk } from '../src/server/factory/cloud-ask.js';
@@ -372,6 +373,104 @@ function featureRig(t: test.TestContext, answer: (url: string, init: RequestInit
   );
   return t.after(() => feature.stop()), { cloud, dir, toasts, worker, feature, client, api, clock: (ms = 1) => void (now += ms), connect: () => void (connected = true) };
 }
+test("a cloud reply's pictures are copied while its computer is awake, served once it sleeps, and removed with the worker", async (t) => {
+  const r = featureRig(t, async () => json({}));
+  const asked: string[] = [];
+  let awake = true;
+  let picture = 'picture';
+  Object.assign(r.client, {
+    getTranscriptMedia: async ({ filePath }: { filePath: string }) => {
+      asked.push(filePath);
+      if (!awake) throw new Error('computer not connected');
+      return { content: Buffer.from(picture).toString('base64') };
+    },
+  });
+  await r.feature.stream!.sync();
+  const shot = '/home/factory-user/.factory/temp/capture/a/shot.png';
+  const text = `![before](${shot}) ![web](https://example.com/a.png)`;
+  const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+  const shown = async () => (await r.feature.thread(r.worker.id))!.entries.at(-1)!.text!.trim();
+  r.client.notify({ type: 'assistant_text_delta', messageId: ASSISTANT.id, blockIndex: 0, textDelta: text });
+  // The computer refuses a file until the reply that embeds it is saved, so the Thread doesn't ask before then.
+  assert.equal(await shown(), '![web](https://example.com/a.png)');
+  r.client.notify({ type: 'create_message', message: { ...ASSISTANT, content: [{ type: 'text', text }] } });
+  assert.equal(await shown(), text);
+  await settle();
+  assert.deepEqual(asked, [shot]);
+  const copy = await r.feature.mediaFile(r.worker.id, shot);
+  awake = false;
+  assert.equal(await r.feature.mediaFile(r.worker.id, shot), copy);
+  assert.equal(readFileSync(copy!, 'utf8'), 'picture');
+  assert.equal(await r.feature.mediaFile(r.worker.id, '/never/copied.png'), undefined);
+  awake = true;
+  assert.equal(await r.feature.mediaFile(r.worker.id, '/home/factory-user/notes.txt'), undefined);
+  assert.equal(asked.includes('/home/factory-user/notes.txt'), false);
+  picture = 'newer';
+  r.client.notify({ type: 'create_message', message: { ...ASSISTANT, id: 'later', seq: 10, createdAt: Date.now() + 1_000, content: [{ type: 'text', text }] } });
+  assert.equal(readFileSync((await r.feature.mediaFile(r.worker.id, shot))!, 'utf8'), 'newer');
+  r.cloud.remove(r.worker.id);
+  assert.equal(existsSync(copy!), false);
+});
+test('a reply REST brings while the stream is backing off has its picture on the way when the Thread gets it', async (t) => {
+  const shot = '/tmp/shot.png';
+  const reply = { ...ASSISTANT, createdAt: 1_000_000, content: [{ type: 'text', text: `![after](${shot})` }] };
+  const r = featureRig(t, async () => json({ messages: [reply] }));
+  Object.assign(r.client, { getTranscriptMedia: async () => ({ content: Buffer.from('picture').toString('base64') }) });
+  r.client.failure = true;
+  await r.feature.stream!.sync();
+  r.client.failure = false;
+  await r.feature.thread(r.worker.id);
+  assert.equal(readFileSync((await r.feature.mediaFile(r.worker.id, shot))!, 'utf8'), 'picture');
+});
+test('one read serves a reply however often it is asked for, a newer reply reads again, and a shorter saved copy releases nothing', async (t) => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'cloud-media-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const store = new CloudMediaStore();
+  const first = deferred();
+  let reads = 0;
+  const ask = (since: number, body: () => Promise<Buffer | undefined>) =>
+    store.keep(
+      dir,
+      '/tmp/shot.png',
+      () => (reads++, body()),
+      () => 'hired',
+      since,
+    );
+  const old = Array.from({ length: 12 }, () => ask(1_000, async () => (await first.promise, Buffer.from('old'))));
+  const newer = ask(2_000, async () => Buffer.from('new'));
+  first.resolve();
+  await Promise.all(old);
+  assert.equal(readFileSync((await newer)!, 'utf8'), 'new');
+  assert.equal(reads, 2);
+  // A newer reply's read that fails is tried again, though the earlier copy is still there.
+  await ask(3_000, async () => undefined);
+  assert.equal(readFileSync((await ask(0, async () => Buffer.from('newest')))!, 'utf8'), 'newest');
+  // A read still under way when the office closes writes nothing and leaves the copies there are.
+  await store.keep(
+    dir,
+    '/tmp/late.png',
+    async () => Buffer.from('late'),
+    () => 'closed',
+  );
+  assert.equal(readFileSync((await ask(0, async () => undefined))!, 'utf8'), 'newest');
+  // Sent home while its file was being written: nothing of the worker's stays.
+  let checks = 0;
+  const gone = path.join(dir, 'sent-home');
+  await store.keep(
+    gone,
+    '/tmp/shot.png',
+    async () => Buffer.from('x'),
+    () => (checks++ ? 'sent home' : 'hired'),
+  );
+  assert.equal(existsSync(gone), false);
+
+  const messages = new CloudStreamMessages();
+  messages.event({ ...DELTA, blockIndex: 1, textDelta: 'Hello ![shot](/tmp/shot.png)' });
+  messages.merge([messageOf({ ...ASSISTANT, content: [{ type: 'text', text: 'Hello' }] })!]);
+  assert.equal(messages.streaming(ASSISTANT.id), true);
+  messages.merge([messageOf({ ...ASSISTANT, content: [{ type: 'text', text: 'Hello ![shot](/tmp/shot.png)' }] })!]);
+  assert.equal(messages.streaming(ASSISTANT.id), false);
+});
 test('only a watched cloud turn reads context through the loaded client and retry changes wake its thread', async (t) => {
   const changes: string[] = [];
   const r = featureRig(t, async () => json({}), true, { onThreadChange: (id) => changes.push(id) });

@@ -1,7 +1,7 @@
 import { cloudEntries } from '../../shared/cloud-thread.js';
 import { NEW_SESSION_GRACE_MS, mergeMessages, messageOf, type FactoryMessage } from '../../shared/factory-sessions.js';
 import { pageRows, presentThread, THREAD_MODEL_VERSION, type ThreadRow } from '../../shared/thread-presentation.js';
-import type { ThreadEntry } from '../../shared/worker-thread.js';
+import { withoutMedia, type ThreadEntry } from '../../shared/worker-thread.js';
 import { PAGE_SIZE, pageEntries } from '../thread-page.js';
 import type { ThreadPage } from '../worker-thread.js';
 import { FactoryError, type FactoryApi } from './api.js';
@@ -59,6 +59,11 @@ export class CloudThreadReader {
       if (!held.messages.length) return unavailable(`Couldn't read its session on Factory: ${(err as Error).message}`);
     }
     return { sessionId, ...this.page(held, source.busy, before) };
+  }
+  /** The session's messages that are saved, not still being written. */
+  saved(sessionId: string): FactoryMessage[] {
+    const held = this.sessions.get(sessionId);
+    return held ? held.messages.filter((m) => !held.live?.streaming(m.id)) : [];
   }
   absorb(sessionId: string, raw: readonly unknown[]): void {
     const held = this.sessions.get(sessionId);
@@ -156,7 +161,8 @@ export class CloudThreadReader {
   }
   private view(held: Held, busy: boolean): NonNullable<Held['view']> {
     if (held.view?.busy !== busy) {
-      const entries = cloudEntries(held.messages);
+      // The computer only hands out files a saved reply embeds, and a preview that failed stays failed.
+      const entries = cloudEntries(held.messages.map((m) => (held.live?.streaming(m.id) ? { ...m, blocks: m.blocks.map((b) => (b.type === 'text' ? { ...b, text: withoutMedia(b.text) } : b)) } : m)));
       held.view = { busy, entries, rows: presentThread(entries, busy) };
     }
     return held.view;

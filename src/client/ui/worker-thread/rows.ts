@@ -50,7 +50,7 @@ export function createRows(deps: RowDeps) {
   const thoughts = new Map<string, ThoughtView>();
   const linkOptions = (author: WorkerInfo) => ({
     onOpenPath: ctx.onOpenPathFor(author),
-    ...(ctx.canOpenFiles(author)
+    ...(ctx.canShowMedia(author)
       ? {
           imageUrl: (path: string) => threadFileImageUrl({ floor: ctx.opts.floor ?? '', workerId: author.id, path }),
           videoUrl: (path: string) => threadFileVideoUrl({ floor: ctx.opts.floor ?? '', workerId: author.id, path }),

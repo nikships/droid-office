@@ -27,8 +27,13 @@ internal interface VideoFile { val path: String; suspend fun append(bytes: ByteA
     val uriHandler = LocalUriHandler.current
     val local = remember(b.src) { Markdown.localMedia(b.src)?.takeIf { it.kind == Markdown.MediaKind.Video } }
     val web = b.src.startsWith("https://", true) || b.src.startsWith("http://", true)
+    // A cloud worker's files can't be opened by path, but the office serves the videos its replies embed.
+    val source = LocalPictureSource.current
+    var playing by remember(b.src) { mutableStateOf(false) }
+    if (playing && local != null && source != null) ThreadVideoDialog(source.floor, source.worker, local.path) { playing = false }
     val open: (() -> Unit)? = when {
         local != null && onOpenPath != null -> { { onOpenPath(WorkspacePaths.Ref(local.path)) } }
+        local != null && source != null -> { { playing = true } }
         web -> { { runCatching { uriHandler.openUri(b.src) } } }
         else -> null
     }

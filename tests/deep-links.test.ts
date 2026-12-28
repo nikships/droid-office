@@ -73,13 +73,13 @@ test('/open/* bounce route redirects Android browsers via intent:// and serves a
   const origin = `http://127.0.0.1:${port}`;
   const androidRes = await fetch(`${origin}/open/question/w-ask?floor=alpha&ask=ask%3Aalpha%3Aw-ask%3Adeadbeefcafe&office=off-9`, {
     redirect: 'manual',
-    headers: { 'user-agent': 'Mozilla/5.0 (Linux; Android 15; Pixel 9 Pro) AppleWebKit/537.36 Chrome/133.0.0.0 Mobile Safari/537.36' },
+    headers: { 'user-agent': 'Mozilla/5.0 (Linux; Android 15; Pixel 11 Pro XL) AppleWebKit/537.36 Chrome/133.0.0.0 Mobile Safari/537.36' },
   });
   assert.equal(androidRes.status, 302);
   const location = androidRes.headers.get('location') ?? '';
   assert.match(location, /^intent:\/\/open\/question\/w-ask\?floor=alpha&ask=ask%3Aalpha%3Aw-ask%3Adeadbeefcafe&u=.*&office=off-9#Intent;/);
   assert.match(location, /S\.browser_fallback_url=.*office%3Doff-9.*stay%3D1/);
-  const stayRes = await fetch(`${origin}/open/question/w-ask?floor=alpha&ask=ask%3Aalpha%3Aw-ask%3Adeadbeefcafe&stay=1`, { redirect: 'manual', headers: { 'user-agent': 'Mozilla/5.0 (Linux; Android 15; Pixel 9 Pro)' } });
+  const stayRes = await fetch(`${origin}/open/question/w-ask?floor=alpha&ask=ask%3Aalpha%3Aw-ask%3Adeadbeefcafe&stay=1`, { redirect: 'manual', headers: { 'user-agent': 'Mozilla/5.0 (Linux; Android 15; Pixel 11 Pro XL)' } });
   assert.equal(stayRes.status, 200);
   const html = await stayRes.text();
   void (assert.match(html, /droidoffice:\/\/open\/question\/w-ask\?floor=alpha&amp;ask=ask%3Aalpha%3Aw-ask%3Adeadbeefcafe/), assert.match(html, /\/dashboard#worker=w-ask&amp;floor=alpha&amp;view=thread/));

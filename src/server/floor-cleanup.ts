@@ -10,7 +10,7 @@ const officeRoot = (data: string) => ['floors.json', 'config.json'].some((file) 
 function purge(data: string, protectedDirs: Set<string>) {
   for (const file of ['workers.json', 'cloud-workers.json', 'team.json']) rmSync(path.join(data, file), { force: true });
   for (const file of readdirSync(data)) if (/^(?:system-[a-f0-9]{12}\.md|droid-[a-f0-9]{12}\.json)$/.test(file)) rmSync(path.join(data, file), { force: true });
-  for (const name of ['whiteboard', 'cards', 'scrollback', 'drops', 'hook-spool', 'setup']) rmSync(path.join(data, name), { recursive: true, force: true });
+  for (const name of ['whiteboard', 'cards', 'scrollback', 'drops', 'cloud-media', 'hook-spool', 'setup']) rmSync(path.join(data, name), { recursive: true, force: true });
   const trees = path.join(data, 'worktrees');
   if (!directory(trees)) return;
   for (const tree of readdirSync(trees, { withFileTypes: true })) {

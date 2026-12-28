@@ -13,6 +13,7 @@ export type CloudStreamClient = {
   authenticate(params: { apiKey: string; caller: 'sdk'; metadata: { sdk: { language: 'typescript'; version: string } } }): Promise<unknown>;
   loadSession(params: { sessionId: string; token: string; messageLimit: number }): Promise<unknown>;
   getContextStats?(params: { sessionId: string }): Promise<unknown>;
+  getTranscriptMedia?(params: { sessionId: string; filePath: string }): Promise<{ content: string }>;
   listOpenedSessions?(): Promise<{ sessions: { sessionId: string; workingState: string; activity?: string }[] }>;
   onTransportMessage(handler: (message: unknown) => void): void;
   onConnectionClose(handler: (code: number, reason: string) => void): unknown;
@@ -152,13 +153,24 @@ export class CloudStream {
       for (const sid of c.loaded) if (!sessions.has(sid)) c.loaded.delete(sid);
       for (const sid of c.blockers.keys()) if (!sessions.has(sid)) c.blockers.delete(sid);
       for (const sid of c.inactive) if (!sessions.has(sid)) c.inactive.delete(sid);
-      if (c.connecting) jobs.push(c.connecting);
-      else if (this.now() >= c.retryAt) {
-        const conn = c;
-        jobs.push((c.connecting = this.connect(conn, key).finally(() => (conn.connecting = undefined))));
-      }
+      if (c.connecting || this.now() >= c.retryAt) jobs.push(this.open(c, key));
     }
     await Promise.all(jobs);
+  }
+  private open(c: Connection, key: string): Promise<void> {
+    return (c.connecting ??= this.connect(c, key).finally(() => (c.connecting = undefined)));
+  }
+  /** A picture or video a reply in the session embeds, read from its computer. A computer that's asleep isn't woken. */
+  async media({ computerId, sessionId }: CloudStreamSource, filePath: string, justWritten = false): Promise<Buffer | undefined> {
+    const key = this.credential;
+    const c = this.connections.get(computerId);
+    if (!key || !c?.sessions.has(sessionId)) return undefined;
+    // A computer that just wrote a reply is awake, however long the backoff from its last sleep still has to run.
+    if (!c.ready && (justWritten || c.connecting || this.now() >= c.retryAt)) await this.open(c, key);
+    const client = c.client;
+    if (!client?.getTranscriptMedia || !c.ready || !this.current(c, key, client)) return undefined;
+    const { content } = await client.getTranscriptMedia({ sessionId, filePath });
+    return Buffer.from(content, 'base64');
   }
   reset() {
     const prev = [...this.connections.values()];

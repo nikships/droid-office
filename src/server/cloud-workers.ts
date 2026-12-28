@@ -9,8 +9,10 @@ import { DESK_BY_ID } from '../shared/layout.js';
 import { DropStore } from './drops.js';
 import { pickUniqueWorkerName } from './floor-watch.js';
 import { clockWork } from './workers.js';
+import { removeMedia, type Standing } from './factory/cloud-media.js';
 const FILE = 'cloud-workers.json';
 const LIVE: readonly (keyof WorkerInfo)[] = ['open', 'contextPercent'];
+
 export type CloudSeating = { deskTaken(deskId: string): boolean; names(): Iterable<string>; liveNamesElsewhere?(): Iterable<string>; allNamesElsewhere?(): Iterable<string>; pool: { names: readonly string[]; colors: readonly string[] } };
 export type CloudEvents = { update(info: WorkerInfo): void; remove(workerId: string): void; screen?(workerId: string, frame: CloudScreenFrame): void; watches?(clientId: string): boolean };
 type Cloudie = { info: WorkerInfo; turn: CloudTurn; seen?: { count: number; updatedAt: number }; polledAt: number; sent: string; screen?: { frame: CloudScreenFrame; json: string } };
@@ -132,9 +134,17 @@ export class CloudWorkers {
     else w.info.acked = true;
     this.emit(w);
   }
+  standing(id: string): Standing {
+    return this.stopped ? 'closed' : this.workers.has(id) ? 'hired' : 'sent home';
+  }
+  /** Where the office keeps the pictures and videos its replies embed. */
+  mediaDir(id: string): string {
+    return path.join(this.dataDir, 'cloud-media', id);
+  }
+
   remove(id: string): WorkerInfo | undefined {
     const w = this.workers.get(id);
-    return !w ? undefined : (this.workers.delete(id), this.subscribers.delete(id), this.drops.remove(id), this.events.remove(id), this.persist(), w.info);
+    return !w ? undefined : (this.workers.delete(id), this.subscribers.delete(id), this.drops.remove(id), removeMedia(this.mediaDir(id)), this.events.remove(id), this.persist(), w.info);
   }
   attach(id: string, clientId: string, watch = this.events.watches?.(clientId) ?? true): boolean {
     const w = this.workers.get(id);
