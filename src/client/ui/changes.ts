@@ -56,11 +56,11 @@ function renderDiff(text: string, truncated: boolean): HTMLElement {
   if (truncated) out.append(h('div.dl.meta', {}, h('span.ln'), h('span.ln'), h('span.code', {}, '… the rest of this diff is too long to show here')));
   return out;
 }
-function imageUrl(workerId: string, repo: string | undefined, f: ChangedFile, side: 'old' | 'new'): string {
-  const q = new URLSearchParams({ floor: store.floor ?? '', worker: workerId, path: f.path, side, v: f.sig, ...(repo ? { repo } : {}) });
+function imageUrl(floor: string, workerId: string, repo: string | undefined, f: ChangedFile, side: 'old' | 'new'): string {
+  const q = new URLSearchParams({ floor, worker: workerId, path: f.path, side, v: f.sig, ...(repo ? { repo } : {}) });
   return withToken(`/api/changes/file?${q}`);
 }
-function renderPreview(workerId: string, repo: string | undefined, f: ChangedFile): HTMLElement {
+function renderPreview(floor: string, workerId: string, repo: string | undefined, f: ChangedFile): HTMLElement {
   const sides: ('old' | 'new')[] = f.status === '?' || f.status === 'A' ? ['new'] : f.status === 'D' ? ['old'] : ['old', 'new'];
   return h(
     'div.img-preview',
@@ -69,7 +69,7 @@ function renderPreview(workerId: string, repo: string | undefined, f: ChangedFil
       const label = side === 'old' ? 'Before' : 'After';
       const size = h('span.size');
       const frame = h('div.img-frame');
-      const img = h('img', { src: imageUrl(workerId, repo, f, side), alt: `${side === 'old' ? (f.from ?? f.path) : f.path} (${label.toLowerCase()})` });
+      const img = h('img', { src: imageUrl(floor, workerId, repo, f, side), alt: `${side === 'old' ? (f.from ?? f.path) : f.path} (${label.toLowerCase()})` });
       img.addEventListener('load', () => (size.textContent = `${img.naturalWidth} × ${img.naturalHeight}`));
       void (img.addEventListener('error', () => frame.replaceChildren(h('p', {}, `Couldn't load the picture ${side === 'old' ? 'from before' : 'as it is now'}.`))), frame.append(img));
       return h('figure', {}, h('figcaption', {}, h('b', {}, label), size), frame);
@@ -79,7 +79,8 @@ function renderPreview(workerId: string, repo: string | undefined, f: ChangedFil
 export function openChanges(net: Net, workerId: string, onTerminal?: () => void, repo?: string, opts: { log?: boolean } = {}) {
   const withLog = opts.log !== false;
   if (current?.workerId === workerId) return current.show(repo);
-  const info = store.workers.get(workerId);
+  const floor = net.projectFloor ?? store.floor ?? '';
+  const info = net.worker(workerId);
   if (!info) return;
   const previous = current;
   let state: ChangesState | null = null;
@@ -132,7 +133,7 @@ export function openChanges(net: Net, workerId: string, onTerminal?: () => void,
         if (current?.modal !== modal || term !== t) return;
         await openTerminalRenderer(t, logHost, () => current?.modal === modal && term === t);
         if (current?.modal !== modal || term !== t) return;
-        const w = store.workers.get(workerId);
+        const w = net.worker(workerId);
         if (w) t.resize(w.cols, w.rows);
         const attach = () => net.workerView(workerId, t, true);
         logMirror = new TerminalMirror(
@@ -185,7 +186,7 @@ export function openChanges(net: Net, workerId: string, onTerminal?: () => void,
     if (!selected || !f || shownSig === f.sig) return;
     const type = changedImageType(f.path);
     if (type && type !== 'image/svg+xml') {
-      void ((shownSig = f.sig), diffBody.replaceChildren(renderPreview(workerId, repo, f)));
+      void ((shownSig = f.sig), diffBody.replaceChildren(renderPreview(floor, workerId, repo, f)));
       return;
     }
     // Only one Git scan at a time. Its reply starts the latest selection, skipping intermediate rows.
@@ -265,7 +266,7 @@ export function openChanges(net: Net, workerId: string, onTerminal?: () => void,
     if (s?.pr) prSlot.append(h('a.btn.primary', { href: s.pr.url, target: '_blank', rel: 'noopener', title: `Open on ${words().site}` }, `${words().pr} ${words().ref(s.pr.number)} ↗`));
   };
   const renderHeader = () => {
-    const w = store.workers.get(workerId);
+    const w = net.worker(workerId);
     if (w) title.textContent = `${w.name} · changes`;
     const s = state;
     if (!s || s.error) branch.textContent = '';
@@ -314,7 +315,7 @@ export function openChanges(net: Net, workerId: string, onTerminal?: () => void,
       shownSig = sig;
       if (msg.path !== selected) return diffBody.replaceChildren(h('div.empty-state', {}, 'Could not load the diff for this path.'));
       const text = msg.error ? h('div.empty-state', {}, h('p', {}, msg.error)) : renderDiff(msg.diff, msg.truncated);
-      if (changedImageType(f.path) === 'image/svg+xml') diffBody.replaceChildren(renderPreview(workerId, repo, f), text);
+      if (changedImageType(f.path) === 'image/svg+xml') diffBody.replaceChildren(renderPreview(floor, workerId, repo, f), text);
       else diffBody.replaceChildren(text);
     }
   };
@@ -334,7 +335,7 @@ export function openChanges(net: Net, workerId: string, onTerminal?: () => void,
   });
   terminalBtn.addEventListener('click', () => void (onTerminal?.(), modal.close()));
   const renderTabs = () => {
-    const w = store.workers.get(workerId) ?? info;
+    const w = net.worker(workerId) ?? info;
     const repos = w.repos ?? [];
     tabs.classList.toggle('hidden', !repos.length);
     if (!repos.length) return tabs.replaceChildren();
@@ -358,7 +359,7 @@ export function openChanges(net: Net, workerId: string, onTerminal?: () => void,
     );
   };
   const show = (next?: string) => {
-    if (next === repo || (next && !store.workers.get(workerId)?.repos?.some((r) => r.floor === next))) return;
+    if (next === repo || (next && !net.worker(workerId)?.repos?.some((r) => r.floor === next))) return;
     net.send({ t: 'changes.unwatch', workerId, repo });
     repo = next;
     state = displayed = null;
@@ -371,8 +372,8 @@ export function openChanges(net: Net, workerId: string, onTerminal?: () => void,
   const offStatus = net.onStatus((up) => {
     if (!up) pending = undefined;
   });
-  const unsub = store.on('workers', () => {
-    const w = store.workers.get(workerId);
+  const unsub = store.on(net.projectFloor ? 'building' : 'workers', () => {
+    const w = net.worker(workerId);
     if (!w) return modal.close();
     void (renderHeader(), renderTabs(), renderFooter());
     if (term && logMirror?.ready && (w.cols !== term.cols || w.rows !== term.rows)) term.resize(w.cols, w.rows);

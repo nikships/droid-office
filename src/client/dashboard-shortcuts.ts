@@ -77,10 +77,11 @@ export function workspaceCommand(e: ShortcutEvent, nativeCompanion = false): Wor
       return { action: 'orchestrator' };
   }
 }
-export function workspaceShortcut(e: ShortcutEvent, run: (command: WorkspaceCommand) => void, nativeCompanion = false, scope: 'workspace' | 'directory' = 'workspace'): boolean {
+export function workspaceShortcut(e: ShortcutEvent, run: (command: WorkspaceCommand) => void, nativeCompanion = false, scope: 'workspace' | 'directory' | 'projects' = 'workspace'): boolean {
   const command = workspaceCommand(e, nativeCompanion);
   if (!command) return false;
-  if (scope === 'directory' && ['layout', 'auto', 'maximize', 'pane', 'worker', 'sidebar'].includes(command.action)) return false;
+  if (scope !== 'workspace' && ['layout', 'auto', 'maximize', 'pane', 'worker'].includes(command.action)) return false;
+  if (scope === 'directory' && command.action === 'sidebar') return false;
   void (e.preventDefault(), e.stopImmediatePropagation());
   if (!e.repeat) run(command);
   return true;

@@ -18,11 +18,8 @@ export function activityLabel(kind: string) {
     .replace(/^./, (c) => c.toUpperCase());
 }
 
-export function workers(floor: string) {
-  return floor === store.floor ? [...store.workers.values()] : (store.building.get(floor)?.workers ?? []);
-}
 export function workerName(p: Project, id: string) {
-  const name = workers(p.floorId).find((w) => w.id === id)?.name;
+  const name = store.workersOn(p.floorId).find((w) => w.id === id)?.name;
   if (name) return name;
   if (id === p.leadId) return 'Project lead';
   const index = p.members.findIndex((m) => m.workerId === id);
@@ -41,14 +38,14 @@ export function leadFailure(p: Project) {
 }
 export function candidates(floor: string, projects: Project[]) {
   const used = new Set(projects.filter((p) => p.floorId === floor).flatMap((p) => [p.leadId, ...p.members.map((m) => m.workerId)]));
-  return workers(floor).filter((w) => w.kind === 'agent' && !w.remote && !w.cloud && !w.ssh && !w.lost && !w.lead && !used.has(w.id));
+  return store.workersOn(floor).filter((w) => w.kind === 'agent' && !w.remote && !w.cloud && !w.ssh && !w.lost && !w.lead && !used.has(w.id));
 }
 export function row(label: string, note: string, click: () => void, mark?: Node) {
   return h('button.pj-row', { type: 'button', onclick: click, title: [label, note].filter(Boolean).join(' · ') }, mark, h('span', {}, h('b', {}, label), note && h('small', {}, note)));
 }
 export function rememberProjectFocus() {
   const button = document.activeElement;
-  const nav = button?.closest('.pj-side nav, .pj-header, .pj-scroll, .pj-compose');
+  const nav = button?.closest('.pj-links, .pj-header, .pj-scroll, .pj-compose');
   if (!(button instanceof HTMLButtonElement) || !nav) return;
   const key = button.dataset.nav ?? button.title;
   return () => {
@@ -293,9 +290,9 @@ export function projectControls(all: () => Project[], write: ProjectWrite, openT
     } else {
       if (p.status === 'review') option('Review work', 'Read evidence, request changes or accept', () => review(p), 'check');
       if (failed) option('Replace lead', lead, () => replaceLead(p), 'bot');
-      for (const m of p.members) if (m.status === 'blocked' || m.status === 'failed') option(workerName(p, m.workerId), `${m.status} · View assignment`, () => assignment(p, m), 'alert');
     }
     option('Open lead conversation', lead, () => openThread(p.leadId, p.floorId), 'message');
+    for (const m of p.members) option(`Assignment for ${workerName(p, m.workerId)}`, m.status ?? 'Specialist', () => assignment(p, m), m.status === 'blocked' || m.status === 'failed' ? 'alert' : 'pencil');
     option('History', 'Brief, decisions and canvas revisions', () => history(p), 'clock');
     if (p.archived) return;
     option('Edit brief', editable(p) ? 'Change the name, goal or scope' : 'Rename this project', () => brief(p), 'pencil');
@@ -306,5 +303,5 @@ export function projectControls(all: () => Project[], write: ProjectWrite, openT
     }
     action('archive', 'Archive project', 'Move this project to Archived. You can restore it later.', 'projectArchive');
   }
-  return { options, history, assignment, replaceLead, review, continueProject };
+  return { options, history, replaceLead, review, continueProject };
 }

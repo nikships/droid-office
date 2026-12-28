@@ -5,6 +5,7 @@ import { startTelemetry, type TelemetrySources } from './telemetry';
 import { guestTokenOn, lanToken } from './token';
 type Handler = (msg: ServerMsg) => void;
 export type NetOptions = TelemetrySources & {
+  projectFloor?: string;
   device?: () => string;
   floor?: () => string | null;
   authorize?: (signal: AbortSignal) => Promise<boolean>;
@@ -33,6 +34,12 @@ export class Net {
     private where: () => Spot | null,
     private options: NetOptions = {},
   ) {}
+  get projectFloor() {
+    return this.options.projectFloor;
+  }
+  worker(id: string) {
+    return this.projectFloor ? store.building.get(this.projectFloor)?.workers.find((w) => w.id === id) : store.worker(id);
+  }
   onMessage(h: Handler) {
     return this.handlers.push(h), () => void (this.handlers = this.handlers.filter((fn) => fn !== h));
   }
@@ -63,7 +70,7 @@ export class Net {
     const { name, color } = this.profile();
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     const q = new URLSearchParams({ name, color });
-    const floor = this.options.floor ? this.options.floor() : (store.floor ?? lastFloor());
+    const floor = this.projectFloor ?? (this.options.floor ? this.options.floor() : (store.floor ?? lastFloor()));
     if (floor) q.set('floor', floor);
     const at = spotParams(floor, this.where());
     if (at) for (const [k, v] of Object.entries(at)) q.set(k, v);
@@ -93,7 +100,7 @@ export class Net {
       } catch {
         return;
       }
-      if (msg.t === 'telemetry') {
+      if (msg.t === 'telemetry' && !this.projectFloor) {
         if (!msg.state.on || guestTokenOn() || ws.readyState !== WebSocket.OPEN) this.stopCapture();
         else
           this.capture ??= startTelemetry(this.options, device || lanToken(), (events) => {
@@ -112,7 +119,7 @@ export class Net {
         this.restoring = undefined;
         for (const id of pending) {
           const views = this.workerViews.get(id);
-          if (views && store.worker(id)) this.attach(id, [...views.values()].includes(true));
+          if (views && this.worker(id)) this.attach(id, [...views.values()].includes(true));
         }
       }
     };
@@ -173,7 +180,7 @@ export class Net {
       const done = (result: Extract<ServerMsg, { t: 'action.result' }>) => void (clearTimeout(timer), this.requests.delete(requestId), resolve(result));
       const timer = setTimeout(() => done({ t: 'action.result', requestId, ok: false, error: 'Confirmation timed out. Check the office before trying again; the action was not replayed.' }), timeoutMs);
       this.requests.set(requestId, done);
-      const floor = this.options.floor ? this.options.floor() : (store.floor ?? null);
+      const floor = this.projectFloor ?? (this.options.floor ? this.options.floor() : (store.floor ?? null));
       if (!this.send({ ...msg, requestId, requestFloor: msg.requestFloor ?? floor ?? undefined })) done({ t: 'action.result', requestId, ok: false, error: 'Disconnected. Nothing was sent.' });
     });
   }

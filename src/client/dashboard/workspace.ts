@@ -1,4 +1,6 @@
-import type { WorkerInfo } from '../../shared/protocol';
+import type { ServerMsg, WorkerInfo } from '../../shared/protocol';
+import type { Project } from '../../shared/projects';
+import { Net } from '../net';
 import { isAsleep } from '../../shared/status';
 import { workersByTeam } from '../../shared/team';
 import type { Pane, PaneHost } from '../dashboard-pane';
@@ -11,6 +13,7 @@ import {
   focusedWorker,
   openInSplit,
   paneOf,
+  prune,
   restoreWorkspace,
   serializeWorkspace,
   setLayout,
@@ -28,8 +31,14 @@ import { store } from '../state';
 import { toast } from '../ui/dom';
 import type { DashboardConnection } from './connection';
 import { read, remember } from './storage';
-export const ordered = () => workersByTeam(store.workers.values());
-export function createWorkspace(connection: DashboardConnection, paint: () => void, usable: (id: string, floor: string) => boolean, showWorkspace: () => void, onLeavePresented?: (card: string) => void) {
+export function createWorkspace(
+  connection: DashboardConnection,
+  paint: () => void,
+  usable: (id: string, floor: string) => boolean,
+  showWorkspace: () => void,
+  route: (msg: ServerMsg, channel: Net) => void,
+  onLeavePresented?: (card: string) => void,
+) {
   const { live, status } = connection;
   const WS_KEY = 'droid-office.companion-workspace';
   let ws: Workspace = emptyWorkspace();
@@ -38,12 +47,61 @@ export function createWorkspace(connection: DashboardConnection, paint: () => vo
   let takeFocus = true;
   const names = new Map<string, string>();
   const onFloor = new Map<string, number>();
+  let project: Project | undefined;
+  let remote: Net | undefined;
+  let ready = false;
+  function listed() {
+    if (!project) return [...store.workers.values()];
+    const ids = new Set([project.leadId, ...project.members.map((m) => m.workerId)]);
+    return store.workersOn(project.floorId).filter((w) => ids.has(w.id));
+  }
+  const ordered = () => workersByTeam(listed());
+  function selectProject(next?: Project, returnToArtifact = false) {
+    const remoteFloor = next?.floorId !== status.floor ? next?.floorId : undefined;
+    const reset = next?.id !== project?.id || remote?.projectFloor !== remoteFloor;
+    project = next;
+    if (next && (reset || returnToArtifact)) {
+      ws = emptyWorkspace('single');
+      ws.auto = false;
+    }
+    if (!reset) return;
+    disposePanes();
+    const previous = remote;
+    remote = undefined;
+    previous?.close();
+    if (!next) return loadWorkspace(status.floor);
+    const floor = next.floorId;
+    if (floor === status.floor) return;
+    // Worker commands are floor-scoped. Keep the dashboard connection (and its remembered floor) untouched.
+    ready = false;
+    const channel = new Net(
+      () => store.profile,
+      () => null,
+      { client: 'dashboard', projectFloor: floor, device: () => connection.credential?.token ?? '' },
+    );
+    remote = channel;
+    channel.onStatus((up) => {
+      if (!up && remote === channel) void ((ready = false), paint());
+    });
+    channel.onMessage((msg) => {
+      if (remote !== channel) return;
+      if (msg.t === 'welcome' || msg.t === 'floor.enter') void ((ready = msg.floor === floor), paint());
+      if (msg.t === 'screen' && workerOf(msg.workerId)) store.apply(msg);
+      if (msg.t === 'welcome' || msg.t.startsWith('term.') || msg.t === 'changes' || msg.t === 'changes.diff') route(msg, channel);
+      if (msg.t === 'toast') toast(msg.text, msg.level);
+    });
+    void channel.connect();
+  }
   const staff = () => ordered().map((w) => w.id);
   function loadWorkspace(f: string) {
+    if (project) {
+      wsFloor = f;
+      return;
+    }
     void (disposePanes(), (wsFloor = f), (ws = restoreWorkspace(read(`${WS_KEY}:${f}`), ordered(), onFloor, keepSlot)), saveWorkspace());
   }
   function saveWorkspace() {
-    if (wsFloor) remember(`${WS_KEY}:${wsFloor}`, serializeWorkspace(ws));
+    if (wsFloor && !project) remember(`${WS_KEY}:${wsFloor}`, serializeWorkspace(ws));
   }
   function changed() {
     void (saveWorkspace(), paint());
@@ -53,6 +111,7 @@ export function createWorkspace(connection: DashboardConnection, paint: () => vo
     panes.length = 0;
   }
   function viewOf(id: string) {
+    if (project) return workerView(ws, id, 'thread');
     const w = store.workers.get(id);
     return !(id in ws.views) && w?.kind === 'agent' && isAsleep(w.status) ? 'thread' : workerView(ws, id);
   }
@@ -70,6 +129,7 @@ export function createWorkspace(connection: DashboardConnection, paint: () => vo
     void (toggleMax(ws, i), changed());
   }
   function workerOf(id: string): WorkerInfo | undefined {
+    if (project) return listed().find((w) => w.id === id);
     return store.workers.get(id) ?? missionWorker(store.missionControl, id) ?? (id === connection.abilities.worker ? pinnedLast : undefined);
   }
   let pinnedLast: WorkerInfo | undefined;
@@ -107,6 +167,12 @@ export function createWorkspace(connection: DashboardConnection, paint: () => vo
   function sync() {
     const { abilities } = connection;
     const { floor, fresh } = status;
+    if (project) {
+      const team = listed();
+      if (ws.auto) syncWorkspace(ws, team, onFloor);
+      else prune(ws, (id) => team.some((w) => w.id === id));
+      return;
+    }
     if (abilities.worker) pinWorkspace(abilities.worker);
     else if (fresh && wsFloor === floor) {
       const { gone, filled } = syncWorkspace(ws, ordered(), onFloor, keepSlot);
@@ -137,7 +203,7 @@ export function createWorkspace(connection: DashboardConnection, paint: () => vo
     },
     toggleMax: (i) => toggleMaxPane(i),
     assign(i, id) {
-      if (!usable(id, status.floor)) return;
+      if (!usable(id, project?.floorId ?? status.floor)) return;
       const pane = panes[i];
       if (pane?.workerId() === WHITEBOARD_PANE_ID && id !== WHITEBOARD_PANE_ID && pane.boardPresented()) {
         const card = pane.boardCard();
@@ -152,6 +218,16 @@ export function createWorkspace(connection: DashboardConnection, paint: () => vo
     },
   };
   return {
+    listed,
+    ordered,
+    selectProject,
+    get workerNet() {
+      return remote ?? connection.net;
+    },
+    get workerFloor() {
+      return project?.floorId ?? status.floor;
+    },
+    workerLive: () => live() && (!remote || ready),
     get ws() {
       return ws;
     },

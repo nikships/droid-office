@@ -96,12 +96,12 @@ export function createDashboardDialogs({ connection, action, canDismiss, goFloor
     const card = await sendWorkspaceFile(status.floor, workerId, path);
     if (card && live() && intended === status.floor && store.currentFloor()) ui.openWhiteboard(net, { card, queueOffline: false });
   }
-  async function showChanges(id: string) {
+  async function showChanges(id: string, channel = net) {
     if (!connection.abilities.work) return;
-    const w = store.workers.get(id);
+    const w = channel.worker(id);
     if (!w || w.cloud || w.ssh) return;
     if (w.lost) return toast(`${w.name}'s worktree is missing, so there are no changes to show`, 'warn');
-    void ((changesUi ??= await import('../ui/changes')), changesUi.openChanges(net, id, undefined, undefined, { log: connection.abilities.tty }));
+    void ((changesUi ??= await import('../ui/changes')), changesUi.openChanges(channel, id, undefined, undefined, { log: connection.abilities.tty }));
   }
   async function showFloorOrder() {
     if (!connection.abilities.floorAdmin) return;
@@ -178,13 +178,13 @@ export function createDashboardDialogs({ connection, action, canDismiss, goFloor
     if (!live() || modalOpen() || !connection.abilities.owner || intended !== status.floor || !floor || floor.plain) return;
     boardsUi.openOfficeBoard(kind, connection, action, openWorker);
   }
-  function route(msg: ServerMsg) {
-    boardsUi?.routeBoardMessage(msg);
-    void (terminal?.routeTerminalMessage(msg), whiteboard?.routeWhiteboardMessage(msg), promptUi?.routeWorktreeMessage(msg), addFloorUi?.routeAddFloorMessage(msg), folderUi?.routeFolderMessage(msg));
+  function route(msg: ServerMsg, channel = net) {
+    if (channel === net) void (boardsUi?.routeBoardMessage(msg), whiteboard?.routeWhiteboardMessage(msg), promptUi?.routeWorktreeMessage(msg), addFloorUi?.routeAddFloorMessage(msg), folderUi?.routeFolderMessage(msg));
+    terminal?.routeTerminalMessage(msg);
     changesUi?.routeChangesMessage(msg);
     if (msg.t === 'welcome') {
       const watching = changesUi?.openChangesFor();
-      if (watching && store.workers.has(watching.workerId)) net.send({ t: 'changes.watch', ...watching });
+      if (watching && channel.worker(watching.workerId)) channel.send({ t: 'changes.watch', ...watching });
     }
   }
   return {

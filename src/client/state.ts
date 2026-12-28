@@ -285,6 +285,9 @@ export class Store {
   officeNow(): number {
     return this.clock ? performance.now() + this.clock.offset : Date.now();
   }
+  workersOn(floor: string) {
+    return floor === this.floor ? [...this.workers.values()] : (this.building.get(floor)?.workers ?? []);
+  }
   worker(id: string): WorkerInfo | undefined {
     return this.workers.get(id) ?? missionAgent(this.missionControl, id)?.worker;
   }

@@ -4,7 +4,7 @@ On Android, use the existing team and worker conversations to manage and message
 
 Open **Projects** before the floor tabs. Choose a floor and describe the outcome. Pick the model and effort for a new lead just as you would in **Hire a worker**, or use the office defaults. Promoting a local independent Droid keeps its model, effort, thread, team and checkout. On the web, ⌘N starts a project while Projects is selected and hires a worker on a floor. ⌘K switches floors.
 
-The lead writes the workspace for this goal and can replace it as the work changes. Use the Composer to steer the lead without leaving the page. Open project options for the full conversation, brief, history, review and lifecycle controls. Open a specialist to talk directly or edit their assignment. Direction sent through the owner prompt flow goes into project history and invalidates affected results. A terminal keystroke is not a project edit.
+The lead writes the workspace for this goal and can replace it as the work changes. Use the Composer to steer the lead without leaving the page. Select a lead or specialist in the sidebar to open their Thread inside Projects, even when they work on another floor. Select the project name above the Thread or in the sidebar to return to the same scroll position and drafts. Open project options to edit assignments or the brief, read history, review work or change project status. Direction sent through the owner prompt flow goes into project history and invalidates affected results. A terminal keystroke is not a project edit.
 
 ## Work and review
 

@@ -1,8 +1,9 @@
-import { CARD_FRAME, actionOp, parseFrameMsg, wrap, writeOp, type FocusedField, type FrameColorScheme, type FrameMsg, type HostMsg } from '../../../shared/whiteboard-bridge';
+import { actionOp, parseFrameMsg, wrap, writeOp, type FocusedField, type FrameColorScheme, type FrameMsg, type HostMsg } from '../../../shared/whiteboard-bridge';
 import { OWNER_AUTHOR, applyOps, cardFormat, emptyBoard, findCard, jsonEqual, parseStatePathKey, pinged, type Anchor, type Author, type Card, type Op, type Point, type StateObject } from '../../../shared/whiteboard';
 import { h } from '../dom';
 import { artifactLayout, type ArtifactView, type Size } from '../whiteboard-view';
-import { TYPING_IDLE_MS, makeNonce, type Mode, type Slot, type SurfaceHost } from './storage';
+import { TYPING_IDLE_MS, type Mode, type Slot, type SurfaceHost } from './storage';
+import { artifactFrame } from './artifact-frame';
 export type FrameBridgeHost = {
   readonly surfaceHost: SurfaceHost;
   getCard(): Card;
@@ -108,13 +109,12 @@ export class FrameController {
   }
   load() {
     const card = this.ctx.getCard();
-    const nonce = makeNonce();
-    const url = this.ctx.surfaceHost.cardUrl(nonce);
-    if (!url) {
+    const frame = artifactFrame(card.title, { cardUrl: (nonce) => this.ctx.surfaceHost.cardUrl(nonce), markdown: cardFormat(card) === 'markdown' });
+    if (!frame) {
       this.ctx.showPlaceholder('Waiting for the office to send this card…');
       return;
     }
-    const iframe = h('iframe.wb-frame', { ...CARD_FRAME, 'data-markdown-theme': cardFormat(card) === 'markdown' ? '' : undefined, title: card.title, src: url });
+    const { iframe, nonce } = frame;
     const slot: Slot = { iframe, nonce, contentRev: card.stamps.content?.rev ?? 0, ready: false, loadedAt: performance.now(), typedAt: 0 };
     iframe.classList.add('incoming');
     if (!this.slot) {
