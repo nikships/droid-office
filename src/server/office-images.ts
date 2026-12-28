@@ -452,6 +452,11 @@ function dispositionFileName(header: string | undefined): string | undefined {
   const quoted = /filename\s*=\s*"([^"]+)"/i.exec(header)?.[1];
   return quoted ? quoted : /filename\s*=\s*([^\s;]+)/i.exec(header)?.[1];
 }
+export function imageFromBase64(raw: string): Buffer | undefined {
+  const text = raw.trim();
+  const stripped = (text.startsWith('data:') ? text.slice(text.indexOf(',') + 1) : text).replace(/\s+/g, '');
+  return !stripped || stripped.length % 4 === 1 || !/^[A-Za-z0-9+/]+={0,2}$/.test(stripped) ? undefined : Buffer.from(stripped, 'base64');
+}
 async function decodeUploadPayload(rawBody: Buffer, contentType: string, fallbackName: string | undefined): Promise<{ ok: true; bytes: Buffer; name?: string } | { ok: false; status: number; error: string; code: string }> {
   const media = contentType.split(';')[0].trim().toLowerCase();
   if (media === 'multipart/form-data')
@@ -490,9 +495,8 @@ async function decodeUploadPayload(rawBody: Buffer, contentType: string, fallbac
     const obj = parsed as Record<string, unknown>;
     const rawData = typeof obj.data === 'string' ? obj.data.trim() : '';
     if (!rawData) return { ok: false, status: 400, error: 'JSON upload requires a non-empty base64 "data" string.', code: 'bad_argument' };
-    const stripped = rawData.startsWith('data:') ? rawData.slice(rawData.indexOf(',') + 1).replace(/\s+/g, '') : rawData.replace(/\s+/g, '');
-    if (!stripped || stripped.length % 4 === 1 || !/^[A-Za-z0-9+/]+={0,2}$/.test(stripped)) return { ok: false, status: 400, error: 'Invalid base64 image data.', code: 'bad_argument' };
-    const bytes = Buffer.from(stripped, 'base64');
+    const bytes = imageFromBase64(rawData);
+    if (!bytes) return { ok: false, status: 400, error: 'Invalid base64 image data.', code: 'bad_argument' };
     const jsonName = typeof obj.name === 'string' ? obj.name : fallbackName;
     return { ok: true, bytes, name: jsonName };
   }

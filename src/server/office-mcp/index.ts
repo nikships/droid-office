@@ -40,7 +40,7 @@ import { register as registerHostUpdate } from './host-update.js';
 import type { HostUpdates } from '../host-updates.js';
 import type { RemoteOffice } from '../remote-office.js';
 import type { RemoteKeyId } from '../remote-workers.js';
-import type { OfficeImageStore } from '../office-images.js';
+import { type OfficeImageStore, UPLOAD_WIRE_MAX } from '../office-images.js';
 import type { WakeGate } from '../wake-filter.js';
 import type { WhiteboardPresenter } from '../server-runtime/whiteboard-present.js';
 export const OFFICE_MCP_PATH = '/office/mcp';
@@ -101,6 +101,7 @@ export const BUILDING_TOOLS = new Set([
   'office_inbox',
   'office_status',
   'office_update',
+  'office_image',
   'team_models',
   'team_hire',
   'team_watch',
@@ -158,9 +159,12 @@ export class OfficeMcpServer {
   readonly previews = new AppPreviews();
   private readonly tools = new Map<string, RegisteredTool>();
   private readonly mcp: McpHttpHandler;
+  private readonly maxRequestBodySize: number | undefined;
   constructor(private readonly deps: OfficeMcpDeps) {
+    this.maxRequestBodySize = deps.remoteTransport ? UPLOAD_WIRE_MAX : undefined;
     this.mcp = createMcpHandler(({ authInfo, requestInfo }) => this.serverFor(authInfo?.extra?.caller as OfficeMcpCaller | undefined, requestInfo?.signal), {
       legacy: 'stateless',
+      maxRequestBodySize: this.maxRequestBodySize,
       onerror: (err) => console.error('Office MCP:', err.message),
     });
   }
@@ -174,7 +178,7 @@ export class OfficeMcpServer {
     if (target instanceof URL) return sendResponse(res, await relay(request, target));
 
     // Keep the SDK's body limit even on rejected requests. Never wait for an upload to send a refusal, or tee an SSE response.
-    const payload = started === undefined ? undefined : readRequestBody(target instanceof Response ? request : request.clone()).catch(() => undefined);
+    const payload = started === undefined ? undefined : (target instanceof Response ? readRequestBody(request) : readRequestBody(request.clone(), this.maxRequestBodySize)).catch(() => undefined);
     const response = target instanceof Response ? target : await this.serve(request, target.caller);
     const caller = target instanceof Response ? undefined : target.caller;
     const failure =
@@ -254,13 +258,14 @@ export class OfficeMcpServer {
     return Response.json({ error, code, hint }, { status: 401 });
   }
   private async serve(request: Request, caller: OfficeMcpCaller): Promise<Response> {
-    if (!acceptsOnlyJson(request) || !(await isLegacyRequest(request))) return diagnosed(await this.mcp.fetch(request, { authInfo: { token: bearer(request) ?? '', clientId: caller.worker.id, scopes: [], extra: { caller } } }));
+    if (!acceptsOnlyJson(request) || !(await isLegacyRequest(request, undefined, { maxRequestBodySize: this.maxRequestBodySize })))
+      return diagnosed(await this.mcp.fetch(request, { authInfo: { token: bearer(request) ?? '', clientId: caller.worker.id, scopes: [], extra: { caller } } }));
     const headers = new Headers(request.headers);
     headers.set('accept', 'application/json, text/event-stream');
     const init: RequestInit & { duplex: 'half' } = { headers, duplex: 'half' };
     const forwarded = new Request(request, init);
     const server = this.serverFor(caller, request.signal);
-    const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+    const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true, maxRequestBodySize: this.maxRequestBodySize });
     try {
       return await server.connect(transport), diagnosed(await transport.handleRequest(forwarded));
     } catch (err) {
