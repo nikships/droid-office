@@ -9,7 +9,7 @@ import { icon } from '../ui/icons';
 import { btn } from '../ui/kit';
 import { mdIcon, strokeSvg } from '../ui/svg/dom';
 import type { DashboardConnection } from './connection';
-import { dialog, draft, editable, leadFailure, projectControls, report, row, workerName, workers, type ProjectWrite } from './project-controls';
+import { dialog, draft, editable, leadFailure, projectControls, rememberDrawerFocus, report, row, workerName, workers, type ProjectWrite } from './project-controls';
 import { projectStart } from './project-start';
 import { read, remember } from './storage';
 import '../styles/dashboard-projects.css';
@@ -267,6 +267,7 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
     const state = status(p);
     const floor = store.floors.find((f) => f.id === p.floorId)?.name;
     const item = row(p.name, [workerName(p, p.leadId), floor].filter(Boolean).join(' · '), click, icon('cube', 18));
+    item.dataset.nav = p.id;
     item.append(h('small.pj-state', { 'data-state': state }, state));
     item.title += ` · ${state}`;
     if (p.id === page) item.setAttribute('aria-current', 'page');
@@ -377,6 +378,11 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
     const next = JSON.stringify([page, projects.map((item) => [item.id, item.revision, status(item), workerName(item, item.leadId)]), p?.members.map((m) => workerName(p, m.workerId))]);
     if (next === stamp) return;
     stamp = next;
+    const restore = rememberDrawerFocus();
+    renderPage(p);
+    restore?.();
+  }
+  function renderPage(p: Project | undefined) {
     const recent = projects.filter((item) => !item.archived);
     links.replaceChildren(
       row('Search', '', search, icon('search')),
@@ -452,20 +458,20 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
       btn(icon('clock'), () => controls.history(p), 'sm ghost icon', { title: 'Project history', 'aria-label': 'Project history' }),
       btn(mdIcon('more'), () => controls.options(p), 'sm ghost icon', { title: 'Project options', 'aria-label': 'Project options' }),
     );
-    links.append(
-      h('h2', {}, 'In this project'),
-      row(lead, 'Open lead conversation', () => openThread(p.leadId, p.floorId), icon('message', 18)),
-    );
+    const leadLink = row(lead, 'Open lead conversation', () => openThread(p.leadId, p.floorId), icon('message', 18));
+    leadLink.dataset.nav = `worker:${p.leadId}`;
+    links.append(h('h2', {}, 'In this project'), leadLink);
     for (const m of p.members) {
       const name = workerName(p, m.workerId);
       const person = row(name, m.status ? m.status[0].toUpperCase() + m.status.slice(1) : 'Specialist', () => openThread(m.workerId, p.floorId), icon(m.status === 'done' ? 'check' : 'bot', 18));
+      person.dataset.nav = `worker:${m.workerId}`;
       if (m.status === 'blocked' || m.status === 'failed') person.classList.add('pj-urgent');
       links.append(
         h(
           'div.pj-member',
           {},
           person,
-          btn(icon('pencil', 14), () => controls.assignment(p, m), 'ghost sm icon', { 'aria-label': `Assignment for ${name}`, title: 'Assignment' }),
+          btn(icon('pencil', 14), () => controls.assignment(p, m), 'ghost sm icon', { 'data-nav': `assignment:${m.workerId}`, 'aria-label': `Assignment for ${name}`, title: 'Assignment' }),
         ),
       );
     }
@@ -475,10 +481,22 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
     delivery.hidden = last?.kind !== 'delivery_error';
     if (last?.kind === 'delivery_error') {
       const id = last.workerId ?? p.leadId;
-      delivery.replaceChildren(h('span', {}, `Could not reach ${workerName(p, id)}: ${last.text}`));
+      const warning = h('span', {}, `Could not reach ${workerName(p, id)}: ${last.text}`);
+      delivery.replaceChildren(warning);
       if (editable(p) && id === p.leadId)
         delivery.append(
-          btn('Retry', () => void write(p, { type: 'requestUpdate' }).then(() => toast('Update requested.'), report), 'sm'),
+          btn(
+            'Retry',
+            async () => {
+              try {
+                await write(p, { type: 'requestUpdate' });
+              } catch (e) {
+                warning.textContent = e instanceof Error ? e.message : 'Retry failed.';
+              }
+              void refresh();
+            },
+            'sm',
+          ),
           btn('Replace lead', () => controls.replaceLead(p), 'sm'),
         );
     }

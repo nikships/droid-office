@@ -152,7 +152,7 @@
   .pj-library { padding-top: 24px; }
   .pj-library-head h1 { font-size: 24px; }
   .pj-library .pj-row { padding-inline: 0; }
-  .dashboard:has(.pj-tab:not([hidden])) #toasts { top: auto; bottom: 110px; }
+  .dashboard:has(.pj-shell:not([hidden])):not(:has(.pj-shell main > .note.warn:not([hidden]))) #toasts { top: auto; bottom: 110px; }
   .pj-art { height: clamp(80px,13dvh,128px); }
   .pj-launch p { margin-bottom: 16px; font-size: 14px; }
   .pj-launch h1 { font-size: clamp(22px,6vw,29px); }

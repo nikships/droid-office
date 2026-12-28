@@ -36,13 +36,25 @@ export function candidates(floor: string, projects: Project[]) {
 export function row(label: string, note: string, click: () => void, mark?: Node) {
   return h('button.pj-row', { type: 'button', onclick: click, title: [label, note].filter(Boolean).join(' · ') }, mark, h('span', {}, h('b', {}, label), note && h('small', {}, note)));
 }
+export function rememberDrawerFocus() {
+  const button = document.activeElement;
+  const nav = button?.closest('.pj-side nav');
+  if (!(button instanceof HTMLButtonElement) || !nav) return;
+  const key = button.dataset.nav ?? button.title;
+  return () => {
+    const buttons = [...nav.querySelectorAll('button')];
+    (buttons.find((item) => (item.dataset.nav ?? item.title) === key) ?? buttons[0])?.focus();
+  };
+}
 export function dialog(title: string, ...children: Child[]) {
   const opener = document.activeElement;
+  const restore = rememberDrawerFocus();
   const body = h('div.body.stack', {}, ...children);
   const el = h('div.modal.pj-dialog', { role: 'dialog', 'aria-modal': 'true', 'aria-label': title }, windowHeader(title), body);
   const modal = openModal(el, {
     onClose: () => {
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
+      else restore?.();
     },
   });
   requestAnimationFrame(() => {

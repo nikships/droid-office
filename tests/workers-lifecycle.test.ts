@@ -793,7 +793,8 @@ test('the hook command subscribes every event, says its version, and refuses Tas
   }
   const refusal = first.settings.hooks.PreToolUse.find((e) => e.matcher === 'Task');
   assert.ok(refusal, 'a PreToolUse Task deny hook');
-  const decision = JSON.parse((await runHook(refusal.hooks[0].command, JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Task' }), {})).stdout);
+  // This hook prints a constant decision and exits without reading stdin.
+  const decision = JSON.parse((await runHook(refusal.hooks[0].command, '', {})).stdout);
   void (assert.equal(decision.hookSpecificOutput.hookEventName, 'PreToolUse'), assert.equal(decision.hookSpecificOutput.permissionDecision, 'deny'));
   void (assert.match(decision.hookSpecificOutput.permissionDecisionReason, /team_hire/), assert.deepEqual(first.args.slice(0, 3), ['resume', 'prov-1', '--settings']));
   void (assert.equal(provisioned[0].denyTask, true, 'denyTask defaults to true during provisioning'), (deny = false));
