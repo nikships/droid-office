@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { applyProjectCanvas, PROJECT_CANVAS_GUIDE } from '../../shared/project-canvas.js';
 import type { Project } from '../../shared/projects.js';
+import { AGENT_EFFORTS } from '../../shared/protocol.js';
 import { checkProjectReview, invalidateDependents, type ProjectAgents } from '../project-agents.js';
 import { officeError, officeResult, type OfficeMcpCaller, type OfficeMcpServer } from './index.js';
 
@@ -78,11 +79,13 @@ export function register(server: OfficeMcpServer, agents: ProjectAgents): void {
   });
   tool(
     'project_delegate',
-    'Hire one specialist on your model and floor for a distinct assignment. Independent calls may run concurrently. Defaults to an isolated Git worktree; use false for shared read-only exploration. Team wake settings apply. Read project_read before retrying.',
+    'Hire one specialist on your floor for a distinct assignment. First check team_models for owner preferences, availability, capabilities and cost. Independent calls may run concurrently. Defaults to an isolated Git worktree; use false for shared read-only exploration. Team wake settings apply. Read project_read before retrying.',
     {
       goalRevision: revision,
       title: z.string().trim().min(1).max(80),
       assignment,
+      model: z.string().trim().min(1).optional().describe('Exact model id from team_models. Omit for the default subagent model.'),
+      effort: z.enum(AGENT_EFFORTS).optional().describe('Effort from team_models.'),
       worktree: z.boolean().optional(),
       dependencies,
     },

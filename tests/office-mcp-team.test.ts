@@ -219,13 +219,19 @@ test('project lead delegates concurrently, reconciles direct steering and requir
   const other = await r.connect('other');
   assert.equal((await call(other, 'project_read')).body.code, 'permission_denied');
   assert.equal((await r.hire()).body.code, 'permission_denied');
-  const hire = (assignment: string) => call(lead, 'project_delegate', { goalRevision: 1, title: 'Offline', assignment });
-  const [first, second] = await Promise.all([hire('Build drafts'), hire('Check reconnect')]);
+  const hire = (assignment: string, choice = {}) => call(lead, 'project_delegate', { goalRevision: 1, title: 'Offline', assignment, ...choice });
+  const [first, second] = await Promise.all([hire('Build drafts', { model: 'custom:mine', effort: 'high' }), hire('Check reconnect')]);
   assert.equal(first.isError, undefined, first.output);
   assert.equal(second.isError, undefined, second.output);
   assert.equal((await hire(' BUILD   drafts ')).isError, true);
   assert.equal(r.hired.length, 2);
-  assert.ok(r.hired.every((args) => args[3] && args[4].model === 'glm-5.3-flash'));
+  assert.ok(r.hired.every((args) => args[3]));
+  assert.deepEqual(
+    r.hired.map((args) => args[4]),
+    [{ model: 'custom:mine', effort: 'high' }, {}],
+    'a specialist runs the model its lead picks, or the office default',
+  );
+  assert.ok((await lead.listTools()).tools.some((tool) => tool.name === 'worker_model'));
   const a = first.body.specialist.workerId;
   const b = second.body.specialist.workerId;
   const web = await r.connect(a);
