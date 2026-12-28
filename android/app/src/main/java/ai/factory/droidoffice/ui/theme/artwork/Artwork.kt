@@ -21,6 +21,6 @@ data class Artwork(
     internal fun phoneArt(isPortrait: Boolean, smallestWidthDp: Int) = portrait?.takeIf { isPortrait && smallestWidthDp in 1 until 600 }
 }
 object Artworks {
-    val all = listOfNotNull(CarbonsCopy, NightlyOrbit, NeoTokyo, KyotoFirefly, OrbitalFoundry, AbyssalBiolume, AstralCathedral)
+    val all = listOfNotNull(CarbonsCopy, NightlyOrbit, NeoTokyo, KyotoFirefly, OrbitalFoundry, AbyssalBiolume, AstralCathedral, LaunchControl, LocalInference, DroidFoundry, Monocoque, FirstSilicon)
     fun find(id: String?) = all.find { it.id == id }
 }

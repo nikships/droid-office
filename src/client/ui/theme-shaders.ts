@@ -6,6 +6,7 @@ import type { ThemeShader } from '../../shared/companion-themes';
 import { CAUSTICS } from './theme-shaders/caustics';
 import { THEME_VERTEX_SHADER } from './theme-shaders/common';
 import { EMBERS } from './theme-shaders/embers';
+import { ENGINEERING } from './theme-shaders/engineering';
 import { FIREFLIES } from './theme-shaders/fireflies';
 import { FOUNDRY } from './theme-shaders/foundry';
 import { NEBULA } from './theme-shaders/nebula';
@@ -22,4 +23,5 @@ export const THEME_FRAGMENT_SHADERS: Record<ThemeShader, string> = {
   foundry: FOUNDRY,
   caustics: CAUSTICS,
   rain: RAIN,
+  ...ENGINEERING,
 };
