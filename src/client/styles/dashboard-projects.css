@@ -56,7 +56,7 @@
   & .dash-quiet-pop { position: fixed; top: env(safe-area-inset-top); visibility: visible; }
 }
 .pj-launch { display: flex; padding: 16px; container-type: inline-size; }
-.pj-launch .hire-workbench { margin: auto; min-width: 0; max-height: 100%; }
+.pj-launch .hire-workbench { margin: auto; min-width: 0; max-height: 100%; animation: none; }
 .pj-launch .hire-task { flex-wrap: wrap; }
 .pj-launch .pj-check { font: 400 12px var(--font-sans); text-transform: none; letter-spacing: normal; padding: 0; min-height: 22px; }
 .pj-launch .hire-settings .select { width: 100%; min-width: 0; text-overflow: ellipsis; }
@@ -99,7 +99,7 @@
 .pj-event small { display: block; margin-top: 2px; }
 .pj-event summary, .pj-event .pj-prose { padding: 0; margin: 6px 0; font-weight: 400; line-height: 1.5; color: #ccc; }
 @media (prefers-reduced-motion: no-preference) {
-  .pj-scroll, .pj-dialog details[open] > .pj-prose { animation: pj-reveal 180ms var(--ease); }
+  .pj-dialog details[open] > .pj-prose { animation: pj-reveal 180ms var(--ease); }
   .pj-loading svg, .pj-compose [aria-busy] svg { animation: pj-pulse 1s ease-in-out alternate infinite; }
   .pj-row, .pj-box, .pj-shell .btn, .pj-row svg { transition: background-color 140ms, border-color 140ms, box-shadow 140ms, color 140ms, transform 140ms; }
   .pj-row:active:not(:disabled), .pj-shell .btn:active:not(:disabled) { transform: scale(.985); }
@@ -144,7 +144,8 @@
   .pj-dialog :is(.select,.mp-trigger) { min-height: 44px; }
   .pj-launch { padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
   .pj-launch .hire-workbench { height: 100%; border: 0; border-radius: 0; }
-  .pj-launch footer .grow { display: none; }
+  .pj-launch .hire-workbench footer { padding-inline: var(--space-3); }
+  .pj-launch .hire-workbench footer .grow { color: var(--text-secondary); font: 400 12px/1.35 var(--font-sans); text-wrap: balance; }
   .pj-launch footer .btn { min-height: 44px; }
   .pj-library { padding-top: 24px; }
   .pj-library-head h1 { font-size: 24px; }

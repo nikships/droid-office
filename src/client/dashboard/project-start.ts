@@ -10,7 +10,7 @@ import { mdIcon } from '../ui/svg/dom';
 import { candidates, dialog, type ProjectWrite, report, row } from './project-controls';
 import { read, remember } from './storage';
 
-export function projectStart(all: () => Project[], write: ProjectWrite, open: (id: string) => void, initialFloor: string, initialLead?: WorkerInfo) {
+export function projectStart(all: () => Project[], write: ProjectWrite, open: (id: string) => void, cancel: () => void, initialFloor: string, initialLead?: WorkerInfo) {
   const floor = h('select.select', { 'aria-label': 'Starting floor' });
   const lead = h('select.select', { 'aria-label': 'Project lead' });
   const list = h('div.hire-recent');
@@ -18,9 +18,9 @@ export function projectStart(all: () => Project[], write: ProjectWrite, open: (i
   const goal = h('textarea.input', { 'aria-label': 'Project goal', rows: 5, placeholder: 'Describe what you want to change…' });
   const picker = agentPicker('project-lead-model');
   const model = h('div.group-row.block', {}, picker.element);
-  const hint = h('span.grow', { role: 'status' });
+  const hint = h('span.grow', { id: 'project-start-hint', role: 'status' });
   const draftNotice = h('small.field-hint', { role: 'status', hidden: true }, 'Each floor and lead has its own draft. Switch back to resume it.');
-  const start = btn('Start project', () => void submit(), 'accent pj-start');
+  const start = btn('Start project', () => void submit(), 'accent pj-start', { 'aria-describedby': hint.id });
   const refs = h('div.row.wrap');
   const check = h('select.select', { 'aria-label': 'When the manager should check in' }, ...['As needed', 'Before hiring', 'Before building', 'Before shipping'].map((x) => h('option', {}, x)));
   const checkButton = btn(
@@ -38,9 +38,9 @@ export function projectStart(all: () => Project[], write: ProjectWrite, open: (i
     { 'aria-label': 'When the lead should check in' },
   );
   const attach = btn(
-    'Attach reference',
+    'Attach path or link',
     () => {
-      const value = h('input.input', { placeholder: 'docs/brief.md or https://…' });
+      const value = h('input.input', { placeholder: 'Type or paste a path or URL…' });
       const modal = dialog('Attach a reference', field('Project file path or link', value));
       const add = () => {
         if (!value.value.trim()) return;
@@ -57,7 +57,7 @@ export function projectStart(all: () => Project[], write: ProjectWrite, open: (i
       modal.el.append(h('footer', {}, btn('Attach', add, 'accent')));
     },
     'sm',
-    { title: 'Attach a reference', 'aria-label': 'Attach a reference' },
+    { title: 'Attach a project file path or link' },
   );
   attach.prepend(icon('paperclip', 14));
   let references: string[] = [];
@@ -178,7 +178,6 @@ export function projectStart(all: () => Project[], write: ProjectWrite, open: (i
   const editor = h('div.hire-editor.stack', {}, h('div.hire-task.row.between', {}, h('b', {}, 'Project goal'), checkButton), h('div.prompt-input', {}, goal, h('div.prompt-attach', {}, attach), refs), draftNotice, list);
   const assignment = h('div.pj-assignment', {}, groupRow('Floor', null, floor), groupRow('Project lead', null, lead));
   const settings = h('aside.hire-settings', {}, h('div.eyebrow', {}, icon('settings', 14), 'Lead settings'), h('div.group.prompt-opts', {}, model, assignment));
-  const cancel = () => open('all');
   const header = windowHeader('New project', sub);
   header.prepend(h('img.hire-glyph', { src: '/factory-glyph.svg', alt: '' }));
   const help = btn(

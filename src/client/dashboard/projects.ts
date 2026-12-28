@@ -50,18 +50,10 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
       }),
     ),
   );
-  const side = h(
-    'aside.pj-side',
-    {},
-    links,
-    h(
-      'footer',
-      {},
-      btn('New project', () => start(), 'pj-new'),
-      keys,
-    ),
-  );
-  side.querySelector('.pj-new')?.prepend(icon('plus', 14));
+  const sidebarStart = btn('New project', () => start(), 'pj-new');
+  sidebarStart.prepend(icon('plus', 14));
+  const libraryStart = btn('New project', () => start(), 'accent');
+  const side = h('aside.pj-side', {}, links, h('footer', {}, sidebarStart, keys));
   const header = h('div.pj-header');
   const loader = h('div.pj-loading', { role: 'status' }, icon('cube', 22), 'Loading projects…');
   const error = h('div.note.warn', { role: 'alert', hidden: true });
@@ -247,10 +239,20 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
     if (phone.matches && active) enter();
     if (!form) main.focus({ preventScroll: true });
   }
+  function creationForm(worker?: WorkerInfo, floor = store.floor ?? '') {
+    const fromSidebar = document.activeElement === sidebarStart;
+    const previous = page === 'archive' ? 'archive' : 'all';
+    const cancel = () => {
+      navigate(previous);
+      (fromSidebar && !side.hidden ? sidebarStart : libraryStart).focus();
+    };
+    return projectStart(() => projects, write, navigate, cancel, floor, worker);
+  }
   function start(worker?: WorkerInfo, floor = store.floor ?? '') {
+    const next = creationForm(worker, floor);
     clearPage();
     page = 'new';
-    form = projectStart(() => projects, write, navigate, floor, worker);
+    form = next;
     navigate('new');
   }
   function promote(worker: WorkerInfo, floor: string) {
@@ -397,7 +399,7 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
     if (page === 'new') {
       drawer();
       header.remove();
-      form ??= projectStart(() => projects, write, navigate, store.floor ?? '');
+      form ??= creationForm();
       if (!form.el.isConnected) {
         main.append(form.el);
         form.goal.focus({ preventScroll: true });
@@ -415,12 +417,7 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
         h(
           'div.pj-library',
           {},
-          h(
-            'div.pj-library-head',
-            {},
-            h('h1', {}, page === 'archive' ? 'Archived' : 'All projects'),
-            btn('New project', () => start(), 'accent'),
-          ),
+          h('div.pj-library-head', {}, h('h1', {}, page === 'archive' ? 'Archived' : 'All projects'), libraryStart),
           ...list.map((item) => {
             const entry = projectRow(item);
             const event = [...item.history].reverse().find((e) => e.kind !== 'save');
