@@ -148,7 +148,11 @@ const subscriptions = h(
 );
 const settingsBtn = h('button.btn.icon.sm.ghost.dash-top-btn', { type: 'button', 'data-tel': 'settings.open', 'aria-label': 'Settings', title: 'Settings (⌘ ,)', onclick: () => void showSettings() }, icon('settings', 14));
 const guestBadgeEl = h('span.dash-guest-badge', { hidden: true });
-const shortcuts = boardShortcuts(connection, (kind) => dialogs.showBoard(kind, (id) => openHere(id, true)));
+const shortcuts = boardShortcuts(connection, (kind) => {
+  // Assignment boards offer the current floor's desks, not the project team.
+  if (projects.active && (kind === 'issues' || kind === 'pulls' || kind === 'jira')) showWorkers(false);
+  return dialogs.showBoard(kind, (id) => openHere(id, true));
+});
 const tools = h('div.dash-tools', {}, shortcuts.el, board, subscriptions, settingsBtn);
 const setupWarning = worktreeWarning(net, dialogs.hireForWorktreeSetup, () => connection.abilities.owner && live());
 const upperDeck = h('div.dash-top-upper', {}, brand, guestBadgeEl, gitPill, setupWarning.button, dragSpacer, pulse, topSep, h('div.dash-top-end', {}, allWorkersBtn, layoutMenu.el, tools));
@@ -426,7 +430,8 @@ function paintWorkspace() {
   if (workspace.floor !== status.floor) return;
   const { ws, takeFocus } = workspace;
   const { abilities } = connection;
-  const count = projects.selected && mainEl.hidden ? 0 : SLOT_COUNT[ws.layout];
+  // Attaching a hidden thread would acknowledge it, even in the project library.
+  const count = mainEl.hidden ? 0 : SLOT_COUNT[ws.layout];
   const rects = rectsFor(ws.layout, ws.col, ws.row);
   const shown = count ? visibleSlots(ws) : [];
   const candidates = ordered().filter((w) => !shown.includes(w.id));
