@@ -130,6 +130,7 @@ test('the guide needs no running office, repeats the caller’s own flags, and i
   const calls = [...printed.stdout.matchAll(/office call ([a-z_]+)(?: '(\{.*?\})'| - <<'JSON'\n(\{.*\})\nJSON\n)?/g)];
   assert.ok(calls.length > 20);
   for (const [, name, inline, piped] of calls) {
+    if (name === 'team_hire') assert.ok(piped, 'the hire example must paste as a heredoc');
     const section = reference.split(`\n### \`${name}\`\n`)[1]?.split('\n### ')[0];
     assert.ok(section, `${name} is not a documented tool`);
     for (const arg of Object.keys(JSON.parse(inline ?? piped ?? '{}') as object)) assert.ok(section.includes(`| \`${arg}\` |`), `${name} takes no ${arg}`);
