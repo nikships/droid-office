@@ -7,6 +7,14 @@ import { makeNonce } from './ui/whiteboard-surface/storage';
 
 const positions = new Map<string, number>();
 
+export async function projectHistoryText(project: Project, index: number): Promise<string> {
+  const entry = project.history[index];
+  if (!entry.source) return entry.text;
+  const res = await fetch(withToken(`/api/projects/${encodeURIComponent(project.id)}/history/${index}`), { signal: AbortSignal.timeout(15000) });
+  if (!res.ok) throw new Error('Could not load history entry.');
+  return (await res.json()).text;
+}
+
 function readOnly(p: Project) {
   return p.archived || p.status === 'paused' || p.status === 'accepted';
 }
@@ -150,8 +158,23 @@ export function mountProjectCanvas(container: HTMLElement, project: Project, onA
       return fail();
     }
     if (port !== port1) return;
+    let reads = 0;
     port1.onmessage = ({ data }) => {
       if (port !== port1) return;
+      if (data.type === 'history') {
+        const { index, reply } = data;
+        if (!(reply instanceof MessagePort)) return;
+        if (!Number.isSafeInteger(index) || !project.history[index]?.source || reads >= 4) return reply.postMessage(null);
+        reads++;
+        void projectHistoryText(project, index)
+          .catch(() => null)
+          .then((text) => {
+            reads--;
+            if (port === port1) reply.postMessage(text);
+            reply.close();
+          });
+        return;
+      }
       if (data.type === 'error') return fail();
       if (data.type === 'ready' && !ready) {
         ready = true;

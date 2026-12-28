@@ -78,6 +78,15 @@ addEventListener('message', function start(event) {
       let gesture;
       const canvas = {
         render: html => postMessage({type:'render',html}),
+        historyText: async index => {
+          const entry = canvas.data.history[index];
+          if (!entry?.preview) return entry?.text ?? null;
+          const {port1,port2} = new MessageChannel();
+          return new Promise(resolve => {
+            port1.onmessage = e => { port1.close(); resolve(e.data); };
+            postMessage({type:'history',index,reply:port2}, [port2]);
+          });
+        },
         escape: value => String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;'),
         save: (key,value) => postMessage({type:'action',gesture,action:{kind:'save',key,value}}),
         decision: text => postMessage({type:'action',gesture,action:{kind:'decision',text}})
@@ -123,6 +132,9 @@ addEventListener('message', function start(event) {
           port.postMessage({type:'ready'});
           break;
         case 'pong': port.postMessage({type:'pong'}); break;
+        case 'history':
+          if (msg.reply instanceof MessagePort) port.postMessage({type:'history',index:msg.index,reply:msg.reply}, [msg.reply]);
+          break;
         case 'error': fail(); break;
         case 'action': {
           const gesture = gestures.get(msg.gesture);

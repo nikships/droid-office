@@ -1,7 +1,7 @@
 import type { Project, ProjectMember } from '../../shared/projects';
 import { draftKey } from '../browser-session';
+import { projectHistoryText } from '../project-canvas';
 import { store } from '../state';
-import { withToken } from '../token';
 import { h, openModal, toast, type Child } from '../ui/dom';
 import { icon, type IconName } from '../ui/icons';
 import { field, windowHeader } from '../ui/kit';
@@ -184,9 +184,7 @@ export function projectControls(all: () => Project[], write: ProjectWrite, openT
             loading = true;
             text.textContent = 'Loading…';
             try {
-              const res = await fetch(withToken(`/api/projects/${encodeURIComponent(p.id)}/history/${index}`), { signal: AbortSignal.timeout(15000) });
-              if (!res.ok) throw new Error();
-              text.textContent = (await res.json()).text;
+              text.textContent = await projectHistoryText(p, index);
               details.ontoggle = null;
             } catch {
               text.textContent = 'Could not load this saved value. Close and reopen the entry to retry.';

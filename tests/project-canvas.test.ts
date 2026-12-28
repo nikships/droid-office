@@ -141,8 +141,11 @@ test('the bridge exposes assignment evidence but no host fields or authority to 
   const p = project();
   Object.assign(p.members[0], { token: 'private' });
   Object.assign(p.history[0], { path: '/private' });
+  p.history.push({ at: 3, kind: 'save', text: 'Excerpt', source: 'private file' });
   applyProjectCanvas(p, { kind: 'publish', html: 'private source' });
   const snapshot = projectCanvasData(p);
+  assert.equal(snapshot.history[1].preview, true);
+  assert.equal(snapshot.history[0].preview, undefined);
   assert.equal(snapshot.members[0].evidence, 'Lost text after reconnect');
   assert.doesNotMatch(JSON.stringify(snapshot), /private|floorId|leadId|canvases/);
   for (const kind of ['publish', 'restore', 'message', 'hire', 'archive']) assert.equal(parseCanvasRequest({ kind, revision: 4, html: 'replacement' }), undefined);
