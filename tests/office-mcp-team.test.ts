@@ -332,6 +332,7 @@ test('promotion retains a busy team and rejects an in-flight hire when the owner
   assert.deepEqual(r.cancelled, ['lead', 'sub1']);
   assert.equal(r.hired.length, 1);
   assert.equal((await r.call(r.lead, 'project_update', { revision: paused.revision, text: 'Still active' })).body.code, 'permission_denied');
+  assert.equal((await r.call(r.lead, 'worker_model', { worker: 'sub1', model: 'custom:mine' })).body.code, 'permission_denied');
 });
 test('team models describes costs, notes, efforts, images, default and unavailable catalogues', async (t) => {
   const r = await rig(t);
@@ -550,7 +551,7 @@ test('hire refusals are actionable errors and do not take a desk', async (t) => 
   const availability: Record<string, ModelAvailability> = { 'claude-opus-5-5': { state: 'signed-out', provider: 'claude' }, 'glm-5.3-flash': { state: 'ok' } };
   const r = await rig(t, { availability: (model) => availability[model] });
   const blocked = await r.hire();
-  void (assert.equal(blocked.isError, true), assert.match(blocked.output, /no Claude account is connected/), assert.match(blocked.output, /set model in team_hire/), assert.match(blocked.output, /glm-5.3-flash/));
+  void (assert.equal(blocked.isError, true), assert.match(blocked.output, /no Claude account is connected/), assert.match(blocked.output, /retry with an explicit model/), assert.match(blocked.output, /glm-5.3-flash/));
   void (assert.equal(r.hired.length, 0), assert.equal(r.fetched.length, 0), (r.settings.models = [{ id: 'glm-5.3-flash' }]));
   const restricted = await r.hire({ model: 'not-allowed' });
   void (assert.equal(restricted.isError, true), assert.match(restricted.output, /pick an allowed model from team_models \(glm-5\.3-flash\)/));

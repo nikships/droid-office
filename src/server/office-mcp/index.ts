@@ -293,7 +293,9 @@ export class OfficeMcpServer {
           ? 'This tool is not available to building agents. Read tools/list for yours.'
           : PROJECT_TEAM_WRITES.has(name) && this.deps.projects?.store.forWorker(caller.worker.id)
             ? 'Use project_delegate or project_assign so assignments stay in sync.'
-            : access(caller),
+            : name === 'worker_model' && this.deps.projects?.store.suspended(caller.worker.id)
+              ? 'The owner must resume or reopen this project first.'
+              : access(caller),
       run: (args, caller, signal, progress = () => {}) => handler(args as z.infer<z.ZodObject<S>>, caller, signal, progress),
     });
   }

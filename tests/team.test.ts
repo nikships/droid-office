@@ -582,7 +582,7 @@ test("models says which subscription models can't run and why, and hire refuses 
   void (assert.equal(named.status, 409), assert.equal(named.body.error, `Can't hire on Opus 5.5: no Claude account is connected. Pick one that can: ${GROK}, glm-5.3-flash.`));
   const byDefault = await r.call('lead', { action: 'hire', task: 'b' });
   assert.equal(byDefault.status, 409);
-  assert.match(byDefault.body.error, /^Can't hire on GPT 6.1 Sol: out of quota, back in 41 min \(5-hour\)\. It is the default subagent model, so set model in team_hire\. Pick one that can:/);
+  assert.match(byDefault.body.error, /^Can't hire on GPT 6.1 Sol: out of quota, back in 41 min \(5-hour\)\. It is the default subagent model, so retry with an explicit model\. Pick one that can:/);
   void (assert.equal(r.fake.hired.length, 0, 'no desk was taken'), assert.equal(r.fake.fetched, 0), assert.equal((await r.call('lead', { action: 'hire', task: 'c', model: GROK })).status, 200));
   r.fake.add(worker({ id: 'orchestrator', deskId: '', name: 'Orchestrator' }));
   void (assert.equal((await r.call('orchestrator', { action: 'hire', task: 'o', model: OPUS })).status, 409, 'a model that cannot run is refused with no list'), (r.settings.models = [{ id: OPUS }, { id: GROK }]));
@@ -592,7 +592,7 @@ test("models says which subscription models can't run and why, and hire refuses 
   availability[GROK] = { state: 'disabled', provider: 'grok' };
   const none = await r.call('lead', { action: 'hire', task: 'd' });
   assert.equal(none.status, 409);
-  assert.match(none.body.error, /^Can't hire on GLM-5.3-Flash: DroidProxy isn't installed\. It is the default subagent model, so set model in team_hire\. No other model a subagent may run can run now either/);
+  assert.match(none.body.error, /^Can't hire on GLM-5.3-Flash: DroidProxy isn't installed\. It is the default subagent model, so retry with an explicit model\. No other model a subagent may run can run now either/);
   void ((availability[GROK] = { state: 'proxy-down', installed: true }), assert.equal((await r.call('lead', { action: 'hire', task: 'e', model: GROK })).status, 200));
 });
 test('team models carries the usage of a subscription model next to its refusal, and none for other models', async (t) => {

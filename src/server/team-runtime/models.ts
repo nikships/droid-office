@@ -45,7 +45,7 @@ export async function refuseModel(ctx: TeamRuntimeContext, model: string | undef
   const fine = pool.filter((x) => x !== id && !whyNotModel(ctx, x, known.get(x)));
   const a = blockedModel(ctx, id);
   const head = a ? hireRefusal(name(id), a, ctx.now()) : `${name(id)} cannot run: ${reason}.`;
-  const which = named ? '' : ' It is the default subagent model, so set model in team_hire.';
+  const which = named ? '' : ' It is the default subagent model, so retry with an explicit model.';
   if (!fine.length) return `${head}${which} No other model a subagent may run can run now either: tell whoever asked you.`;
   const shown = fine.slice(0, 8);
   return `${head}${which} Pick one that can: ${shown.join(', ')}${fine.length > shown.length ? `, and ${fine.length - shown.length} more in team_models` : ''}.`;
