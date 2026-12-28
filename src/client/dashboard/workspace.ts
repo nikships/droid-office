@@ -39,6 +39,8 @@ export function createWorkspace(connection: DashboardConnection, paint: () => vo
   let takeFocus = true;
   const names = new Map<string, string>();
   const onFloor = new Map<string, number>();
+  const onProject = new Map<string, number>();
+  let suspended: { floor: string; ws: Workspace } | undefined;
   let project: Project | undefined;
   function listed() {
     if (!project) return [...store.workers.values()];
@@ -48,15 +50,21 @@ export function createWorkspace(connection: DashboardConnection, paint: () => vo
   const ordered = () => workersByTeam(listed());
   function selectProject(next?: Project, returnToArtifact = false) {
     const reset = next?.id !== project?.id;
+    if (next && !project) suspended = { floor: wsFloor, ws };
     connection.net.projectFloor = next?.floorId !== status.floor ? next?.floorId : undefined;
     project = next;
     if (next && (reset || returnToArtifact)) {
+      onProject.clear();
       ws = emptyWorkspace('single');
       ws.auto = false;
     }
     if (!reset) return;
-    if (next) disposePanes();
-    else loadWorkspace(status.floor);
+    disposePanes();
+    if (!next) {
+      if (suspended?.floor === status.floor) ws = suspended.ws;
+      else loadWorkspace(status.floor);
+      suspended = undefined;
+    }
   }
   const staff = () => ordered().map((w) => w.id);
   function loadWorkspace(f: string) {
@@ -135,7 +143,7 @@ export function createWorkspace(connection: DashboardConnection, paint: () => vo
     const { floor, fresh } = status;
     if (project) {
       const team = listed();
-      if (ws.auto) syncWorkspace(ws, team, onFloor);
+      if (ws.auto) syncWorkspace(ws, team, onProject);
       else prune(ws, (id) => team.some((w) => w.id === id));
       return;
     }
@@ -230,6 +238,7 @@ export function createWorkspace(connection: DashboardConnection, paint: () => vo
     focusedWorker: () => focusedWorker(ws) ?? undefined,
     scopeChanged() {
       if (panes.length) disposePanes();
+      suspended = undefined;
       wsFloor = '';
     },
   };

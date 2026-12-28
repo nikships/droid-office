@@ -156,12 +156,16 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
     }
     const pendingGroup = isBusy(current.status) ? (queueSend || ctx.cloud ? 'queued' : 'steering') : undefined;
     const after = ctx.received() || !screen ? queuePanel.sequence() : Number.MAX_SAFE_INTEGER;
-    const hasImage = images.ids().length > 0;
-    const result = await ctx.opts.send({ t: 'worker.prompt', workerId: current.id, prompt: text, images: images.ids(), queue: queueSend });
+    // Pictures belong to this send until it fails, even if the pane closes meanwhile.
+    const pictures = images.take();
+    const result = await ctx.opts.send({ t: 'worker.prompt', workerId: current.id, prompt: text, images: pictures, queue: queueSend });
     sending = false;
-    if (!result) {
-      if (pendingGroup) queuePanel.recordSent(text, hasImage, after, pendingGroup);
-      void (images.take(), clearDraft());
+    if (result) {
+      images.attach(pictures);
+      if (ctx.disposed()) images.part();
+    } else {
+      if (pendingGroup) queuePanel.recordSent(text, pictures.length > 0, after, pendingGroup);
+      clearDraft();
       if (ctx.history.historical) ctx.history.clear(ctx.worker().sessionId);
       deps.onSubmitted();
     }
