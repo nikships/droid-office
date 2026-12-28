@@ -242,11 +242,11 @@ function buildFields(id: string, key: string | undefined, initialModel: string |
     effort.set(built.options, selectEffort(built.options, wantedEffort, runs), built.disabled, animate);
   };
   const fill = () => {
-    const selected = wantedModel;
     const readyHint = key === undefined ? '' : OVERRIDE_HINT;
     hint.textContent = catalogue ? readyHint : LOADING_HINT;
     void fetchCatalogue()
       .then(({ models }) => {
+        const selected = wantedModel;
         const resolved = models.find((m) => m.id === selected);
         const hidden = key !== undefined && !!selected && isModelHidden({ id: selected, custom: resolved ? Boolean(resolved.custom) : selected.startsWith('custom:'), unlisted: !resolved }, store.enabledModels, store.hideNativeModels);
         const keep = !selected || hidden ? undefined : selected;
@@ -255,6 +255,7 @@ function buildFields(id: string, key: string | undefined, initialModel: string |
         void ((hint.textContent = models.length ? readyHint : 'No Droid models found in the office settings — the worker runs the global default.'), applyEfforts(hydrated), (hydrated = true));
       })
       .catch(() => {
+        const selected = wantedModel;
         void (picker.setModels(selected ? [unlisted(selected)] : [], SETTINGS_DEFAULT), picker.set(selected ?? ''), (hint.textContent = 'Model list unavailable; the worker runs the global default.'), applyEfforts(hydrated));
         hydrated = true;
       });
