@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
+import kotlin.math.sin
 internal fun artworkAnimates(systemScale: Float, composeScale: Float) = systemScale > 0f && composeScale > 0f
 @Composable fun isArtworkMotionLive(): Boolean = artworkMotionEnabled() && Palette.look.motion == BackdropMotion.Live
 @Composable fun ArtworkBackdrop(theme: Artwork) = ArtworkLayer {
@@ -26,11 +27,14 @@ internal fun artworkAnimates(systemScale: Float, composeScale: Float) = systemSc
     val painter = if (picture) officePainter(image) else null
     Box(full.background(theme.bg)) {
         if (painter != null) Image(painter, null, if (look.blur.radiusDp > 0) full.blur(look.blur.radiusDp.dp, BlurredEdgeTreatment.Rectangle) else full, BiasAbsoluteAlignment(focalX * 2 - 1, focalY * 2 - 1), ContentScale.Crop)
-        val showStage = chrome < 1f && (picture || !theme.stageFollowsImage)
+        val showStage = chrome < 1f
         val time = if (showStage && isArtworkMotionLive()) key(theme.id) { rememberInfiniteTransition("artwork").animateFloat(0f, 600f, infiniteRepeatable(tween(600_000, easing = LinearEasing)), "seconds") } else null
         Box(full.drawWithCache {
             val center = Offset(size.width * .5f, size.height * .4f); val radius = size.width * 1.2f
             val veil = Brush.radialGradient(0f to Color.Transparent, .55f to Color.Transparent, 1f to Color.Black.copy(alpha = .55f), center = center, radius = radius)
+            val ambient = if (theme.stageFollowsImage && painter == null) {
+                Brush.radialGradient(listOf(theme.accent, theme.accent.copy(alpha = 0f)), Offset.Zero, size.maxDimension * .6f)
+            } else null
             // Expand the stage to the selected bitmap's full bounds, including the cropped edges.
             val extra = if (theme.stageFollowsImage && painter != null) {
                 val source = painter.intrinsicSize
@@ -40,7 +44,10 @@ internal fun artworkAnimates(systemScale: Float, composeScale: Float) = systemSc
             onDrawBehind {
                 if (showStage) {
                     val seconds = (time?.value ?: 0f) * theme.speed
-                    if (!theme.stageFollowsImage) theme.stage(this, seconds)
+                    if (ambient != null) translate(size.width * (.5f + .32f * sin(seconds * .2f)), center.y) {
+                        drawCircle(ambient, size.maxDimension * .6f, Offset.Zero, alpha = .12f)
+                    }
+                    else if (!theme.stageFollowsImage) theme.stage(this, seconds)
                     else inset(-extra.width * focalX, -extra.height * focalY, -extra.width * (1 - focalX), -extra.height * (1 - focalY)) {
                         theme.stage(this, seconds)
                     }
