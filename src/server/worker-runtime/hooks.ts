@@ -4,7 +4,7 @@ import { inputQuestions, permissionLine } from '../../shared/ask-question.js';
 import { toolRefresh, type ToolRefresh } from '../hook-refresh.js';
 import { FAILS_TO_DESPAIR, outputFailed, toolAction } from '../../shared/actions.js';
 import { officeSays, withoutReminders } from '../../shared/prompts.js';
-import { readDroidQueue } from '../../shared/droid-queue.js';
+import { readDroidPending, showsAs } from '../../shared/droid-queue.js';
 import { todoItems, todoProgress } from '../../shared/todos.js';
 import { readDroidScreen, SCREEN_SETTLE_MS } from '../droid-screen.js';
 import { type PendingExecute, pendingExecutes } from './background.js';
@@ -155,10 +155,21 @@ export class WorkerHooks {
     return !notes.length ? undefined : JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: officeSays(notes.join('\n\n')) } });
   }
   private stopped(w: Worker, report: Record<string, unknown>, replies: boolean): string | undefined {
-    if (w.queued > 0 && w.term && readDroidQueue(screenRows(w))?.length === 0) {
-      w.queued = 0;
-      w.sentQueue = w.sentQueue.filter((s) => s.group !== 'queued');
-      w.given = w.given.filter((message) => message.group !== 'queued');
+    const pending = w.queued > 0 && w.term ? readDroidPending(screenRows(w)) : undefined;
+    if (pending && !pending.moreQueued) {
+      // A terminal queue review can delete a row without going through the office.
+      const rows = pending.items.filter((row) => row.group === 'queued');
+      const typing = [...w.inFlight].filter((entry) => entry.queued).length;
+      if (rows.length + typing < w.queued) {
+        const remaining = w.given.filter((message) => message.group === 'queued');
+        for (const [i, row] of rows.entries()) {
+          const index = remaining.findIndex((message) => showsAs(row, message.typed));
+          if (index >= 0) remaining.splice(index, 1)[0].queuePosition = i + 1;
+        }
+        w.queued = rows.length + typing;
+        w.given = w.given.filter((message) => !remaining.includes(message));
+        w.sentQueue = w.sentQueue.filter((sent) => sent.group !== 'queued' || w.given.some((message) => message.id === sent.id));
+      }
     }
     if (w.queued > 0) {
       w.queued--;
