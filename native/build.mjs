@@ -19,7 +19,12 @@ const iconset = 'build/QuickSend.iconset';
 for (const dir of [`${contents}/MacOS`, `${contents}/Resources`, iconset]) mkdirSync(path.join(quick, dir), { recursive: true });
 copyFileSync(path.join(quick, 'Info.plist'), path.join(quick, contents, 'Info.plist'));
 copyFileSync(path.join(root, 'skills', 'whiteboard-guide', 'assets', 'rotor-white.svg'), path.join(quick, contents, 'Resources', 'Rotor.svg'));
-const build = (tool, args) => execFileSync(tool, args, { cwd: quick, stdio: 'inherit' });
+// The macOS 27 SDK makes SwiftUI's @State a macro, but the Command Line Tools ship without its compiler plugin. Their macOS 26 SDK needs none.
+const developer = execFileSync('xcode-select', ['-p'], { encoding: 'utf8' }).trim();
+const sdk = path.join(developer, 'SDKs', 'MacOSX26.sdk');
+const plugin = path.join(developer, 'usr', 'lib', 'swift', 'host', 'plugins', 'libSwiftUIMacros.dylib');
+const env = !process.env.SDKROOT && existsSync(sdk) && !existsSync(plugin) ? { ...process.env, SDKROOT: sdk } : process.env;
+const build = (tool, args) => execFileSync(tool, args, { cwd: quick, stdio: 'inherit', env });
 build('swiftc', ['-O', '-target', 'arm64-apple-macos14', 'main.swift', 'Office.swift', 'QuickCall.swift', '-o', `${contents}/MacOS/Droid Quick Send`]);
 build('swift', ['icon.swift', `${contents}/Resources`, iconset]);
 build('iconutil', ['-c', 'icns', iconset, '-o', `${contents}/Resources/QuickSend.icns`]);
