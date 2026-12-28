@@ -158,21 +158,29 @@ export function mountProjectCanvas(container: HTMLElement, project: Project, onA
       return fail();
     }
     if (port !== port1) return;
-    let reads = 0;
+    const pending = new Set<number>();
+    const waiting: number[] = [];
+    const startupDeadline = performance.now() + 20000;
+    async function readHistory(index: number) {
+      while (port === port1) {
+        const text = await projectHistoryText(project, index).catch(() => null);
+        pending.delete(index);
+        if (port !== port1) return;
+        port1.postMessage({ type: 'history', index, text });
+        const next = waiting.shift();
+        if (next === undefined) return;
+        index = next;
+      }
+    }
     port1.onmessage = ({ data }) => {
       if (port !== port1) return;
       if (data.type === 'history') {
-        const { index, reply } = data;
-        if (!(reply instanceof MessagePort)) return;
-        if (!Number.isSafeInteger(index) || !project.history[index]?.source || reads >= 4) return reply.postMessage(null);
-        reads++;
-        void projectHistoryText(project, index)
-          .catch(() => null)
-          .then((text) => {
-            reads--;
-            if (port === port1) reply.postMessage(text);
-            reply.close();
-          });
+        const { index } = data;
+        if (!Number.isSafeInteger(index) || pending.has(index)) return;
+        if (!project.history[index]?.source) return port1.postMessage({ type: 'history', index, text: null });
+        pending.add(index);
+        if (pending.size <= 4) void readHistory(index);
+        else waiting.push(index);
         return;
       }
       if (data.type === 'error') return fail();
@@ -184,7 +192,7 @@ export function mountProjectCanvas(container: HTMLElement, project: Project, onA
           persist();
         }
       }
-      if (data.type === 'pong' && ready) missed = 0;
+      if (data.type === 'pong' && (ready || (pending.size && performance.now() < startupDeadline))) missed = 0;
       if (data.type === 'scroll') positions.set(positionKey, data.y);
       if (!ready || fallback || readOnly(project)) return;
       if (data.type === 'draft') {

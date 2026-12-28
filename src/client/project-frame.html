@@ -76,16 +76,20 @@ addEventListener('message', function start(event) {
     const source = render(event.data.html, true);
     const sdk = `"use strict";
       let gesture;
+      const reads = new Map();
       const canvas = {
         render: html => postMessage({type:'render',html}),
         historyText: async index => {
+          if (!Number.isSafeInteger(index)) return null;
           const entry = canvas.data.history[index];
           if (!entry?.preview) return entry?.text ?? null;
-          const {port1,port2} = new MessageChannel();
-          return new Promise(resolve => {
-            port1.onmessage = e => { port1.close(); resolve(e.data); };
-            postMessage({type:'history',index,reply:port2}, [port2]);
-          });
+          if (!reads.has(index)) {
+            const read = {};
+            read.promise = new Promise(resolve => { read.resolve = resolve; });
+            reads.set(index, read);
+          }
+          postMessage({type:'history',index,gesture});
+          return reads.get(index).promise;
         },
         escape: value => String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;'),
         save: (key,value) => postMessage({type:'action',gesture,action:{kind:'save',key,value}}),
@@ -94,6 +98,10 @@ addEventListener('message', function start(event) {
       addEventListener('unhandledrejection', () => postMessage({type:'error'}));
       onmessage = ({data:msg}) => {
         if (msg.type === 'ping') postMessage({type:'pong'});
+        if (msg.type === 'history') {
+          reads.get(msg.index)?.resolve(msg.text);
+          reads.delete(msg.index);
+        }
         if (msg.type === 'event') {
           if (msg.gesture) gesture = msg.gesture;
           if (msg.event.type === 'input') canvas.drafts[msg.event.key] = msg.event.value;
@@ -116,25 +124,33 @@ addEventListener('message', function start(event) {
     URL.revokeObjectURL(url);
     let revision = event.data.data.revision;
     worker.onerror = fail;
-    let renders = 0, since = performance.now();
+    let renders = 0, since = performance.now(), started = false;
+    const reading = new Map();
+    function checkReady() {
+      if (ready || !started || (!root.innerText.trim() && !root.querySelector('input,textarea,button,select,img,svg,meter,progress,[data-key]'))) return;
+      ready = true;
+      if (event.data.scrollY) scrollTo(0,event.data.scrollY);
+      port.postMessage({type:'ready'});
+    }
     worker.onmessage = ({data:msg}) => {
       switch (msg?.type) {
         case 'render':
           if (performance.now() - since >= 1000) { renders = 0; since = performance.now(); }
           if (++renders > 240) return fail();
-          try { render(msg.html); } catch { fail(); }
+          try { render(msg.html); checkReady(); } catch { fail(); }
           break;
         case 'ready':
-          if (ready) return;
-          if (!root.innerText.trim() && !root.querySelector('input,textarea,button,select,img,svg,meter,progress,[data-key]')) return fail();
-          ready = true;
-          if (event.data.scrollY) scrollTo(0,event.data.scrollY);
-          port.postMessage({type:'ready'});
+          started = true;
+          checkReady();
           break;
         case 'pong': port.postMessage({type:'pong'}); break;
-        case 'history':
-          if (msg.reply instanceof MessagePort) port.postMessage({type:'history',index:msg.index,reply:msg.reply}, [msg.reply]);
+        case 'history': {
+          const gesture = gestures.get(msg.gesture);
+          // Only reads started during the original gesture can extend it.
+          if (gesture && performance.now() <= gesture.readUntil) reading.set(msg.index, gesture);
+          port.postMessage({type:'history',index:msg.index});
           break;
+        }
         case 'error': fail(); break;
         case 'action': {
           const gesture = gestures.get(msg.gesture);
@@ -147,6 +163,11 @@ addEventListener('message', function start(event) {
       }
     };
     port.onmessage = ({data:msg}) => {
+      if (msg.type === 'history') {
+        const gesture = reading.get(msg.index);
+        reading.delete(msg.index);
+        if (gesture && gesture === gestures.get(sequence) && msg.text !== null) gesture.until = performance.now() + 1000;
+      }
       if (msg.type === 'focusDecision') {
         const target = [...root.querySelectorAll('[data-key]')].find(el => el.dataset.key === decisionKey);
         target?.focus({preventScroll:true});
@@ -179,7 +200,7 @@ addEventListener('message', function start(event) {
           const now = performance.now();
           for (const [id, prior] of gestures) if (prior.until < now) gestures.delete(id);
           gesture = ++sequence;
-          gestures.set(gesture, {key,revision,until:now+1000});
+          gestures.set(gesture, {key,revision,until:now+1000,readUntil:now+1000});
         }
         if (type === 'pointerdown' && getComputedStyle(el).touchAction === 'none') el.setPointerCapture(e.pointerId);
         const {left,top,width,height} = el.getBoundingClientRect();
