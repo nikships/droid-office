@@ -45,7 +45,7 @@ export function openForkWorker(net: Net, workerId: string) {
   submit.onclick = async () => {
     if (pending || submit.disabled) return;
     void ((pending = true), (submit.textContent = 'Forking…'), paint());
-    const result = await net.request({ t: 'worker.fork', workerId, prompt: prompt.value.trim() || undefined });
+    const result = await net.request({ t: 'worker.fork', workerId, requestFloor: net.projectFloor, prompt: prompt.value.trim() || undefined });
     void ((pending = false), (submit.textContent = 'Fork worker'));
     if (result.ok) void (modal.close(), toast('Fork created at the nearest free seat', 'info'));
     else void (paint(), (error.textContent = result.error ?? 'The fork could not be confirmed. Check the floor before trying again.'), error.classList.remove('hidden'));

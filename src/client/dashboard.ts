@@ -52,7 +52,6 @@ const workspace = createWorkspace(
     if (projects.active) showWorkers(false);
     showingWorkers = false;
   },
-  (msg, channel) => dialogs.route(msg, channel),
   (card) => markPresentedLeft?.(card),
 );
 const { panes, workerOf, workerAbsent, floorClosed, openBesideHere, inMission, ordered } = workspace;
@@ -209,6 +208,7 @@ function paintGuestBadge() {
   guestBadgeEl.replaceChildren(icon('link', 12), h('b', {}, b.label), h('span.dash-guest-mode', {}, b.mode), b.expires ? h('span.dash-guest-expiry', {}, b.expires) : '');
 }
 function openHere(id: string, focusIt = false, targetPane?: number) {
+  if (projects.selected && !workerOf(id) && (store.worker(id) || inMission(id))) showWorkers(false);
   const { ws } = workspace;
   if (!workerOf(id)) return;
   sidebar.compactThread(projects.active && window.innerWidth <= 800);
@@ -246,10 +246,8 @@ const voiceCall = createVoiceCall({
 });
 void (store.on('missionControl', () => voiceCall.missionChanged()), voiceCall.onChange(() => paint()));
 const paneHost: PaneHost = {
-  get net() {
-    return workspace.workerNet;
-  },
-  live: workspace.workerLive,
+  net,
+  live,
   floor: () => workspace.workerFloor,
   busy: (id) => busy.has(id),
   action: (msg, id, intendedFloor, done) => action(msg, id, intendedFloor, done),
@@ -274,7 +272,7 @@ const paneHost: PaneHost = {
   call: () => voiceCall.toggle(),
   calling: () => voiceCall.active,
   settings: (pane) => void showSettings(pane),
-  changes: (id) => void showChanges(id, workspace.workerNet),
+  changes: (id) => void showChanges(id),
   toWhiteboard: (id, path, intended) => void toBoard(id, path, intended),
   work: () => connection.abilities.work,
   owner: () => connection.abilities.owner,
@@ -325,7 +323,7 @@ async function followLink() {
   openHere(result.link.worker, true);
 }
 function usable(id: string, intendedFloor: string) {
-  return workspace.workerLive() && workspace.workerFloor === intendedFloor && !!workerOf(id);
+  return live() && workspace.workerFloor === intendedFloor && !!workerOf(id);
 }
 function canDismiss(id: string, floor: string) {
   if (!live() || !connection.abilities.work || !store.floors.some((f) => f.id === floor)) return false;
@@ -342,8 +340,7 @@ async function action(msg: ClientMsg, id = '', intendedFloor = status.floor, don
   const shellNavigation = msg.t === 'worker.spawn' && msg.kind === 'shell' ? { revision: navigationRevision, opener: document.activeElement } : undefined;
   let hired = '';
   try {
-    const channel = id && intendedFloor === workspace.workerFloor ? workspace.workerNet : net;
-    const result = await channel.request(msg, msg.t === 'worker.spawn' && msg.cloud ? CLOUD_HIRE_CONFIRM_MS : undefined);
+    const result = await net.request(id ? { ...msg, requestFloor: intendedFloor } : msg, msg.t === 'worker.spawn' && msg.cloud ? CLOUD_HIRE_CONFIRM_MS : undefined);
     if (!result.ok) return result.error ?? 'The office refused this action.';
     if (done) say(done);
     const { floor } = status;
@@ -445,7 +442,7 @@ function paintWorkspace() {
     const w = id && !isBoard ? workerOf(id) : undefined;
     const focused = !showingWorkers && !mainEl.hidden && ws.focused === i;
     p.update({
-      worker: w,
+      worker: w && projects.displayWorker(w),
       whiteboard: isBoard,
       view: w ? workspace.viewOf(w.id) : 'terminal',
       focused,

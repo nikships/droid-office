@@ -1,6 +1,5 @@
-import type { ServerMsg, WorkerInfo } from '../../shared/protocol';
+import type { WorkerInfo } from '../../shared/protocol';
 import type { Project } from '../../shared/projects';
-import { Net } from '../net';
 import { isAsleep } from '../../shared/status';
 import { workersByTeam } from '../../shared/team';
 import type { Pane, PaneHost } from '../dashboard-pane';
@@ -31,14 +30,7 @@ import { store } from '../state';
 import { toast } from '../ui/dom';
 import type { DashboardConnection } from './connection';
 import { read, remember } from './storage';
-export function createWorkspace(
-  connection: DashboardConnection,
-  paint: () => void,
-  usable: (id: string, floor: string) => boolean,
-  showWorkspace: () => void,
-  route: (msg: ServerMsg, channel: Net) => void,
-  onLeavePresented?: (card: string) => void,
-) {
+export function createWorkspace(connection: DashboardConnection, paint: () => void, usable: (id: string, floor: string) => boolean, showWorkspace: () => void, onLeavePresented?: (card: string) => void) {
   const { live, status } = connection;
   const WS_KEY = 'droid-office.companion-workspace';
   let ws: Workspace = emptyWorkspace();
@@ -48,8 +40,6 @@ export function createWorkspace(
   const names = new Map<string, string>();
   const onFloor = new Map<string, number>();
   let project: Project | undefined;
-  let remote: Net | undefined;
-  let ready = false;
   function listed() {
     if (!project) return [...store.workers.values()];
     const ids = new Set([project.leadId, ...project.members.map((m) => m.workerId)]);
@@ -57,40 +47,16 @@ export function createWorkspace(
   }
   const ordered = () => workersByTeam(listed());
   function selectProject(next?: Project, returnToArtifact = false) {
-    const remoteFloor = next?.floorId !== status.floor ? next?.floorId : undefined;
-    const reset = next?.id !== project?.id || remote?.projectFloor !== remoteFloor;
+    const reset = next?.id !== project?.id;
+    connection.net.projectFloor = next?.floorId !== status.floor ? next?.floorId : undefined;
     project = next;
     if (next && (reset || returnToArtifact)) {
       ws = emptyWorkspace('single');
       ws.auto = false;
     }
     if (!reset) return;
-    disposePanes();
-    const previous = remote;
-    remote = undefined;
-    previous?.close();
-    if (!next) return loadWorkspace(status.floor);
-    const floor = next.floorId;
-    if (floor === status.floor) return;
-    // Worker commands are floor-scoped. Keep the dashboard connection (and its remembered floor) untouched.
-    ready = false;
-    const channel = new Net(
-      () => store.profile,
-      () => null,
-      { client: 'dashboard', projectFloor: floor, device: () => connection.credential?.token ?? '' },
-    );
-    remote = channel;
-    channel.onStatus((up) => {
-      if (!up && remote === channel) void ((ready = false), paint());
-    });
-    channel.onMessage((msg) => {
-      if (remote !== channel) return;
-      if (msg.t === 'welcome' || msg.t === 'floor.enter') void ((ready = msg.floor === floor), paint());
-      if (msg.t === 'screen' && workerOf(msg.workerId)) store.apply(msg);
-      if (msg.t === 'welcome' || msg.t.startsWith('term.') || msg.t === 'changes' || msg.t === 'changes.diff') route(msg, channel);
-      if (msg.t === 'toast') toast(msg.text, msg.level);
-    });
-    void channel.connect();
+    if (next) disposePanes();
+    else loadWorkspace(status.floor);
   }
   const staff = () => ordered().map((w) => w.id);
   function loadWorkspace(f: string) {
@@ -221,13 +187,9 @@ export function createWorkspace(
     listed,
     ordered,
     selectProject,
-    get workerNet() {
-      return remote ?? connection.net;
-    },
     get workerFloor() {
       return project?.floorId ?? status.floor;
     },
-    workerLive: () => live() && (!remote || ready),
     get ws() {
       return ws;
     },

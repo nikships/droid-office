@@ -1412,7 +1412,19 @@ export async function startServer(cfg: Config) {
     const asked = (msg as { workerId?: unknown }).workerId;
     const crossFloor = (msg.t === 'worker.answer' || msg.t === 'worker.fork' || msg.t === 'worker.kill') && typeof asked === 'string' && asked !== ORCHESTRATOR_ID;
     const targetFloor = typeof asked === 'string' && asked !== ORCHESTRATOR_ID ? (workerFloor(asked) ?? floors.get(cloud.find(asked)?.floor.id ?? '')) : undefined;
-    if (crossFloor) {
+    // A Projects thread stays on the owner's current dashboard. Only accept
+    // explicitly addressed team actions while the worker still belongs there.
+    const projectAction =
+      c.dashboard &&
+      !c.guest &&
+      !c.owner &&
+      typeof asked === 'string' &&
+      targetFloor &&
+      msg.requestFloor === targetFloor.id &&
+      targetFloor.id !== c.floor &&
+      ['worker.prompt', 'worker.queue', 'worker.interrupt', 'worker.resume', 'worker.rewind', 'worker.side', 'worker.setting'].includes(msg.t) &&
+      projectAgents.store.forWorker(asked)?.floorId === targetFloor.id;
+    if (crossFloor || projectAction) {
       if (msg.requestFloor) {
         if (!floors.has(msg.requestFloor)) return done('The active floor changed. Nothing was sent.');
         if (targetFloor && msg.requestFloor !== targetFloor.id) return done('That worker is not on that floor. Nothing was sent.');

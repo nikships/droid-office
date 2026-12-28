@@ -466,6 +466,13 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
     get selected() {
       return active ? current() : undefined;
     },
+    displayWorker(w: WorkerInfo): WorkerInfo {
+      // Older saved fallback labels contain only the truncated delivery stamp.
+      if (!w.task?.name.startsWith('[Office project ')) return w;
+      const p = projects.find((item) => item.leadId === w.id || item.members.some((m) => m.workerId === w.id));
+      const name = p?.members.find((m) => m.workerId === w.id)?.assignment ?? p?.name ?? (w.lead ? 'Project specialist' : 'Project lead');
+      return { ...w, task: { ...w.task, name, summary: name } };
+    },
     sync,
     start,
     promote,

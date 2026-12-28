@@ -1,4 +1,5 @@
 import type { WorkerInfo } from '../../shared/protocol';
+import { teamOf } from '../../shared/team';
 import { isAsleep, workerActivity } from '../../shared/status';
 import { sshWhere } from '../../shared/factory-cloud';
 import { missionAgent, ORCHESTRATOR_ID } from '../../shared/mission-control';
@@ -122,7 +123,7 @@ export function createPaneContent({ host, works, owns, pinned, tty, slot, worker
         onEntries: () => paintQuestion(),
         send: (msg) => host.action(orchestrator ? orchestratorMessage(msg) : msg, w.id, intended),
         screen: w.cloud ? undefined : () => lines(w.id),
-        team: () => (host.floor() === intended ? [...store.workers.values()] : []),
+        team: () => (host.floor() === intended ? store.workersOn(intended) : []),
         openWorker: (mate) => {
           if (!host.usable(mate, intended)) return;
           void (host.setView(mate, 'thread'), host.openBeside(mate));
@@ -138,7 +139,7 @@ export function createPaneContent({ host, works, owns, pinned, tty, slot, worker
         sharedView: !owns,
         floor: intended,
         ...(works ? {} : { readOnly: true }),
-        ...(works && host.toWhiteboard && !w.cloud ? { sendToWhiteboard: (id: string, path: string) => host.toWhiteboard?.(id, path, intended) } : {}),
+        ...(works && host.toWhiteboard && !w.cloud && intended === store.floor ? { sendToWhiteboard: (id: string, path: string) => host.toWhiteboard?.(id, path, intended) } : {}),
         ...(orchestrator
           ? {
               intro: () => (orchestratorStarted(host.mission()) ? undefined : (intro ??= orchestratorIntro())),
@@ -311,12 +312,12 @@ export function createPaneContent({ host, works, owns, pinned, tty, slot, worker
     if (w.remote) return paintBot(w);
     void (info.who.replaceChildren(workerDot(w), h('div', {}, h('div.dash-info-name', {}, info.name), h('div.dash-info-kind', {}, kind(w)))), (info.name.textContent = w.name));
     void ((info.activity.textContent = workerActivity(w) ?? w.prompt ?? 'Waiting for a task.'), (info.activity.hidden = false));
-    const lead = w.lead && store.workers.get(w.lead);
-    const team = store.teamOf(w.id);
+    const lead = w.lead && host.worker(w.lead);
+    const team = teamOf(store.workersOn(host.floor()), w.id);
     const rows: [string, string | undefined][] = [
       ['Model', w.kind === 'agent' ? modelBadgeLabel(w.activeModel ?? w.model, w.activeEffort ?? w.effort) : undefined],
       ['Task', w.task?.name ?? w.title],
-      ['Branch', w.worktree?.branch ?? store.currentFloor()?.branch],
+      ['Branch', w.worktree?.branch ?? store.floors.find((f) => f.id === host.floor())?.branch],
       ['Worktree', w.worktree?.path],
       [
         'Where',

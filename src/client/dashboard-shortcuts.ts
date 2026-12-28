@@ -6,27 +6,25 @@ export type WorkspaceCommand =
   | { action: 'floorIndex'; index: number };
 type ShortcutEvent = Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'isComposing' | 'defaultPrevented' | 'repeat' | 'preventDefault' | 'stopImmediatePropagation'> & { code?: string };
 export const autoLayoutKey = (nativeCompanion: boolean) => (nativeCompanion ? '⌘ 9 / ⌘ `' : '⌘ 9');
-export const workspaceKeyHints = (nativeCompanion: boolean): [string, string][] => [
+export const workspaceKeyHints = (nativeCompanion: boolean, projects = false, artifact = false): [string, string][] => [
   ['⌘ K', 'floors'],
   ['⇧ ⌘ 1–0', 'jump to floor'],
-  ['⌘ 1–8', 'layout'],
-  [autoLayoutKey(nativeCompanion), 'auto layout'],
-  ['⌘ ↵', 'maximize / restore'],
-  ['⌘ ← →', 'panes'],
-  ['⌘ ↑ ↓', 'workers'],
-  ['⌘ N', 'hire'],
+  ...(artifact
+    ? []
+    : ([
+        ['⌘ 1–8', 'layout'],
+        [autoLayoutKey(nativeCompanion), 'auto layout'],
+        ['⌘ ↵', 'maximize / restore'],
+        ['⌘ ← →', 'panes'],
+        ['⌘ ↑ ↓', 'workers'],
+      ] as [string, string][])),
+  ['⌘ N', projects ? 'new project' : 'hire'],
   ['⌘ B', 'board'],
   ['⌘ \\', 'sidebar'],
   ['⌘ ,', 'settings'],
   ['⌘ O', 'Orchestrator'],
   ['⇧ ⌘ O', 'call the Orchestrator'],
-  ...(nativeCompanion
-    ? ([
-        ['⌘ − +', 'step floor'],
-        ['⌘ W', 'close pane'],
-        ['⇧ ⌘ W', 'send home'],
-      ] as [string, string][])
-    : []),
+  ...(nativeCompanion ? ([['⌘ − +', 'step floor'], ['⌘ W', artifact ? 'leave Projects' : 'close pane'], ...(artifact ? [] : [['⇧ ⌘ W', 'send home']])] as [string, string][]) : []),
 ];
 function shiftedFloorIndex(e: ShortcutEvent): number | undefined {
   if (e.code) {

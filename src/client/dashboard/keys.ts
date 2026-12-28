@@ -122,7 +122,7 @@ export function bindDashboardKeys({ nativeCompanion, connection, workspace, floo
               break;
             case 'orchestrator':
               showQuiet(false);
-              if (workerOf(ORCHESTRATOR_ID)) openHere(ORCHESTRATOR_ID, true);
+              if (workerOf(ORCHESTRATOR_ID) || inMission(ORCHESTRATOR_ID)) openHere(ORCHESTRATOR_ID, true);
               else void showSettings('orchestrator');
               break;
             case 'call':

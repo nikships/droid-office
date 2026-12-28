@@ -151,9 +151,10 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
   };
   const off = net.onMessage(sync.receive);
   const refreshTeam = () => {
-    const inScope = worker.id === ORCHESTRATOR_ID || opts.floor === store.floor;
+    const remote = opts.floor === net.projectFloor ? net.projectFloor : undefined;
+    const inScope = worker.id === ORCHESTRATOR_ID || opts.floor === store.floor || remote;
     const owner = !opts.sharedView && !guestTokenOn();
-    const rows = active && connected && !disposed && inScope && !cloud && opts.team ? activeTeammates(worker.id, store, owner) : [];
+    const rows = active && connected && !disposed && inScope && !cloud && opts.team ? activeTeammates(worker.id, store, owner, remote) : [];
     if (
       rows.length === ctx.activeTeam.length &&
       rows.every(({ id, name, activity }, i) => {
@@ -167,7 +168,7 @@ export function mountWorkerThread(net: Net, opts: ThreadOptions): WorkerThread {
   };
   const offWorkers = store.on('workers', refreshTeam);
   const offBuilding = store.on('building', () => {
-    if (worker.id === ORCHESTRATOR_ID) refreshTeam();
+    if (worker.id === ORCHESTRATOR_ID || net.projectFloor) refreshTeam();
   });
   const offFactory = store.on('factory', () => void (composer.paintSlash(), updateControls()));
   document.addEventListener('visibilitychange', sync.onVisibility);

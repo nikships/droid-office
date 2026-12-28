@@ -50,7 +50,7 @@ export function createDashboardSidebar({ connection, workspace, busy, nativeComp
             worker,
             floor: workspace.workerFloor,
             pane: paneOf(workspace.ws, id),
-            live: workspace.workerLive(),
+            live: live(),
             busy: busy.has(id),
             native: nativeCompanion,
             work: connection.abilities.work,
@@ -79,7 +79,7 @@ export function createDashboardSidebar({ connection, workspace, busy, nativeComp
           void action({ t: 'worker.interrupt', workerId: w.id }, w.id, intended).then(warn);
           break;
         case 'fork':
-          void import('../ui/fork-worker').then(({ openForkWorker }) => openForkWorker(workspace.workerNet, w.id));
+          void import('../ui/fork-worker').then(({ openForkWorker }) => openForkWorker(connection.net, w.id));
           break;
         case 'pr':
           if (w.pr) {
@@ -109,15 +109,11 @@ export function createDashboardSidebar({ connection, workspace, busy, nativeComp
   const sideHead = h('div.dash-side-head', {}, sideTitle, sideSub);
   mountCompanionSideCard(sideHead);
   const sideHire = h('div.dash-side-hire', {}, agentBtn, shellBtn, boardBtn);
+  const hints = h('div.dash-keys', { 'aria-hidden': 'true' });
   const side = h('aside.dash-side', { 'aria-label': 'Floor' }, missionList, sideHead, projects.links, workerList, h('footer.dash-side-foot', {}, sideHire, keyLegend()));
   function keyLegend() {
     const KEYS_KEY = 'droid-office.companion-keys';
-    const fold = h(
-      'details.dash-keys-fold',
-      { open: read(KEYS_KEY) === 'open' },
-      h('summary', {}, 'Keyboard shortcuts', h('span.wt-chevron', { 'aria-hidden': 'true' }, icon('chevron', 12))),
-      h('div.dash-keys', { 'aria-hidden': 'true' }, ...keyHints(workspaceKeyHints(nativeCompanion))),
-    ) as HTMLDetailsElement;
+    const fold = h('details.dash-keys-fold', { open: read(KEYS_KEY) === 'open' }, h('summary', {}, 'Keyboard shortcuts', h('span.wt-chevron', { 'aria-hidden': 'true' }, icon('chevron', 12))), hints) as HTMLDetailsElement;
     return fold.addEventListener('toggle', () => remember(KEYS_KEY, fold.open ? 'open' : '')), fold;
   }
   function keyHints(pairs: [string, string][]) {
@@ -149,10 +145,9 @@ export function createDashboardSidebar({ connection, workspace, busy, nativeComp
     if (nextSubKey !== sideSubKey) void ((sideSubKey = nextSubKey), sideSub.replaceChildren(icon('branch', 12), h('span', { title: where }, subText)));
     roster.update({
       floor: projects.selected?.id ?? floor,
-      project: projects.selected,
-      workers: workspace.listed(),
+      workers: workspace.listed().map(projects.displayWorker),
       focused: workspace.focusedWorker() ?? '',
-      live: workspace.workerLive(),
+      live: live(),
       switching,
       pane: (id) => paneOf(ws, id),
       mission: store.missionControl,
@@ -190,7 +185,15 @@ export function createDashboardSidebar({ connection, workspace, busy, nativeComp
   function updateControls(up: boolean) {
     const { abilities } = connection;
     const here = store.currentFloor();
-    agentBtn.title = projects.active ? `Hire a Droid on ${here?.name ?? 'the current floor'}` : 'Hire a Droid on this floor (⌘ N)';
+    const scope = !projects.active ? 'floor' : projects.el.hidden ? 'thread' : 'artifact';
+    if (hints.dataset.scope !== scope) {
+      hints.dataset.scope = scope;
+      hints.replaceChildren(...keyHints(workspaceKeyHints(nativeCompanion, projects.active, scope === 'artifact')));
+    }
+    const target = projects.active && here ? here.name : 'this floor';
+    agentBtn.title = projects.active ? `Hire a Droid on ${target}` : 'Hire a Droid on this floor (⌘ N)';
+    shellBtn.title = `Open a plain shell at the next free desk on ${target}`;
+    boardBtn.title = `Open the Whiteboard for ${target} in a pane`;
     void ((agentBtn.hidden = !abilities.work), (shellBtn.hidden = abilities.guest), (boardBtn.hidden = !boardPaneAllowed(abilities)), (sideHire.hidden = agentBtn.hidden && shellBtn.hidden && boardBtn.hidden));
     void ((agentBtn.disabled = shellBtn.disabled = !up || !here || busy.has('hire')), agentBtn.classList.toggle('accent', !here || store.workers.size > 0), (boardBtn.disabled = !up || !here));
   }

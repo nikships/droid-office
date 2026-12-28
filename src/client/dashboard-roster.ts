@@ -1,6 +1,5 @@
 import { workerPlace } from '../shared/factory-cloud';
 import type { MissionControlState } from '../shared/mission-control';
-import type { Project } from '../shared/projects';
 import type { TodoProgress, WorkerInfo } from '../shared/protocol';
 import { isAsleep, needsOwnerInput } from '../shared/status';
 import { shortDuration, workedFor } from './dashboard-workspace';
@@ -32,7 +31,7 @@ function metaLine(engine: HTMLElement | string | undefined, duration: string): (
   const parts = [engine, duration].filter((p): p is HTMLElement | string => !!p);
   return parts.flatMap((p, i) => (i ? [h('span.dash-row-meta-sep', { 'aria-hidden': 'true' }, '·'), p] : [p]));
 }
-type RosterState = { floor: string; workers: WorkerInfo[]; focused: string; live: boolean; switching?: boolean; pane(id: string): number; mission?: MissionControlState; project?: Project };
+type RosterState = { floor: string; workers: WorkerInfo[]; focused: string; live: boolean; switching?: boolean; pane(id: string): number; mission?: MissionControlState };
 type Row = { wrap: HTMLElement; open: HTMLButtonElement; split: HTMLButtonElement; key: string };
 type Group = { el: HTMLElement; toggle: HTMLButtonElement; children: HTMLElement };
 export function createWorkerRoster(el: HTMLElement, open: (id: string) => void, split: (id: string) => void, context?: (id: string, event: MouseEvent | KeyboardEvent, anchor: HTMLElement) => void) {
@@ -104,11 +103,7 @@ export function createWorkerRoster(el: HTMLElement, open: (id: string) => void, 
       const relationship = parent ? `Subworker of ${parent.name}` : w.lead ? 'Lead unavailable' : hasChildren ? 'Main worker' : '';
       const todos = w.kind === 'shell' ? undefined : w.todos;
       const place = workerPlace(w);
-      const { project } = next;
-      let doing = doingLine(w);
-      if (project && doing.startsWith('[Office project ')) {
-        doing = w.id === project.leadId ? project.name : (project.members.find((m) => m.workerId === w.id)?.assignment ?? project.name);
-      }
+      const doing = doingLine(w);
       const key = JSON.stringify([w.name, w.color, w.status, w.acked, w.lead, doing, meta, relationship, next.pane(w.id), todos, place]);
       if (key !== r.key) {
         r.key = key;
