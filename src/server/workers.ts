@@ -215,6 +215,7 @@ export class WorkerManager {
       dir: this.dir,
       forge: this.forge,
       pulls: this.pulls,
+      pullsForFloor: events.pullsForFloor,
       syncBranch: (...args) => this.workspace.syncBranch(...args),
       trees: this.trees,
     });

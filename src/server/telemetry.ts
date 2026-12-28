@@ -195,7 +195,7 @@ export class Telemetry {
     const before = target ? this.workers.get(target) : undefined;
     const keys = { ...source(c), aid: id(msg.aid), rid: id(msg.requestId), worker: target, sessionId: before?.sessionId };
     if (msg.t === 'factory.connect' || msg.t === 'gemini.connect' || msg.t === 'benchmarks.connect') this.store.secrets.remember(msg.key);
-    if (msg.t === 'jira.connect') this.store.secrets.remember(msg.token);
+    if (msg.t === 'jira.connect' || (msg.t === 'gitlab.set' && msg.token)) this.store.secrets.remember(msg.token);
     if (msg.t === 'workerLabels.set' || msg.t === 'workerLabels.test') this.store.secrets.remember(msg.settings?.apiKey);
     let settled = false;
     const finish = (error?: string, worker = target) => {

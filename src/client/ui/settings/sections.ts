@@ -57,6 +57,7 @@ export function settingsSections(office: boolean): Section[] {
         { id: 'connections', title: 'Factory' },
         { id: 'subscriptions', title: 'Subscriptions' },
         { id: 'services', title: 'AI services' },
+        { id: 'gitlab', title: 'GitLab' },
         { id: 'jira', title: 'Jira', scope: 'Office & floor' },
       ],
     },

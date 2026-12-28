@@ -347,6 +347,8 @@ type ClientMessage =
   | { t: 'pipelines.cancel'; id: number }
   | { t: 'pipelines.run'; workflow: string; ref: string; inputs?: Record<string, string> }
   | { t: 'machine.limit'; limit: number | null }
+  | { t: 'gitlab.status' }
+  | { t: 'gitlab.set'; token: string | null }
   | { t: 'jira.connect'; site: string; email: string; token: string }
   | { t: 'jira.disconnect' }
   | { t: 'jira.epic'; key: string }
@@ -517,6 +519,7 @@ export type ServerMsg =
   | { t: 'pipelines.done'; action: 'run' | 'rerun' | 'cancel'; id?: number; error?: string }
   | { t: 'jira'; state: JiraFloorState }
   | { t: 'jira.board'; state: JiraBoardState | null }
+  | { t: 'gitlab.setup'; username?: string; error?: string }
   | { t: 'jira.setup'; step: 'connect' | 'epic'; ok?: boolean; error?: string }
   | { t: 'factory'; state: FactoryState }
   | { t: 'factory.setup'; ok: boolean; error?: string }

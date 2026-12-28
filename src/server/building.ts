@@ -306,10 +306,12 @@ export class Building {
       for (const s of saved) {
         if (typeof s.id !== 'string' || !/^[a-z0-9-]{1,40}$/.test(s.id) || ids.has(s.id) || typeof s.dir !== 'string' || !path.isAbsolute(s.dir)) continue;
         ids.add(s.id);
+        const savedRepo = normalizeRepo(s.repo);
+        const origin = savedRepo && forgeOf(savedRepo) === 'gitlab' ? originRepo(s.dir) : undefined;
         this.defs.push({
           id: s.id,
           name: typeof s.name === 'string' && s.name ? s.name.slice(0, 100) : path.basename(s.dir),
-          repo: normalizeRepo(s.repo),
+          repo: origin && origin.split('/')[0] === savedRepo?.split('/')[0] ? origin : savedRepo,
           dir: s.dir,
           palette: Number.isInteger(s.palette) && (s.palette as number) >= 0 ? (s.palette as number) : 0,
           addedBy: typeof s.addedBy === 'string' ? s.addedBy : '?',

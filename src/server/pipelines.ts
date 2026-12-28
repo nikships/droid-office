@@ -1,3 +1,4 @@
+import type { GitLabConnection, GitLabRequest } from './gitlab-connection.js';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { gitlabParts, type Forge } from '../shared/floors.js';
@@ -54,10 +55,21 @@ export class Pipelines {
   stop() {
     clearInterval(this.timer);
   }
-  refresh(): Promise<void> {
-    return (this.looking ??= this.look().finally(() => (this.looking = undefined))), this.looking;
+  private generation = 0;
+  connectionChanged() {
+    this.generation++;
+    this.looking = undefined;
+    this.state = { ...NO_PIPELINES };
+    this.seen = false;
+    return this.refresh();
   }
-  private async look() {
+  refresh(): Promise<void> {
+    const generation = this.generation;
+    return (this.looking ??= this.look(generation).finally(() => {
+      if (generation === this.generation) this.looking = undefined;
+    }));
+  }
+  private async look(generation: number) {
     const at = Date.now();
     void ((this.lastLook = at), (this.state = { ...this.state, loading: true }), this.events.state(this.state));
     try {
@@ -67,6 +79,7 @@ export class Pipelines {
         wantWorkflows ? this.source.workflows().catch(() => this.state.workflows) : this.state.workflows,
         this.state.defaultBranch ? this.state.defaultBranch : this.source.defaultBranch().catch(() => undefined),
       ]);
+      if (generation !== this.generation) return;
       if (wantWorkflows) this.workflowsAt = Date.now();
       await Promise.all(
         runs
@@ -80,8 +93,10 @@ export class Pipelines {
             }
           }),
       );
+      if (generation !== this.generation) return;
       void (this.noticeFinished(runs, at), (this.state = { runs, workflows, defaultBranch, fetchedAt: Date.now(), loading: false }));
     } catch (err) {
+      if (generation !== this.generation) return;
       this.state = { ...this.state, loading: false, error: (err as Error).message, fetchedAt: Date.now() };
     }
     this.events.state(this.state);
@@ -286,18 +301,19 @@ class GitLabPipelines implements PipelineForge {
   constructor(
     private dir: string,
     repo: string,
+    private connection?: GitLabConnection,
   ) {
     const { host, path } = gitlabParts(repo);
     void ((this.host = host), (this.path = path), (this.id = encodeURIComponent(path)), (this.projectUrl = `https://${host}/${path}`));
   }
-  private api(route: string, args: string[] = []) {
-    return gitlabApi(this.host, this.dir, route, args, 45_000);
+  private api(route: string, options: GitLabRequest = {}) {
+    return gitlabApi(this.host, this.dir, route, options, 45_000, this.connection);
   }
   async runs(): Promise<PipelineRun[]> {
     const query = `query($path: ID!, $first: Int!) { project(fullPath: $path) { pipelines(first: $first) { nodes { ${PIPELINE_FIELDS} } } } }`;
-    const res = JSON.parse(await this.api('graphql', ['-f', `query=${query}`, '-f', `path=${this.path}`, '-F', `first=${RUNS}`]));
+    const res = JSON.parse(await this.api('graphql', { fields: { query, path: this.path, first: RUNS } }));
     if (res.errors?.length) throw new Error(res.errors.map((e: Json) => e.message).join('; '));
-    if (!res.data?.project) throw new Error("glab can't find this project on GitLab (check the remote and access)");
+    if (!res.data?.project) throw new Error("GitLab can't find this project (check the remote and access)");
     return (res.data.project.pipelines?.nodes ?? []).map((p: Json) => gitlabPipeline(p, this.host));
   }
   async jobs(id: number): Promise<PipelineJob[]> {
@@ -311,14 +327,18 @@ class GitLabPipelines implements PipelineForge {
     return String(JSON.parse(await this.api(`projects/${this.id}`)).default_branch ?? '') || undefined;
   }
   async rerun(run: PipelineRun, failedOnly: boolean): Promise<void> {
-    if (failedOnly) await this.api(`projects/${this.id}/pipelines/${run.id}/retry`, ['--method', 'POST']);
-    else await this.api(`projects/${this.id}/pipeline`, ['--method', 'POST', '-f', `ref=${run.branch}`]);
+    if (failedOnly) await this.api(`projects/${this.id}/pipelines/${run.id}/retry`, { method: 'POST' });
+    else await this.api(`projects/${this.id}/pipeline`, { method: 'POST', fields: { ref: run.branch } });
   }
   async cancel(run: PipelineRun): Promise<void> {
-    await this.api(`projects/${this.id}/pipelines/${run.id}/cancel`, ['--method', 'POST']);
+    await this.api(`projects/${this.id}/pipelines/${run.id}/cancel`, { method: 'POST' });
   }
   async run(_wf: PipelineWorkflow, ref: string, inputs: Record<string, string>): Promise<void> {
     const vars = Object.entries(inputs).filter(([k, v]) => /^\w{1,255}$/.test(k) && v !== '');
+    if (this.connection?.account(this.host)) {
+      await this.api(`projects/${this.id}/pipeline`, { method: 'POST', body: { ref, variables: vars.map(([key, value]) => ({ key, value })) } });
+      return;
+    }
     await glab(['ci', 'run', '--repo', this.projectUrl, '--branch', ref, ...vars.flatMap(([k, v]) => ['--variables', `${k}:${v}`])], this.dir, 60_000);
   }
 }
@@ -347,8 +367,8 @@ class NoPipelines implements PipelineForge {
     return Promise.reject(new Error(NO_RUNS));
   }
 }
-export const floorPipelines = (dir: string, forge: Forge, repo: string | undefined, events: PipelineEvents, plain = false): Pipelines =>
-  new Pipelines(plain ? new NoPipelines(forge) : forge === 'gitlab' && repo ? new GitLabPipelines(dir, repo) : new GitHubActions(dir), events);
+export const floorPipelines = (dir: string, forge: Forge, repo: string | undefined, events: PipelineEvents, plain = false, connection?: GitLabConnection): Pipelines =>
+  new Pipelines(plain ? new NoPipelines(forge) : forge === 'gitlab' && repo ? new GitLabPipelines(dir, repo, connection) : new GitHubActions(dir), events);
 type Yaml = string | Yaml[] | { [key: string]: Yaml } | null;
 type YamlLine = { indent: number; text: string };
 function uncomment(line: string): string {

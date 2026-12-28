@@ -36,6 +36,8 @@ import { EnabledModels } from '../enabled-models.js';
 import { resolveHireSession } from '../hire-sessions.js';
 import { HostUpdates } from '../host-updates.js';
 import { HotReload, sourceAppDir } from '../hot-reload.js';
+import { GitLabConnection } from '../gitlab-connection.js';
+import { GitLab } from '../gitlab.js';
 import { JiraOffice } from '../jira.js';
 import { Jukebox } from '../jukebox.js';
 import { bearerToken, hostHeader, isGuestRequest, isLocalRequest, lanAllowed, lanIPv4s, lanTokenOk, loopbackHost, mintLanToken, reboundLoopback, tailscaleIPv4s } from '../lan.js';
@@ -542,6 +544,7 @@ export async function startServer(cfg: Config) {
         },
       })
     : undefined;
+  const gitlab = new GitLabConnection(cfg.dataDir);
   const jira = new JiraOffice(cfg.dataDir);
   const allWorkers = () => [...[...floors.values()].flatMap((f) => f.everyone()), ...orchestrator.workers.list()];
   let limitAutoContinue: LimitAutoContinueCoordinator | undefined;
@@ -771,6 +774,7 @@ export async function startServer(cfg: Config) {
     capacity: machine,
     pendingHires,
     jira,
+    gitlab,
     prompts,
     emit: toFloor,
     toast: toastFloor,
@@ -2199,6 +2203,27 @@ export async function startServer(cfg: Config) {
       case 'pipelines.run':
         handleBoardCommand(c, msg, here, auditOutcome(), finish);
         break;
+      case 'gitlab.status':
+        sendTo(c, { t: 'gitlab.setup', username: gitlab.username });
+        break;
+      case 'gitlab.set': {
+        const token = typeof msg.token === 'string' ? msg.token.trim() : '';
+        if (!token && msg.token !== null) {
+          sendTo(c, { t: 'gitlab.setup', username: gitlab.username, error: 'Enter a GitLab.com token.' });
+          break;
+        }
+        void gitlab.set(token).then((error) => {
+          const status = { t: 'gitlab.setup' as const, username: gitlab.username, error };
+          if (error) return sendTo(c, status);
+          broadcast(status);
+          for (const f of floors.values())
+            if (f.board instanceof GitLab && f.def.repo?.startsWith('gitlab.com/')) {
+              f.board.connectionChanged();
+              void f.pipelines.connectionChanged();
+            }
+        });
+        break;
+      }
       case 'jira.connect':
         void jira.connect(str(msg.site, 300), str(msg.email, 254), str(msg.token, 2000), who).then((error) => {
           sendTo(c, { t: 'jira.setup', step: 'connect', ok: !error, error });

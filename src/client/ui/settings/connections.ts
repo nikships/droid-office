@@ -8,6 +8,51 @@ import { geminiDecisionsSettings } from '../gemini-settings';
 import { field } from '../kit';
 import { subscriptionsSettings } from '../subscriptions-settings';
 import { card, desc, group } from './helpers';
+function gitlabSection(net: Net) {
+  const token = h('input.input', { type: 'password', placeholder: 'glpat-…', 'aria-label': 'GitLab personal access token', autocomplete: 'new-password', spellcheck: 'false' }) as HTMLInputElement;
+  const save = h('button.btn.primary', { type: 'button' }, 'Connect') as HTMLButtonElement;
+  const remove = h('button.btn.danger', { type: 'button' }, 'Remove') as HTMLButtonElement;
+  const note = desc();
+  const error = h('p.note.bad.hidden', { role: 'alert' });
+  const busy = (value: boolean) => {
+    save.disabled = remove.disabled = token.disabled = value;
+  };
+  busy(true);
+  remove.hidden = true;
+  const off = net.onMessage((msg) => {
+    if (msg.t === 'welcome') net.send({ t: 'gitlab.status' });
+    if (msg.t !== 'gitlab.setup') return;
+    busy(false);
+    note.textContent = msg.username ? `Connected as @${msg.username}. Remove the token to use the server’s GitLab CLI (glab).` : 'Using the server’s GitLab CLI (glab). Add a personal access token to use the GitLab.com API directly.';
+    save.textContent = msg.username ? 'Replace token' : 'Connect';
+    remove.hidden = !msg.username;
+    error.textContent = msg.error ?? '';
+    error.classList.toggle('hidden', !msg.error);
+  });
+  net.send({ t: 'gitlab.status' });
+  const update = (value: string | null) => {
+    if (save.disabled) return;
+    if (value === '') return token.focus();
+    if (!net.send({ t: 'gitlab.set', token: value })) {
+      error.textContent = 'Disconnected. Nothing was sent.';
+      error.classList.remove('hidden');
+      return;
+    }
+    token.value = '';
+    busy(true);
+    save.textContent = value ? 'Checking…' : 'Removing…';
+  };
+  save.addEventListener('click', () => update(token.value.trim()));
+  token.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') update(token.value.trim());
+  });
+  remove.addEventListener('click', () => {
+    if (confirm('Remove the GitLab token for all floors and use glab instead?')) update(null);
+  });
+  const hint = desc();
+  hint.textContent = 'Applies to boards and pipelines on all GitLab.com floors. Use read_api to view or api to make changes. Self-managed hosts use glab.';
+  return { element: group('GitLab', card('GitLab.com', { desc: note, below: [field('Personal access token', token), hint, h('div.row.wrap', {}, save, remove), error] })), dispose: off };
+}
 function jiraSection(net: Net) {
   const jiraSite = h('input.input', { type: 'text', placeholder: 'https://your-site.atlassian.net', 'aria-label': 'Jira Cloud site', spellcheck: 'false', autocomplete: 'off' }) as HTMLInputElement;
   const jiraEmail = h('input.input', { type: 'email', placeholder: 'you@example.com', 'aria-label': 'Atlassian account email', spellcheck: 'false', autocomplete: 'off' }) as HTMLInputElement;
@@ -93,12 +138,14 @@ export function connectionsRows(net: Net) {
   const geminiGroup = group('Google AI', card('Gemini API', gemini.card));
   const benchmarks = benchmarksSettings(net);
   const benchmarksGroup = group('Model benchmarks', card('Artificial Analysis', benchmarks.card));
+  const gitlab = gitlabSection(net);
   const jira = jiraSection(net);
   return {
     groups: [group('Factory', card('Droid', droid.parts), card('Factory API key', factoryKey.key))],
     subscriptions: [subscriptions.unsupported, subscriptionGroup],
     services: [geminiGroup, benchmarksGroup],
+    gitlab: [gitlab.element],
     jira: [jira.element],
-    dispose: () => void (factoryKey.dispose(), gemini.dispose(), benchmarks.dispose(), subscriptions.dispose(), droid.dispose(), jira.dispose()),
+    dispose: () => void (factoryKey.dispose(), gemini.dispose(), benchmarks.dispose(), subscriptions.dispose(), droid.dispose(), jira.dispose(), gitlab.dispose()),
   };
 }
