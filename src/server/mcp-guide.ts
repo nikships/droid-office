@@ -41,13 +41,14 @@ prints {"error": …} on standard error and exits 1.
    office call team_models '{"only":"available"}'
 3. Hire. The answer has worker.id at once; the work continues without you.
 
-   office call team_hire - <<'JSON'
-   {"floor":"my-project","title":"Fix the login test","brief":"What to do, what done means, what not to touch, and to report the evidence with team_report."}
-   JSON
+office call team_hire - <<'JSON'
+{"floor":"my-project","title":"Fix the login test","worktree":true,"brief":"What to do, what done means, what not to touch, and to report the evidence with team_report."}
+JSON
 
-The worker sees only its brief, so make it complete. On a Git project it gets
+The worker sees only its brief, so make it complete. "worktree":true gives it
 its own worktree, starting from committed work. "worktree":false shares the
-owner's checkout: use it only for work that changes no files.
+owner's checkout: use it for work that changes no files, or when the project
+is not a Git checkout. Without it, the owner's setting decides.
 
 ## Follow it
 

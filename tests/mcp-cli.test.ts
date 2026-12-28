@@ -91,8 +91,12 @@ test('the local client says what to fix', async (t) => {
   await fails(1, ['call', 'office_whoami', '--bot', 'dot'], /enable Office MCP/);
   await mcp.set(false);
   await fails(1, ['call', 'office_whoami', '--bot', 'dot'], /External workers are off/);
-  writeFileSync(path.join(dataDir, REMOTE_MCP_FILE), '{"on":true,"localPort":1}');
+  writeFileSync(path.join(dataDir, REMOTE_MCP_FILE), JSON.stringify({ on: true, localPort: 1, pid: process.pid }));
   await fails(1, ['call', 'office_whoami', '--bot', 'dot'], /did not answer/);
+  const gone = spawn(process.execPath, ['-e', '']);
+  await once(gone, 'close');
+  writeFileSync(path.join(dataDir, REMOTE_MCP_FILE), JSON.stringify({ on: true, localPort: 1, pid: gone.pid }));
+  await fails(1, ['call', 'office_whoami', '--bot', 'dot'], /No running office/);
 });
 
 test('loopback needs a bot key and refuses browsers and forwarded requests', async (t) => {
@@ -123,7 +127,7 @@ test('the guide needs no running office, repeats the caller’s own flags, and i
 
   // remote-mcp.test.ts holds this reference to the tools a bot is really offered.
   const reference = readFileSync('docs/guide/remote-mcp.md', 'utf8');
-  const calls = [...printed.stdout.matchAll(/office call ([a-z_]+)(?: '(\{.*?\})'| - <<'JSON'\n\s*(\{.*\}))?/g)];
+  const calls = [...printed.stdout.matchAll(/office call ([a-z_]+)(?: '(\{.*?\})'| - <<'JSON'\n(\{.*\})\nJSON\n)?/g)];
   assert.ok(calls.length > 20);
   for (const [, name, inline, piped] of calls) {
     const section = reference.split(`\n### \`${name}\`\n`)[1]?.split('\n### ')[0];

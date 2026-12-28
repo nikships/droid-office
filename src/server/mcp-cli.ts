@@ -1,11 +1,13 @@
+import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
+import { Agent, request, type IncomingMessage } from 'node:http';
 import path from 'node:path';
 import { text } from 'node:stream/consumers';
 import { parseArgs } from 'node:util';
 import { telemetryDataDir } from './config.js';
 import { coordinatorGuide, officeFunction } from './mcp-guide.js';
 import { OFFICE_MCP_PATH } from './office-mcp/index.js';
-import { REMOTE_MCP_FILE } from './remote-mcp-http.js';
+import { readSaved, REMOTE_MCP_FILE } from './remote-mcp-http.js';
 import { REMOTE_WORKERS_FILE } from './remote-workers.js';
 
 const HELP = `Usage: droid-office mcp <command> [options]
@@ -54,22 +56,43 @@ function pickBot(bots: Bot[], wanted: string | undefined): Bot {
   throw new Error(!found.length ? `No bot is called ${wanted}. Bots: ${names}` : `Choose a bot with --bot. Bots: ${names}`);
 }
 
-async function rpc(url: string, bot: Bot, method: string, params: Record<string, unknown>): Promise<Record<string, unknown>> {
-  let res: Response;
+// The key goes straight to the office: fetch and Node's shared agent can follow HTTP_PROXY.
+async function rpc(port: number, bot: Bot, method: string, params: Record<string, unknown>): Promise<Record<string, unknown>> {
+  let status: number | undefined;
+  let raw: string;
   try {
-    res = await fetch(url, {
+    const req = request({
+      agent: new Agent(),
+      host: '127.0.0.1',
+      port,
+      path: OFFICE_MCP_PATH,
       method: 'POST',
-      redirect: 'error',
       headers: { authorization: `Bearer ${bot.token}`, 'content-type': 'application/json', accept: 'application/json', 'mcp-protocol-version': '2025-06-18' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
     });
+    req.end(JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }));
+    const [res] = (await once(req, 'response')) as [IncomingMessage];
+    status = res.statusCode;
+    raw = await text(res);
   } catch (err) {
     throw new Error('The office did not answer. Check that Droid Office is running and that --home is its folder.', { cause: err });
   }
-  const body = (await res.json().catch(() => undefined)) as Rpc | undefined;
+  let body: Rpc | undefined;
+  try {
+    body = JSON.parse(raw) as Rpc;
+  } catch {
+    body = undefined;
+  }
   if (body?.result) return body.result;
   const message = typeof body?.error === 'string' ? body.error : body?.error?.message;
-  throw new Error([message ?? `The office answered HTTP ${res.status}`, body?.hint].filter(Boolean).join(' '));
+  throw new Error([message ?? `The office answered HTTP ${status}`, body?.hint].filter(Boolean).join(' '));
+}
+
+function alive(pid: number): boolean {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    return false;
+  }
 }
 
 function parse(args: string[]) {
@@ -97,22 +120,24 @@ function toolArguments(raw: string): Record<string, unknown> {
 async function run({ command, name, input, bot: wanted, home, project }: ReturnType<typeof parse>): Promise<{ value: unknown; failed?: boolean }> {
   const params = command === 'call' ? toolArguments(input === '-' ? await text(process.stdin) : (input ?? '{}')) : undefined;
   const dataDir = telemetryDataDir(project, home);
-  const listener = readState<{ on?: boolean; localPort?: number }>(dataDir, REMOTE_MCP_FILE);
-  if (listener?.on === false) throw new Error('External workers are off in this office. Turn on Tailscale MCP in Settings → Devices & sharing → Phone & web.');
-  if (!listener?.localPort) throw new Error(`No running office found in ${dataDir}. Start Droid Office, or pass its folder with --home.`);
+  const { on, localPort, pid } = readSaved(path.join(dataDir, REMOTE_MCP_FILE));
+  if (!on) throw new Error('External workers are off in this office. Turn on Tailscale MCP in Settings → Devices & sharing → Phone & web.');
+  // After a crash the saved port may belong to another program, which must not get the key.
+  if (!localPort || !pid || !alive(pid)) throw new Error(`No running office found in ${dataDir}. Start Droid Office, or pass its folder with --home.`);
   const bot = pickBot(readState<Bot[]>(dataDir, REMOTE_WORKERS_FILE) ?? [], wanted);
-  const url = `http://127.0.0.1:${listener.localPort}${OFFICE_MCP_PATH}`;
   if (command === 'tools') {
-    const { tools } = (await rpc(url, bot, 'tools/list', {})) as { tools: Array<{ name: string; description?: string }> };
+    const { tools } = (await rpc(localPort, bot, 'tools/list', {})) as { tools: Array<{ name: string; description?: string }> };
     if (!name) return { value: tools.map((tool) => ({ name: tool.name, description: tool.description })) };
     const tool = tools.find((t) => t.name === name);
     if (!tool) throw new Error(`No tool is called ${name}. Run droid-office mcp tools to list them.`);
     return { value: tool };
   }
-  const result = (await rpc(url, bot, 'tools/call', { name, arguments: params })) as { isError?: boolean; structuredContent?: Record<string, unknown>; content?: Array<{ type: string; text?: string }> };
+  const result = (await rpc(localPort, bot, 'tools/call', { name, arguments: params })) as { isError?: boolean; structuredContent?: Record<string, unknown>; content?: Array<{ type: string; text?: string }> };
   const said = (result.content ?? []).flatMap((part) => (part.type === 'text' && part.text ? [part.text] : [])).join('\n');
   if (result.isError) return { value: { error: said, ...result.structuredContent }, failed: true };
-  return { value: result.structuredContent ?? { text: said } };
+  const { structuredContent } = result;
+  // Terminal reads put the lines only in the text and their size in the fields.
+  return { value: structuredContent && !('terminalBytes' in structuredContent) ? structuredContent : { ...structuredContent, text: said } };
 }
 
 const write = (stream: NodeJS.WriteStream, line: string) => new Promise<void>((resolve, reject) => stream.write(line, (err) => (err ? reject(err) : resolve())));

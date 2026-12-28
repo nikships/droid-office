@@ -230,10 +230,9 @@ export class OfficeMcpServer {
     if (badHost) return badHost;
     if (request.headers.has('origin') || !tailnetIdentity(request.headers, remote.owner())) return Response.json({ error: 'Only the owner’s own Tailscale devices may connect; browser and Funnel requests are refused' }, { status: 403 });
     const httpsPort = remote.httpsPort?.();
-    const hostHeader = request.headers.get('host')?.trim() ?? '';
     let resolvedPort = httpsPort;
-    if (resolvedPort === undefined && hostHeader.toLowerCase().startsWith(`${hostname.toLowerCase()}:`)) {
-      const parsed = Number(hostHeader.slice(hostname.length + 1));
+    if (resolvedPort === undefined && host?.toLowerCase().startsWith(`${hostname.toLowerCase()}:`)) {
+      const parsed = Number(host.slice(hostname.length + 1));
       if (Number.isSafeInteger(parsed) && parsed >= 1 && parsed <= 65535) resolvedPort = parsed;
     }
     return this.authorizeBot(request, `https://${hostname}${resolvedPort && resolvedPort !== 443 ? `:${resolvedPort}` : ''}`);
