@@ -133,8 +133,10 @@ test('credentials disappear from nested args, free text, error stacks and deskto
   t.after(() => tel.stop());
   assert.equal(tel.enabled, true);
   const echoed = { prompt: 'run the entire report\nnow', key: 'ordinary', authorization: 'custom auth-canary', apiKey: 'api-canary', hookToken: 'hook-canary', guestToken: 'guest-canary' };
+  const image = Buffer.alloc(9000, 7).toString('base64');
   const d = {
     args: echoed,
+    images: [{ data: image }, { data: `data:image/png;base64,${image}` }, { data: 'ls -la\n'.repeat(1000) }],
     result: { structuredContent: echoed, text: JSON.stringify(echoed) },
     body: `Bearer bearer-canary https://example.org/?t=pair-canary connection-canary environment-canary nested-canary ${'ab'.repeat(32)}`,
     circular: {},
@@ -153,6 +155,7 @@ test('credentials disappear from nested args, free text, error stacks and deskto
   assert.doesNotMatch(log, /canary|(?:ab){32}/);
   const call = events.find((e) => e.type === 'mcp.tool_call')!;
   assert.deepEqual(call.d.args, { prompt: echoed.prompt, key: 'ordinary' });
+  assert.deepEqual(call.d.images, [{ data: '[12000 base64 characters omitted]' }, { data: '[12022 base64 characters omitted]' }, { data: 'ls -la\n'.repeat(1000) }]);
   assert.deepEqual((call.d.result as typeof d.result).structuredContent, call.d.args);
   const err = events.find((e) => e.type === 'server.error')!;
   assert.equal(err.worker, 'w1');

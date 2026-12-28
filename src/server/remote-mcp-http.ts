@@ -3,7 +3,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { isLoopback } from './lan.js';
-import { handleOfficeImages, parseImageRoute } from './office-images.js';
+import { handleOfficeImages, parseImageRoute, UPLOAD_WIRE_MAX } from './office-images.js';
 import { createOfficeMcp, OFFICE_MCP_PATH, OFFICE_MCP_WORKER_HEADER, type OfficeMcpDeps } from './office-mcp/index.js';
 import type { RemoteOffice } from './remote-office.js';
 import type { GrokBotInput } from './remote-workers.js';
@@ -47,7 +47,7 @@ export function remoteMcpListener(deps: OfficeMcpDeps & { remote: RemoteOffice; 
     let bytes = 0;
     req.on('data', (chunk: Buffer) => {
       bytes += chunk.length;
-      if (bytes > 2 * 1024 * 1024) req.destroy();
+      if (bytes > UPLOAD_WIRE_MAX) req.destroy();
     });
     try {
       await mcp.handle(req, res);

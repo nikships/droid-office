@@ -3,6 +3,7 @@ import path from 'node:path';
 
 const sensitive = /^(?:proxy-)?authorization$|(?:^|[_-])(?:token|password|secret)$|(?:access|auth|device|guest|hook|pair(?:ing)?|refresh|bearer)Token$|api[-_]?key$|^cookie$|^set-cookie$/i;
 const hidden = '[redacted]';
+const omitImage = (value: string) => (value.length > 4096 && /^(?:data:[\w/+.-]+;base64,)?[A-Za-z0-9+/=\r\n]+$/.test(value) ? `[${value.length} base64 characters omitted]` : value);
 
 // A tool result can contain the same credential in structuredContent, rendered
 // text, and a stack. Scrub each string before JSON escaping, including input bursts.
@@ -46,7 +47,7 @@ export class TelemetrySecrets {
         ancestors.push(value);
       }
       if (typeof value === 'bigint') return String(value);
-      return typeof value === 'string' ? self.clean(value) : value;
+      return typeof value === 'string' ? self.clean(key === 'data' ? omitImage(value) : value) : value;
     });
   }
 }

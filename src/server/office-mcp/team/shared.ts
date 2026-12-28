@@ -8,7 +8,7 @@ export const readOnly = { readOnlyHint: true, destructiveHint: false, idempotent
 export const changesState = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
 export const text = z.string().trim().min(1).max(20_000);
 export const worker = z.string().trim().min(1).max(200).describe('Worker name or id.');
-export const attachImagesSchema = z.array(z.string().regex(PROMPT_IMAGE_ID)).max(PROMPT_IMAGES_MAX).optional().describe('Image ids from POST /office/images.');
+export const attachImagesSchema = z.array(z.string().regex(PROMPT_IMAGE_ID)).max(PROMPT_IMAGES_MAX).optional().describe('Image ids from office_image or POST /office/images.');
 
 export function reply(result: TeamReply, describe: (body: Record<string, unknown>) => string) {
   if (result.status >= 400) {

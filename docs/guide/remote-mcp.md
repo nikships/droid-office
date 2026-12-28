@@ -88,7 +88,7 @@ The first answer's `result.instructions` names the bot's worker id, and `curl -i
 
 ## Image exchange
 
-External leads exchange images over the same Tailscale Serve port and `Authorization: Bearer <key>` credential (never put bearer tokens in URLs):
+A client that can only call MCP tools uses [`office_image`](#office_image) for both directions. A client that can also make HTTP requests can exchange the same images over the same Tailscale Serve port and `Authorization: Bearer <key>` credential (never put bearer tokens in URLs), which avoids base64:
 
 1. **Upload an image (`POST /office/images`)** — send raw image bytes (`--data-binary @mockup.png`, optional `?name=mockup.png` or `x-file-name` header), `multipart/form-data` (`-F file=@mockup.png`), or JSON (`{"data":"<base64>","name":"mockup.png"}`). Magic bytes are validated (`PNG`, `JPEG`, `GIF`, `WebP`, up to 25 MB), returning `{ id, url, name, mimeType, bytes, width, height }`.
 2. **Send to workers** — pass `images: [id]` in `team_message`, `team_hire`, `office_worker_prompt`, or `office_worker_spawn`. Each recipient receives a local copy in its drops folder.
@@ -214,6 +214,35 @@ To update:
 4. Call `office_update` with `{}` again. `currentVersion` is the new version. If the install failed instead, the office never restarts and this call returns `update_failed` with the reason until you retry with `install: true`.
 
 Most releases leave worker terminals running through the restart. A release that changes the office's terminal host can't (`keepsTerminals: false`), and `null` means the office couldn't tell. Both are refused with `restarts_terminals` and nothing is downloaded, unless you pass `restartTerminals: true`; `workers` lists who is running. Droid workers then resume their sessions, and ones that were mid-turn are told to carry on. Shells and background commands stop. Your status shows `offline` until you call `office_status` again.
+
+### `office_image`
+
+Send an image to the office, or fetch one, without any HTTP request outside MCP. Pass exactly one of `data` and `id`.
+
+| Argument | Type | Required | Description |
+| --- | --- | --- | --- |
+| `data` | string | to send | Base64 image bytes or a `data:` URL. |
+| `name` | string | no | File name for the stored image, at most 256 characters. The extension follows the actual format. |
+| `id` | string | to fetch | 16-hex image id. |
+
+**Send an image to a worker.** Store it, then attach the returned id with `images` in `team_hire`, `team_message`, `office_worker_prompt` or `office_worker_spawn` (up to 10 per call):
+
+```json
+{"name": "office_image", "arguments": {"data": "iVBORw0KGgo…", "name": "mockup.png"}}
+{"name": "team_message", "arguments": {"worker": "Byte", "text": "Match this mockup.", "images": ["<id>"]}}
+```
+
+The first call returns `{ id, url, name, mimeType, bytes, width, height }`. The same bytes always get the same id.
+
+**Fetch an image from a worker.** Ask the worker to attach its screenshot to `team_report`. Read the id from `images` in the webhook payload, `office_inbox`, `team_report_get`, `office_worker_thread` or `whiteboard_read`, then:
+
+```json
+{"name": "office_image", "arguments": {"id": "<id>"}}
+```
+
+The result has a line of text describing the image and MCP image content: `{"type": "image", "data": "<base64>", "mimeType": "image/png"}`, with the original bytes.
+
+PNG, JPEG, GIF and WebP work, up to 25 MB each before base64, both ways. Your MCP client or model may have a lower limit; the office never resizes an image. The office keeps the 500 most recent images, up to 512 MB in total. An id it no longer has returns `not_found`.
 
 ### `office_roster`
 
@@ -353,7 +382,7 @@ Hire one fresh subagent at the nearest free desk for an independent task. It get
 | `model` | string | no | Id from team_models. Omit for the Subagents setting, else the office default, else Droid default. Pick by owner notes, task difficulty and credit multiplier. |
 | `effort` | "low" \| "medium" \| "high" \| "xhigh" \| "max" | no | Reasoning effort; choose a value this model supports according to team_models. Omit to inherit its configured effort. |
 | `from` | string | no | Branch/tag/commit, worker:<name or id>, or a registered worktree's absolute path for the fresh worktree, without spaces or a leading dash. Origin is fetched first. Omit to start on your branch at HEAD, refreshed if behind origin. Only committed work follows. Requires worktree: true. |
-| `images` | string[] | no | Uploaded image ids from POST /office/images to attach to the initial brief. |
+| `images` | string[] | no | Image ids from `office_image` or POST /office/images to attach to the initial brief. |
 | `worktree` | boolean | no | Omit to default to a fresh worktree for structured tasks on Git floors (false on non-Git floors) or follow the owner's Subagents setting. True: isolated git worktree. False: shared checkout without switching its branch (omit baseBranch/branch/from). |
 
 ### `team_watch`
@@ -396,7 +425,7 @@ Steer one subagent, a subset or all your teams. Guidance steers during a running
 | `workers` | string[] | one selector | Subset of subagent names or ids (1–100). |
 | `all` | true | one selector | Broadcast to all your subagents on the selected floor, or across all floors. |
 | `text` | string | yes | Guidance or follow-up for the selected subagents. |
-| `images` | string[] | no | Uploaded image ids from POST /office/images to attach for the subagent. |
+| `images` | string[] | no | Image ids from `office_image` or POST /office/images to attach for the subagent. |
 | `urgent` | boolean | no | Interrupt a running turn or blocking command via Escape and deliver immediately. |
 | `floor` | string | no | Building agents only: just this open floor, by id, name or checkout path. Omit for all your teams across the building. |
 
