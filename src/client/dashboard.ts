@@ -430,8 +430,8 @@ function paintWorkspace() {
   if (workspace.floor !== status.floor) return;
   const { ws, takeFocus } = workspace;
   const { abilities } = connection;
-  // Attaching a hidden thread would acknowledge it, even in the project library.
-  const count = mainEl.hidden ? 0 : SLOT_COUNT[ws.layout];
+  // Attaching a hidden thread would acknowledge it behind Projects or All Workers.
+  const count = content.hidden || mainEl.hidden ? 0 : SLOT_COUNT[ws.layout];
   const rects = rectsFor(ws.layout, ws.col, ws.row);
   const shown = count ? visibleSlots(ws) : [];
   const candidates = ordered().filter((w) => !shown.includes(w.id));

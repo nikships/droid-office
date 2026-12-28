@@ -87,7 +87,7 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
     return (input.value = next.text), edited(), (recallAt = next.index), input.setSelectionRange(next.text.length, next.text.length), true;
   };
   const queuePanel = mountQueuePanel({ ctx, screen, onEditMessage: (text) => void ((input.value = text), edited(), input.focus()), updateControls: deps.updateControls });
-  const images = promptImages(input, ctx.worker().id);
+  const images = promptImages(input, ctx.worker().id, ctx.opts.floor);
   const file = h('input.hidden', { type: 'file', accept: 'image/png,image/jpeg,image/gif,image/webp', multiple: true, 'aria-label': 'Choose pictures' });
   file.addEventListener('change', () => void (images.add([...(file.files ?? [])]), (file.value = '')));
   const attach = h('button.btn.icon.sm.ghost.wt-attach', { type: 'button', 'data-tel': 'worker.attach', 'aria-label': 'Add files and images', title: 'Add files and images', onclick: () => file.click() }, icon('plus', 15));

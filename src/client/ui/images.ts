@@ -29,8 +29,7 @@ export const settlePromptImages = () => Promise.allSettled(pending);
 /** Pictures of returned messages whose composer closed, by worker. The draft's text outlives it, and so must they. */
 const parted = new Map<string, string[]>();
 type Item = { file?: File; url: string; id?: string; removed?: boolean };
-export function promptImages(textarea: HTMLTextAreaElement, worker?: string): PromptImages {
-  const floor = store.floor ?? '';
+export function promptImages(textarea: HTMLTextAreaElement, worker?: string, floor = store.floor ?? ''): PromptImages {
   const items: Item[] = [];
   const waiting: (() => void)[] = [];
   let enabled = true;
