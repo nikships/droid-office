@@ -57,7 +57,7 @@ export function register(server: OfficeMcpServer, agents: ProjectAgents): void {
         ...project,
         you: caller.worker.id,
         ...(caller.worker.id === p.leadId ? { canvasGuide: PROJECT_CANVAS_GUIDE } : {}),
-        history: history.slice(start, end),
+        history: history.slice(start, end).map(({ source, ...event }, i) => (source ? { ...event, text: store.historyText(p.id, start + i) } : event)),
         before: start || undefined,
         canvas: args.source && canvas ? store.canvas(p.id, canvas.revision) : canvas?.revision,
         canvasRevisions: canvases.map((c) => c.revision),

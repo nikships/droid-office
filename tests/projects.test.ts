@@ -45,7 +45,13 @@ test('Project owner edits require the current revision, survive restart and neve
   assert.equal((await poll()).status, 200);
   await post('canvas', { action: { kind: 'publish', html: 'unauthorized' } }, 400);
   await post('canvas', { action: { kind: 'save', key: 'draft', value: 'first wording' } });
+  const long = `${'a'.repeat(63996)}tail`;
+  await post('canvas', { action: { kind: 'save', key: 'draft', value: long } });
   await post('canvas', { action: { kind: 'save', key: 'draft', value: 'wording' } });
+  assert.ok((await (await fetch(url)).text()).length < 4096);
+  assert.ok(readFileSync(join(dir, 'projects.json')).length < 4096);
+  assert.equal((await fetch(`${url}/${other.id}/history/2`)).status, 404);
+  assert.deepEqual(await (await fetch(`${url}/${first.id}/history/2`)).json(), { text: `Saved draft at revision 4\n${long}` });
   const leadReview = () =>
     store.update(first.id, (p) => {
       p.status = 'review';
@@ -80,6 +86,7 @@ test('Project owner edits require the current revision, survive restart and neve
   await post('restoreCanvas', { canvasRevision: 999, html: 'spoof' }, 400);
   await post('restoreCanvas', { canvasRevision: 2 });
   const reopened = new ProjectStore(dir);
+  assert.equal(reopened.historyText(first.id, 2), `Saved draft at revision 4\n${long}`);
   assert.equal(reopened.canvas(first.id, 2)?.html, '<b>Editor</b>');
   const p = reopened.get(first.id)!;
   assert.equal(p.status, 'active');

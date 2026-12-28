@@ -121,6 +121,11 @@ export async function projectRequest(agents: ProjectAgents, req: IncomingMessage
       return send(res, 200, { projects: store.list() }, { etag });
     }
     if (req.method === 'GET') {
+      const history = /^\/api\/projects\/([^/]+)\/history\/(\d+)$/.exec(path);
+      if (history) {
+        const text = store.historyText(history[1], Number(history[2]));
+        return text === undefined ? send(res, 404, { error: 'History entry not found' }) : send(res, 200, { text });
+      }
       const match = /^\/api\/projects\/([^/]+)\/canvases\/(\d+)$/.exec(path);
       const canvas = match && store.canvas(match[1], Number(match[2]));
       return canvas ? send(res, 200, canvas) : send(res, 404, { error: 'Canvas not found' });

@@ -1,6 +1,7 @@
 import type { Project, ProjectMember } from '../../shared/projects';
 import { draftKey } from '../browser-session';
 import { store } from '../state';
+import { withToken } from '../token';
 import { h, openModal, toast, type Child } from '../ui/dom';
 import { icon, type IconName } from '../ui/icons';
 import { field, windowHeader } from '../ui/kit';
@@ -170,19 +171,30 @@ export function projectControls(all: () => Project[], write: ProjectWrite, openT
     const more = h('button.btn', { onclick: page }, 'Show earlier changes');
     function page() {
       const start = Math.max(0, end - 50);
-      for (const event of p.history.slice(start, end).reverse()) {
+      for (let index = end - 1; index >= start; index--) {
+        const event = p.history[index];
         const title = event.kind.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
         const time = new Date(event.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
         const text = h('p.pj-prose', {}, event.text);
-        modal.body.append(
-          h(
-            'section.pj-event',
-            {},
-            h('strong', {}, title),
-            h('small', {}, [event.workerId && workerName(p, event.workerId), time].filter(Boolean).join(' · ')),
-            event.text.length > 180 ? h('details', {}, h('summary', {}, `${event.text.slice(0, 90)}…`), text) : text,
-          ),
-        );
+        const details = event.source || event.text.length > 180 ? h('details', {}, h('summary', {}, `${event.text.slice(0, 90)}…`), text) : undefined;
+        if (details && event.source) {
+          let loading = false;
+          details.ontoggle = async () => {
+            if (!details.open || loading) return;
+            loading = true;
+            text.textContent = 'Loading…';
+            try {
+              const res = await fetch(withToken(`/api/projects/${encodeURIComponent(p.id)}/history/${index}`), { signal: AbortSignal.timeout(15000) });
+              if (!res.ok) throw new Error();
+              text.textContent = (await res.json()).text;
+              details.ontoggle = null;
+            } catch {
+              text.textContent = 'Could not load this saved value. Close and reopen the entry to retry.';
+              loading = false;
+            }
+          };
+        }
+        modal.body.append(h('section.pj-event', {}, h('strong', {}, title), h('small', {}, [event.workerId && workerName(p, event.workerId), time].filter(Boolean).join(' · ')), details ?? text));
       }
       end = start;
       if (end) modal.body.append(more);

@@ -62,12 +62,30 @@ export class ProjectStore {
     const entry = this.records.get(id)?.canvases.find((c) => c.revision === revision);
     if (!entry) return;
     if (entry.html !== undefined) return { revision: entry.revision, html: entry.html };
-    if (!entry.source || !/^[a-f0-9]{64}$/.test(entry.source)) throw new Error('Invalid canvas reference.');
-    const text = readFileSync(join(this.sources, entry.source), 'utf8');
-    if (createHash('sha256').update(text).digest('hex') !== entry.source) throw new Error('Damaged canvas source.');
-    const html: unknown = JSON.parse(text);
-    if (typeof html !== 'string') throw new Error('Invalid canvas source.');
-    return { revision: entry.revision, html };
+    return { revision: entry.revision, html: this.readSource(entry.source) };
+  }
+
+  historyText(id: string, index: number) {
+    const event = this.records.get(id)?.history[index];
+    return event?.source ? this.readSource(event.source) : event?.text;
+  }
+
+  private readSource(source: string | undefined) {
+    if (!source || !/^[a-f0-9]{64}$/.test(source)) throw new Error('Invalid canvas reference.');
+    const text = readFileSync(join(this.sources, source), 'utf8');
+    if (createHash('sha256').update(text).digest('hex') !== source) throw new Error('Damaged canvas source.');
+    const value: unknown = JSON.parse(text);
+    if (typeof value !== 'string') throw new Error('Invalid canvas source.');
+    return value;
+  }
+
+  private writeSource(value: string) {
+    const text = JSON.stringify(value);
+    const source = createHash('sha256').update(text).digest('hex');
+    mkdirSync(this.sources, { recursive: true });
+    const file = join(this.sources, source);
+    if (!existsSync(file) || readFileSync(file, 'utf8') !== text) replaceFile(file, text);
+    return source;
   }
 
   forWorker(workerId: string): Project | undefined {
@@ -112,12 +130,12 @@ export class ProjectStore {
     // the previous index and its sources intact. Restores reuse identical content.
     for (const [index, entry] of p.canvases.entries()) {
       if (entry.html === undefined) continue;
-      const text = JSON.stringify(entry.html);
-      const source = createHash('sha256').update(text).digest('hex');
-      mkdirSync(this.sources, { recursive: true });
-      const file = join(this.sources, source);
-      if (!existsSync(file) || readFileSync(file, 'utf8') !== text) replaceFile(file, text);
-      p.canvases[index] = { revision: entry.revision, source };
+      p.canvases[index] = { revision: entry.revision, source: this.writeSource(entry.html) };
+    }
+    for (const event of p.history) {
+      if (event.kind !== 'save' || event.text.length <= 180 || event.source) continue;
+      event.source = this.writeSource(event.text);
+      event.text = event.text.slice(0, 90);
     }
     const committed = structuredClone(p);
     const next = new Map(this.records).set(p.id, committed);
