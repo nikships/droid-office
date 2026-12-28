@@ -146,7 +146,14 @@ addEventListener('message', function start(event) {
         case 'history': {
           const gesture = gestures.get(msg.gesture);
           const now = performance.now();
-          if (gesture && now <= gesture.until && !gesture.reads.has(msg.index)) gesture.reads.set(msg.index, now);
+          if (gesture && now <= gesture.until) {
+            const previous = gesture.reads.get(msg.index);
+            if (typeof previous === 'string') {
+              worker.postMessage({type:'history',index:msg.index,text:previous});
+              break;
+            }
+            if (previous === undefined) gesture.reads.set(msg.index, now);
+          }
           port.postMessage({type:'history',index:msg.index});
           break;
         }
@@ -167,11 +174,12 @@ addEventListener('message', function start(event) {
         // reads overlap, and a consumed or superseded gesture stays expired.
         const gesture = gestures.get(sequence);
         const start = gesture?.reads.get(msg.index);
-        if (start != null && msg.text !== null) {
+        if (typeof start === 'number' && msg.text === null) gesture.reads.delete(msg.index);
+        else if (typeof start === 'number') {
           const now = performance.now();
           gesture.until += now - Math.max(start, gesture.lastReply);
           gesture.lastReply = now;
-          gesture.reads.set(msg.index, null);
+          gesture.reads.set(msg.index, msg.text);
         }
       }
       if (msg.type === 'focusDecision') {
