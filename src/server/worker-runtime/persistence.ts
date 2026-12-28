@@ -158,6 +158,7 @@ export class WorkerStateStore {
               ? s.pty.pendingQueue.filter(
                   (m: Worker['given'][number]) =>
                     m?.group === 'queued' &&
+                    (m.queuePosition === undefined || (Number.isSafeInteger(m.queuePosition) && m.queuePosition > 0)) &&
                     Number.isSafeInteger(m.id) &&
                     typeof m.typed === 'string' &&
                     Array.isArray(m.said) &&

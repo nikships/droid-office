@@ -86,6 +86,14 @@ test('Project owner edits require the current revision, survive restart and neve
     ['Keep edits', 'Preserve wording on reconnect', 'Allow offline editing'],
   );
   assert.deepEqual(reopened.get(other.id), other);
+  await post('message', { text: 'Keep the offline copy' }, 400);
+  assert.deepEqual(
+    new ProjectStore(dir)
+      .get(first.id)
+      ?.history.slice(-2)
+      .map((event) => event.kind),
+    ['message', 'delivery_error'],
+  );
 });
 
 test('Duplicate staffing and aborted edits never replace a saved project; corrupt files are not silently reset', (t) => {

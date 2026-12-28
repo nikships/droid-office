@@ -136,6 +136,7 @@ export class WorkerDelivery {
   submitted(w: Worker, prompt: string) {
     const taken = new Set(submittedIn(prompt, w.given));
     if (!taken.size) return;
+    for (const message of taken) if (message.group === 'queued') this.shiftQueue(w, message.queuePosition);
     w.given = w.given.filter((message) => !taken.has(message));
     for (const message of taken) this.delivered(w, message);
     const ids = new Set([...taken].map((message) => message.id));
@@ -145,9 +146,15 @@ export class WorkerDelivery {
   private delivered(w: Worker, message: Message) {
     for (const text of message.directions ?? []) this.context.direction?.(w.info.id, text);
   }
+  // Raw terminal Ctrl+Enter takes a slot too, but has no message in given.
+  private shiftQueue(w: Worker, position: number | undefined) {
+    if (position === undefined) return;
+    for (const message of w.given) if (message.queuePosition && message.queuePosition > position) message.queuePosition--;
+  }
   /** Ctrl+Enter starts the next turn at Stop without a UserPromptSubmit hook. */
   advanceQueue(w: Worker) {
-    const next = w.given.find((message) => message.group === 'queued');
+    const next = w.given.find((message) => message.group === 'queued' && message.queuePosition === 1);
+    this.shiftQueue(w, 1);
     if (!next) return;
     this.release(w, next.id);
     this.delivered(w, next);
@@ -268,7 +275,8 @@ export class WorkerDelivery {
       const id = ++w.sentQueueSeq;
       w.sentQueue.push({ id, text: entry.text, group: entry.group, at: Date.now() });
       if (w.sentQueue.length > 32) w.sentQueue.splice(0, w.sentQueue.length - 32);
-      w.given.push({ ...entry.message, id, group: entry.group, directions: deferred ? entry.message.directions : undefined });
+      const queuePosition = deferred ? Math.max(1, w.queued - [...w.inFlight].filter((other) => other.queued).length) : undefined;
+      w.given.push({ ...entry.message, id, group: entry.group, queuePosition, directions: deferred ? entry.message.directions : undefined });
     }
     void (w.pty?.write(entry.submit), (w.typedAt = Date.now()));
     if (!deferred) this.delivered(w, entry.message);
@@ -377,13 +385,18 @@ export class WorkerDelivery {
       });
       if (!ok) return `Droid queue review did not open on ${w.info.name}; check its terminal before retrying`;
     }
-    if (item.delivery === 'after_turn' && w.queued > 0) w.queued--;
+    if (item.delivery === 'after_turn') this.removeQueued(w, item);
     if (item.sentId !== undefined) {
       this.release(w, item.sentId);
       this.context.persist();
       if (item.droidIndex === undefined && !w.sentQueue.length && !droidTotal && w.pty && w.term) await clearDroidPendingAll({ write: (d) => w.pty?.write(d), rows: () => (w.term ? screenRows(w) : undefined) });
     }
     return undefined;
+  }
+  private removeQueued(w: Worker, item: ResolvedQueueItem) {
+    if (w.queued > 0) w.queued--;
+    this.shiftQueue(w, item.queuePosition ?? w.given.find((m) => m.id === item.sentId)?.queuePosition);
+    if (item.sentId === undefined) this.context.persist();
   }
   private release(w: Worker, id: number) {
     void ((w.sentQueue = w.sentQueue.filter((sent) => sent.id !== id)), (w.given = w.given.filter((message) => message.id !== id)));
@@ -499,7 +512,7 @@ export class WorkerDelivery {
             const turnEndedCleanly = statusBefore === 'working' && (w.info.status === 'done' || w.info.status === 'idle' || afterScreen === 'idle');
             const goneFromScreen = afterPending !== undefined && !afterPending.reviewActive && !afterPending.items.some((r) => showsAs(r, item.text)) && afterPending.moreQueued === 0;
             if ((drainedByHook || turnEndedCleanly) && goneFromScreen && !w.outbox.includes(item.text)) {
-              if (turnEndedCleanly && !drainedByHook && w.queued > 0) w.queued--;
+              if (turnEndedCleanly && !drainedByHook) this.removeQueued(w, item);
               if (item.sentId !== undefined) this.deliveredFromQueue(w, item.sentId);
               delivery = 'already_delivered';
               continue;
@@ -510,7 +523,7 @@ export class WorkerDelivery {
             } else if (!item.preview && afterPending === undefined && w.info.status === 'working') w.sentQueue.push({ id: ++w.sentQueueSeq, text: item.text, group: 'queued', at: Date.now() });
             return failWithPending(`Droid queue review did not open on ${w.info.name}; check its terminal before retrying`, targetTexts);
           }
-          if (w.queued > 0) w.queued--;
+          this.removeQueued(w, item);
           if (item.sentId !== undefined) {
             const sentEntry = w.sentQueue.find((s) => s.id === item.sentId);
             if (sentEntry) sentEntry.group = 'steering';
@@ -529,7 +542,7 @@ export class WorkerDelivery {
             if (err) return failWithPending(err, targetTexts);
             delivery = w.info.status === 'working' ? 'steering' : 'sent';
           }
-          if (w.queued > 0) w.queued--;
+          this.removeQueued(w, item);
           if (item.sentId !== undefined) {
             this.deliveredFromQueue(w, item.sentId);
             if (!w.sentQueue.length && !(current.droid?.items.length ?? 0) && w.pty && w.term) await clearDroidPendingAll({ write: (d) => w.pty?.write(d), rows: () => (w.term ? screenRows(w) : undefined) });

@@ -193,8 +193,11 @@ test('unknown sessions cannot consume notices and old or replayed hooks cannot c
 });
 test('a queued Stop advances the next turn instead of blocking for team news', (t) => {
   const { worker, calls, send, delivery } = hookRig(t);
+  worker.queued = 1; // A raw terminal Ctrl+Enter has no tracked message.
   delivery.prompt(worker.info.id, 'next task', undefined, true, { direction: true });
   t.mock.timers.tick(120);
+  assert.equal(send('Stop'), '');
+  assert.equal(worker.queued, 1);
   assert.ok(!calls.includes('direction:next task'));
   calls.length = 0;
   worker.outbox = ['notice for the next tool'];

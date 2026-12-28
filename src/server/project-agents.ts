@@ -144,7 +144,10 @@ export class ProjectAgents {
   message(p: Project, text: string): void {
     if (p.archived || p.status === 'paused' || p.status === 'accepted') throw new Error('Resume or reopen this project first.');
     const error = this.deliver(p, p.leadId, `Project owner: ${text}\nRead project_read and adapt the workspace and affected assignments to any change.`);
-    if (error) throw new Error(error);
+    if (error) {
+      this.deliveryFailed(p.id, p.leadId, error);
+      throw new Error(`Saved in project history but not delivered: ${error}`);
+    }
   }
 
   direct(workerId: string, text: string): void {

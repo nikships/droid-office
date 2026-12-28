@@ -115,7 +115,7 @@ export function createTerminal(ctx: TerminalDependencies) {
     void ((w.interrupted = false), (w.launchPrompt = saved.launchPrompt), (w.outbox = saved.outbox ?? []), (info.cols = adopted.cols), (info.rows = adopted.rows));
     if (saved.pendingQueue?.length) {
       w.given = saved.pendingQueue;
-      w.queued = w.given.length;
+      w.queued = w.given.at(-1)!.queuePosition ?? w.given.length;
       w.sentQueue = w.given.map(({ id, typed, group }) => ({ id, text: typed, group, at: Date.now() }));
       w.sentQueueSeq = w.given.at(-1)!.id;
     }

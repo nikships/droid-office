@@ -14,7 +14,7 @@ function lead(agents: ProjectAgents, floorId: string, worker: unknown, model: un
   return agents.withLead(floorId, id, id ? undefined : field(model, 'a lead model', 256), save);
 }
 
-function edit(agents: ProjectAgents, p: Project, body: Record<string, unknown>) {
+function edit(p: Project, body: Record<string, unknown>) {
   const { type } = body;
   if (typeof type !== 'string') throw new Error('Choose a project action.');
   const working = p.status === 'active' || p.status === 'review';
@@ -86,7 +86,6 @@ function edit(agents: ProjectAgents, p: Project, body: Record<string, unknown>) 
     case 'requestUpdate':
       requireState(working);
       text = type === 'message' ? field(body.text, 'a message') : 'Update the project workspace with current progress, evidence, risks and next steps.';
-      agents.message(p, text);
       if (type === 'message') p.status = 'active';
       break;
     case 'restoreCanvas':
@@ -142,8 +141,10 @@ export async function projectRequest(agents: ProjectAgents, req: IncomingMessage
           p.members.push(...next.members);
         }),
       );
-    } else after = store.update(before.id, (p) => edit(agents, p, body));
-    if (!['message', 'requestUpdate', 'rename', 'restore', 'restoreCanvas'].includes(after.history.at(-1)!.kind)) agents.changed(before, after);
+    } else after = store.update(before.id, (p) => edit(p, body));
+    const event = after.history.at(-1)!;
+    if (event.kind === 'message' || event.kind === 'requestUpdate') agents.message(after, event.text);
+    else if (!['rename', 'restore', 'restoreCanvas'].includes(event.kind)) agents.changed(before, after);
     return send(res, 200, { project: store.get(after.id) });
   } catch (error) {
     if (error instanceof Error && !('code' in error)) return send(res, 400, { error: error.message });
