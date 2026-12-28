@@ -21,6 +21,7 @@ import { ORCHESTRATOR_ID } from '../../shared/mission-control.js';
 import type { Team, TeamViews } from '../team.js';
 import type { Telemetry } from '../telemetry.js';
 import type { Answers } from '../answers.js';
+import { loopbackHost } from '../lan.js';
 import type { Visits } from '../visits.js';
 import type { WhiteboardStore } from '../whiteboard.js';
 import { AppPreviews } from '../whiteboard/preview.js';
@@ -220,14 +221,14 @@ export class OfficeMcpServer {
   };
   authorizeRemote(request: Request): Response | { caller: OfficeMcpCaller; remoteOrigin: string } {
     const remote = this.deps.remoteTransport;
+    const host = request.headers.get('host')?.trim();
+    // Tailscale Serve marks everything it forwards, so what is left came from a program on this computer.
+    if (remote && loopbackHost(host) && !request.headers.has('origin') && ![...request.headers.keys()].some((name) => name.startsWith('tailscale-') || name.startsWith('x-forwarded-'))) return this.authorizeBot(request, `http://${host}`);
     const hostname = remote?.hostname();
     if (!remote || !hostname) return Response.json({ error: 'The office is not serving external workers on its tailnet yet' }, { status: 503 });
     const badHost = hostHeaderValidationResponse(request, [hostname]);
     if (badHost) return badHost;
     if (request.headers.has('origin') || !tailnetIdentity(request.headers, remote.owner())) return Response.json({ error: 'Only the owner’s own Tailscale devices may connect; browser and Funnel requests are refused' }, { status: 403 });
-    const who = this.caller(request);
-    if (!who) return this.unauthorized(request, 'Active remote worker id and bearer credential required');
-    if (who.key) this.deps.remote?.store.touch(who.caller.worker.id, who.key);
     const httpsPort = remote.httpsPort?.();
     const hostHeader = request.headers.get('host')?.trim() ?? '';
     let resolvedPort = httpsPort;
@@ -235,7 +236,12 @@ export class OfficeMcpServer {
       const parsed = Number(hostHeader.slice(hostname.length + 1));
       if (Number.isSafeInteger(parsed) && parsed >= 1 && parsed <= 65535) resolvedPort = parsed;
     }
-    const remoteOrigin = `https://${hostname}${resolvedPort && resolvedPort !== 443 ? `:${resolvedPort}` : ''}`;
+    return this.authorizeBot(request, `https://${hostname}${resolvedPort && resolvedPort !== 443 ? `:${resolvedPort}` : ''}`);
+  }
+  private authorizeBot(request: Request, remoteOrigin: string): Response | { caller: OfficeMcpCaller; remoteOrigin: string } {
+    const who = this.caller(request);
+    if (!who) return this.unauthorized(request, 'Active remote worker id and bearer credential required');
+    if (who.key) this.deps.remote?.store.touch(who.caller.worker.id, who.key);
     return { caller: { ...who.caller, remoteOrigin }, remoteOrigin };
   }
   private localTarget(request: Request): URL | Response | { caller: OfficeMcpCaller } {

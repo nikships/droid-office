@@ -16,7 +16,7 @@ Settings → **Devices & sharing** → **Phone & web** → **Tailscale MCP** sho
 
 The endpoint is [MCP Streamable HTTP](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports#streamable-http), served **stateless**: there is no session id, and every request is independent. `GET` (a server-to-client stream) and `DELETE` (closing a session) answer `405`. The office implements protocol revisions `2025-06-18` and newer with the official MCP TypeScript SDK.
 
-It answers only the owner's own Tailscale devices (a device signed in as the office Mac's Tailscale user, or a tagged device of the tailnet). It refuses browsers (any `Origin` header) and Funnel traffic. See [Reaching it from outside the tailnet](#reaching-it-from-outside-the-tailnet) for bots that are not on the tailnet.
+It answers only the owner's own Tailscale devices (a device signed in as the office Mac's Tailscale user, or a tagged device of the tailnet) and [programs on the office Mac itself](#coordinators-on-the-office-mac). It refuses browsers (any `Origin` header) and Funnel traffic. See [Reaching it from outside the tailnet](#reaching-it-from-outside-the-tailnet) for bots that are not on the tailnet.
 
 ## Headers
 
@@ -128,6 +128,38 @@ Most MCP clients take an `mcpServers` entry. **Copy config** in Settings gives e
 
 The `x-droid-office-worker-id` line may be left out. The client must support Streamable HTTP and custom headers. It needs no session support and no push integration.
 
+## Coordinators on the office Mac
+
+An agent that can run commands on the office Mac, such as a ChatGPT dot attached to it, needs no tailnet, tunnel or copied key. Add it as a bot in Settings, then call the office with `droid-office mcp`:
+
+```bash
+office() { ELECTRON_RUN_AS_NODE=1 "/Applications/Droid Office.app/Contents/MacOS/Droid Office" "/Applications/Droid Office.app/Contents/Resources/app/bin/droid-office.js" mcp "$@" --bot Dot --home "$HOME/droid-office"; }
+
+office call office_whoami                          # harmless check
+office tools                                       # what the bot can call
+office tools team_hire                             # one tool with its input schema
+office call office_floors                          # projects
+office call office_roster                          # workers in every project
+office call team_hire - <<'JSON'                   # returns the worker's id without waiting for the work
+{"floor": "my-project", "title": "Fix the login test", "brief": "…"}
+JSON
+office call office_inbox                           # reports, questions and blockers not yet acknowledged
+office call team_message '{"worker": "<id>", "text": "…"}'
+office call question_answer '{"questionId": "<id>", "text": "…"}'
+office call office_worker_interrupt '{"worker": "<id>"}'   # stop the turn, keep the worker
+office call team_dismiss '{"worker": "<id>"}'              # send the worker home, keep its branch
+```
+
+If the app keeps its office somewhere else, pass that folder: `--home` for an office folder, `--project` for a project folder (the parent of `.droid-office` in both cases). From a source checkout the command is `node bin/droid-office.js mcp`. It prints one JSON value on standard output. A refused call prints `{"error": …}` on standard error and exits `1`; wrong usage exits `2`. The command reads the bot's key from the office's private files, so the key never appears in arguments, output or the coordinator's conversation. It works while Tailscale is off, and stops working when **Tailscale MCP** or **Office MCP** is off or the bot is removed.
+
+**Following work.** There are two durable ways to catch up, and both survive a restart:
+
+- `office_inbox` keeps every report, question and blocker until its exact `id` is passed in `ack`. Act on an item first, then acknowledge it. A check that dies halfway sees the item again.
+- `team_status` and `team_wait` return a `cursor`. Pass it as `since` to get only later events. `team_wait` holds the call for up to 90 seconds, so a coordinator that is already running hears news as it happens.
+
+A scheduled check is therefore `office_inbox`, then `questions_list` for prompts still waiting, then acknowledge what was handled. A `needs_input` item says only that a worker is waiting at its terminal; `questions_list` has the question and its options, a moment after the menu appears. Nothing starts the coordinator between its checks; for that, use [MCP Events](../mission-control.md#chatgpt-bots).
+
+The same listener accepts plain HTTP on the loopback address, at `http://127.0.0.1:<localPort>/office/mcp` with `localPort` from `.droid-office/remote-mcp.json`. Send the bot's key as usual. A loopback request that carries an `Origin`, `Tailscale-*` or `X-Forwarded-*` header is refused.
 ## Reaching it from outside the tailnet
 
 The office never turns on [Tailscale Funnel](https://tailscale.com/kb/1223/funnel) and refuses any request that comes through it: a public URL in front of a key that can hire agents on the owner's machine is too much exposure to be a default. Bots outside the tailnet have two options, both set up by the owner and outside the office.

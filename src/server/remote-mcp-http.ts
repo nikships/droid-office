@@ -58,12 +58,13 @@ export function remoteMcpListener(deps: OfficeMcpDeps & { remote: RemoteOffice; 
   });
   return (server.requestTimeout = 60_000), (server.headersTimeout = 10_000), server;
 }
-type Saved = { on: boolean; backendPort?: number; httpsPort?: number };
+// backendPort is the port Tailscale Serve was last pointed at; localPort is the one the office listens on now.
+type Saved = { on: boolean; backendPort?: number; httpsPort?: number; localPort?: number };
 const port = (v: unknown) => (Number.isInteger(v) && (v as number) > 0 && (v as number) < 65536 ? (v as number) : undefined);
 function readSaved(file: string): Saved {
   try {
     const raw = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
-    return { on: raw.on !== false, backendPort: port(raw.backendPort), httpsPort: port(raw.httpsPort) };
+    return { on: raw.on !== false, backendPort: port(raw.backendPort), httpsPort: port(raw.httpsPort), localPort: port(raw.localPort) };
   } catch {
     return { on: true };
   }
@@ -174,6 +175,7 @@ export class RemoteMcp {
     this.triedAt = Date.now();
     if (this.status !== 'serving') this.status = 'starting';
     const backend = await this.listen();
+    if (this.saved.localPort !== backend) this.save({ ...this.saved, localPort: backend });
     const self = await this.cli.self();
     if (!self?.dnsName) return this.unavailable('Tailscale isn’t running on this computer, or MagicDNS is off. This turns on by itself once it is.');
     const routes = await this.cli.routes(self.dnsName);
