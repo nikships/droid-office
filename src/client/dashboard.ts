@@ -49,7 +49,7 @@ const workspace = createWorkspace(
   paint,
   usable,
   () => {
-    if (projects.active) showWorkers(false);
+    if (projects.active) restoreFloor();
     showingWorkers = false;
   },
   (card) => markPresentedLeft?.(card),
@@ -170,9 +170,14 @@ const buildingView = createBuildingView({
   hire: () => hire(),
 });
 $('dashboard').replaceChildren(h('a.dash-skip', { href: '#worker-detail' }, 'Skip to the work'), top, banner, authPanel, content, buildingView.el, presenter.noticeEl, live$);
-function showWorkers(show: boolean) {
+// Select the destination before painting: mounting a saved thread marks it read.
+function restoreFloor() {
   sidebar.compactThread(false);
   projects.leave();
+  workspace.selectProject();
+}
+function showWorkers(show: boolean) {
+  restoreFloor();
   void ((showingWorkers = show), showLayouts(false), showQuiet(false), workerMenu.close(), paint());
   if (show) buildingView.focus();
   else allWorkersBtn.focus({ preventScroll: true });
@@ -212,7 +217,7 @@ function paintGuestBadge() {
   guestBadgeEl.replaceChildren(icon('link', 12), h('b', {}, b.label), h('span.dash-guest-mode', {}, b.mode), b.expires ? h('span.dash-guest-expiry', {}, b.expires) : '');
 }
 function openHere(id: string, focusIt = false, targetPane?: number) {
-  if (projects.selected && !workerOf(id) && (store.worker(id) || inMission(id))) showWorkers(false);
+  if (projects.selected && !workerOf(id) && (store.worker(id) || inMission(id))) restoreFloor();
   const { ws } = workspace;
   if (!workerOf(id)) return;
   sidebar.compactThread(projects.active && window.innerWidth <= 800);
@@ -231,7 +236,6 @@ function openHere(id: string, focusIt = false, targetPane?: number) {
 function openAcross(id: string, to: string) {
   if (!live()) return;
   if (projects.selected && workspace.workerFloor === to && workerOf(id)) return openHere(id, true);
-  if (projects.active) showWorkers(false);
   if (to === status.floor) return openHere(id, true);
   void (navigation.set({ worker: id, floor: to }), void followLink());
 }
@@ -287,11 +291,8 @@ function goFloor(id: string) {
   if (!live() || !connection.abilities.floorSwitch) return;
   sidebar.compactThread(false);
   void (showQuiet(false), showLayouts(false));
-  if (showingWorkers) showWorkers(false);
-  if (projects.active) {
-    projects.leave();
-    paint();
-  }
+  showingWorkers = false;
+  if (projects.active) restoreFloor();
   if (id === store.floor) return paint();
   void (navigation.clear(), closeAllModals(), (status.switching = true));
   if (!net.send({ t: 'floor.go', floor: id })) void ((status.switching = false), toast('Disconnected. Nothing was sent.', 'warn'));
@@ -300,7 +301,7 @@ function goFloor(id: string) {
 async function followLink() {
   const target = navigation.pending;
   if (!live() || !target) return;
-  if (projects.active && !('card' in target)) showWorkers(false);
+  if (projects.active && !('card' in target)) restoreFloor();
   if ('card' in target) {
     if (!connection.abilities.owner || !connection.abilities.whiteboard) return navigation.clear();
     if (store.floor && (!target.floor || target.floor === store.floor) && store.whiteboard.state(store.floor) === 'live') {
@@ -353,7 +354,7 @@ async function action(msg: ClientMsg, id = '', intendedFloor = status.floor, don
     void (busy.delete(key), paint());
   }
   if (shellNavigation && (showingWorkers || modalOpen() || navigationRevision !== shellNavigation.revision || (document.activeElement instanceof HTMLIFrameElement && document.activeElement !== shellNavigation.opener))) return;
-  if (hired && projects.active) showWorkers(false);
+  if (hired && projects.active) restoreFloor();
   if (hired) openHere(hired, true, targetPane);
   if (hired && hirePrompt && hirePrompt === topModal()) dialogs.focusOnReturn(panes[workspace.ws.focused], hired);
 }
@@ -431,7 +432,7 @@ function paintWorkspace() {
   const { ws, takeFocus } = workspace;
   const { abilities } = connection;
   // Attaching a hidden thread would acknowledge it behind Projects or All Workers.
-  const count = content.hidden || mainEl.hidden ? 0 : SLOT_COUNT[ws.layout];
+  const count = content.hidden || mainEl.hidden || status.switching ? 0 : SLOT_COUNT[ws.layout];
   const rects = rectsFor(ws.layout, ws.col, ws.row);
   const shown = count ? visibleSlots(ws) : [];
   const candidates = ordered().filter((w) => !shown.includes(w.id));
