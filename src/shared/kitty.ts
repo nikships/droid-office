@@ -1,5 +1,5 @@
 import { CTRL_ENTER } from './csi-enter.js';
-import { CLEAR_DROID_QUEUE } from './droid-queue.js';
+import { CLEAR_DROID_QUEUE, DELETE_DROID_QUEUE_ITEM } from './droid-queue.js';
 export { KittyGraphicsStore } from './kitty/graphics-store.js';
 export type {
   KittyAnimationFrame,
@@ -88,6 +88,7 @@ const withLocks = (mods: number) => `(?:${[0, 64, 128, 192].map((locks) => mods 
 const ctrlPress = (code: string) => String.raw`\x1b\[${code}(?::\d+)?;${withLocks(5)}(?::[12])?(?:;\d+)?u`;
 const CTRL_ENTER_CSI_RE = new RegExp(ctrlPress('(?:13|57414)'), 'g');
 const clearQueue = new RegExp(`^${ctrlPress('120')}$`);
+const deleteQueueItem = new RegExp(`^${ctrlPress('100')}$`);
 const cancelEscape = new RegExp(String.raw`^\x1b\[27(?:;${withLocks(1)}(?::[12])?)?u$`);
 const cancelCtrlC = new RegExp(`^${ctrlPress('99')}$`);
 export function countCtrlEnterInputs(data: string): number {
@@ -99,6 +100,7 @@ export function countCtrlEnterInputs(data: string): number {
   return count;
 }
 export const isClearQueueInput = (data: string): boolean => (data === CLEAR_DROID_QUEUE ? true : clearQueue.test(data));
+export const isDeleteQueueInput = (data: string): boolean => data === DELETE_DROID_QUEUE_ITEM || deleteQueueItem.test(data);
 export const isCancelInput = (data: string): boolean => (data === '\x1b' || data === '\x03' ? true : cancelEscape.test(data) || cancelCtrlC.test(data));
 export type KittyStreamSegment = { type: 'text'; data: string } | { type: 'apc'; body: string };
 export const MAX_KITTY_APC_BODY = 16 * 1024 * 1024;

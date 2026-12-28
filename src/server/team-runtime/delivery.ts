@@ -134,7 +134,7 @@ export function scheduleNudge(ctx: TeamRuntimeContext, lead: string): void {
   );
 }
 export function nudgeLead(ctx: TeamRuntimeContext, leadId: string): void {
-  if (!ctx.opts.settings().wakeLead) return;
+  if (!ctx.opts.settings().wakeLead || ctx.opts.suspended?.(leadId)) return;
   const lead = ctx.workers.get(leadId);
   if (lead?.kind !== 'agent' || lead.remote) return;
   const background = lead.status === 'working' && Boolean(ctx.workers.awaitingBackground?.(leadId));

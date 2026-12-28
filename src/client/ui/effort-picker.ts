@@ -87,7 +87,7 @@ export function effortPicker(config: EffortPickerConfig): EffortPicker {
     const count = options.length;
     stopEls = options.map((opt, idx) => {
       const p = fractionOf(idx, count);
-      const stop = h('button.ep-stop', { type: 'button', tabindex: -1, 'data-effort': opt.value || 'default', 'data-index': String(idx), title: opt.label, 'aria-hidden': 'true' }, h('span.ep-dot')) as HTMLButtonElement;
+      const stop = h('button.ep-stop', { type: 'button', tabindex: -1, 'data-effort': opt.value || 'default', 'data-index': String(idx), 'aria-hidden': 'true' }, h('span.ep-dot')) as HTMLButtonElement;
       return stop.style.setProperty('--stop-p', String(p)), stop;
     });
     stopsLayer.replaceChildren(...stopEls);

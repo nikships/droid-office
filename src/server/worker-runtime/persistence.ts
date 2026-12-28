@@ -26,7 +26,7 @@ export class WorkerStateStore {
     if (state.closing && !state.onShutdown) return;
     const saved = [...workers]
       .filter((w) => !w.info.remote)
-      .map(({ info, hookToken, pty, bootBlocked, stopAt, interrupted, worktreeOwnership, launchPrompt, hiredSession, pendingFork, outbox, setupPlan, settingUp, limitPauseHitAt, limitPauseRestoreEffort, returned }) => ({
+      .map(({ info, hookToken, pty, bootBlocked, stopAt, interrupted, worktreeOwnership, launchPrompt, hiredSession, pendingFork, outbox, given, setupPlan, settingUp, limitPauseHitAt, limitPauseRestoreEffort, returned }) => ({
         id: info.id,
         kind: info.kind,
         model: info.model,
@@ -66,6 +66,7 @@ export class WorkerStateStore {
               ...(info.status === 'needs_input' && info.ask ? { ask: info.ask } : {}),
               launchPrompt,
               ...(outbox.length ? { outbox } : {}),
+              ...(given.some((m) => m.directions?.length) ? { pendingQueue: given.filter((m) => m.group === 'queued') } : {}),
               ...(info.limitPause ? { limitPause: info.limitPause } : {}),
               ...(info.limitPause && limitPauseHitAt !== undefined ? { limitPauseHitAt } : {}),
               ...(info.limitPause && limitPauseRestoreEffort !== undefined ? { limitPauseRestoreEffort } : {}),
@@ -153,6 +154,18 @@ export class WorkerStateStore {
             ask: status === 'needs_input' ? validAsk(s.pty.ask) : undefined,
             launchPrompt: typeof launch?.text === 'string' && launch.text && typeof launch.at === 'number' ? { text: launch.text, at: launch.at } : undefined,
             outbox: Array.isArray(s.pty.outbox) ? s.pty.outbox.filter((n: unknown): n is string => typeof n === 'string' && !!n) : undefined,
+            pendingQueue: Array.isArray(s.pty.pendingQueue)
+              ? s.pty.pendingQueue.filter(
+                  (m: Worker['given'][number]) =>
+                    m?.group === 'queued' &&
+                    (m.queuePosition === undefined || (Number.isSafeInteger(m.queuePosition) && m.queuePosition > 0)) &&
+                    Number.isSafeInteger(m.id) &&
+                    typeof m.typed === 'string' &&
+                    Array.isArray(m.said) &&
+                    m.said.every((s) => typeof s?.text === 'string') &&
+                    (m.directions === undefined || (Array.isArray(m.directions) && m.directions.every((text) => typeof text === 'string'))),
+                )
+              : undefined,
             ...(limitPause ? { limitPause } : {}),
             ...(limitPause && typeof s.pty.limitPauseHitAt === 'number' && Number.isFinite(s.pty.limitPauseHitAt) && s.pty.limitPauseHitAt > 0 ? { limitPauseHitAt: s.pty.limitPauseHitAt } : {}),
             ...(limitPause && isAgentEffort(s.pty.limitPauseRestoreEffort) ? { limitPauseRestoreEffort: s.pty.limitPauseRestoreEffort } : {}),

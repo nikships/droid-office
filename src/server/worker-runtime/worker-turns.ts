@@ -1,5 +1,6 @@
 import type { WorkerInfo, WorkerStatus } from '../../shared/protocol.js';
-import { countCtrlEnterInputs, isCancelInput, isClearQueueInput } from '../../shared/kitty.js';
+import { readDroidPending, showsAs } from '../../shared/droid-queue.js';
+import { countCtrlEnterInputs, isCancelInput, isClearQueueInput, isDeleteQueueInput } from '../../shared/kitty.js';
 import { fallbackTask } from '../tasks.js';
 import { todosFinished } from '../../shared/todos.js';
 import type { DroidSessionReader } from '../droid-session.js';
@@ -34,9 +35,19 @@ export function createWorkerTurns(ctx: WorkerTurnsDependencies) {
     const w = ctx.workers.get(id);
     if (!w?.pty) return false;
     if (!/^(?:\x1b\[[IO])+$/.test(data)) w.inputEpoch = (w.inputEpoch ?? 0) + 1;
+    // Observe only the queued slot before deletion. A steer can have the same preview.
+    if (w.sentQueue.length && isDeleteQueueInput(data)) {
+      const rows = readDroidPending(screenRows(w))?.items.filter((row) => row.group === 'queued');
+      for (const message of w.given) {
+        const row = message.queuePosition && rows?.[message.queuePosition - 1];
+        if (!row || message.group !== 'queued' || !showsAs(row, message.typed)) continue;
+        const sent = w.sentQueue.find((item) => item.id === message.id);
+        if (sent) sent.seen = Date.now();
+      }
+    }
     w.pty.write(data);
     if (w.info.kind === 'agent' && w.info.status === 'working') w.queued += countCtrlEnterInputs(data);
-    if (isClearQueueInput(data)) void ((w.queued = 0), (w.sentQueue = []), (w.given = []));
+    if (isClearQueueInput(data)) void ((w.queued = 0), (w.sentQueue = []), (w.given = []), ctx.persist());
     if (isCancelInput(data)) w.cancelAt = Date.now();
     if (data !== '\x1b') ctx.onManualInput?.(w.info);
     let changed = typed(w);

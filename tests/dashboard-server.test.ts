@@ -310,12 +310,13 @@ if (args[0] === '--version') { console.log('0.249.0'); process.exit(0); }
 // Trimmed auth.verify body from tests/setup-droid-state.test.ts's real Droid doctor output.
 if (args[0] === 'doctor') { process.stdout.write('{"ok":true,"results":[{"id":"auth.verify","status":"pass","detail":"authenticated as o***@example.com via stored login session"}]}'); process.exit(0); }
 if (args.includes('--output-format')) process.exit(0);
-fs.appendFileSync(process.env.FAKE_AGENT_LOG, JSON.stringify({ workerId: process.env.DROID_OFFICE_WORKER_ID, hookToken: process.env.DROID_OFFICE_HOOK_TOKEN, hookUrl: process.env.DROID_OFFICE_HOOK_URL }) + '\\n');
+const defaults = args.includes('--settings') ? JSON.parse(fs.readFileSync(args[args.indexOf('--settings') + 1], 'utf8')).sessionDefaultSettings : undefined;
+fs.appendFileSync(process.env.FAKE_AGENT_LOG, JSON.stringify({ workerId: process.env.DROID_OFFICE_WORKER_ID, hookToken: process.env.DROID_OFFICE_HOOK_TOKEN, hookUrl: process.env.DROID_OFFICE_HOOK_URL, defaults }) + '\\n');
 process.stdin.setEncoding('utf8');
 process.stdin.on('data', (chunk) => fs.appendFileSync(process.env.FAKE_AGENT_LOG, JSON.stringify({ workerId: process.env.DROID_OFFICE_WORKER_ID, stdin: chunk }) + '\\n'));
 process.stdin.resume();
 `;
-type Launch = { workerId: string; hookToken: string; hookUrl: string; stdin?: string };
+type Launch = { workerId: string; hookToken: string; hookUrl: string; stdin?: string; defaults?: { model?: string; reasoningEffort?: string } };
 async function missionOffice(t: TestContext) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'mission-office-'));
   const clients: Client[] = [];
@@ -513,6 +514,54 @@ test('the building roster can fork an idle worker without visiting the source fl
       ?.workers.get(result.workerId)?.forkedFrom?.workerId,
     workerId,
   );
+});
+test('project creation pins the selected model and effort in the new lead’s Droid session', async (t) => {
+  const o = await missionOffice(t);
+  const owner = await ownerWindow(t, o.base);
+  const officeModel = 'glm-5.3-flash';
+  owner.send({ t: 'prompts.agent', choice: { model: officeModel, effort: 'high' } });
+  await owner.wait('prompts', (m) => m.state.agent?.model === officeModel);
+  for (const model of ['claude-haiku-5-5', undefined]) {
+    const response = await fetch(`${o.base}/api/projects`, {
+      method: 'POST',
+      headers: { origin: o.base },
+      body: JSON.stringify({ floorId: o.server.floors()[0].id, goal: 'Check a release', model, effort: 'low' }),
+    });
+    assert.equal(response.status, 200);
+    const { project } = await response.json();
+    const { defaults } = await o.launched(project.leadId);
+    assert.equal(defaults?.model, model ?? officeModel);
+    assert.equal(defaults?.reasoningEffort, 'low');
+  }
+});
+test('a Companion Thread message reaches project history once after promotion', async (t) => {
+  const o = await missionOffice(t);
+  const owner = await ownerWindow(t, o.base);
+  owner.send({ t: 'worker.spawn', deskId: 'auto', requestId: 'hire', model: 'claude-haiku-5-5', effort: 'low' });
+  const workerId = (await owner.wait('action.result', (m) => m.requestId === 'hire')).workerId!;
+  const launch = await o.launched(workerId);
+  await o.hook(launch, 'SessionStart');
+  const call = await o.mcp(launch);
+  const response = await fetch(`${o.base}/api/projects`, {
+    method: 'POST',
+    headers: { origin: o.base },
+    body: JSON.stringify({ floorId: o.server.floors()[0].id, leadId: workerId, goal: 'Review the release', model: 'glm-5.3-flash', effort: 'high' }),
+  });
+  assert.equal(response.status, 200, await response.text());
+  const promoted = o.server.floors()[0].workers.get(workerId);
+  assert.equal(promoted?.model, 'claude-haiku-5-5');
+  assert.equal(promoted?.effort, 'low');
+  const dash = socket(t, o.base, 'client=dashboard');
+  await dash.wait('welcome');
+  const prompt = 'Include the rollback plan';
+  dash.send({ t: 'worker.prompt', workerId, prompt, requestId: 'redirect' });
+  assert.equal((await dash.wait('action.result', (m) => m.requestId === 'redirect')).ok, true);
+  const deadline = Date.now() + 5000;
+  while (!o.typed(workerId).includes(prompt) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 25));
+  assert.ok(o.typed(workerId).includes(prompt));
+  await o.hook(launch, 'UserPromptSubmit', { prompt });
+  const history = (await call('project_read')).data.history as { kind: string; text: string }[];
+  assert.equal(history.filter((e) => e.kind === 'direction' && e.text === prompt).length, 1);
 });
 test('local telemetry follows the owner switch across boots and joins Droid actions and MCP without copying session content', async (t) => {
   const o = await missionOffice(t);

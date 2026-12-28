@@ -29,6 +29,7 @@ import { bindDashboardKeys } from './dashboard/keys';
 import { createLayoutMenu } from './dashboard/layouts';
 import { bindDashboardMessages } from './dashboard/messages';
 import { createDashboardPresenter } from './dashboard/present';
+import { createProjects } from './dashboard/projects';
 import { createDashboardSidebar } from './dashboard/sidebar';
 import { worktreeWarning } from './ui/worktree-setup';
 import { createWorkspaceFrame, place } from './dashboard/splitter';
@@ -38,6 +39,7 @@ import { createVoiceCall } from './voice/call';
 import { ORCHESTRATOR_ID } from '../shared/mission-control';
 store.decodeBitmaps = false;
 const nativeCompanion = /Macintosh/.test(navigator.userAgent) && /Electron\//.test(navigator.userAgent);
+const entry = new URLSearchParams(location.search);
 const connection = createDashboardConnection(paint, () => workspace.scopeChanged(), followLink, currentPane);
 const { net, live, status, navigation, guestToken } = connection;
 let showingWorkers = false;
@@ -54,9 +56,25 @@ const busy = new Set<string>();
 let clearTurnedAway: ((card: string) => void) | undefined;
 const dialogs = createDashboardDialogs({ connection, action, canDismiss, goFloor, openBesideHere, onCardOpened: (card) => clearTurnedAway?.(card) });
 const { loadWhiteboard, loadTerminal, toBoard, showChanges, sendHome, showSettings, openBoard } = dialogs;
-const presenter = createDashboardPresenter({ connection, workspace, showingWorkers: () => showingWorkers, openBoardWindow: (card) => void openBoard(card) });
+const presenter = createDashboardPresenter({ connection, workspace, showingWorkers: () => showingWorkers || projects.active, openBoardWindow: (card) => void openBoard(card) });
 markPresentedLeft = presenter.markTurnedAway;
 clearTurnedAway = presenter.clearTurnedAway;
+const projects = createProjects(
+  connection,
+  entry,
+  () => {
+    sidebar.compactThread(false);
+    showingWorkers = false;
+    showQuiet(false);
+    showLayouts(false);
+    workerMenu.close();
+    paint();
+  },
+  (worker, floor) => {
+    navigation.set({ worker, floor, view: 'thread' });
+    void followLink();
+  },
+);
 const shellBtn = h('button.btn.dash-hire', { type: 'button', title: 'Open a plain shell at the next free desk', onclick: () => openShell() }, icon('terminal', 14), h('span', {}, 'Shell'));
 const sidebar = createDashboardSidebar({
   connection,
@@ -64,6 +82,7 @@ const sidebar = createDashboardSidebar({
   busy,
   nativeCompanion,
   shellBtn,
+  promote: projects.promote,
   openHere,
   openAcross,
   hire: () => hire(),
@@ -76,6 +95,7 @@ const sidebar = createDashboardSidebar({
 });
 const { roster, missionRoster, workerMenu, boardBtn, side } = sidebar;
 const floorNav = createFloorNavigation({
+  projects: projects.tab,
   connection,
   nativeCompanion,
   goFloor,
@@ -83,7 +103,7 @@ const floorNav = createFloorNavigation({
   addFloor: () => void dialogs.addFloor(),
   showLayouts: (open): void => layoutMenu.showLayouts(open),
   closeWorkerMenu: () => workerMenu.close(),
-  toggleSide: sidebar.toggleSide,
+  toggleSide: () => (projects.active ? projects.toggleSide() : sidebar.toggleSide()),
   focusedWorker: workspace.focusedWorker,
   openAcross,
   openHere,
@@ -139,8 +159,9 @@ const buildingView = createBuildingView({
   dismiss: (row) => sendHome(row.worker, row.floorId),
   hire: () => hire(),
 });
-$('dashboard').replaceChildren(h('a.dash-skip', { href: '#worker-detail' }, 'Skip to the work'), top, banner, authPanel, content, buildingView.el, presenter.noticeEl, live$);
+$('dashboard').replaceChildren(h('a.dash-skip', { href: '#worker-detail' }, 'Skip to the work'), top, banner, authPanel, projects.el, content, buildingView.el, presenter.noticeEl, live$);
 function showWorkers(show: boolean) {
+  projects.leave();
   void ((showingWorkers = show), showLayouts(false), showQuiet(false), workerMenu.close(), paint());
   if (show) buildingView.focus();
   else allWorkersBtn.focus({ preventScroll: true });
@@ -182,6 +203,8 @@ function paintGuestBadge() {
 function openHere(id: string, focusIt = false, targetPane?: number) {
   const { ws } = workspace;
   if (!workerOf(id)) return;
+  sidebar.compactThread(projects.active && window.innerWidth < 720);
+  projects.leave();
   void ((showingWorkers = false), roster.reveal(id));
   const boardBefore = paneOf(ws, WHITEBOARD_PANE_ID);
   const presentedCard = boardBefore >= 0 && panes[boardBefore]?.boardPresented() ? panes[boardBefore]?.boardCard() : null;
@@ -249,9 +272,14 @@ const paneHost: PaneHost = {
 };
 function goFloor(id: string) {
   if (!live() || !connection.abilities.floorSwitch) return;
+  sidebar.compactThread(false);
   void (showQuiet(false), showLayouts(false));
   if (showingWorkers) showWorkers(false);
-  if (id === store.floor) return;
+  if (projects.active) {
+    projects.leave();
+    paint();
+  }
+  if (id === store.floor) return paint();
   void (navigation.clear(), closeAllModals(), (status.switching = true));
   if (!net.send({ t: 'floor.go', floor: id })) void ((status.switching = false), toast('Disconnected. Nothing was sent.', 'warn'));
   paint();
@@ -334,19 +362,20 @@ function paintNow() {
   const { abilities } = connection;
   title.textContent = officeName;
   const up = live();
+  projects.sync();
   const here = store.currentFloor();
   void (floorNav.controls(up, showingWorkers), sidebar.updateControls(up), layoutMenu.hideChoices(!!abilities.worker), paintGuestBadge(), (board.disabled = !up || !here));
-  void ((subscriptions.disabled = settingsBtn.disabled = !up), (layoutMenu.el.hidden = !authorized || showingWorkers));
+  void ((subscriptions.disabled = settingsBtn.disabled = !up), (layoutMenu.el.hidden = !authorized || showingWorkers || projects.active));
   if (!abilities.building) showingWorkers = false;
   const link = up ? 'Connected' : authorized && !net.up ? 'Disconnected' : 'Connecting';
   void ((linkDot.dataset.state = up ? 'up' : authorized && !net.up ? 'down' : 'wait'), linkDot.setAttribute('aria-label', link), (linkDot.title = link), content.classList.toggle('dash-stale', !up));
   void ((side.inert = !sidebar.sideOpen || !abilities.roster), content.classList.toggle('side-closed', side.inert));
   const nobody = floorClosed() || (workerAbsent() && !workspace.pinnedLast);
-  void ((content.hidden = !authorized || showingWorkers || nobody), chat.available(!content.hidden && !workerAbsent()), (buildingView.el.hidden = !authorized || !showingWorkers));
+  void ((content.hidden = !authorized || showingWorkers || nobody || projects.active), chat.available(!content.hidden && !workerAbsent()), (buildingView.el.hidden = !authorized || !showingWorkers));
   void ((allWorkersBtn.hidden = !authorized || !abilities.building), (allWorkersBtn.disabled = !authorized), allWorkersBtn.setAttribute('aria-pressed', String(showingWorkers)));
   void ($('dashboard')
     .querySelector('.dash-skip')
-    ?.setAttribute('href', showingWorkers ? '#all-workers-heading' : '#worker-detail'),
+    ?.setAttribute('href', projects.active ? '#project-detail' : showingWorkers ? '#all-workers-heading' : '#worker-detail'),
   (authPanel.hidden = authorized && !nobody));
   void ((lowerDeck.hidden = !authorized || !abilities.roster), (topSep.hidden = !authorized), (board.hidden = !authorized || !abilities.whiteboard), (subscriptions.hidden = !authorized || !abilities.owner));
   void ((settingsBtn.hidden = !authorized), paintBanner());
@@ -359,7 +388,7 @@ function paintNow() {
   const buildingRows = buildingRoster({ floors: store.floors, building: store.building, currentFloor: store.floor, workers: store.workers.values(), mission });
   void ((document.title = `${voiceCall.active ? '📞 ' : ''}${companionDocumentTitle(officeName, buildingWaitingCount({ buildingRows, mission }), nativeCompanion)}`), floorNav.paintConsole(up, buildingRows));
   if (!abilities.building) pulse.hidden = true;
-  if (!abilities.roster) gitPill.hidden = true;
+  if (!abilities.roster || projects.active) gitPill.hidden = true;
   void ((allWorkersCount.textContent = String(buildingRows.length)), allWorkersBtn.setAttribute('aria-label', `All workers, ${buildingRows.length}`));
   if (showingWorkers) buildingView.update({ rows: buildingRows, labelsOn: abilities.owner && store.workerLabels.settings.on, live: up, canHire: !!here, mission, work: abilities.work, busy });
   const unread = store.floor ? changedCount(store.whiteboard.board(store.floor)) : 0;
@@ -370,6 +399,7 @@ function paintNow() {
   setBackdropCovered(showingWorkers || ws.layout !== 'single' || Boolean(ws.slots[0] && (ws.slots[0] === WHITEBOARD_PANE_ID || workerOf(ws.slots[0]))));
 }
 function currentPane(): string {
+  if (projects.active) return 'projects';
   if (showingWorkers) return 'all-workers';
   const slot = workspace.ws.focused;
   const pane = panes[slot];
@@ -393,7 +423,7 @@ function paintWorkspace() {
     const id = ws.slots[i];
     const isBoard = id === WHITEBOARD_PANE_ID && boardPaneAllowed(abilities);
     const w = id && !isBoard ? workerOf(id) : undefined;
-    const focused = !showingWorkers && ws.focused === i;
+    const focused = !showingWorkers && !projects.active && ws.focused === i;
     p.update({
       worker: w,
       whiteboard: isBoard,
@@ -417,7 +447,13 @@ function paintWorkspace() {
   const focusName = fid === WHITEBOARD_PANE_ID ? 'Whiteboard' : workerOf(fid ?? '')?.name;
   void (layoutMenu.update(ws, focusName), boardBtn.classList.toggle('on', paneOf(ws, WHITEBOARD_PANE_ID) >= 0));
   const { sideToggle } = floorNav;
-  const { sideOpen } = sidebar;
+  const { sideOpen } = projects.active ? projects : sidebar;
+  if (projects.active) {
+    sideToggle.title = sideOpen ? 'Hide projects sidebar' : 'Show projects sidebar';
+    sideToggle.setAttribute('aria-label', sideToggle.title);
+    sideToggle.setAttribute('aria-pressed', String(!sideOpen));
+    return;
+  }
   void (sideToggle.setAttribute('aria-label', sideOpen ? 'Hide floor' : 'Show floor'), sideToggle.setAttribute('aria-pressed', String(!sideOpen)), (sideToggle.title = `${sideOpen ? 'Hide floor' : 'Show floor'} (⌘ \\)`));
 }
 function openShell() {
@@ -465,7 +501,22 @@ function hire(deskId = 'auto', targetPane?: number) {
   });
 }
 bindDashboardMessages({ connection, workspace, chat, presenter, routeDialogs: dialogs.route, paint, schedulePaint: () => paints.schedule(), followLink });
-bindDashboardKeys({ nativeCompanion, connection, workspace, floorNav, layoutMenu, sidebar, dialogs, busy, showingWorkers: () => showingWorkers, showWorkers, goFloor, openHere, hire, call: () => voiceCall.toggle() });
+bindDashboardKeys({
+  nativeCompanion,
+  connection,
+  workspace,
+  floorNav,
+  layoutMenu,
+  sidebar,
+  dialogs,
+  busy,
+  showingWorkers: () => showingWorkers || projects.active,
+  showWorkers,
+  goFloor,
+  openHere,
+  hire: (...args) => (projects.active ? projects.start() : hire(...args)),
+  call: () => voiceCall.toggle(),
+});
 document.addEventListener('visibilitychange', () => {
   document.body.classList.toggle('companion-background', document.hidden);
   if (document.hidden) void (workspace.cancelPreviews(), presenter.onHidden());

@@ -192,11 +192,12 @@ export function modelPicker(opts: ModelPickerOptions): ModelPicker {
     }
     const typedIsHidden = store.hideNativeModels && !typed.startsWith('custom:');
     if (opts.allowCustom && isCustomId(typed) && !known(typed) && !typedIsHidden) void ((customValue = typed), nodes.push(row(CUSTOM, undefined, false)));
-    let emptyText = 'The list is empty.';
+    const unconfigured = !typed && !source.length && opts.allowCustom && !store.hideNativeModels;
+    let emptyText = unconfigured ? 'Check Settings → Connections → Factory, or type a model ID above.' : 'The list is empty.';
     if (typed) emptyText = `Nothing is called “${typed}”. Clear the search or pick another group.`;
     else if (store.enabledModels && source.length) emptyText = 'None of these models are enabled. Choose some in Settings → Models.';
     else if (store.hideNativeModels) emptyText = 'Native Factory models are hidden in Settings → Models, and no custom models are configured.';
-    ui.list.replaceChildren(...(nodes.length ? nodes : [h('div.mp-empty', {}, h('b', {}, 'No model matches'), h('span', {}, emptyText))]));
+    ui.list.replaceChildren(...(nodes.length ? nodes : [h('div.mp-empty', {}, h('b', {}, unconfigured ? 'No models available' : 'No model matches'), h('span', {}, emptyText))]));
     const total = models.length;
     void ((ui.count.textContent = typed || scope ? `${rows.filter((r) => r.model).length} of ${total}` : `${total} models`), paintChips(), paintOffer(), (drawn = stamp()));
     const selectedAt = typed

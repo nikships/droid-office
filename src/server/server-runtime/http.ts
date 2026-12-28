@@ -35,8 +35,11 @@ import { CARD_ROUTE } from '../whiteboard.js';
 import type { Client } from './client.js';
 import { isFloorHttpPath, type createFloorHttp } from './floor-http.js';
 import type { createGuestHttp } from './guest-http.js';
+import type { ProjectAgents } from '../project-agents.js';
+import { projectRequest } from './project-http.js';
 import { readBody, readJsonObj, sameOrigin, send, sendSandboxed, statusRequest, str } from './http-utils.js';
 type HttpContext = {
+  projects: ProjectAgents;
   access(req: http.IncomingMessage, url: URL): { ok: boolean; device?: PairedDevice; header?: boolean; unpaired?: boolean; rebound?: boolean };
   ownPage(req: http.IncomingMessage): boolean;
   officeCard(): { name: string; version: string };
@@ -172,6 +175,10 @@ export function createHttpHandler(ctx: HttpContext) {
       if (gate.device) devices.seen(gate.device.id);
       const ownRequest = () => sameOrigin(req, cfg) || (!!gate.device && !!gate.header);
       if (p === '/api/health') return send(res, 200, { ok: true });
+      if (p === '/api/projects' || p.startsWith('/api/projects/')) {
+        if (req.method !== 'GET' && !ownRequest()) return send(res, 403, { error: 'Forbidden' });
+        return await projectRequest(ctx.projects, req, res, p);
+      }
       if (p === '/api/host/update') {
         if (req.method !== 'GET' && req.method !== 'POST') return send(res, 405, { error: 'Use GET or POST' });
         if (req.method === 'POST' && !ownRequest()) return send(res, 403, { error: 'Forbidden' });

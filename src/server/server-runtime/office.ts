@@ -46,6 +46,8 @@ import { MAX_WORKER_LIMIT, Machine, parseWorkerLimit } from '../machine.js';
 import { createOfficeMcp, syncOfficeMcpConnection } from '../office-mcp/index.js';
 import type { OwnerOffice } from '../office-mcp/owner.js';
 import { Orchestrator } from '../orchestrator.js';
+import { ProjectAgents } from '../project-agents.js';
+import { ProjectStore } from '../projects.js';
 import { PhoneSizes } from '../phone-sizes.js';
 import { OfficePrompts, officePrompt } from '../prompts.js';
 import { RemoteMcp } from '../remote-mcp-http.js';
@@ -509,8 +511,10 @@ export async function startServer(cfg: Config) {
     store: geminiStore,
     onChange: () => void ((wakeTelemetryTimer ??= setTimeout(() => void ((wakeTelemetryTimer = undefined), broadcast({ t: 'gemini', state: gemini.state() })), 400)), wakeTelemetryTimer.unref?.()),
   });
+  const projectAgents = new ProjectAgents(new ProjectStore(cfg.dataDir), (id) => floors.get(id));
   setOfficeMcp(
     createOfficeMcp({
+      projects: projectAgents,
       telemetry,
       wakeFilter,
       hookUrl,
@@ -755,6 +759,7 @@ export async function startServer(cfg: Config) {
   ];
   const floorContext: FloorContext = {
     chatProfile: () => chatProfile.get(),
+    projectSuspended: (id) => projectAgents.store.suspended(id),
     building: buildingAgents,
     agentCmd: cfg.agentCmd,
     agentArgs: cfg.agentArgs,
@@ -780,6 +785,15 @@ export async function startServer(cfg: Config) {
     workerChanged: (floor, w, about) => {
       telemetry.worker(floor.id, w);
       const wid = typeof w === 'string' ? w : w.id;
+      // A failed PTY launch can arrive during the edit that queued the message.
+      if (typeof w === 'string' || (w.status === 'exited' && w.exitCode === -1))
+        queueMicrotask(() => {
+          try {
+            projectAgents.unavailable(wid, typeof w === 'string');
+          } catch {
+            toastFloor(floor, 'Could not save the project delivery failure.', 'error');
+          }
+        });
       answers.changed(wid, typeof w === 'string' ? undefined : w.status);
       if (typeof w === 'string') {
         threadWatches.unwatchWorker(w);
@@ -867,6 +881,14 @@ export async function startServer(cfg: Config) {
     if (!existsSync(def.dir)) return console.error(`droid-office: the ${def.name} floor's checkout is gone (${def.dir}) — it stays closed until it's back`), undefined;
     try {
       const floor = new Floor(def, floorContext);
+      floor.workers.canDeliver = (id, text) => projectAgents.canDeliver(id, text);
+      floor.workers.onDirection = (id, text) => {
+        try {
+          projectAgents.direct(id, text);
+        } catch {
+          toastFloor(floor, 'The worker received the message, but project history could not be updated.', 'error');
+        }
+      };
       floor.workers.onSetup = (w, phase, failures, key) => {
         telemetry.record({ src: 'server', surface: 'agent', type: 'worker.lifecycle', worker: w.id, floor: floor.id, sessionId: w.sessionId, d: { event: 'setup', phase, failures } });
         if (phase === 'done' && key && !w.repos?.length && !w.lead && !w.forkedFrom) {
@@ -1086,6 +1108,7 @@ export async function startServer(cfg: Config) {
   const floorRequest = createFloorHttp({ floors, orchestrator, workerFloor, workerThreads, factory, whiteboardRequest: whiteboard.whiteboardRequest });
   const guestHttp = createGuestHttp({ guestLinks, guestAudit, guestFunnel: () => guestFunnel, floors, orchestrator, workersOf, availableDroidModels: droidModels.get, droidCommands, floorRequest, ...staticFiles });
   const handler = createHttpHandler({
+    projects: projectAgents,
     cfg,
     lanToken,
     devices,
@@ -1916,6 +1939,7 @@ export async function startServer(cfg: Config) {
           const err = 'Choose either queue: true (after turn) or urgent: true (interrupt and steer now), not both.';
           return warn(c, err), done(err, w?.wid);
         }
+        const direction = !!(w && !c.guest && projectAgents.store.forWorker(w.wid));
         const finishPrompt = (target: typeof w, err: string | undefined, infoText?: string, fallbackFloor = w?.floor) => {
           void ((target?.floor ?? fallbackFloor)?.workers.unstage(images), warn(c, err));
           if (!err && infoText) sendTo(c, { t: 'toast', text: infoText, level: 'info' });
@@ -1930,7 +1954,7 @@ export async function startServer(cfg: Config) {
           }
           const { wid, floor: origFloor } = w;
           defer();
-          void origFloor.workers.urgentPrompt(wid, str(msg.prompt, 20000), images).then(
+          void origFloor.workers.urgentPrompt(wid, str(msg.prompt, 20000), images, direction).then(
             (res) => {
               const fresh = worker(wid);
               if (!fresh) return finishPrompt(undefined, res.error ?? 'That worker is no longer on this floor', undefined, origFloor);
@@ -1943,7 +1967,7 @@ export async function startServer(cfg: Config) {
         const blocking = w && msg.queue !== true && w.info.status === 'working' ? w.floor.workers.blockingTool(w.wid) : undefined;
         finishPrompt(
           w,
-          w ? w.floor.workers.prompt(w.wid, str(msg.prompt, 20000), images, msg.queue === true) : 'No such worker',
+          w ? w.floor.workers.prompt(w.wid, str(msg.prompt, 20000), images, msg.queue === true, { direction }) : 'No such worker',
           blocking && w ? (c.owner ? formatBlockingSteerWarning(w.info.name, blocking) : `${w.info.name} is running a command and reads your message when it ends. Stop interrupts it now.`) : undefined,
         );
         break;

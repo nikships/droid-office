@@ -23,6 +23,7 @@ type SidebarOptions = {
   openHere(id: string, focus?: boolean): void;
   openAcross(id: string, floor: string): void;
   hire(): void;
+  promote(worker: WorkerInfo, floor: string): void;
   sendHome(worker: WorkerInfo): void;
   showOrchestratorSettings(): void;
   call(): void;
@@ -30,7 +31,7 @@ type SidebarOptions = {
   action: WorkerAction;
   paint(): void;
 };
-export function createDashboardSidebar({ connection, workspace, busy, nativeCompanion, shellBtn, openHere, openAcross, hire, sendHome, showOrchestratorSettings, call, calling, action, paint }: SidebarOptions) {
+export function createDashboardSidebar({ connection, workspace, busy, nativeCompanion, shellBtn, openHere, openAcross, hire, promote, sendHome, showOrchestratorSettings, call, calling, action, paint }: SidebarOptions) {
   const { status, net, live } = connection;
   const { openBesideHere, openBoardPane } = workspace;
   const sideTitle = h('h2.dash-side-title');
@@ -43,10 +44,13 @@ export function createDashboardSidebar({ connection, workspace, busy, nativeComp
   const workerMenu = createWorkerMenu({
     state(id) {
       const worker = store.workers.get(id);
-      return worker ? { worker, floor: status.floor, pane: paneOf(workspace.ws, id), live: live(), busy: busy.has(id), native: nativeCompanion, work: connection.abilities.work } : undefined;
+      return worker ? { worker, floor: status.floor, pane: paneOf(workspace.ws, id), live: live(), busy: busy.has(id), native: nativeCompanion, work: connection.abilities.work, owner: connection.abilities.owner } : undefined;
     },
     run(command, { worker: w, floor: intended, pane }) {
       switch (command) {
+        case 'project':
+          promote(w, intended);
+          break;
         case 'open':
           openHere(w.id, true);
           break;
@@ -109,7 +113,13 @@ export function createDashboardSidebar({ connection, workspace, busy, nativeComp
   }
   const SIDE_KEY = 'droid-office.companion-sidebar';
   let sideOpen = read(SIDE_KEY) ? read(SIDE_KEY) === 'open' : window.innerWidth >= 1024;
+  let compactThread = false;
   function toggleSide() {
+    if (compactThread) {
+      compactThread = false;
+      paint();
+      return;
+    }
     void ((sideOpen = !sideOpen), remember(SIDE_KEY, sideOpen ? 'open' : 'closed'), paint());
   }
   let sideSubKey = '';
@@ -168,8 +178,11 @@ export function createDashboardSidebar({ connection, workspace, busy, nativeComp
     roster,
     workerMenu,
     toggleSide,
+    compactThread(compact: boolean) {
+      compactThread = compact && sideOpen;
+    },
     get sideOpen() {
-      return sideOpen;
+      return sideOpen && !compactThread;
     },
     paintSide,
     updateControls,

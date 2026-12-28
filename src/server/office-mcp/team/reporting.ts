@@ -141,7 +141,7 @@ export function registerReporting(server: OfficeMcpServer, deps: OfficeMcpDeps):
   server.tool(
     {
       name: 'team_report',
-      description: 'Record a report for your lead or ask a blocking question. A report is visible before your turn ends.',
+      description: 'Record a report for your lead or ask a blocking question. Project specialists use this only for questions (question: true); send progress and results through project_report.',
       inputSchema: z.object({
         text: text.describe('Results, checks, contract changes, remaining work and links, or the blocking question.'),
         question: z.boolean().optional().describe('True for a blocking question to your lead; omit or false for a report.'),
@@ -161,6 +161,14 @@ export function registerReporting(server: OfficeMcpServer, deps: OfficeMcpDeps):
     officeAccess.subagent,
     async (args, caller) => {
       const floor = ownFloor(caller);
+      const project = deps.projects?.store.forWorker(caller.worker.id);
+      if (project) {
+        if (!args.question || args.result || args.progress)
+          return officeError('Use project_report with the goal and assignment revisions you worked against. team_report is only for blocking questions without results.', 'permission_denied');
+        const member = project.members.find((m) => m.workerId === caller.worker.id);
+        if (!member || project.floorId !== floor.id || project.leadId !== caller.worker.lead || project.archived || project.status !== 'active' || member.status === 'paused')
+          return officeError('No active project assignment with this lead. Read project_read for current scope.', 'permission_denied');
+      }
       const { images: rawImages, ...reportArgs } = args;
       const ingested = resolveSubagentImages(caller, rawImages, reportArgs.text);
       if (!ingested.ok) return markFailure(officeError(ingested.error), failureReason(ingested));

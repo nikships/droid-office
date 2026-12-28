@@ -17,6 +17,7 @@ A 3D browser and Mac office where one owner hires Droid workers at desks and wor
 | Web, Mac and Android terminals: renderer, lifecycle and measured compatibility | [docs/terminal-engines.md](docs/terminal-engines.md) |
 | Companion appearance: artwork themes, immersive treatments and migration checklist | [docs/companion-themes.md](docs/companion-themes.md) |
 | Companion Thread turns: prompt bubble, turn clock and fold, one live phase (web and Compose) | [docs/companion-thread.md](docs/companion-thread.md) |
+| Companion Projects: leads, specialists, workspace revisions, lifecycle and recovery | [docs/projects.md](docs/projects.md) |
 | Setup & Subscriptions: Droid install and sign-in, welcome, DroidProxy, quota, pace and model eligibility, Artificial Analysis benchmarks | [docs/subscriptions.md](docs/subscriptions.md) |
 | Office MCP: worker tools for teams, subagents, visits, questions and Whiteboards | [docs/office-mcp.md](docs/office-mcp.md) |
 | Local telemetry: investigate an incident, trace a prompt or review a week of usage | [docs/telemetry.md](docs/telemetry.md) |

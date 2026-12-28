@@ -16,7 +16,7 @@ import { WorkerStateStore } from '../src/server/worker-runtime/persistence.js';
 import { writePlan } from '../src/server/worktree-setup.js';
 import { midTurn, newWorker, type Worker } from '../src/server/worker-runtime/state.js';
 const info = (): WorkerInfo => ({ id: 'worker', kind: 'agent', name: 'Pixel', deskId: 'desk-1', color: '#ff8a5b', status: 'working', sessionId: 'session', acked: true, createdBy: 'test', createdAt: 1, cols: 136, rows: 39, open: false });
-function deliveryRig(t: TestContext) {
+function deliveryRig(t: TestContext, canDeliver?: (id: string, text: string) => boolean) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 10_000 });
   const worker = newWorker(info(), 'test-hook-token');
   const writes: string[] = [];
@@ -27,6 +27,8 @@ function deliveryRig(t: TestContext) {
   let resumeError: string | undefined;
   worker.pty = { id: 'pty', pid: 1, write: (data) => writes.push(data), resize() {}, kill() {}, onData() {}, onExit() {} };
   const delivery = new WorkerDelivery({
+    canDeliver,
+    direction: (_, text) => calls.push(`direction:${text}`),
     get: (id) => (id === current.info.id ? current : undefined),
     closing: () => closing,
     changing: () => changing,
@@ -87,6 +89,21 @@ test('urgent promotion restores removed notices in their original order when res
     result.remaining.items.map((item) => item.text),
     worker.outbox,
   );
+});
+test('pausing between paste and Enter preserves unrelated held notes in order', (t) => {
+  let paused = false;
+  const { worker, writes, delivery } = deliveryRig(t, (_, text) => !paused || !text.includes('project instruction'));
+  worker.info.status = 'idle';
+  worker.outbox.push('first\n\nparagraph', 'project instruction', 'last');
+  delivery.flushOutbox(worker);
+  assert.match(writes[0], /project instruction/);
+  paused = true;
+  t.mock.timers.tick(120);
+  t.mock.timers.tick(5000);
+  t.mock.timers.tick(120);
+  assert.match(writes[1], /^\x15+$/);
+  assert.deepEqual(writes.slice(2), ['\x1b[200~first\n\nparagraph\n\nlast\x1b[201~', '\r']);
+  assert.deepEqual(worker.outbox, []);
 });
 test('outbox delivery waits for typing and rejects callbacks from a replaced or closed manager', (t) => {
   const rig = deliveryRig(t);
@@ -175,10 +192,52 @@ test('unknown sessions cannot consume notices and old or replayed hooks cannot c
   void (assert.match(reply!, /pending notice/), assert.deepEqual(worker.outbox, []));
 });
 test('a queued Stop advances the next turn instead of blocking for team news', (t) => {
-  const { worker, calls, send } = hookRig(t);
-  void ((worker.queued = 1), worker.sentQueue.push({ id: 1, text: 'next task', group: 'queued', at: Date.now() }), (worker.outbox = ['notice for the next tool']), assert.equal(send('Stop'), ''));
-  void (assert.equal(worker.queued, 0), assert.equal(worker.stopAt, undefined), assert.deepEqual(worker.outbox, ['notice for the next tool']), assert.deepEqual(calls, ['nextTurn', 'model', 'update', 'persist']));
+  const { worker, calls, send, delivery } = hookRig(t);
+  worker.queued = 1; // A raw terminal Ctrl+Enter has no tracked message.
+  delivery.prompt(worker.info.id, 'next task', undefined, true, { direction: true });
+  t.mock.timers.tick(120);
+  assert.equal(send('Stop'), '');
+  assert.equal(worker.queued, 1);
+  assert.ok(!calls.includes('direction:next task'));
+  calls.length = 0;
+  worker.outbox = ['notice for the next tool'];
+  assert.equal(send('Stop'), '');
+  void (assert.equal(worker.queued, 0), assert.equal(worker.stopAt, undefined), assert.deepEqual(worker.outbox, ['notice for the next tool']), assert.deepEqual(calls, ['direction:next task', 'nextTurn', 'model', 'update', 'persist']));
+  delivery.submitted(worker, 'next task');
+  assert.equal(calls.filter((s) => s === 'direction:next task').length, 1);
 });
+for (const scenario of ['deleted first', 'deleted last with duplicate previews', 'waiting for paint'])
+  test(`Stop follows the terminal queue: ${scenario}`, (t) => {
+    const { worker, calls, send, delivery } = hookRig(t);
+    worker.queued = 1;
+    delivery.prompt(worker.info.id, 'next task', undefined, true, { direction: true });
+    t.mock.timers.tick(120);
+    if (scenario === 'deleted last with duplicate previews') worker.queued++;
+    const term = new ServerTerminal({ cols: 96, rows: 8 });
+    t.after(() => term.dispose());
+    worker.term = term;
+    term.write(
+      [
+        '   Queued messages:',
+        ...(scenario === 'deleted last with duplicate previews' ? ['   next task'] : []),
+        scenario === 'waiting for paint' ? '   terminal input' : '   next task',
+        '   Ctrl+R to modify queue · Ctrl+G to pull top · Ctrl+X to clear queue',
+        '  ⠋ Working… (Press ESC to stop · Enter to steer · Ctrl+Enter to queue)',
+        '╭──────────────────────────────────────────────╮',
+        '│ >                                            │',
+        '╰──────────────────────────────────────────────╯',
+      ].join('\r\n'),
+    );
+    send('Stop');
+    if (scenario !== 'deleted first') {
+      assert.ok(!calls.includes('direction:next task'));
+      assert.equal(worker.queued, 1);
+      worker.term = undefined;
+      send('Stop');
+    }
+    assert.equal(worker.queued, 0);
+    assert.ok(calls.includes('direction:next task'));
+  });
 test('a cancel does not block Stop for notices and stale Stop callbacks cannot settle a replacement', (t) => {
   const { worker, calls, send, hooks, replaceHookWorker } = hookRig(t);
   void ((worker.cancelAt = Date.now()), (worker.outbox = ['notice']), assert.equal(send('Stop'), ''), assert.equal(calls.includes('beforeStop'), false));
@@ -473,7 +532,9 @@ test('Droid profile sync trusts all directories, enforces high autonomy, preserv
 test('worker state recovery keeps terminal claims, pending forks, notices and retired seats', (t) => {
   const root = mkdtempSync(path.join(tmpdir(), 'worker-state-runtime-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const { worker } = deliveryRig(t);
+  const { worker, delivery } = deliveryRig(t);
+  delivery.prompt(worker.info.id, 'saved direction', undefined, true, { direction: true });
+  t.mock.timers.tick(120);
   const context = { deskless: false, cols: 136, rows: 39, color: '#ff8a5b', buildingKnown: (id: string) => id === 'orchestrator', heldDesk: () => false };
   const state = new WorkerStateStore(root, context);
   void ((worker.info.sessionId = undefined), (worker.info.lead = 'orchestrator'), (worker.info.status = 'needs_input'), (worker.info.ask = { kind: 'permission', tool: 'Execute', command: 'npm test' }));
@@ -486,6 +547,7 @@ test('worker state recovery keeps terminal claims, pending forks, notices and re
   const workers = new Map<string, Worker>();
   void (restored.restore(workers), assert.equal(workers.size, 1));
   const recovered = workers.get(worker.info.id)!;
+  assert.deepEqual(recovered.saved?.pendingQueue?.[0].directions, ['saved direction']);
   void (assert.equal(recovered.info.status, 'offline'), assert.equal(recovered.info.lead, 'orchestrator'), assert.deepEqual(recovered.pendingFork, worker.pendingFork), assert.equal(recovered.saved!.ptyId, 'pty'));
   void (assert.deepEqual(recovered.saved!.ask, worker.info.ask), assert.deepEqual(recovered.saved!.outbox, worker.outbox), assert.deepEqual(recovered.saved!.launchPrompt, worker.launchPrompt));
   void (assert.equal(recovered.interrupted, true), restored.save(workers.values(), { closing: false, stopping: false, onShutdown: false }));

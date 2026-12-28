@@ -51,6 +51,7 @@ export function workerLeft(id: string, building: Pick<BuildingAgents, 'identity'
 }
 export type FloorContext = {
   chatProfile?(): ChatOwnerProfile;
+  projectSuspended?(workerId: string): boolean;
   building?: BuildingAgents;
   agentCmd: string;
   agentArgs: string[];
@@ -320,6 +321,7 @@ export class Floor {
       {
         dataDir,
         dir: def.dir,
+        suspended: ctx.projectSuspended,
         floorId: this.id,
         floorName: def.name,
         git: !this.plain && !!this.project.branch,

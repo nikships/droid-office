@@ -15,6 +15,7 @@ import { Worktrees, workspaceOf, type WorktreeCleanup, type WorktreeState } from
 import type { DeskDef } from '../shared/layout.js';
 import type { PromptSource } from './prompts.js';
 import { isBusy } from '../shared/status.js';
+import { leadBadge, memberBadge } from '../shared/team.js';
 import { floorBranchNotice } from '../shared/prompts.js';
 import type { WorkerRuntimeSnapshot } from './worker-status.js';
 import { githubPulls } from './github.js';
@@ -32,7 +33,7 @@ import { writeSetupScript } from './worktree-setup.js';
 import type { BuildingAgents } from './building-agent.js';
 import { pickUniqueSeat } from './floor-watch.js';
 import { screenRows, type StoppedTurn, type Worker } from './worker-runtime/state.js';
-import { WorkerDelivery } from './worker-runtime/delivery.js';
+import { WorkerDelivery, type PromptOptions } from './worker-runtime/delivery.js';
 import { WorkerHooks, STOP_GRACE_MS } from './worker-runtime/hooks.js';
 import { WorkerHookSpool, HOOK_VERSION, SPOOL_MAX_BYTES, safeEq } from './worker-runtime/hook-transport.js';
 import { WorkerLaunchSettings, enforcedAgentArgs, syncDroidProfile, trustedRoots } from './worker-runtime/launch-settings.js';
@@ -84,6 +85,8 @@ export class WorkerManager {
   onManualModelSwitch?: (info: WorkerInfo, modelId: string, effort: AgentEffort | undefined) => void;
   onObserve?: () => void;
   onWorkerHalted?: (id: string) => void;
+  canDeliver?: (id: string, text: string) => boolean;
+  onDirection?: (id: string, text: string) => void;
   onWorkerRemoved?: (id: string) => void;
   /** The owner deleted these pending messages (`undefined`: cleared all of them). */
   queueCleared?: (id: string, cleared: readonly QueuedMessageItem[] | undefined) => void;
@@ -166,6 +169,8 @@ export class WorkerManager {
       get: (id) => this.workers.get(id),
       closing: () => this.closing,
       changing: (id) => this.sessionSettings.changing(id),
+      canDeliver: (id, text) => this.canDeliver?.(id, text) ?? true,
+      direction: (id, text) => this.onDirection?.(id, text),
       persist: () => this.persist(),
       update: (w) => this.emitUpdate(w),
       notePrompt: (w, text) => this.turns.notePrompt(w, text),
@@ -432,6 +437,20 @@ export class WorkerManager {
     }
     if (changed) this.persist();
   }
+  reassignLead(previous: string, next: string, ids: string[]) {
+    const lead = this.workers.get(next);
+    if (!lead || lead.info.lead) return;
+    const members = [...this.workers.values()].filter((w) => ids.includes(w.info.id) && (!w.info.lead || w.info.lead === previous) && w !== lead);
+    if (!members.length) return;
+    const badge = leadBadge(lead.info, this.list());
+    lead.info.team = badge;
+    for (const w of members) {
+      w.info.lead = next;
+      w.info.team = memberBadge(badge);
+      this.emitUpdate(w);
+    }
+    void (this.emitUpdate(lead), this.persist());
+  }
   agentFolder(id: string): string | undefined {
     const info = this.workers.get(id)?.info;
     return info?.kind === 'agent' && !info.cloud && !info.ssh && !info.remote ? this.cwd(info) : undefined;
@@ -676,7 +695,7 @@ export class WorkerManager {
   write(id: string, data: string) {
     return this.turns.write(id, data);
   }
-  prompt(id: string, text: string, images?: readonly string[], queue = false, options?: { avoidMenu?: boolean; internal?: boolean; hint?: string }): string | undefined {
+  prompt(id: string, text: string, images?: readonly string[], queue = false, options?: PromptOptions): string | undefined {
     if (this.workers.get(id)?.info.ssh && images?.length) return 'Pictures are not available to SSH workers yet';
     if (this.building && this.buildingIdentity(id)) return images?.length ? 'Building agents take text, not pictures, from a floor' : this.building.agents.tell(id, text, this.building.floor);
     return this.delivery.prompt(id, text, images, queue, options);
@@ -688,9 +707,9 @@ export class WorkerManager {
   queueState(id: string, now = Date.now()): WorkerQueueState | undefined {
     return this.delivery.queueState(id, now);
   }
-  async urgentPrompt(id: string, text: string, images?: readonly string[]): Promise<{ error?: string; interrupted?: boolean }> {
+  async urgentPrompt(id: string, text: string, images?: readonly string[], direction = false): Promise<{ error?: string; interrupted?: boolean }> {
     if (this.workers.get(id)?.info.ssh && images?.length) return { error: 'Pictures are not available to SSH workers yet' };
-    return this.building && this.buildingIdentity(id) ? { error: this.prompt(id, text, images, false) } : this.delivery.urgentPrompt(id, text, images);
+    return this.building && this.buildingIdentity(id) ? { error: this.prompt(id, text, images, false) } : this.delivery.urgentPrompt(id, text, images, direction);
   }
   rewind(id: string, entryId: string, sessionId: string, target: RewindDriveTarget, restore: RewindRestore): Promise<RewindDriveResult> {
     return rewindSession(

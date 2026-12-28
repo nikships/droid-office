@@ -59,7 +59,7 @@ export function formatQueueBrief(queue: WorkerQueueState): string | undefined {
   return `Queued (${queue.count}): ${previews.join('; ')}${extra > 0 ? ` (+${extra} more)` : ''}`;
 }
 export type BuildQueueInput = { outbox: readonly string[]; sent: readonly SentPendingMessage[]; inFlight: readonly { text: string; queued: boolean }[]; rows?: readonly string[]; now?: number };
-export type ResolvedQueueItem = QueuedMessageItem & { outboxIndex?: number; droidIndex?: number; sentId?: number; inFlightIndex?: number };
+export type ResolvedQueueItem = QueuedMessageItem & { outboxIndex?: number; droidIndex?: number; queuePosition?: number; sentId?: number; inFlightIndex?: number };
 export type ResolvedWorkerQueue = WorkerQueueState & { items: QueuedMessageItem[]; resolved: ResolvedQueueItem[]; keptSent: SentPendingMessage[]; droid?: DroidPendingSnapshot };
 export function resolveWorkerQueue(input: BuildQueueInput): ResolvedWorkerQueue {
   const now = input.now ?? Date.now();
@@ -86,6 +86,7 @@ export function resolveWorkerQueue(input: BuildQueueInput): ResolvedWorkerQueue 
       if (matchingRows.length !== 1) continue;
       void (used.add(candidate), (matchedByRow[d] = candidate));
     }
+    let queued = 0;
     for (let d = 0; d < droid.items.length; d++) {
       const row = droid.items[d];
       const matched = matchedByRow[d];
@@ -98,8 +99,10 @@ export function resolveWorkerQueue(input: BuildQueueInput): ResolvedWorkerQueue 
         source: 'droid',
         delivery: row.group === 'queued' ? 'after_turn' : 'steering',
         droidIndex: d,
+        ...(row.group === 'queued' && !matched ? { queuePosition: queued + 1 } : {}),
         ...(matched ? { sentId: matched.id } : {}),
       });
+      if (row.group === 'queued') queued++;
     }
     keptSent = clonedSent.filter((it) => {
       if (used.has(it) || inFlightTexts.has(it.text)) return true;

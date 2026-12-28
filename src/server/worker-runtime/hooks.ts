@@ -4,7 +4,8 @@ import { inputQuestions, permissionLine } from '../../shared/ask-question.js';
 import { toolRefresh, type ToolRefresh } from '../hook-refresh.js';
 import { FAILS_TO_DESPAIR, outputFailed, toolAction } from '../../shared/actions.js';
 import { officeSays, withoutReminders } from '../../shared/prompts.js';
-import { readDroidQueue } from '../../shared/droid-queue.js';
+import { readDroidPending, showsAs } from '../../shared/droid-queue.js';
+import { QUEUE_GRACE_MS } from '../../shared/thread-queue.js';
 import { todoItems, todoProgress } from '../../shared/todos.js';
 import { readDroidScreen, SCREEN_SETTLE_MS } from '../droid-screen.js';
 import { type PendingExecute, pendingExecutes } from './background.js';
@@ -33,7 +34,7 @@ type HookContext = {
   /** Why the office refuses this tool call right now, if it does. */
   beforeTool?(info: WorkerInfo, tool: string): string | undefined;
   nextTurn(info: WorkerInfo): void;
-  delivery: Pick<WorkerDelivery, 'sendLaunchPrompt' | 'takeOutbox' | 'submitted'>;
+  delivery: Pick<WorkerDelivery, 'sendLaunchPrompt' | 'takeOutbox' | 'submitted' | 'advanceQueue'>;
   /** Office decisions with no status change of their own, for local telemetry. */
   trace?(worker: Worker, d: Record<string, unknown>): void;
   /** The worker ended its turn and now waits only for a background Execute's result. */
@@ -155,11 +156,38 @@ export class WorkerHooks {
     return !notes.length ? undefined : JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: officeSays(notes.join('\n\n')) } });
   }
   private stopped(w: Worker, report: Record<string, unknown>, replies: boolean): string | undefined {
-    if (w.queued > 0 && w.term && readDroidQueue(screenRows(w))?.length === 0) void ((w.queued = 0), (w.sentQueue = w.sentQueue.filter((s) => s.group !== 'queued')));
-    if (w.queued > 0) {
+    const typing = [...w.inFlight].filter((entry) => entry.queued).length;
+    const pending = w.queued > 0 && w.term ? readDroidPending(screenRows(w)) : undefined;
+    if (pending && !pending.moreQueued) {
+      // A terminal queue review can delete a row without going through the office.
+      const rows = pending.items.filter((row) => row.group === 'queued');
+      if (rows.length + typing < w.queued) {
+        // Deletion only shifts a message earlier. Match backwards so a raw row
+        // with the same first line doesn't steal an unchanged later slot.
+        let end = rows.length;
+        const removed = new Set<number>();
+        for (const message of [...w.given].reverse()) {
+          if (message.group !== 'queued' || !message.queuePosition) continue;
+          let index = Math.min(end, message.queuePosition) - 1;
+          while (index >= 0 && !showsAs(rows[index], message.typed)) index--;
+          if (index >= 0) {
+            end = index;
+            message.queuePosition = index + 1;
+          } else {
+            const sent = w.sentQueue.find((s) => s.id === message.id);
+            if (sent && sent.seen === undefined && Date.now() - sent.at < QUEUE_GRACE_MS && (rows.length || readDroidScreen(screenRows(w)) !== 'idle')) continue;
+            removed.add(message.id);
+          }
+        }
+        w.given = w.given.filter((message) => !removed.has(message.id));
+        w.sentQueue = w.sentQueue.filter((sent) => !removed.has(sent.id));
+        w.queued = typing + w.given.reduce((count, message) => (message.group === 'queued' ? Math.max(count, message.queuePosition ?? 0) : count), rows.length);
+      }
+    }
+    // A paste waiting for its submit key cannot start Droid's next turn at Stop.
+    if (w.queued > typing) {
       w.queued--;
-      const qi = w.sentQueue.findIndex((s) => s.group === 'queued');
-      if (qi >= 0) w.sentQueue.splice(qi, 1);
+      this.context.delivery.advanceQueue(w);
       return this.context.nextTurn(w.info), undefined;
     }
     const cancelled = w.cancelAt !== undefined && Date.now() - w.cancelAt < CANCEL_MS;

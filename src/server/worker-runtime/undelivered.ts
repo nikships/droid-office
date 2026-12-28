@@ -4,9 +4,9 @@ import { promptLines } from '../orchestrator-sources.js';
 /** One message as its sender wrote it, with the names of its pictures in the worker's drops folder. */
 export type Said = { text: string; files?: string[] };
 /** What is typed into Droid for some messages. The office's own notes are in `typed` but never in `said`. */
-export type Message = { typed: string; said: Said[] };
+export type Message = { typed: string; said: Said[]; outboxNotes?: string[]; directions?: string[] };
 /** A message given to Droid while it worked, kept until Droid submits it. */
-export type GivenMessage = Message & { id: number; group: DroidPendingGroup };
+export type GivenMessage = Message & { id: number; group: DroidPendingGroup; queuePosition?: number };
 /** A message Droid never took. It waits here until a client has it in the worker's draft. `staged`: picture ids handed out for it. */
 export type ReturnedItem = Said & { id: string; staged?: string[] };
 
