@@ -8,6 +8,7 @@ import { validateGrokWebhookUrl, type RemoteMcpGrokBot, type RemoteMcpKey, type 
 import type { GrokBotCredentials } from './grok-webhook.js';
 import { restoreStoredImages, type StoredImageMeta } from './office-images.js';
 export const MAX_KEYS = 10;
+export const REMOTE_WORKERS_FILE = 'remote-workers.json';
 export const GROK_BOTS_FILE = 'remote-grok-bots.json';
 const TOUCH_MS = 60_000;
 const storedImageSchema = z.object({
@@ -66,7 +67,7 @@ export class RemoteWorkers {
     readonly dataDir: string,
     private readonly changed: () => void = () => {},
   ) {
-    void ((this.file = path.join(dataDir, 'remote-workers.json')), (this.grokFile = path.join(dataDir, GROK_BOTS_FILE)));
+    void ((this.file = path.join(dataDir, REMOTE_WORKERS_FILE)), (this.grokFile = path.join(dataDir, GROK_BOTS_FILE)));
     try {
       this.records = z.array(savedSchema).parse(JSON.parse(readFileSync(this.file, 'utf8')));
       if (new Set(this.records.map((r) => r.id)).size !== this.records.length) throw new Error('Duplicate remote worker identity');

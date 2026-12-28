@@ -16,7 +16,7 @@ Settings → **Devices & sharing** → **Phone & web** → **Tailscale MCP** sho
 
 The endpoint is [MCP Streamable HTTP](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports#streamable-http), served **stateless**: there is no session id, and every request is independent. `GET` (a server-to-client stream) and `DELETE` (closing a session) answer `405`. The office implements protocol revisions `2025-06-18` and newer with the official MCP TypeScript SDK.
 
-It answers only the owner's own Tailscale devices (a device signed in as the office Mac's Tailscale user, or a tagged device of the tailnet). It refuses browsers (any `Origin` header) and Funnel traffic. See [Reaching it from outside the tailnet](#reaching-it-from-outside-the-tailnet) for bots that are not on the tailnet.
+It answers only the owner's own Tailscale devices (a device signed in as the office Mac's Tailscale user, or a tagged device of the tailnet) and [programs on the office Mac itself](#coordinators-on-the-office-mac). It refuses browsers (any `Origin` header) and Funnel traffic. See [Reaching it from outside the tailnet](#reaching-it-from-outside-the-tailnet) for bots that are not on the tailnet.
 
 ## Headers
 
@@ -127,6 +127,34 @@ Most MCP clients take an `mcpServers` entry. **Copy config** in Settings gives e
 ```
 
 The `x-droid-office-worker-id` line may be left out. The client must support Streamable HTTP and custom headers. It needs no session support and no push integration.
+
+## Coordinators on the office Mac
+
+An agent that can run commands on the office Mac, such as a ChatGPT dot attached to it, needs no tailnet, tunnel or copied key. Add it as a bot in Settings, then have it read the guide:
+
+```bash
+ELECTRON_RUN_AS_NODE=1 "/Applications/Droid Office.app/Contents/MacOS/Droid Office" "/Applications/Droid Office.app/Contents/Resources/app/bin/droid-office.js" mcp guide --bot Dot --home "$HOME/droid-office"
+```
+
+If the app keeps its office somewhere else, pass that folder: `--home` for an office folder, `--project` for a project folder (the parent of `.droid-office` in both cases). From a source checkout the command is `node bin/droid-office.js mcp`.
+
+| Command | What it does |
+| --- | --- |
+| `mcp guide` | Prints how to coordinate the office: a shell function for this exact setup, then reorienting, hiring, following, answering, finishing, scheduled checks and errors. Works while the office is closed. |
+| `mcp tools [name]` | Lists the bot's tools, or shows one with its input schema. |
+| `mcp call <tool> [json \| -]` | Calls a tool. `-` reads the JSON from standard input. |
+| `mcp --help` | Shows the syntax and options. |
+
+`tools` and `call` print one JSON value on standard output. A refused call prints `{"error": …}` on standard error and exits `1`; wrong usage exits `2`. The command reads the bot's key from the office's private files, so the key never appears in arguments, output or the coordinator's conversation. It works while Tailscale is off, and stops working when **Tailscale MCP** or **Office MCP** is off or the bot is removed.
+
+**Following work.** There are two durable ways to catch up, and both survive a restart:
+
+- `office_inbox` keeps every report, question and blocker until its exact `id` is passed in `ack`. Act on an item first, then acknowledge it. A check that dies halfway sees the item again.
+- `team_status` and `team_wait` return a `cursor`. Pass it as `since` to get only later events. `team_wait` holds the call for up to 90 seconds, so a coordinator that is already running hears news as it happens.
+
+A scheduled check is therefore `office_inbox`, then `questions_list` for prompts still waiting, then acknowledge what was handled. A `needs_input` item says only that a worker is waiting at its terminal; `questions_list` has the question and its options, a moment after the menu appears. Nothing starts the coordinator between its checks.
+
+The same listener accepts plain HTTP on the loopback address, at `http://127.0.0.1:<localPort>/office/mcp` with `localPort` from `.droid-office/remote-mcp.json`. Send the bot's key as usual. A loopback request that carries an `Origin`, `Tailscale-*` or `X-Forwarded-*` header is refused.
 
 ## Reaching it from outside the tailnet
 
