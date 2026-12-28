@@ -19,6 +19,16 @@ function office(t: { after(fn: () => void): void }) {
   return writeFileSync(path.join(dataDir, 'floors.json'), JSON.stringify(defs)), { root, dataDir, defs };
 }
 const saved = (dataDir: string) => (JSON.parse(readFileSync(path.join(dataDir, 'floors.json'), 'utf8')) as FloorDef[]).map((d) => d.id);
+test('a GitLab floor follows its renamed origin on the same host without losing its identity', (t) => {
+  const { root, dataDir, defs } = office(t);
+  const floor = defs[0];
+  floor.repo = 'gitlab.com/g/old';
+  writeFileSync(path.join(dataDir, 'floors.json'), JSON.stringify(defs));
+  const git = path.join(floor.dir, '.git');
+  mkdirSync(git);
+  writeFileSync(path.join(git, 'config'), '[remote "origin"]\nurl = https://gitlab.com/team/current.git\n');
+  assert.deepEqual(new Building(dataDir, root).list()[0], { ...floor, repo: 'gitlab.com/team/current' });
+});
 test('reordering is persisted, preserves floor data, and survives restart and Home/local checks', (t) => {
   const { root, dataDir, defs } = office(t);
   const building = new Building(dataDir, root);

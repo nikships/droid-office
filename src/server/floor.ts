@@ -1,3 +1,4 @@
+import type { GitLabConnection } from './gitlab-connection.js';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
@@ -63,6 +64,7 @@ export type FloorContext = {
   capacity: Capacity;
   pendingHires: Set<Promise<unknown>>;
   jira: JiraOffice;
+  gitlab?: GitLabConnection;
   prompts: PromptSource;
   emit(floor: Floor, msg: ServerMsg, droppable?: boolean, about?: readonly GuestNamed[]): unknown;
   toast(floor: Floor, text: string, level?: ToastLevel, workerId?: string, about?: readonly GuestNamed[]): void;
@@ -189,7 +191,7 @@ export class Floor {
       void (this.sendLandedHome(), ctx.pullsChanged(this));
     };
     this.jira = new FloorJira(dataDir, ctx.jira, { state: (state) => ctx.emit(this, { t: 'jira', state }), board: (state) => ctx.emit(this, { t: 'jira.board', state }) });
-    this.board = this.plain ? new NoBoard() : forge === 'gitlab' && def.repo ? new GitLab(def.dir, def.repo, onIssues, onPulls) : new GitHub(def.dir, onIssues, onPulls);
+    this.board = this.plain ? new NoBoard() : forge === 'gitlab' && def.repo ? new GitLab(def.dir, def.repo, onIssues, onPulls, ctx.gitlab) : new GitHub(def.dir, onIssues, onPulls);
     this.workers = new WorkerManager(
       def.dir,
       dataDir,
@@ -217,6 +219,7 @@ export class Floor {
           return dropped;
         },
         toast: (text, level, workerId, about) => ctx.toast(this, text, level, workerId, about),
+        pullsForFloor: (id) => ctx.floor(id)?.board,
         checkout: (branch) => {
           const changed = this.project.branch !== branch || this.branchInfo.selectedBranch !== this.workers.selectedBranch;
           void ((this.project.branch = branch), (this.branchInfo = { baseBranch: this.workers.baseBranch, selectedBranch: this.workers.selectedBranch }));
@@ -285,6 +288,7 @@ export class Floor {
         },
       },
       this.plain,
+      ctx.gitlab,
     );
     if (!this.plain) this.pipelines.start(() => this.ctx.connections(this) > 0);
     const workers = this.workers;

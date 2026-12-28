@@ -3,6 +3,7 @@ export type SettingsPane =
   | 'guidance'
   | 'subscriptions'
   | 'services'
+  | 'gitlab'
   | 'jira'
   | 'visibility'
   | 'app'
@@ -29,6 +30,7 @@ export const SETTINGS_PANES: PaneDef[] = [
   { id: 'visibility', label: 'Enabled models', section: 'Workers' },
   { id: 'subscriptions', label: 'Subscriptions', section: 'Office' },
   { id: 'services', label: 'AI services', section: 'Office' },
+  { id: 'gitlab', label: 'GitLab', section: 'Office' },
   { id: 'jira', label: 'Jira', section: 'Office' },
   { id: 'app', label: 'Updates & diagnostics', section: 'Office' },
   { id: 'you', label: 'Character & controls', section: 'Personal' },
@@ -128,6 +130,7 @@ export const SETTINGS_CARDS = [
   { pane: 'subscriptions', title: 'Models in Droid', keywords: 'subscription models droidproxy droid list update' },
   { pane: 'services', title: 'Artificial Analysis', keywords: 'artificial analysis benchmarks intelligence engineering index cost per task api key team_models' },
   { pane: 'services', title: 'Gemini API', keywords: 'gemini api key decision decisions google aistudio connect replace disconnect benchmarks model names noise gate wakeup wake filter inter-agent chatter batch hold lead nudge' },
+  { pane: 'gitlab', title: 'GitLab.com', keywords: 'gitlab glab personal access token api merge requests issues pipelines' },
   { pane: 'jira', title: 'Jira', keywords: 'jira connect atlassian account tickets issue board' },
   { pane: 'jira', title: "This floor's Jira epic", keywords: 'jira epic floor issue board tickets' },
   { pane: 'voice', title: 'Voice profile', keywords: 'voice call narration preset personality custom shinobu logic inosuke plain' },

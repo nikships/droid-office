@@ -1,3 +1,4 @@
+import type { PullHost } from '../forge.js';
 import type { WorkerInfo } from '../../shared/protocol.js';
 import type { GuestNamed } from '../../shared/guest-policy.js';
 import type { ToolRefresh } from '../hook-refresh.js';
@@ -48,6 +49,7 @@ export type WorkerEvents = {
   previewNeeded?(worker: WorkerInfo): boolean;
   screen(workerId: string, frame: ScreenFrame): unknown;
   toast(text: string, level: 'info' | 'warn' | 'error', workerId?: string, about?: readonly GuestNamed[]): void;
+  pullsForFloor?(floor: string): PullHost | undefined;
   checkout?(branch: string): void;
   tool?(workerId: string, refresh: ToolRefresh): void;
 };

@@ -237,7 +237,12 @@ export function openBoard(kind: 'issues' | 'pulls', net: Net, actions: BoardActi
       const w = words();
       const box = emptyState(icon('alert', 24), `Couldn't load from ${w.site}`, st.error);
       box.classList.add('board-error');
-      void (box.append(h('p', {}, 'The server runs ', h('code', {}, w.cli), ' in the project directory. Make sure it is installed and signed in (', h('code', {}, `${w.cli} auth login`), ').')), body.append(box));
+      void (box.append(
+        w.cli === 'glab'
+          ? h('p', {}, 'Check the project remote and access. For GitLab.com, check Settings → Connections → GitLab. Otherwise check glab auth login on the server.')
+          : h('p', {}, 'The server runs ', h('code', {}, w.cli), ' in the project directory. Make sure it is installed and signed in (', h('code', {}, `${w.cli} auth login`), ').'),
+      ),
+      body.append(box));
       return;
     }
     const all = boardLabels(st.items);

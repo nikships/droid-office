@@ -1,3 +1,4 @@
+import { GitLabConnection } from '../src/server/gitlab-connection.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -6,6 +7,39 @@ import path from 'node:path';
 import { writeFakeNode } from './helpers/fake-node.js';
 import { forgeOf, forgeWords, gitlabParts, normalizeRepo, repoPath, repoWebUrl } from '../src/shared/floors.js';
 import { closesOf, GitLab, mergeState, splitDiscussions } from '../src/server/gitlab.js';
+test('a GitLab.com token survives restart, stays on GitLab.com and cannot be replaced by an invalid token', async (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'gitlab-account-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
+    assert.equal(url.origin, 'https://gitlab.com');
+    assert.equal(init.redirect, 'error');
+    if (new Headers(init.headers).get('PRIVATE-TOKEN') !== 'test-token') return new Response(null, { status: 401 });
+    if (JSON.parse(String(init.body)).query.includes('currentUser')) return Response.json({ data: { currentUser: { username: 'owner', id: 'gid://gitlab/User/1' } } });
+    assert.equal(url.pathname, '/api/graphql');
+    assert.equal(JSON.parse(String(init.body)).variables.path, 'g/empty');
+    return Response.json({ data: { project: { issues: { nodes: [] }, mergeRequests: { nodes: [] } } } });
+  });
+  const connection = new GitLabConnection(dir);
+  assert.equal(await connection.set('test-token'), undefined);
+  assert.match((await connection.set('invalid'))!, /rejected/);
+  const restored = new GitLabConnection(dir);
+  assert.equal(restored.username, 'owner');
+  assert.equal(restored.account('gitlab.example.org'), undefined);
+  const board = new GitLab(
+    dir,
+    'gitlab.com/g/empty',
+    () => {},
+    () => {},
+    restored,
+  );
+  await board.refresh();
+  for (const state of [board.issues, board.pulls]) {
+    assert.equal(state.error, undefined);
+    assert.deepEqual(state.items, []);
+  }
+  assert.equal(await restored.set(''), undefined);
+  assert.equal(new GitLabConnection(dir).username, undefined);
+});
 test('a missing GraphQL project only clears boards that REST confirms have no open items', { skip: process.platform === 'win32' }, async (t) => {
   const bin = mkdtempSync(path.join(tmpdir(), 'gitlab-board-'));
   const oldPath = process.env.PATH;

@@ -65,6 +65,7 @@ export function openSettings(net: Net, opts: SettingsOptions) {
     app: officePane.app,
     subscriptions: connectionsPane.subscriptions,
     services: connectionsPane.services,
+    gitlab: connectionsPane.gitlab,
     jira: connectionsPane.jira,
     you: display?.you ?? viewPreferences('you'),
     sound: display?.sound ?? viewPreferences('sound'),

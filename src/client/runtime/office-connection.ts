@@ -76,6 +76,7 @@ export function mountOfficeConnection(host: OfficeConnectionHost) {
     'gh.labeled',
     'pipelines.detail',
     'pipelines.done',
+    'gitlab.setup',
     'jira.setup',
     'factory.setup',
     'gemini',

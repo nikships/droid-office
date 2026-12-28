@@ -24,6 +24,7 @@ type PullRequestsDependencies = {
   readonly emitUpdate: (w: Worker) => void;
   readonly forge: Forge;
   readonly persist: (onShutdown?: boolean) => void;
+  readonly pullsForFloor?: (floor: string) => PullHost | undefined;
   readonly pulls: PullHost & { forge?: Forge };
   readonly syncBranch: (w: Worker) => Promise<void>;
   readonly trees: Worktrees;
@@ -74,23 +75,25 @@ export function createPullRequests(ctx: PullRequestsDependencies) {
     const wt = info.worktree!;
     const home = originRepo(ctx.dir);
     const parts = [
-      { name: path.basename(wt.path), dir: ctx.dir, path: wt.path, branch: wt.branch, base: wt.base, from: wt.from, pr: info.pr, own: true, set: (pr: { number: number; url: string }) => (info.pr = pr) },
-      ...info.repos!.map((r) => ({ ...r, own: false, set: (pr: { number: number; url: string }) => (r.pr = pr) })),
+      { name: path.basename(wt.path), dir: ctx.dir, path: wt.path, branch: wt.branch, base: wt.base, from: wt.from, pr: info.pr, pulls: ctx.pulls, own: true, set: (pr: { number: number; url: string }) => (info.pr = pr) },
+      ...info.repos!.map((r) => ({ ...r, pulls: ctx.pullsForFloor ? ctx.pullsForFloor(r.floor) : ctx.pulls, own: false, set: (pr: { number: number; url: string }) => (r.pr = pr) })),
     ];
     const gone = parts.filter((p) => !existsSync(path.join(ctx.dir, p.path)));
     if (gone.length) return `${info.name}'s worktree${gone.length > 1 ? 's' : ''} of ${gone.map((p) => p.name).join(', ')} ${gone.length > 1 ? 'are' : 'is'} gone`;
     void ((info.prOpening = true), ctx.emitUpdate(w));
-    const prs: (OpenedPr & { cwd: string })[] = [];
+    const prs: (OpenedPr & { cwd: string; pulls: PullHost })[] = [];
     const failed: string[] = [];
     const uncommitted: string[] = [];
     try {
       for (const p of parts) {
         const cwd = path.join(ctx.dir, p.path);
         try {
+          const pulls = p.pulls;
+          if (!pulls) throw new Error('The repository floor is unavailable');
           const dirty = await checkoutDirty(cwd);
-          const known = p.pr ?? (await ctx.pulls.findOpenPull(p.branch, cwd));
+          const known = p.pr ?? (await pulls.findOpenPull(p.branch, cwd));
           if (known) {
-            void (p.set(known), prs.push({ repo: p.name, ...known, existed: true, dirty, cwd }));
+            void (p.set(known), prs.push({ repo: p.name, ...known, existed: true, dirty, cwd, pulls }));
             continue;
           }
           const commits = (await runCommand('git', ['log', '--reverse', '--format=%h %s', `${p.base}..${p.branch}`], cwd)).split('\n').filter(Boolean);
@@ -102,8 +105,8 @@ export function createPullRequests(ctx: PullRequestsDependencies) {
           const repo = new Worktrees(p.dir);
           const base = await choosePullBase(repo, p.branch, { from: p.from, configured: repo.selectedBranch() ?? (p.own ? ctx.configuredBase : undefined), current: repo.currentBranch() });
           const { title, body } = draftPr(info, commits, by, p.own ? undefined : { home });
-          const pr = await ctx.pulls.createPull(cwd, p.branch, base, title, body);
-          void (p.set(pr), ctx.persist(), prs.push({ repo: p.name, ...pr, existed: false, dirty, cwd }));
+          const pr = await pulls.createPull(cwd, p.branch, base, title, body);
+          void (p.set(pr), ctx.persist(), prs.push({ repo: p.name, ...pr, existed: false, dirty, cwd, pulls }));
         } catch (err) {
           failed.push(`Couldn't open a PR in ${p.name}: ${(err as Error).message}`);
         }
@@ -116,17 +119,17 @@ export function createPullRequests(ctx: PullRequestsDependencies) {
         for (const p of prs)
           try {
             const ref = { number: p.number, url: p.url };
-            const body = ctx.pulls.pullBody ? await ctx.pulls.pullBody(ref, p.cwd) : undefined;
-            if (body === undefined || !ctx.pulls.setPullBody) {
+            const body = p.pulls.pullBody ? await p.pulls.pullBody(ref, p.cwd) : undefined;
+            if (body === undefined || !p.pulls.setPullBody) {
               failed.push(`Couldn't list the other pull requests on ${p.repo} #${p.number}: this forge can't edit a pull request's description`);
               continue;
             }
             const next = withRelated(body, relatedBlock(prs, p.url, wt.branch));
-            if (next !== body) await ctx.pulls.setPullBody(ref, p.cwd, next);
+            if (next !== body) await p.pulls.setPullBody(ref, p.cwd, next);
           } catch (err) {
             failed.push(`Couldn't list the other pull requests on ${p.repo} #${p.number}: ${(err as Error).message}`);
           }
-      return ctx.persist(), { prs: prs.map(({ cwd: _cwd, ...p }) => p), failed };
+      return ctx.persist(), { prs: prs.map(({ cwd: _cwd, pulls: _pulls, ...p }) => p), failed };
     } finally {
       info.prOpening = false;
       if (ctx.workers.get(info.id) === w) ctx.emitUpdate(w);

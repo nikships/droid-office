@@ -36,6 +36,15 @@ export class BoardList {
   stop() {
     clearInterval(this.timer);
   }
+  private generation = 0;
+  connectionChanged() {
+    this.generation++;
+    this.labelList = undefined;
+    this.relabeled = new Relabels();
+    this.issues = { items: [], fetchedAt: 0, loading: false };
+    this.pulls = { items: [], fetchedAt: 0, loading: false };
+    return this.refresh();
+  }
   async refresh() {
     await Promise.all([this.refreshIssues(), this.refreshPulls()]);
   }
@@ -73,11 +82,15 @@ export class BoardList {
   private async refreshIssues() {
     if (this.issues.loading) return;
     void ((this.issues = { ...this.issues, loading: true }), this.onIssues(this.issues));
+    const generation = this.generation;
     const asked = Date.now();
     try {
-      const items = this.relabeled.apply('issue', await this.source.listIssues(), asked);
+      const rows = await this.source.listIssues();
+      if (generation !== this.generation) return;
+      const items = this.relabeled.apply('issue', rows, asked);
       void (items.sort((a, b) => priorityRank(a.labels) - priorityRank(b.labels)), (this.issues = { items, fetchedAt: Date.now(), loading: false }));
     } catch (err) {
+      if (generation !== this.generation) return;
       this.issues = { ...this.issues, loading: false, error: (err as Error).message, fetchedAt: Date.now() };
     }
     this.onIssues(this.issues);
@@ -85,11 +98,15 @@ export class BoardList {
   private async refreshPulls() {
     if (this.pulls.loading) return;
     void ((this.pulls = { ...this.pulls, loading: true }), this.onPulls(this.pulls));
+    const generation = this.generation;
     const asked = Date.now();
     try {
-      const items = this.relabeled.apply('pull', await this.source.listPulls(), asked);
+      const rows = await this.source.listPulls();
+      if (generation !== this.generation) return;
+      const items = this.relabeled.apply('pull', rows, asked);
       this.pulls = { items, fetchedAt: Date.now(), loading: false };
     } catch (err) {
+      if (generation !== this.generation) return;
       this.pulls = { ...this.pulls, loading: false, error: (err as Error).message, fetchedAt: Date.now() };
     }
     this.onPulls(this.pulls);
