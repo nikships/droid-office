@@ -36,7 +36,7 @@ export function createWorkerTurns(ctx: WorkerTurnsDependencies) {
     if (!/^(?:\x1b\[[IO])+$/.test(data)) w.inputEpoch = (w.inputEpoch ?? 0) + 1;
     w.pty.write(data);
     if (w.info.kind === 'agent' && w.info.status === 'working') w.queued += countCtrlEnterInputs(data);
-    if (isClearQueueInput(data)) void ((w.queued = 0), (w.sentQueue = []), (w.given = []));
+    if (isClearQueueInput(data)) void ((w.queued = 0), (w.sentQueue = []), (w.given = []), ctx.persist());
     if (isCancelInput(data)) w.cancelAt = Date.now();
     if (data !== '\x1b') ctx.onManualInput?.(w.info);
     let changed = typed(w);

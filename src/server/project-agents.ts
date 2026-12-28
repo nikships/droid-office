@@ -106,10 +106,10 @@ export class ProjectAgents {
     return workers.prompt(id, text, [], false, { avoidMenu: true, internal: true });
   }
 
-  private notify(p: Project, id: string, text: string): void {
+  private notify(p: Project, id: string, text: string): boolean {
     const error = this.deliver(p, id, text);
     if (error) this.deliveryFailed(p.id, id, error);
-    else if (id !== p.leadId) this.floor(p.floorId)?.team.nextTurn(id);
+    return !error;
   }
 
   private deliveryFailed(projectId: string, id: string, text: string): void {
@@ -201,7 +201,10 @@ export class ProjectAgents {
       const old = before.members.find((item) => item.workerId === m.workerId);
       if (m.status === 'paused') {
         if (old?.status !== 'paused' && workers?.get(m.workerId)?.status === 'working') workers.cancelTurn(m.workerId);
-      } else if (goalChanged || old?.revision !== m.revision || old?.assignment !== m.assignment || (resume && m.status === 'working')) this.notify(after, m.workerId, specialistBrief(after, m));
+      } else if (goalChanged || old?.revision !== m.revision || old?.assignment !== m.assignment || (resume && m.status === 'working')) {
+        const event = after.history.at(-1);
+        if (this.notify(after, m.workerId, specialistBrief(after, m)) && event?.kind === 'assign' && event.workerId === m.workerId) this.floor(after.floorId)?.team.nextTurn(m.workerId);
+      }
     }
     if (byLead) return;
     if (resume || before.leadId !== after.leadId) this.notify(after, after.leadId, `${leadBrief}\nResume from saved evidence. Do not replay completed work.`);

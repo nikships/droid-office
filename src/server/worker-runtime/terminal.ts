@@ -113,6 +113,12 @@ export function createTerminal(ctx: TerminalDependencies) {
   function adopt(w: Worker, adopted: Adopted, saved: NonNullable<Worker['saved']>) {
     const { info } = w;
     void ((w.interrupted = false), (w.launchPrompt = saved.launchPrompt), (w.outbox = saved.outbox ?? []), (info.cols = adopted.cols), (info.rows = adopted.rows));
+    if (saved.pendingQueue?.length) {
+      w.given = saved.pendingQueue;
+      w.queued = w.given.length;
+      w.sentQueue = w.given.map(({ id, typed, group }) => ({ id, text: typed, group, at: Date.now() }));
+      w.sentQueueSeq = w.given.at(-1)!.id;
+    }
     const term = newTerm(w);
     void (term.restore(adopted.snapshot), setTitle(w, adopted.title));
     if (info.status === 'offline') {

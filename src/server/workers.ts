@@ -86,6 +86,7 @@ export class WorkerManager {
   onObserve?: () => void;
   onWorkerHalted?: (id: string) => void;
   canDeliver?: (id: string, text: string) => boolean;
+  onDirection?: (id: string, text: string) => void;
   onWorkerRemoved?: (id: string) => void;
   /** The owner deleted these pending messages (`undefined`: cleared all of them). */
   queueCleared?: (id: string, cleared: readonly QueuedMessageItem[] | undefined) => void;
@@ -169,6 +170,7 @@ export class WorkerManager {
       closing: () => this.closing,
       changing: (id) => this.sessionSettings.changing(id),
       canDeliver: (id, text) => this.canDeliver?.(id, text) ?? true,
+      direction: (id, text) => this.onDirection?.(id, text),
       persist: () => this.persist(),
       update: (w) => this.emitUpdate(w),
       notePrompt: (w, text) => this.turns.notePrompt(w, text),
@@ -705,9 +707,9 @@ export class WorkerManager {
   queueState(id: string, now = Date.now()): WorkerQueueState | undefined {
     return this.delivery.queueState(id, now);
   }
-  async urgentPrompt(id: string, text: string, images?: readonly string[]): Promise<{ error?: string; interrupted?: boolean }> {
+  async urgentPrompt(id: string, text: string, images?: readonly string[], direction = false): Promise<{ error?: string; interrupted?: boolean }> {
     if (this.workers.get(id)?.info.ssh && images?.length) return { error: 'Pictures are not available to SSH workers yet' };
-    return this.building && this.buildingIdentity(id) ? { error: this.prompt(id, text, images, false) } : this.delivery.urgentPrompt(id, text, images);
+    return this.building && this.buildingIdentity(id) ? { error: this.prompt(id, text, images, false) } : this.delivery.urgentPrompt(id, text, images, direction);
   }
   rewind(id: string, entryId: string, sessionId: string, target: RewindDriveTarget, restore: RewindRestore): Promise<RewindDriveResult> {
     return rewindSession(

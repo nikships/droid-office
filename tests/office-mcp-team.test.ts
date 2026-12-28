@@ -200,6 +200,7 @@ test('project reports follow team wake policy once, and only questions bypass re
   assert.equal((await r.call(sub, 'team_report', { text: 'Which draft?', question: true, options: ['Local', 'Remote'] })).isError, undefined);
   assert.equal(r.team.reports('lead').at(-1)?.kind, 'question');
   assert.equal(r.projects.store.get(p.id)?.members[0].status, 'partial');
+  r.projects.start(r.projects.store.get(p.id)!);
   assert.equal(r.team.questions('lead').length, 1);
   const answer = await r.call(r.lead, 'project_assign', { revision: r.projects.store.get(p.id)!.revision, workerId: 'sub1', assignment: 'Keep the local draft' });
   assert.equal(answer.isError, undefined, answer.output);

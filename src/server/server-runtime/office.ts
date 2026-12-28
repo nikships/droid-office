@@ -882,6 +882,13 @@ export async function startServer(cfg: Config) {
     try {
       const floor = new Floor(def, floorContext);
       floor.workers.canDeliver = (id, text) => projectAgents.canDeliver(id, text);
+      floor.workers.onDirection = (id, text) => {
+        try {
+          projectAgents.direct(id, text);
+        } catch {
+          toastFloor(floor, 'The worker received the message, but project history could not be updated.', 'error');
+        }
+      };
       floor.workers.onSetup = (w, phase, failures, key) => {
         telemetry.record({ src: 'server', surface: 'agent', type: 'worker.lifecycle', worker: w.id, floor: floor.id, sessionId: w.sessionId, d: { event: 'setup', phase, failures } });
         if (phase === 'done' && key && !w.repos?.length && !w.lead && !w.forkedFrom) {
@@ -1932,19 +1939,11 @@ export async function startServer(cfg: Config) {
           const err = 'Choose either queue: true (after turn) or urgent: true (interrupt and steer now), not both.';
           return warn(c, err), done(err, w?.wid);
         }
-        const recordDirection = (id: string) => {
-          try {
-            projectAgents.direct(id, str(msg.prompt, 20000));
-          } catch {
-            warn(c, 'The worker received the message, but project history could not be updated.');
-          }
-        };
-        const deferred = w && c.owner && msg.queue === true && w.info.status === 'working' && projectAgents.store.forWorker(w.wid) ? () => recordDirection(w.wid) : undefined;
+        const direction = !!(w && c.owner && projectAgents.store.forWorker(w.wid));
         const finishPrompt = (target: typeof w, err: string | undefined, infoText?: string, fallbackFloor = w?.floor) => {
           void ((target?.floor ?? fallbackFloor)?.workers.unstage(images), warn(c, err));
           if (!err && infoText) sendTo(c, { t: 'toast', text: infoText, level: 'info' });
           done(err, target?.wid ?? w?.wid);
-          if (target && c.owner && !err && !deferred) recordDirection(target.wid);
           const issue = target?.info.kind === 'agent' ? issueNumber(msg.issue) : undefined;
           if (target && !err && issue) void (toastFloor(target.floor, `${who} handed issue #${issue} to ${target.info.name}`, 'info', target.info.id), takeIssue(c, target.floor, issue));
         };
@@ -1955,7 +1954,7 @@ export async function startServer(cfg: Config) {
           }
           const { wid, floor: origFloor } = w;
           defer();
-          void origFloor.workers.urgentPrompt(wid, str(msg.prompt, 20000), images).then(
+          void origFloor.workers.urgentPrompt(wid, str(msg.prompt, 20000), images, direction).then(
             (res) => {
               const fresh = worker(wid);
               if (!fresh) return finishPrompt(undefined, res.error ?? 'That worker is no longer on this floor', undefined, origFloor);
@@ -1968,7 +1967,7 @@ export async function startServer(cfg: Config) {
         const blocking = w && msg.queue !== true && w.info.status === 'working' ? w.floor.workers.blockingTool(w.wid) : undefined;
         finishPrompt(
           w,
-          w ? w.floor.workers.prompt(w.wid, str(msg.prompt, 20000), images, msg.queue === true, { onDelivered: deferred }) : 'No such worker',
+          w ? w.floor.workers.prompt(w.wid, str(msg.prompt, 20000), images, msg.queue === true, { direction }) : 'No such worker',
           blocking && w ? (c.owner ? formatBlockingSteerWarning(w.info.name, blocking) : `${w.info.name} is running a command and reads your message when it ends. Stop interrupts it now.`) : undefined,
         );
         break;

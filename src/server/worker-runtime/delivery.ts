@@ -19,6 +19,7 @@ type DeliveryContext = {
   closing(): boolean;
   changing(id: string): boolean;
   canDeliver?(id: string, text: string): boolean;
+  direction?(id: string, text: string): void;
   persist(): void;
   update(worker: Worker): void;
   notePrompt(worker: Worker, text: string): void;
@@ -28,7 +29,7 @@ type DeliveryContext = {
   /** Messages Droid never took now wait for a client. */
   returned?(info: WorkerInfo): void;
 };
-export type PromptOptions = { avoidMenu?: boolean; internal?: boolean; hint?: string; onDelivered?: () => void };
+export type PromptOptions = { avoidMenu?: boolean; internal?: boolean; hint?: string; direction?: boolean };
 const NOTICE_TYPING_MS = 5000;
 const ENTER_DELAY_MS = 120;
 /** A paste right behind an Enter can reach Droid in the same read. */
@@ -136,9 +137,20 @@ export class WorkerDelivery {
     const taken = new Set(submittedIn(prompt, w.given));
     if (!taken.size) return;
     w.given = w.given.filter((message) => !taken.has(message));
-    for (const message of taken) message.onDelivered?.();
-    const steers = new Set([...taken].flatMap((message) => (message.group === 'steering' ? [message.id] : [])));
-    w.sentQueue = w.sentQueue.filter((sent) => !steers.has(sent.id));
+    for (const message of taken) this.delivered(w, message);
+    const ids = new Set([...taken].map((message) => message.id));
+    w.queued = Math.max(0, w.queued - [...taken].filter((message) => message.group === 'queued').length);
+    w.sentQueue = w.sentQueue.filter((sent) => !ids.has(sent.id));
+  }
+  private delivered(w: Worker, message: Message) {
+    for (const text of message.directions ?? []) this.context.direction?.(w.info.id, text);
+  }
+  /** Ctrl+Enter starts the next turn at Stop without a UserPromptSubmit hook. */
+  advanceQueue(w: Worker) {
+    const next = w.given.find((message) => message.group === 'queued');
+    if (!next) return;
+    this.release(w, next.id);
+    this.delivered(w, next);
   }
   turnScreen(id: string): DroidScreen | undefined {
     const w = this.context.get(id);
@@ -154,7 +166,7 @@ export class WorkerDelivery {
     const refused = this.refusal(w, options.avoidMenu);
     if (refused) return refused;
     const message = this.compose(w, text, images, options);
-    if (message && options.onDelivered) message.onDelivered = options.onDelivered;
+    if (message && options.direction) message.directions = [text];
     return message ? this.give(w, message, queue, options) : 'Empty prompt';
   }
   private refusal(w: Worker, avoidMenu = false): string | undefined {
@@ -256,10 +268,11 @@ export class WorkerDelivery {
       const id = ++w.sentQueueSeq;
       w.sentQueue.push({ id, text: entry.text, group: entry.group, at: Date.now() });
       if (w.sentQueue.length > 32) w.sentQueue.splice(0, w.sentQueue.length - 32);
-      w.given.push({ ...entry.message, id, group: entry.group, onDelivered: deferred ? entry.message.onDelivered : undefined });
+      w.given.push({ ...entry.message, id, group: entry.group, directions: deferred ? entry.message.directions : undefined });
     }
     void (w.pty?.write(entry.submit), (w.typedAt = Date.now()));
-    if (!deferred) entry.message.onDelivered?.();
+    if (!deferred) this.delivered(w, entry.message);
+    else if (entry.message.directions) this.context.persist();
   }
   /** Takes messages out before Droid has them: untyped ones (`which` picks), and with `pasted` the one waiting for its Enter too. */
   private withdraw(w: Worker, which: (entry: Typing) => boolean, pasted = false): Message[] {
@@ -286,8 +299,12 @@ export class WorkerDelivery {
     const { count, items, moreSteering, moreQueued } = this.resolvedQueue(w, now);
     return { count, items, moreSteering, moreQueued };
   }
-  urgentPrompt(id: string, text: string, images?: readonly string[]): Promise<{ error?: string; interrupted?: boolean }> {
-    return this.urgent(id, (w) => this.compose(w, text, images));
+  urgentPrompt(id: string, text: string, images?: readonly string[], direction = false): Promise<{ error?: string; interrupted?: boolean }> {
+    return this.urgent(id, (w) => {
+      const message = this.compose(w, text, images);
+      if (message && direction) message.directions = [text];
+      return message;
+    });
   }
   private async urgent(id: string, compose: (w: Worker) => Message | undefined): Promise<{ error?: string; interrupted?: boolean }> {
     const w = this.context.get(id);
@@ -298,7 +315,11 @@ export class WorkerDelivery {
     if (w.info.status === 'needs_input') return { error: `${w.info.name} is waiting on an answer in its own terminal (${w.info.activity ?? 'a prompt'}): someone has to answer it there` };
     const message = compose(w);
     if (!message) return { error: 'Empty prompt' };
-    if (!w.pty) return { error: this.context.resume(id, message.typed) };
+    if (!w.pty) {
+      const error = this.context.resume(id, message.typed);
+      if (!error) this.delivered(w, message);
+      return { error };
+    }
     let interrupted = false;
     let back: Message[] = [];
     if (w.info.kind === 'agent' && w.info.status === 'working') {
@@ -307,7 +328,7 @@ export class WorkerDelivery {
       if (error) return this.keep(w, back), { error, ...(interrupted ? { interrupted: true } : {}) };
     }
     const all = [...back, message];
-    this.give(w, { typed: all.map((one) => one.typed).join('\n\n'), said: all.flatMap((one) => one.said), onDelivered: () => all.forEach((one) => one.onDelivered?.()) }, false, {});
+    this.give(w, { typed: all.map((one) => one.typed).join('\n\n'), said: all.flatMap((one) => one.said), directions: all.flatMap((one) => one.directions ?? []) }, false, {});
     return interrupted ? { interrupted: true } : {};
   }
   /** A tool can hide the busy line, so an active call is stopped unless the screen shows a menu or a turn at rest. */
@@ -335,7 +356,7 @@ export class WorkerDelivery {
     this.withdraw(w, (entry) => entry.queued, true);
     if (this.takeOutbox(w).length) this.context.persist();
     if (w.pty && w.term) await clearDroidPendingAll({ write: (d) => w.pty?.write(d), rows: () => (w.term ? screenRows(w) : undefined) });
-    return (w.queued = 0), (w.sentQueue = []), (w.given = []), { cleared, remaining: this.queueState(id) ?? empty };
+    return (w.queued = 0), (w.sentQueue = []), (w.given = []), this.context.persist(), { cleared, remaining: this.queueState(id) ?? empty };
   }
   private async deleteSingleQueueItem(w: Worker, item: ResolvedQueueItem, droidTotal: number): Promise<string | undefined> {
     if (item.outboxIndex !== undefined) {
@@ -359,12 +380,19 @@ export class WorkerDelivery {
     if (item.delivery === 'after_turn' && w.queued > 0) w.queued--;
     if (item.sentId !== undefined) {
       this.release(w, item.sentId);
+      this.context.persist();
       if (item.droidIndex === undefined && !w.sentQueue.length && !droidTotal && w.pty && w.term) await clearDroidPendingAll({ write: (d) => w.pty?.write(d), rows: () => (w.term ? screenRows(w) : undefined) });
     }
     return undefined;
   }
   private release(w: Worker, id: number) {
     void ((w.sentQueue = w.sentQueue.filter((sent) => sent.id !== id)), (w.given = w.given.filter((message) => message.id !== id)));
+  }
+  private deliveredFromQueue(w: Worker, id: number) {
+    const given = w.given.find((message) => message.id === id);
+    this.release(w, id);
+    if (given) this.delivered(w, given);
+    this.context.persist();
   }
   async promoteQueue(
     id: string,
@@ -415,7 +443,7 @@ export class WorkerDelivery {
       if (!joined.trim()) return failWithPending('Empty prompt', targetTexts);
       const said = targets.flatMap((item): Said[] => w.given.find((message) => message.id === item.sentId)?.said ?? [{ text: item.text }]);
       const inFlight = [...w.inFlight].filter((entry) => entry.queued);
-      const callbacks = targets.map((item) => (item.inFlightIndex === undefined ? w.given.find((m) => m.id === item.sentId) : inFlight[item.inFlightIndex]?.message)?.onDelivered);
+      const directions = targets.flatMap((item) => (item.inFlightIndex === undefined ? w.given.find((m) => m.id === item.sentId) : inFlight[item.inFlightIndex]?.message)?.directions ?? []);
       let droidCount = current.droid?.items.length ?? 0;
       const removedTexts: string[] = [];
       for (const item of [...targets].reverse()) {
@@ -427,7 +455,7 @@ export class WorkerDelivery {
         removedTexts.push(item.text);
         if (item.droidIndex !== undefined) droidCount = Math.max(0, droidCount - 1);
       }
-      const sent = await this.urgent(id, () => ({ typed: joined, said, onDelivered: () => callbacks.forEach((fn) => fn?.()) }));
+      const sent = await this.urgent(id, () => ({ typed: joined, said, directions }));
       if (sent.error) return w.outbox.push(...targetTexts), this.context.persist(), failWithPending(sent.error, targetTexts);
       return { promoted: plainItems, delivery: sent.interrupted ? 'interrupted' : 'sent', stillPending: false, remaining: this.queueState(id) ?? empty };
     }
@@ -472,7 +500,7 @@ export class WorkerDelivery {
             const goneFromScreen = afterPending !== undefined && !afterPending.reviewActive && !afterPending.items.some((r) => showsAs(r, item.text)) && afterPending.moreQueued === 0;
             if ((drainedByHook || turnEndedCleanly) && goneFromScreen && !w.outbox.includes(item.text)) {
               if (turnEndedCleanly && !drainedByHook && w.queued > 0) w.queued--;
-              if (item.sentId !== undefined) this.release(w, item.sentId);
+              if (item.sentId !== undefined) this.deliveredFromQueue(w, item.sentId);
               delivery = 'already_delivered';
               continue;
             }
@@ -488,7 +516,11 @@ export class WorkerDelivery {
             if (sentEntry) sentEntry.group = 'steering';
             // Droid puts it behind the steers it already holds.
             const given = w.given.find((message) => message.id === item.sentId);
-            if (given) w.given = [...w.given.filter((message) => message !== given), { ...given, group: 'steering' }];
+            if (given) {
+              w.given = [...w.given.filter((message) => message !== given), { ...given, group: 'steering', directions: undefined }];
+              this.delivered(w, given);
+              this.context.persist();
+            }
           }
         } else {
           if (this.notice(id, item.text)) delivery = 'next_step';
@@ -499,7 +531,7 @@ export class WorkerDelivery {
           }
           if (w.queued > 0) w.queued--;
           if (item.sentId !== undefined) {
-            this.release(w, item.sentId);
+            this.deliveredFromQueue(w, item.sentId);
             if (!w.sentQueue.length && !(current.droid?.items.length ?? 0) && w.pty && w.term) await clearDroidPendingAll({ write: (d) => w.pty?.write(d), rows: () => (w.term ? screenRows(w) : undefined) });
           }
         }

@@ -33,7 +33,7 @@ type HookContext = {
   /** Why the office refuses this tool call right now, if it does. */
   beforeTool?(info: WorkerInfo, tool: string): string | undefined;
   nextTurn(info: WorkerInfo): void;
-  delivery: Pick<WorkerDelivery, 'sendLaunchPrompt' | 'takeOutbox' | 'submitted'>;
+  delivery: Pick<WorkerDelivery, 'sendLaunchPrompt' | 'takeOutbox' | 'submitted' | 'advanceQueue'>;
   /** Office decisions with no status change of their own, for local telemetry. */
   trace?(worker: Worker, d: Record<string, unknown>): void;
   /** The worker ended its turn and now waits only for a background Execute's result. */
@@ -155,11 +155,14 @@ export class WorkerHooks {
     return !notes.length ? undefined : JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: officeSays(notes.join('\n\n')) } });
   }
   private stopped(w: Worker, report: Record<string, unknown>, replies: boolean): string | undefined {
-    if (w.queued > 0 && w.term && readDroidQueue(screenRows(w))?.length === 0) void ((w.queued = 0), (w.sentQueue = w.sentQueue.filter((s) => s.group !== 'queued')));
+    if (w.queued > 0 && w.term && readDroidQueue(screenRows(w))?.length === 0) {
+      w.queued = 0;
+      w.sentQueue = w.sentQueue.filter((s) => s.group !== 'queued');
+      w.given = w.given.filter((message) => message.group !== 'queued');
+    }
     if (w.queued > 0) {
       w.queued--;
-      const qi = w.sentQueue.findIndex((s) => s.group === 'queued');
-      if (qi >= 0) w.sentQueue.splice(qi, 1);
+      this.context.delivery.advanceQueue(w);
       return this.context.nextTurn(w.info), undefined;
     }
     const cancelled = w.cancelAt !== undefined && Date.now() - w.cancelAt < CANCEL_MS;

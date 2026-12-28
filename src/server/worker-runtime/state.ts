@@ -79,6 +79,7 @@ export type Worker = {
     ask?: WorkerAsk;
     launchPrompt?: { text: string; at: number };
     outbox?: string[];
+    pendingQueue?: GivenMessage[];
     limitPause?: WorkerLimitPause;
     limitPauseHitAt?: number;
     limitPauseRestoreEffort?: AgentEffort;

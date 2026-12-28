@@ -10,7 +10,9 @@ function stopRig(t: TestContext) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 10_000 });
   const worker = workingWorker();
   const droid = new DroidTerminal(t, worker);
+  const directions: string[] = [];
   const delivery = new WorkerDelivery({
+    direction: (_, text) => directions.push(text),
     get: (id) => (id === 'worker' ? worker : undefined),
     closing: () => false,
     changing: () => false,
@@ -23,6 +25,7 @@ function stopRig(t: TestContext) {
   return {
     worker,
     droid,
+    directions,
     delivery,
     send(text: string, queue = false, images?: string[], hint?: string) {
       assert.equal(delivery.prompt('worker', text, images, queue, { hint }), undefined);
@@ -168,9 +171,13 @@ test('Stop takes back what was not typed yet, and a prompt sent during it waits 
 
 test('an urgent prompt carries the waiting messages with it instead of returning them', async (t) => {
   const r = stopRig(t);
-  void (r.send('focus'), r.send('deploy', true));
-  assert.deepEqual(await settled(t, r.delivery.urgentPrompt('worker', 'now')), { interrupted: true });
+  r.send('focus');
+  r.delivery.prompt('worker', 'deploy', undefined, true, { direction: true });
+  advance(t, 200);
+  assert.deepEqual(r.directions, []);
+  assert.deepEqual(await settled(t, r.delivery.urgentPrompt('worker', 'now', undefined, true)), { interrupted: true });
   advance(t, 400);
+  assert.deepEqual(r.directions, ['deploy', 'now']);
   assert.deepEqual([r.droid.submitted, r.waiting()], [['focus\n\ndeploy\n\nnow'], []]);
 });
 
