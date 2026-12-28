@@ -206,29 +206,38 @@ test('a queued Stop advances the next turn instead of blocking for team news', (
   delivery.submitted(worker, 'next task');
   assert.equal(calls.filter((s) => s === 'direction:next task').length, 1);
 });
-test('Stop follows the visible queue after deleting an earlier terminal entry in Droid', (t) => {
-  const { worker, calls, send, delivery } = hookRig(t);
-  worker.queued = 1;
-  delivery.prompt(worker.info.id, 'next task', undefined, true, { direction: true });
-  t.mock.timers.tick(120);
-  const term = new ServerTerminal({ cols: 96, rows: 8 });
-  t.after(() => term.dispose());
-  worker.term = term;
-  term.write(
-    [
-      '   Queued messages:',
-      '   next task',
-      '   Ctrl+R to modify queue · Ctrl+G to pull top · Ctrl+X to clear queue',
-      '  ⠋ Working… (Press ESC to stop · Enter to steer · Ctrl+Enter to queue)',
-      '╭──────────────────────────────────────────────╮',
-      '│ >                                            │',
-      '╰──────────────────────────────────────────────╯',
-    ].join('\r\n'),
-  );
-  send('Stop');
-  assert.equal(worker.queued, 0);
-  assert.ok(calls.includes('direction:next task'));
-});
+for (const scenario of ['deleted first', 'deleted last with duplicate previews', 'waiting for paint'])
+  test(`Stop follows the terminal queue: ${scenario}`, (t) => {
+    const { worker, calls, send, delivery } = hookRig(t);
+    worker.queued = 1;
+    delivery.prompt(worker.info.id, 'next task', undefined, true, { direction: true });
+    t.mock.timers.tick(120);
+    if (scenario === 'deleted last with duplicate previews') worker.queued++;
+    const term = new ServerTerminal({ cols: 96, rows: 8 });
+    t.after(() => term.dispose());
+    worker.term = term;
+    term.write(
+      [
+        '   Queued messages:',
+        ...(scenario === 'deleted last with duplicate previews' ? ['   next task'] : []),
+        scenario === 'waiting for paint' ? '   terminal input' : '   next task',
+        '   Ctrl+R to modify queue · Ctrl+G to pull top · Ctrl+X to clear queue',
+        '  ⠋ Working… (Press ESC to stop · Enter to steer · Ctrl+Enter to queue)',
+        '╭──────────────────────────────────────────────╮',
+        '│ >                                            │',
+        '╰──────────────────────────────────────────────╯',
+      ].join('\r\n'),
+    );
+    send('Stop');
+    if (scenario !== 'deleted first') {
+      assert.ok(!calls.includes('direction:next task'));
+      assert.equal(worker.queued, 1);
+      worker.term = undefined;
+      send('Stop');
+    }
+    assert.equal(worker.queued, 0);
+    assert.ok(calls.includes('direction:next task'));
+  });
 test('a cancel does not block Stop for notices and stale Stop callbacks cannot settle a replacement', (t) => {
   const { worker, calls, send, hooks, replaceHookWorker } = hookRig(t);
   void ((worker.cancelAt = Date.now()), (worker.outbox = ['notice']), assert.equal(send('Stop'), ''), assert.equal(calls.includes('beforeStop'), false));
