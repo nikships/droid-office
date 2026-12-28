@@ -148,6 +148,14 @@ class MissionControlTest {
         assertTrue(MissionControl.arrived(member, "web", setOf("w1", "w2")))
     }
     @Test
+    fun aSubagentCarriesTheModelAndEffortItRuns() {
+        val json = """{"orchestrator":{"settings":{"on":true},"team":[{"id":"w1","name":"Atlas","model":"claude-haiku-5-5","effort":"high"},{"id":"w2","name":"Nova"}]},"bots":[]}"""
+        val (atlas, nova) = MissionControl.team(MissionControl.parse(OfficeJson.parseToJsonElement(json))!!.orchestrator)
+        assertEquals("claude-haiku-5-5" to "high", atlas.model to atlas.effort)
+        assertNull(nova.model)
+        assertNull(nova.effort)
+    }
+    @Test
     fun theOrchestratorKeepsItsTeamWithNoSession() {
         val json = """{"orchestrator":{"settings":{"on":true},"team":[{"id":"w1","name":"Atlas","floor":"home","floorName":"droid-office","status":"needs_input"}]},"bots":[]}"""
         val m = MissionControl.parse(OfficeJson.parseToJsonElement(json))!!

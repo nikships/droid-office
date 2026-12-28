@@ -99,6 +99,40 @@ test('the state names what an existing session resumes on, not the office defaul
   void (assert.equal(r.orchestrator.state().choice?.model, 'glm-5.3', 'a pick is what it launches on next'), r.orchestrator.reset());
   assert.deepEqual(r.orchestrator.state().choice, { model: 'glm-5.3' }, 'a new conversation starts on the pick');
 });
+test('each subagent on its team names the model and effort it runs: the session’s over the pinned ones, none when unknown', (t) => {
+  const hired = (id: string, createdAt: number, extra: Partial<WorkerInfo>): WorkerInfo => ({
+    id,
+    kind: 'agent',
+    deskId: id,
+    name: id,
+    color: '#4488cc',
+    status: 'working',
+    acked: true,
+    createdBy: ORCHESTRATOR_ID,
+    createdAt,
+    cols: 80,
+    rows: 24,
+    open: false,
+    lead: ORCHESTRATOR_ID,
+    ...extra,
+  });
+  const workers = [
+    hired('pinned', 1, { model: 'claude-haiku-5-5', effort: 'high' }),
+    hired('switched', 2, { model: 'claude-haiku-5-5', effort: 'high', activeModel: 'glm-5.3', activeEffort: 'low' }),
+    hired('read', 3, { activeModel: 'gpt-6-luna' }),
+    hired('unknown', 4, {}),
+  ];
+  const r = rig(t, undefined, () => [{ id: 'alpha', def: { name: 'alpha' }, workers: { list: () => workers } } as unknown as OrchestratorFloor]);
+  assert.deepEqual(
+    r.orchestrator.state().team.map((m) => [m.id, m.model, m.effort]),
+    [
+      ['pinned', 'claude-haiku-5-5', 'high'],
+      ['switched', 'glm-5.3', 'low'],
+      ['read', 'gpt-6-luna', undefined],
+      ['unknown', undefined, undefined],
+    ],
+  );
+});
 test('a prompt for an Orchestrator whose session ended carries its conversation on, pictures included', async (t) => {
   const r = rig(t);
   r.orchestrator.prompt('Plan the release');

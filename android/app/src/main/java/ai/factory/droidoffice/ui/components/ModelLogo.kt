@@ -15,7 +15,9 @@ import androidx.compose.ui.unit.dp
 @Composable fun ModelLogo(id: String? = null, name: String? = null, provider: String? = null, modifier: Modifier = Modifier) = BrandLogo(ModelBrand.of(id, name, provider), modifier)
 @Composable fun WorkerModelLogo(worker: WorkerInfo, catalogue: ModelCatalogue?, modifier: Modifier = Modifier, behind: Color = Palette.Surface) {
     if (worker.isShell) return
-    val id = Workers.modelId(worker) ?: return
+    RoutedModelLogo(Workers.modelId(worker) ?: return, catalogue, modifier, behind)
+}
+@Composable fun RoutedModelLogo(id: String, catalogue: ModelCatalogue?, modifier: Modifier = Modifier, behind: Color = Palette.Surface) {
     val model = catalogue?.models?.firstOrNull { it.id == id }
     if (!ModelBrand.viaDroidProxy(id, model?.displayName)) return ModelLogo(id, model?.displayName, model?.provider, modifier)
     Box(modifier) {

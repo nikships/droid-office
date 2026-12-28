@@ -88,7 +88,7 @@ export function createMissionRoster(el: HTMLElement, host: MissionRosterHost) {
     if (key !== r.key) {
       r.key = key;
       const where = m.floor === s.floor ? `${m.floorName}, this floor` : `${m.floorName} floor`;
-      r.open.title = [m.name, `Subagent of ${agent.worker.name}`, where, status, doing].join(' · ');
+      r.open.title = [m.name, `Subagent of ${agent.worker.name}`, where, status, doing, modelBadgeLabel(m.model, m.effort)].filter(Boolean).join(' · ');
       r.open.setAttribute('aria-label', `Open ${m.name}, subagent of ${agent.worker.name} on the ${where}, ${status}: ${doing}`);
       r.open.replaceChildren(
         statusDot(m.status, here?.color ?? agent.worker.color, true),
@@ -104,6 +104,7 @@ export function createMissionRoster(el: HTMLElement, host: MissionRosterHost) {
             h('span.dash-row-state', {}, statusIcon(statusMark(m.status))),
           ),
           h('span.dash-row-doing', {}, doing),
+          h('span.dash-row-meta', {}, modelBadgeNode(m.model, m.effort) ?? 'Office default'),
         ),
       );
     }
@@ -160,9 +161,7 @@ export function createMissionRoster(el: HTMLElement, host: MissionRosterHost) {
           h(
             'span.dash-row-meta',
             {},
-            ...(orchestrator
-              ? [modelBadgeNode(model, effort) ?? 'Office default', ...(team.length ? [h('span.dash-row-meta-sep', { 'aria-hidden': 'true' }, '·'), plural(team.length, 'subagent')] : [])]
-              : [agent.grokBot ? 'Webhook push' : 'Runs externally', ...(lastUsed ? [h('span.dash-row-meta-sep', { 'aria-hidden': 'true' }, '·'), lastUsed] : [])]),
+            ...(orchestrator ? [modelBadgeNode(model, effort) ?? 'Office default'] : [agent.grokBot ? 'Webhook push' : 'Runs externally', ...(lastUsed ? [h('span.dash-row-meta-sep', { 'aria-hidden': 'true' }, '·'), lastUsed] : [])]),
           ),
         ),
       );

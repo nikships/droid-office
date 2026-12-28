@@ -56,7 +56,7 @@ import androidx.compose.ui.unit.dp
                         val ml = statusLook(m.state)
                         Row(Modifier.fillMaxWidth().clickable(enabled = followTeamMember != null, onClickLabel = "Open ${m.name}") { followTeamMember?.invoke(m) }.tagged(Tags.Orchestrator.member(m.id)).padding(start = 4.dp, end = 10.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             WorkerDot(ml.color, m.state, 8.dp)
-                            Column(Modifier.weight(1f)) { Text(m.name.ifBlank { m.id }, style = MaterialTheme.typography.titleSmall, maxLines = 1); Text(MissionControl.memberLine(m), style = MaterialTheme.typography.bodySmall, color = Palette.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            Column(Modifier.weight(1f)) { Text(m.name.ifBlank { m.id }, style = MaterialTheme.typography.titleSmall, maxLines = 1); Text(MissionControl.memberLine(m), style = MaterialTheme.typography.bodySmall, color = Palette.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis); MemberModel(m, Modifier.padding(top = 3.dp)) }
                             if (followTeamMember != null) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(18.dp), tint = Palette.TextTertiary)
                         }
                     } }
