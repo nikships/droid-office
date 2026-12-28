@@ -36,6 +36,8 @@ import { register as registerVisits } from './visits.js';
 import { buildingInstructions, register as registerRemote } from './remote.js';
 import { register as registerTeamEvents } from './team-events.js';
 import { hasOwnerAccess, ownerInstructions, register as registerOwner, type OwnerOffice } from './owner.js';
+import { register as registerHostUpdate } from './host-update.js';
+import type { HostUpdates } from '../host-updates.js';
 import type { RemoteOffice } from '../remote-office.js';
 import type { RemoteKeyId } from '../remote-workers.js';
 import type { OfficeImageStore } from '../office-images.js';
@@ -61,6 +63,7 @@ export type OfficeMcpDeps = {
   telemetry?: Pick<Telemetry, 'enabled' | 'record' | 'run'>;
   remote?: RemoteOffice;
   owner?: OwnerOffice;
+  hostUpdates?: Pick<HostUpdates, 'request' | 'keepsTerminals'>;
   orchestrator?: { authenticate(id: string, token: string): WorkerInfo | undefined; cwd: string };
   remoteTransport?: { hostname(): string | undefined; httpsPort?(): number | undefined; owner(): string | undefined };
   images?: OfficeImageStore;
@@ -97,6 +100,7 @@ export const BUILDING_TOOLS = new Set([
   'office_floors',
   'office_inbox',
   'office_status',
+  'office_update',
   'team_models',
   'team_hire',
   'team_watch',
@@ -395,7 +399,7 @@ export class OfficeMcpServer {
 export function createOfficeMcp(deps: OfficeMcpDeps): OfficeMcpServer {
   const server = new OfficeMcpServer(deps);
   if (deps.projects) registerProjects(server, deps.projects);
-  return registerTeam(server, deps), registerTeamEvents(server, deps), registerWhiteboard(server, deps), registerVisits(server, deps), registerRemote(server, deps), registerOwner(server, deps), server;
+  return registerTeam(server, deps), registerTeamEvents(server, deps), registerWhiteboard(server, deps), registerVisits(server, deps), registerRemote(server, deps), registerOwner(server, deps), registerHostUpdate(server, deps), server;
 }
 export function tailnetIdentity(headers: Headers, owner?: string): boolean {
   if (headers.has('tailscale-funnel-request')) return false;

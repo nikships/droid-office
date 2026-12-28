@@ -923,7 +923,11 @@ export async function startServer(cfg: Config) {
   void (await Promise.all([...floors.values()].map((f) => f.ready)), await orchestrator.start());
   let remoteMcp: RemoteMcp | undefined;
   if (cfg.remoteMcp) {
-    remoteMcp = new RemoteMcp({ dataDir: cfg.dataDir, office: remoteOffice, mcp: { telemetry, deepLinkBase, answers, images: remoteOffice.images, owner: ownerBridge, settings: () => subagents.settings, floor: officeMcpFloor } });
+    remoteMcp = new RemoteMcp({
+      dataDir: cfg.dataDir,
+      office: remoteOffice,
+      mcp: { telemetry, deepLinkBase, answers, images: remoteOffice.images, owner: ownerBridge, hostUpdates, settings: () => subagents.settings, floor: officeMcpFloor },
+    });
     void remoteMcp.start();
   }
   const floorView = (floor: Floor | undefined): FloorView => ({
