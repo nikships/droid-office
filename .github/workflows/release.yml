@@ -10,6 +10,7 @@ name: Release
 # PRs use their diff; pushes also include changes since the last published release, so a failed
 # release cannot leave a platform's reused asset behind. An unknown baseline rebuilds everything.
 # PRs compile and test, but never version, package, sign or upload release artifacts.
+# Changes to this workflow select every platform, even on a PR with no app changes.
 # Test/docs-only changes publish nothing. Manual runs check everything, releasing only on main.
 #
 # Every job runs on a GitHub-hosted runner.
