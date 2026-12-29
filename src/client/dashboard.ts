@@ -383,7 +383,7 @@ function paintNow() {
   if (authorized) workspace.sync();
   const slots = visibleSlots(workspace.ws);
   // Capture the reading anchor while the transcript still has a viewport.
-  if (projects.selected) workspace.parkBorrowed(slots);
+  if (projects.selected) workspace.parkThreads(slots);
   const artifact = projects.active && (!projects.selected || !slots.some(Boolean));
   projects.el.hidden = !artifact;
   projects.back.hidden = !projects.active || artifact;

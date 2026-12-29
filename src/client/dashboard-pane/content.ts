@@ -43,6 +43,7 @@ export function createPaneContent({ host, works, owns, pinned, tty, slot, worker
   let mode: PaneMode | '' = '';
   let pendingFind = false;
   let term: InlineTerminalHandle | undefined;
+  let parkedTerm: InlineTerminalHandle | undefined;
   let opening: { focusFrom: Element | null | undefined } | undefined;
   let wb: InlineWhiteboardHandle | undefined;
   let wbOpening = false;
@@ -64,7 +65,7 @@ export function createPaneContent({ host, works, owns, pinned, tty, slot, worker
   function teardown(keepThread = false) {
     closeQuestion();
     if (keepThread) thread?.activate(false);
-    else void (thread?.dispose(), (thread = undefined));
+    else void (thread?.dispose(), (thread = undefined), parkedTerm?.close(), (parkedTerm = undefined));
     void (term?.close(), (term = undefined), wb?.close(), (wb = undefined), (wbOpening = false), pendingPresent?.ready(), (pendingPresent = undefined), (wbBackBtn.hidden = true), (pendingFind = false), setFindOpen(false));
     void ((opening = undefined), (info = undefined), (emptyKey = ''));
   }
@@ -154,6 +155,13 @@ export function createPaneContent({ host, works, owns, pinned, tty, slot, worker
   }
   async function openTerm(wid: string, { focused, takeFocus }: PaneState) {
     if (term) return;
+    if (parkedTerm) {
+      term = parkedTerm;
+      parkedTerm = undefined;
+      term.resume();
+      if (takeFocus) term.focus();
+      return;
+    }
     if (opening) {
       if (!focused) opening.focusFrom = undefined;
       return;
@@ -345,6 +353,7 @@ export function createPaneContent({ host, works, owns, pinned, tty, slot, worker
     thread: () => thread,
     teardown,
     suspend() {
+      if (term) void (term.suspend(), (parkedTerm = term), (term = undefined));
       teardown(true);
       mode = '';
     },

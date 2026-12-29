@@ -87,6 +87,7 @@ export function openTerminal(net: Net, workerId: string, onChanges?: () => void,
   );
   term.beginSnapshot();
   let opened = false;
+  let suspended = false;
   let alive = true;
   let focusFrom = inline?.focus === false ? undefined : document.activeElement;
   const expanded = { modal: null as Modal | null };
@@ -100,9 +101,12 @@ export function openTerminal(net: Net, workerId: string, onChanges?: () => void,
     sendResize: (cols, rows) => net.send({ t: 'term.resize', workerId, cols, rows }),
   });
   let session = info.createdAt;
-  const attach = () => net.workerView(workerId, term, true);
+  const attach = () => {
+    if (opened && !suspended) net.workerView(workerId, term, true);
+  };
   const detach = () => net.workerView(workerId, term, null);
   const refresh = () => {
+    if (suspended) return;
     const w = net.worker(workerId);
     if (!w) {
       if (!readOnly) modal.close();
@@ -179,7 +183,7 @@ export function openTerminal(net: Net, workerId: string, onChanges?: () => void,
   });
   const unbind = () => void (offPrefs(), mirror.disconnect());
   const visibility = () => {
-    if (!inline) return;
+    if (!inline || suspended) return;
     if (!document.hidden || term.buffer.active.viewportY >= term.buffer.active.baseY) {
       const changed = mirror.setVisible(!document.hidden);
       if (document.hidden && changed) detach();
@@ -189,7 +193,7 @@ export function openTerminal(net: Net, workerId: string, onChanges?: () => void,
   if (inline) document.addEventListener('visibilitychange', visibility);
   if (document.hidden) visibility();
   const offMsg = addTerminalListener((msg: ServerMsg) => {
-    if (!opened || deskThread.isThreadView()) return;
+    if (!opened || suspended || deskThread.isThreadView()) return;
     if (msg.t === 'term.data' && msg.workerId === workerId) mirror.data(msg.data);
     else if (msg.t === 'term.geometry' && msg.workerId === workerId) mirror.geometry(msg.cols, msg.rows);
     else if (msg.t === 'term.snapshot' && msg.workerId === workerId) {
@@ -299,6 +303,17 @@ export function openTerminal(net: Net, workerId: string, onChanges?: () => void,
   return {
     workerId,
     close: () => modal.close(),
+    suspend() {
+      if (mirror.ready) restoreReader = term.saveReader({ pending: restoreReader });
+      suspended = true;
+      focusFrom = undefined;
+      void (mirror.setVisible(false), detach(), term.setRenderingPaused(true), el.remove());
+    },
+    resume() {
+      suspended = false;
+      void (inline.mount.replaceChildren(el), term.setRenderingPaused(false), inline.onFindChange?.(findOpen));
+      if (!document.hidden) mirror.setVisible(true);
+    },
     focus: () => {
       if (opened) term.focus();
       else focusFrom = document.activeElement;

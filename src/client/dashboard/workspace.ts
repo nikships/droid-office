@@ -49,13 +49,21 @@ export function createWorkspace(connection: DashboardConnection, paint: () => vo
     return store.workersOn(project.floorId).filter((w) => ids.has(w.id));
   }
   const ordered = () => workersByTeam(listed());
-  // A floor worker can also be opened from its project. Keep the same thread
-  // instance when that project pane is replaced or closed.
-  function parkBorrowed(shown: readonly (string | null)[]) {
+  // Keep each project conversation until the worker leaves or the project changes.
+  // Panes borrowed from the original floor survive either case.
+  function parkThreads(shown: readonly (string | null)[], leaving = false) {
     if (!suspended) return;
+    const keep = new Set(suspended.ws.slots);
+    if (!leaving) for (const w of listed()) keep.add(w.id);
+    for (const [i, pane] of parked.entries()) {
+      if (pane?.workerId() && !keep.has(pane.workerId())) {
+        pane.dispose();
+        parked[i] = undefined;
+      }
+    }
     for (const [i, pane] of panes.entries()) {
       const id = pane?.workerId();
-      if (pane && id && suspended.ws.slots.includes(id) && !shown.includes(id)) {
+      if (pane && id && keep.has(id) && !shown.includes(id)) {
         pane.suspend();
         parked.push(pane);
         panes[i] = undefined;
@@ -64,7 +72,7 @@ export function createWorkspace(connection: DashboardConnection, paint: () => vo
   }
   function selectProject(next?: Project, returnToArtifact = false, hideFloor = false) {
     const reset = next?.id !== project?.id;
-    if (project && reset) parkBorrowed([]);
+    if (project && reset) parkThreads([], true);
     if (!project && (next || hideFloor)) {
       for (const pane of panes.splice(0)) {
         pane?.suspend();
@@ -217,7 +225,7 @@ export function createWorkspace(connection: DashboardConnection, paint: () => vo
     listed,
     ordered,
     selectProject,
-    parkBorrowed,
+    parkThreads,
     resumePane(id: string) {
       const index = parked.findIndex((pane) => pane?.workerId() === id);
       if (index >= 0) return parked.splice(index, 1)[0];
