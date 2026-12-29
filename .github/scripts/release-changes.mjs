@@ -4,6 +4,14 @@ import { fileURLToPath } from 'node:url';
 const workflow = /^(?:\.github\/workflows\/release\.yml|\.github\/scripts\/release-[^/]+\.mjs|\.github\/scripts\/free-port\.mjs|\.github\/scripts\/app-card-smoke\.mjs)$/;
 const packages = /^package(?:-lock)?\.json$/;
 const config = /^(?:tsconfig[^/]*\.json|vite\.config\.ts|tools\/scene-hash\.mjs)$/;
+export function nativeBuilds(files, eventName) {
+  // A release can include changes since the last published tag, not just this push.
+  if (eventName !== 'pull_request') return { macNative: true, xcode: true };
+  return {
+    macNative: files.some((file) => packages.test(file) || /^(?:native\/|build\/|electron-builder\.yml$|skills\/whiteboard-guide\/assets\/rotor-white\.svg$)/.test(file)),
+    xcode: files.some((file) => /^(?:ios\/|android\/(?:mobile\/|gradle\/|gradlew$|.*\.gradle\.kts$|gradle\.properties$|app\/src\/main\/(?:assets|res)\/))/.test(file)),
+  };
+}
 export function checksFor(files, { manual = false, androidVersionChanged = false } = {}) {
   const changed = files.filter((file) => !file.endsWith('/AGENTS.md'));
   const touches = (pattern) => changed.some((file) => pattern.test(file));
@@ -74,10 +82,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     for (const key of Object.keys(checks)) checks[key] ||= pending[key];
   }
   const version = `${minor}.${git(['rev-list', '--count', 'HEAD']).trim()}`;
-  console.log(JSON.stringify({ files, checks, version }, null, 2));
+  const outputs = { ...checks, ...nativeBuilds(files, process.env.GITHUB_EVENT_NAME), version };
+  console.log(JSON.stringify({ files, outputs }, null, 2));
   appendFileSync(
     process.env.GITHUB_OUTPUT,
-    `${Object.entries({ ...checks, version })
+    `${Object.entries(outputs)
       .map(([key, value]) => `${key}=${value}`)
       .join('\n')}\n`,
   );
