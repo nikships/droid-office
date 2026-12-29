@@ -157,16 +157,17 @@ export function promptImages(textarea: HTMLTextAreaElement, worker?: string, flo
       enabled = next;
     },
     dropZone(zone, mark = zone) {
-      const hasFiles = (e: DragEvent) => enabled && !!e.dataTransfer?.types.includes('Files');
+      const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files');
       let depth = 0;
       const end = () => void ((depth = 0), mark.classList.remove('dropping'));
       zone.addEventListener('dragenter', (e) => {
         if (!hasFiles(e)) return;
+        if (!enabled) return e.preventDefault();
         void (e.preventDefault(), depth++, mark.classList.add('dropping'));
       });
       zone.addEventListener('dragover', (e) => {
         if (!hasFiles(e)) return;
-        void (e.preventDefault(), (e.dataTransfer!.dropEffect = 'copy'));
+        void (e.preventDefault(), (e.dataTransfer!.dropEffect = enabled ? 'copy' : 'none'));
       });
       zone.addEventListener('dragleave', (e) => {
         if (!enabled) return end();
@@ -175,7 +176,7 @@ export function promptImages(textarea: HTMLTextAreaElement, worker?: string, flo
       zone.addEventListener('drop', (e) => {
         if (!hasFiles(e)) return;
         void (e.preventDefault(), end());
-        if (dropped.has(e)) return;
+        if (!enabled || dropped.has(e)) return;
         void (dropped.add(e), add([...e.dataTransfer!.files]));
       });
     },
