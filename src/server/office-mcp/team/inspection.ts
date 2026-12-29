@@ -111,12 +111,15 @@ export function registerInspection(server: OfficeMcpServer, deps: OfficeMcpDeps)
   server.tool(
     {
       name: 'worker_diff',
-      description: 'Inspect a subagent’s Git stat and diff, including tracked working-tree changes unless commits is set. Available after dismissal if its branch or worktree remains. Specify at most one of base and commits.',
+      description:
+        'Inspect a subagent’s Git stat and diff, including uncommitted and untracked files unless commits is set. Available after dismissal if its branch or worktree remains. Specify at most one of base and commits. A large diff comes in parts: repeat the call with cursor until there is no nextCursor.',
       inputSchema: z.strictObject({
         worker,
         floor: floorArg,
         base: z.string().trim().min(1).max(200).optional().describe('Comparison ref; defaults to the recorded base for worktrees.'),
         commits: z.number().int().min(1).max(1000).optional().describe('Compare HEAD~N to HEAD, committed changes only.'),
+        files: z.array(z.string().min(1).max(4096)).min(1).max(100).optional().describe('Only these files or folders, relative to the repository root.'),
+        cursor: z.string().trim().min(1).max(100).optional().describe('nextCursor from the previous part. Keep the other arguments the same.'),
       }),
       annotations: readOnly,
     },
@@ -124,7 +127,7 @@ export function registerInspection(server: OfficeMcpServer, deps: OfficeMcpDeps)
     async (args, caller) => {
       if (args.floor && !caller.building) return officeError('Floor workers manage only their own floor');
       if (args.base !== undefined && args.commits !== undefined) return officeError('Choose base or commits, not both.');
-      return reply(await command(caller, { action: 'diff', ...args }), (body) => `${body.stat}\n${body.diff}${body.truncated ? '\n[Truncated: diff exceeds the output limit.]' : ''}`);
+      return reply(await command(caller, { action: 'diff', ...args }), (body) => [body.note, body.stat, body.diff, body.nextCursor && `[More to read: call again with cursor ${body.nextCursor}]`].filter(Boolean).join('\n'));
     },
   );
   server.tool(

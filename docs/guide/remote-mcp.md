@@ -499,7 +499,11 @@ Open a PR/MR from an already-pushed worker branch through its floor's forge. Doe
 
 ### `worker_diff`
 
-Read a size-capped Git diff and stat for your subagent (including dismissed subagents whose worktree or branch still exists). Defaults to its recorded base versus the tracked working tree (no untracked files), or `base..branch` when the worktree was pruned and the branch kept. `base` selects another revision. `commits` selects the last N commits through HEAD, excluding uncommitted changes. Uses Git's built-in diff only, with no external diff drivers or textconv.
+Read a Git stat and diff for your subagent (including dismissed subagents whose worktree or branch still exists). Defaults to its recorded base versus the working tree, including untracked files that Git doesn't ignore (nested repositories are left out), or `base..branch` when the worktree was pruned and the branch kept. `base` selects another revision. `commits` selects the last N commits through HEAD, excluding uncommitted changes.
+
+Each call returns up to 48,000 bytes of diff. When there is more, the response has `truncated: true` and a `nextCursor`: repeat the call with the same arguments plus `cursor` until no `nextCursor` comes back. Only the first part has the stat. If the worker changes something you already read, the next call fails and asks you to start again, so no change is skipped silently.
+
+A `note` explains results that could mislead: a worker without its own worktree shares the floor's checkout, so its diff can include changes by others, and it leaves out committed work unless you pass `commits` or `base`. Uses Git's built-in diff only, with no external diff drivers or textconv.
 
 | Argument | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -507,6 +511,8 @@ Read a size-capped Git diff and stat for your subagent (including dismissed suba
 | `floor` | string | no | Building agents only: just this open floor, by id, name or checkout path. Omit for all your teams across the building. |
 | `base` | string | no | Revision to diff against instead of the recorded base. Not with `commits`. |
 | `commits` | integer | no | Diff only the last N commits through HEAD, 1 to 1000. Not with `base`. |
+| `files` | string[] | no | Only these files or folders, relative to the repository root, at most 100. |
+| `cursor` | string | no | `nextCursor` from the previous part. Keep the other arguments the same. |
 
 ### `worker_log`
 
