@@ -411,7 +411,7 @@ test('team hires honor the requested base and branch and cancel if the lead leav
   owner.send({ t: 'worker.spawn', deskId: 'auto', requestId: 'lead' });
   const id = (await owner.wait('action.result', (m) => m.requestId === 'lead')).workerId!;
   const lead = await o.mcp(await o.launched(id));
-  const hire = (branch: string) => lead('team_hire', { task: { title: 'Review', brief: 'Check the base', baseBranch: 'review-base', branch } });
+  const hire = (branch: string) => lead('team_hire', { title: 'Review', brief: 'Check the base', from: 'review-base', branch });
   const first = await hire('review-one');
   assert.equal(first.error, false, first.text);
   assert.equal(git('rev-parse', 'review-one'), git('rev-parse', 'review-base'));
@@ -419,7 +419,7 @@ test('team hires honor the requested base and branch and cancel if the lead leav
   assert.equal(workers.get((first.data.worker as { id: string }).id)?.lead, id);
   const update = await owner.wait('worker.update', (m) => m.worker.lead === id);
   assert.equal(update.worker.task?.name, 'Review');
-  assert.match(update.worker.task!.summary, /^Check the base Repository:/);
+  assert.match(update.worker.task!.summary, /^Check the base/);
   const original = Worktrees.prototype.addForHire;
   const checkout = Promise.withResolvers<void>();
   const finish = Promise.withResolvers<void>();
@@ -758,9 +758,9 @@ test('the Orchestrator finds Mission Control in office_roster and may read only 
     mission.map((a) => a.id),
     [ORCHESTRATOR_ID],
   );
-  const look = await call('office_look', { name: ORCHESTRATOR_ID });
-  void (assert.equal(look.error, false, look.text), assert.equal(look.data.missionControl, true));
-  const home = await call('office_send_home', { name: ORCHESTRATOR_ID });
+  const look = await call('worker_log', { worker: ORCHESTRATOR_ID });
+  void (assert.equal(look.error, false, look.text), assert.equal(look.data.worker, ORCHESTRATOR_ID));
+  const home = await call('team_dismiss', { worker: ORCHESTRATOR_ID });
   void (assert.equal(home.error, true), assert.match(home.text, /building agent in Mission Control/));
 });
 test('a read of the Orchestrator’s conversation and a resize of its terminal each get a receipt', async (t) => {
@@ -775,7 +775,7 @@ test('a read of the Orchestrator’s conversation and a resize of its terminal e
   await owner.wait('term.geometry', (m) => m.workerId === ORCHESTRATOR_ID && m.cols === 100 && m.rows === 30);
   const [{ worker }] = o.server.owner.mission();
   assert.deepEqual([worker.cols, worker.rows], [100, 30]);
-  const thread = await call('office_worker_thread', { workerId: ORCHESTRATOR_ID });
+  const thread = await call('office_worker_thread', { worker: ORCHESTRATOR_ID });
   void (assert.equal(thread.data.pending, undefined, thread.text), assert.match(thread.text, /no conversation yet/));
   const reader = new WorkerThreadReader(o.dir);
   const read = reader.read.bind(reader);
@@ -789,7 +789,7 @@ test('a read of the Orchestrator’s conversation and a resize of its terminal e
     writeFileSync(transcript, `${JSON.stringify({ type: 'session_start', id: sessionId })}\n${JSON.stringify(row)}\n`);
     await o.hook(await o.launched(workerId), 'SessionStart', { source: 'startup', transcript_path: transcript });
     for (const before of [undefined, 100]) {
-      const page = await call('office_worker_thread', { workerId, before });
+      const page = await call('office_worker_thread', { worker: workerId, before });
       assert.equal(page.data.pending, undefined, page.text);
       assert.ok(page.text.includes(`Visible response from ${workerId}`), page.text);
     }

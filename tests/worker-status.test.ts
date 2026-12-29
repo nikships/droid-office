@@ -60,10 +60,10 @@ const makeWorker = (id: string, extra: Partial<WorkerInfo> = {}): WorkerInfo => 
   ...extra,
 });
 test('todoItems parses PreToolUse numbered lists and PostToolUse structured arrays cleanly', () => {
-  const fromString = todoItems({ todos: ['1. [completed] Inspect subscriptions control API', '2. [in_progress] Wire worker-status into office_look and team_status', `3. [pending] ${'x'.repeat(250)}`].join('\n') });
+  const fromString = todoItems({ todos: ['1. [completed] Inspect subscriptions control API', '2. [in_progress] Wire worker-status into worker_log and team_status', `3. [pending] ${'x'.repeat(250)}`].join('\n') });
   assert.deepEqual(fromString, [
     { status: 'completed', content: 'Inspect subscriptions control API' },
-    { status: 'in_progress', content: 'Wire worker-status into office_look and team_status' },
+    { status: 'in_progress', content: 'Wire worker-status into worker_log and team_status' },
     { status: 'pending', content: `${'x'.repeat(199)}…` },
   ]);
   const fromArray = todoItems({
@@ -209,7 +209,7 @@ test('WorkerManager tracks TodoWrite steps and current/last tool spans and persi
   assert.deepEqual(descOff, { source: 'generated', generated: true, updatedAt: new Date(NOW).toISOString(), stale: true });
   assert.equal(formatTaskTag(descOff), ` [generated label, stale (worker labels off), updated ${new Date(NOW).toISOString()}]`);
 });
-test('MCP end-to-end: office_look, worker_log, team_status, office_roster, team_models, and webhook isolation', async (t) => {
+test('MCP end-to-end: worker_log, team_status, office_roster, team_models, and webhook isolation', async (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), 'worker-status-mcp-'));
   const settings: SubagentSettings = { ...SUBAGENT_DEFAULTS, wakeLead: false };
   const resetAt = NOW + 42 * 60_000;
@@ -225,7 +225,7 @@ test('MCP end-to-end: office_look, worker_log, team_status, office_roster, team_
     model: SOL,
     effort: 'high',
     activity: 'Model thinking…',
-    todos: { done: 2, total: 4, current: 'Wire office_look structured header' },
+    todos: { done: 2, total: 4, current: 'Wire worker_log structured header' },
     task: { name: 'Worker Status', summary: 'Surface cooldowns and plan steps', generated: true, updatedAt: NOW - 30_000 },
     worktree: { path: '.droid-office/worktrees/sub1', branch: 'office/sub1', base: 'abc1234', from: 'main' },
     pr: { number: 427, url: 'https://github.com/nikships/droid-office/pull/427' },
@@ -254,7 +254,7 @@ test('MCP end-to-end: office_look, worker_log, team_status, office_roster, team_
         todoSteps: [
           { status: 'completed', content: 'Inspect DroidProxy control API' },
           { status: 'completed', content: 'Add todoItems helper' },
-          { status: 'in_progress', content: 'Wire office_look structured header' },
+          { status: 'in_progress', content: 'Wire worker_log structured header' },
           { status: 'pending', content: 'Run tests and ocr-review' },
         ],
         lastTool: { name: 'Execute', summary: 'Running command: npm test', at: NOW - 95_000 },
@@ -262,7 +262,7 @@ test('MCP end-to-end: office_look, worker_log, team_status, office_roster, team_
         lastOutputAt: NOW - 2_000,
         queuedMessages: ['Remember to keep webhook payloads untouched'],
         queuedNotices: 1,
-        screenRows: ['● Thinking through edge cases in office_look...', 'Retrying the model request (attempt 4)...', '──────────────────────────────────────────'],
+        screenRows: ['● Thinking through edge cases in worker_log...', 'Retrying the model request (attempt 4)...', '──────────────────────────────────────────'],
       },
     ],
     [assignedSub.id, { currentTool: { name: 'Edit', summary: 'Editing team.ts', at: NOW - 8_000 }, lastHookAt: NOW - 8_000 }],
@@ -338,7 +338,7 @@ test('MCP end-to-end: office_look, worker_log, team_status, office_roster, team_
     hire: () => 'unused',
     prompt: () => undefined,
     resume: () => undefined,
-    kill: async () => ({}),
+    dismiss: async () => ({}),
     tail: (id, lines) => `raw thinking noise (${lines} lines of ${id})\nRetrying the model request (attempt 4)...`,
     runtime: (id) => runtimes.get(id),
   };
@@ -435,8 +435,8 @@ test('MCP end-to-end: office_look, worker_log, team_status, office_roster, team_
   assert.equal('windows' in (logZeroInsp.modelStatus as Record<string, unknown>), false, 'modelStatus.windows omitted in compact mode');
   assert.equal(Array.isArray((logZeroInsp.plan as { steps?: unknown[] }).steps), true, 'plan.steps included when tail === 0');
   assert.doesNotMatch(logZeroText, /raw thinking noise/, 'default tail: 0 omits raw terminal output');
-  void (assert.match(logZeroText, /Model cooldown: Out of quota on 5-hour, resets in 42 min \(2026-04-17T22:42:00\.000Z\)/), assert.match(logZeroText, /Plan: 2\/4 · Wire office_look structured header/));
-  void (assert.match(logZeroText, /\[>\] Wire office_look structured header/), assert.match(logZeroText, /Queued: 1 terminal queued \("Remember to keep webhook payloads untouched"\), 1 next-step notice/));
+  void (assert.match(logZeroText, /Model cooldown: Out of quota on 5-hour, resets in 42 min \(2026-04-17T22:42:00\.000Z\)/), assert.match(logZeroText, /Plan: 2\/4 · Wire worker_log structured header/));
+  void (assert.match(logZeroText, /\[>\] Wire worker_log structured header/), assert.match(logZeroText, /Queued: 1 terminal queued \("Remember to keep webhook payloads untouched"\), 1 next-step notice/));
   void (assert.match(logZeroText, /PR #427 \(open, checks pass\)/), assert.match(logZeroText, /CI: Release #12 running \(1\/3 jobs · Checks\) on office\/sub1/));
   const logWithTail = await leadConn.client.callTool({ name: 'worker_log', arguments: { worker: 'Sprocket', tail: 10 } });
   const logWithTailText = (logWithTail.content as { text: string }[]).map((c) => c.text).join('\n');
@@ -448,20 +448,20 @@ test('MCP end-to-end: office_look, worker_log, team_status, office_roster, team_
   const logFullStruct = logFull.structuredContent as Record<string, unknown>;
   assert.ok(typeof logFullStruct.deepLink === 'string', 'detail: full includes deepLink');
   assert.ok(Array.isArray((logFullStruct.inspection as { modelStatus?: { windows?: unknown[] } }).modelStatus?.windows), 'detail: full includes modelStatus.windows');
-  const lookZero = await botConn.client.callTool({ name: 'office_look', arguments: { name: 'Sprocket' } });
+  const lookZero = await botConn.client.callTool({ name: 'worker_log', arguments: { worker: 'Sprocket' } });
   const lookZeroText = (lookZero.content as { text: string }[]).map((c) => c.text).join('\n');
   const lookZeroStruct = lookZero.structuredContent as Record<string, unknown>;
-  void (assert.equal(lookZeroStruct.lines, 0), assert.equal('deepLink' in lookZeroStruct, false), assert.doesNotMatch(lookZeroText, /raw thinking noise/), assert.match(lookZeroText, /Sprocket on floor 1 \(main\):/));
+  void (assert.equal(lookZeroStruct.tail, 0), assert.equal('deepLink' in lookZeroStruct, false), assert.doesNotMatch(lookZeroText, /raw thinking noise/));
   void (assert.match(lookZeroText, /Model cooldown: Out of quota on 5-hour/), assert.match(lookZeroText, /\[x\] Inspect DroidProxy control API/));
-  const lookWithTerm = await botConn.client.callTool({ name: 'office_look', arguments: { name: 'Sprocket', lines: 5 } });
+  const lookWithTerm = await botConn.client.callTool({ name: 'worker_log', arguments: { worker: 'Sprocket', tail: 5 } });
   const lookTermText = (lookWithTerm.content as { text: string }[]).map((c) => c.text).join('\n');
   const lookTermStruct = lookWithTerm.structuredContent as Record<string, unknown>;
   assert.match(lookTermText, /Model cooldown: Out of quota on 5-hour[\s\S]*Terminal:\nraw thinking noise/);
-  void (assert.equal('text' in lookTermStruct, false, 'terminal text not duplicated in office_look structuredContent'), assert.equal(lookTermStruct.tail, 5), assert.equal(lookTermStruct.truncated, false));
+  void (assert.equal('text' in lookTermStruct, false, 'terminal text not duplicated in worker_log structuredContent'), assert.equal(lookTermStruct.tail, 5), assert.equal(lookTermStruct.truncated, false));
   assert.ok(typeof lookTermStruct.terminalBytes === 'number' && (lookTermStruct.terminalBytes as number) > 0);
-  assert.equal('steps' in ((lookTermStruct.state as { plan?: Record<string, unknown> }).plan ?? {}), false);
-  const lookOrchZero = await botConn.client.callTool({ name: 'office_look', arguments: { name: ORCHESTRATOR_ID } });
-  void (assert.equal(lookOrchZero.isError, undefined), assert.match((lookOrchZero.content as { text: string }[])[0].text, /Orchestrator in Mission Control:\n\nState: idle/));
+  assert.equal('steps' in ((lookTermStruct.inspection as { plan?: Record<string, unknown> }).plan ?? {}), false);
+  const lookOrchZero = await botConn.client.callTool({ name: 'worker_log', arguments: { worker: ORCHESTRATOR_ID } });
+  void (assert.equal(lookOrchZero.isError, undefined), assert.match((lookOrchZero.content as { text: string }[])[0].text, /^State: idle/));
   const rosterOn = await botConn.client.callTool({ name: 'office_roster', arguments: {} });
   const rosterOnText = (rosterOn.content as { text: string }[]).map((c) => c.text).join('\n');
   const updatedIso = new Date(NOW - 30_000).toISOString();
@@ -485,7 +485,7 @@ test('MCP end-to-end: office_look, worker_log, team_status, office_roster, team_
   const statusVerboseText = (statusVerbose.content as { text: string }[]).map((c) => c.text).join('\n');
   void (assert.match(statusVerboseText, /Task: Worker Status \[generated label, stale \(worker labels off\), updated /), assert.match(statusVerboseText, /Task: Fix MCP edges\n/));
   void (assert.match(statusVerboseText, /Model cooldown: Out of quota on 5-hour/), assert.match(statusVerboseText, /Current tool: Editing team\.ts \(running 8s\)/));
-  const statusCompact = await leadConn.client.callTool({ name: 'team_status', arguments: { verbose: false } });
+  const statusCompact = await leadConn.client.callTool({ name: 'team_status', arguments: {} });
   const statusCompactText = (statusCompact.content as { text: string }[]).map((c) => c.text).join('\n');
   void (assert.match(statusCompactText, /Sprocket \(sub1\) working \| \[2\/4\] \| Worker Status \[stale label\]/), assert.match(statusCompactText, /Model cooldown: Out of quota on 5-hour/));
   const teamMembers = team.roster('lead');

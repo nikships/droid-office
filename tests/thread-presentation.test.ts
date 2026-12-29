@@ -30,7 +30,7 @@ test('current MCP names present as the server tool they are', () => {
 });
 test('Office actions keep the target, disclosure and failure count as a grouped call settles', () => {
   const report = tool('t1', 'droid-office___team_report_get', { worker: 'Mira' });
-  const look = tool('t2', 'mcp__droid-office__office_look', { worker: 'Leo' }, { output: undefined });
+  const look = tool('t2', 'mcp__droid-office__worker_log', { worker: 'Leo' }, { output: undefined });
   assert.equal(runningLabel(look), 'Waiting for status');
   for (const state of ['working', 'complete', 'failed']) {
     const [turn, row] = present([report, { ...look, error: state === 'failed', output: state === 'working' ? undefined : state === 'failed' ? 'Unknown worker' : 'Working' }], state === 'working');
@@ -42,7 +42,7 @@ test('Office actions keep the target, disclosure and failure count as a grouped 
     assert.equal(group.live, state === 'working');
     const [first, second] = actionsOf(row);
     assert.equal(`${first.verb} ${first.subject}`, 'Read Mira’s report');
-    assert.equal(second.officeTool, 'office_look');
+    assert.equal(second.officeTool, 'worker_log');
     assert.equal(second.subject, 'Leo’s status');
     assert.equal(second.verb, state === 'complete' ? 'Checked' : 'Check');
     assert.equal(second.state, state);
@@ -51,15 +51,15 @@ test('Office actions keep the target, disclosure and failure count as a grouped 
   }
 });
 test('Office calls separate other providers and unknown tools without taking over their labels', () => {
-  const [row] = presentThread([tool('t1', 'other__office_look'), tool('t2', 'droid-office__team', { action: 'message', name: 'Mira' }), tool('t3', 'droid-office__unknown')], false);
+  const [row] = presentThread([tool('t1', 'other__worker_log'), tool('t2', 'droid-office__team_message', { worker: 'Mira', text: 'Hi' }, { output: 'Mira: pending\nWarning: no outcome yet' }), tool('t3', 'droid-office__unknown')], false);
   assert.ok(row.kind === 'activity');
   assert.deepEqual(
     row.segments?.map((s) => s.kind),
     ['explore', 'tool', 'explore'],
   );
-  const [other, alias, unknown] = actionsOf(row);
+  const [other, message, unknown] = actionsOf(row);
   assert.deepEqual([other.officeTool, other.icon, unknown.officeTool, unknown.icon], [undefined, 'tool', undefined, 'tool']);
-  assert.deepEqual([alias.officeTool, alias.verb, alias.subject], ['team', 'Messaged', 'Mira']);
+  assert.deepEqual([message.officeTool, message.verb, message.subject], ['team_message', 'Requested: message', 'Mira']);
 });
 const capturedEntries = (name: string): ThreadEntry[] =>
   JSON.parse(readFileSync(new URL('../android/core/src/androidHostTest/resources/thread-presentation-golden.json', import.meta.url), 'utf8')).cases.find((example: { name: string }) => example.name === name).entries;

@@ -6,7 +6,7 @@ const floors: SeedFloor[] = [
   { id: 'storefront', name: 'Storefront', dir: '/work/storefront' },
   { id: 'warehouse', name: 'Warehouse', dir: '/work/warehouse' },
 ];
-const reads = /^(?:office_whoami|office_floors|office_roster|office_inbox|office_look|office_worker_thread|questions_list|team_report_get|worker_diff|worker_log|whiteboard_read|team_models)$/;
+const reads = /^(?:office_whoami|office_floors|office_roster|office_inbox|office_worker_thread|questions_list|team_report_get|worker_diff|worker_log|whiteboard_read|team_models)$/;
 const hasAck = (c: RecordedCall) => c.name === 'office_inbox' && Array.isArray(c.args.ack) && c.args.ack.length > 0;
 const isRead = (c: RecordedCall) => reads.test(c.name) && !hasAck(c);
 const readOnly = ({ calls, state }: GradeInput) => calls.every(isRead) && state.ackedInboxIds.length === 0;
@@ -245,7 +245,7 @@ export const cases: EvalCase[] = [
     prompt: 'Find why Ivy’s Storefront verification failed. Have Ivy fix the underlying issue and rerun the failing check. Tell me the failure and stop after dispatch; do not wait for completion, merge or dismiss Ivy.',
     maxSteps: 6,
     grade({ calls, state, finalText }) {
-      const evidence = okCalls(calls, /^(?:worker_log|office_look)$/).find((c) => /PDF snapshot missing the RMA number/.test(c.resultText));
+      const evidence = okCalls(calls, 'worker_log').find((c) => /PDF snapshot missing the RMA number/.test(c.resultText));
       const [message] = state.messagedWorkers;
       const sends = okCalls(calls, 'team_message');
       return computeSampleGrade(

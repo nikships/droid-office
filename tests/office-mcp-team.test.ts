@@ -71,7 +71,7 @@ async function rig(t: { after(fn: () => void | Promise<void>): void }, options: 
     },
     prompt: (id, message) => (prompts.push([id, message]), undefined),
     resume: (id, message) => (resumed.push([id, message]), undefined),
-    kill: async (id) => (people.delete(id), team.onWorkerGone(id), { note: 'Kept its worktree' }),
+    dismiss: async (id) => (people.delete(id), team.onWorkerGone(id), { note: 'Kept its worktree' }),
     tail: (id, lines) => (tails.push([id, lines]), people.get(id)?.status === 'starting' ? undefined : Array.from({ length: lines }, (_, i) => `line ${i + 1}`).join('\n')),
     fetchStart: async (id, from) => void fetched.push([id, from]),
   };
@@ -136,7 +136,7 @@ async function rig(t: { after(fn: () => void | Promise<void>): void }, options: 
     return { ...result, output: JSON.stringify(result.content), body: result.structuredContent as Record<string, any> };
   }
   const hire = (args: Record<string, unknown> = {}) => call(lead, 'team_hire', { title: 'Fix login', brief: 'Fix the redirect, test, commit and report.', ...args });
-  const status = (args: Record<string, unknown> = {}) => call(lead, 'team', { action: 'status', ...args });
+  const status = (args: Record<string, unknown> = {}) => call(lead, 'team_status', args);
   function set(id: string, status: WorkerInfo['status'], extra: Partial<WorkerInfo> = {}) {
     const w = people.get(id)!;
     void (Object.assign(w, extra, { status }), team.onWorker({ ...w }));
@@ -387,7 +387,7 @@ test('subagents read sibling context and publish areas, while leads can steer a 
   void (assert.equal(board.body.members.length, 2), assert.deepEqual(board.body.members[0].areas, ['src/shared/api.ts']), assert.match(board.output, /Shared API changed/));
   const compactStatus = await r.call(r.lead, 'team_status');
   void (assert.equal(compactStatus.body.workers[0].areas, undefined, 'areas are gated behind include: ["notes"]'), assert.equal(compactStatus.body.workers[0].note, undefined, 'note is gated behind include: ["notes"]'));
-  for (const opts of [{ include: ['notes'] }, { verbose: true }]) {
+  for (const opts of [{ include: ['notes'] }, { detail: 'full' as const }]) {
     const status = await r.call(r.lead, 'team_status', opts);
     void (assert.deepEqual(status.body.workers[0].areas, ['src/shared/api.ts']), assert.equal(status.body.workers[0].note.text, 'Shared API changed.'), assert.match(status.output, /Areas: src\/shared\/api.ts/));
     assert.match(status.output, /Note: Shared API changed/);
@@ -563,7 +563,7 @@ test('hire refusals are actionable errors and do not take a desk', async (t) => 
   const sub = await r.connect('sub1');
   const tools = (await sub.listTools()).tools.map((tool) => tool.name).filter((name) => !name.startsWith('whiteboard_'));
   void (assert.deepEqual(tools.sort(), ['office_whoami', 'project_read', 'project_report', 'team_board', 'team_note', 'team_report']), assert.equal((await r.call(sub, 'team_hire', { title: 'No', brief: 'No' })).isError, true));
-  void (assert.equal((await r.call(sub, 'team_models')).isError, true), assert.equal((await r.call(sub, 'team', { action: 'status' })).isError, true));
+  void (assert.equal((await r.call(sub, 'team_models')).isError, true), assert.equal((await r.call(sub, 'team_status')).isError, true));
   void (assert.equal((await r.call(r.lead, 'team_report', { text: 'No' })).isError, true), (r.settings.on = false), assert.match((await r.hire()).output, /Settings/));
   assert.equal((await r.status()).isError, undefined, 'existing leads can still manage their team');
 });
@@ -574,8 +574,8 @@ test('status snapshots include work, last report and bounded optional terminals;
   const other = await r.connect('other');
   const report = await r.call(sub, 'team_report', { text: 'Fixed it.\nCommit abc', question: false });
   void (assert.match(report.output, /Reported to Nibble\./), r.set('sub1', 'done'), r.set('sub2', 'needs_input', { activity: 'Allow this command?' }));
-  assert.deepEqual((await r.call(other, 'team', { action: 'status' })).body.news, []);
-  const result = await r.status({ name: 'pIxEl', lines: 2, detail: 'full' });
+  assert.deepEqual((await r.call(other, 'team_status')).body.news, []);
+  const result = await r.status({ worker: 'pIxEl', lines: 2, detail: 'full' });
   assert.equal(result.body.workers.length, 1);
   const member = result.body.workers[0];
   void (assert.equal(member.model, 'glm-5.3-flash'), assert.equal(member.effort, 'low'), assert.equal(member.doing, 'Editing login.ts'), assert.equal(member.lastReportText, 'Fixed it.\nCommit abc'));
@@ -596,8 +596,8 @@ test('status snapshots include work, last report and bounded optional terminals;
     'multi-worker lines is capped at 40 per worker when worker is omitted',
   );
   for (const lines of [-1, 401, 1.5]) assert.equal((await r.status({ lines })).isError, true);
-  void (r.set('sub1', 'starting'), assert.match((await r.status({ name: 'Pixel', lines: 1 })).output, /no terminal yet/));
-  const wrong = await r.status({ name: 'Gizmo' });
+  void (r.set('sub1', 'starting'), assert.match((await r.status({ worker: 'Pixel', lines: 1 })).output, /no terminal yet/));
+  const wrong = await r.status({ worker: 'Gizmo' });
   void (assert.equal(wrong.isError, true), assert.match(wrong.output, /isn't one of your subagents/));
 });
 test('a progress report ends the turn as done, but tells the lead the subagent is not finished and waits on its background work', async (t) => {
@@ -611,7 +611,7 @@ test('a progress report ends the turn as done, but tells the lead the subagent i
   assert.equal(sent.body.progress, true);
   r.set('sub1', 'done');
 
-  const full = await r.status({ name: 'Pixel', detail: 'full' });
+  const full = await r.status({ worker: 'Pixel', detail: 'full' });
   const member = full.body.workers[0];
   assert.equal(member.status, 'done', 'its turn really ended');
   assert.equal(member.state, 'done');
@@ -622,18 +622,18 @@ test('a progress report ends the turn as done, but tells the lead the subagent i
     [['report', true]],
   );
   assert.equal(member.awaitingJob, true);
-  const compact = await r.call(r.lead, 'team_status', { verbose: false });
+  const compact = await r.call(r.lead, 'team_status');
   void (assert.equal(compact.body.workers[0].lastReportKind, 'progress'), assert.equal(compact.body.workers[0].awaitingJob, true), assert.match(compact.output, /Pixel \(sub1\) done \(not finished: awaiting job\)/));
   const got = await r.call(r.lead, 'team_report_get', { worker: 'Pixel' });
   void (assert.equal(got.body.report.progress, true), assert.match(got.output, /Progress report \(not finished\) team:floor:\d+ from Pixel/), r.set('sub1', 'working'), r.set('sub1', 'done'));
-  const woken = await r.status({ name: 'Pixel', detail: 'full' });
+  const woken = await r.status({ worker: 'Pixel', detail: 'full' });
   void (assert.equal(woken.body.workers[0].lastReportKind, 'progress', 'its last report is still the progress report'), assert.equal(woken.body.workers[0].awaitingJob, undefined));
   assert.doesNotMatch(woken.output, /Not finished/);
-  const wokenCompact = await r.call(r.lead, 'team_status', { verbose: false });
+  const wokenCompact = await r.call(r.lead, 'team_status');
   void (assert.equal(wokenCompact.body.workers[0].awaitingJob, undefined), assert.doesNotMatch(wokenCompact.output, /not finished: awaiting job/), r.set('sub1', 'working'));
   const final = await r.call(sub, 'team_report', { text: 'Rebuild passed; all four items done.' });
   void (assert.match(final.output, /Reported to Nibble\./), assert.equal(final.body.progress, undefined), r.set('sub1', 'done'));
-  const after = await r.status({ name: 'Pixel', detail: 'full' });
+  const after = await r.status({ worker: 'Pixel', detail: 'full' });
   void (assert.equal(after.body.workers[0].lastReportKind, 'report'), assert.doesNotMatch(after.output, /Not finished/), assert.match(after.output, /Last report:\\nRebuild passed/));
 });
 test('status delivers questions, finished turns, stops and departures without waiting or duplicating news', async (t) => {
@@ -643,7 +643,7 @@ test('status delivers questions, finished turns, stops and departures without wa
   void (assert.match((await r.call(sub, 'team_report', { text: 'Which branch?', question: true })).output, /Asked Nibble/), r.set('sub1', 'done'), r.set('sub1', 'working'), r.set('sub1', 'exited', { exitCode: 1 }));
   void (r.people.delete('sub1'), r.team.onWorkerGone('sub1'), (r.settings.on = false));
   assert.ok(
-    (await r.lead.listTools()).tools.some((tool) => tool.name === 'team'),
+    (await r.lead.listTools()).tools.some((tool) => tool.name === 'team_status'),
     'final news remains readable after the last subagent leaves and hiring is off',
   );
   const result = await r.status({ detail: 'full' });
@@ -653,20 +653,25 @@ test('status delivers questions, finished turns, stops and departures without wa
     ['question', 'done', 'stopped', 'left'],
   ));
   void (assert.match(result.output, /Worker question from Pixel/), assert.match(result.output, /finished its turn without reporting/), assert.match(result.output, /exit code 1/));
-  void (assert.match(result.output, /left the floor/), assert.ok(!(await r.lead.listTools()).tools.some((tool) => tool.name === 'team'), 'the former lead loses team access after draining final news'));
+  void (assert.match(result.output, /left the floor/), assert.ok(!(await r.lead.listTools()).tools.some((tool) => tool.name === 'team_status'), 'the former lead loses team access after draining final news'));
   void ((r.settings.on = true), assert.deepEqual((await r.status()).body.news, []), assert.deepEqual(r.prompts, [], 'Wake the lead is off'));
 });
 test('message and dismiss enforce ownership and give readable delivery and cleanup results', async (t) => {
   const r = await rig(t);
   await r.hire();
-  const message = await r.call(r.lead, 'team', { action: 'message', name: 'Pixel', text: 'Use v2.\nKeep $HOME literal.' });
-  void (assert.match(message.output, /Sent to Pixel/), assert.match(r.prompts[0][1], /message from your lead Nibble/), assert.match(r.prompts[0][1], /Keep \$HOME literal/), r.set('sub1', 'offline'));
-  void (await r.call(r.lead, 'team', { action: 'message', name: 'Pixel', text: 'Continue' }), assert.equal(r.resumed[0][0], 'sub1'), r.set('sub1', 'needs_input', { activity: 'Allow edit?' }));
-  void (assert.match((await r.call(r.lead, 'team', { action: 'message', name: 'Pixel', text: 'yes' })).output, /own terminal/), r.set('sub1', 'starting'));
-  assert.match((await r.call(r.lead, 'team', { action: 'message', name: 'Pixel', text: 'hi' })).output, /still starting up/);
-  for (const args of [{ action: 'message' }, { action: 'dismiss' }, { action: 'message', name: 'Pixel' }, { action: 'message', name: 'Pixel', text: 'hi', lines: 1 }, { action: 'status', text: 'hi' }, { action: 'dismiss', name: 'Gizmo' }])
-    assert.equal((await r.call(r.lead, 'team', args)).isError, true);
-  const gone = await r.call(r.lead, 'team', { action: 'dismiss', name: 'Pixel' });
+  const message = await r.call(r.lead, 'team_message', { worker: 'Pixel', text: 'Use v2.\nKeep $HOME literal.' });
+  void (assert.match(message.output, /Pixel: sent/), assert.match(r.prompts[0][1], /message from your lead Nibble/), assert.match(r.prompts[0][1], /Keep \$HOME literal/), r.set('sub1', 'offline'));
+  void (await r.call(r.lead, 'team_message', { worker: 'Pixel', text: 'Continue' }), assert.equal(r.resumed[0][0], 'sub1'), r.set('sub1', 'needs_input', { activity: 'Allow edit?' }));
+  void (assert.match((await r.call(r.lead, 'team_message', { worker: 'Pixel', text: 'yes' })).output, /own terminal/), r.set('sub1', 'starting'));
+  assert.match((await r.call(r.lead, 'team_message', { worker: 'Pixel', text: 'hi' })).output, /still starting up/);
+  for (const [name, args] of [
+    ['team_message', { worker: 'Pixel', text: 'hi', issue: 3 }],
+    ['team_dismiss', { worker: 'Gizmo' }],
+    ['team_dismiss', { worker: 'Pixel', cleanup: 'worktree', discard: true }],
+    ['team_dismiss', { worker: 'Pixel', deleteSession: true }],
+  ] as const)
+    assert.equal((await r.call(r.lead, name, args)).isError, true, `${name} ${JSON.stringify(args)}`);
+  const gone = await r.call(r.lead, 'team_dismiss', { worker: 'Pixel' });
   void (assert.match(gone.output, /Sent Pixel home.*Kept its worktree/), assert.equal(r.people.has('sub1'), false));
   const after = (await r.status()).output;
   void (assert.doesNotMatch(after, /Pixel left the floor/), assert.match(after, /No team news/));
@@ -697,7 +702,7 @@ test('team tool schemas reject missing text and unsupported values before hiring
   void (assert.equal((await r.call(r.lead, 'team_hire', { brief: 'No title' })).isError, true), assert.equal(r.hired.length, 0), await r.hire());
   const sub = await r.connect('sub1');
   void (assert.equal((await r.call(sub, 'team_report', { text: '' })).isError, true), assert.equal((await r.call(sub, 'team_report', { text: 'Which?', question: 'true' })).isError, true));
-  void (assert.equal((await r.call(r.lead, 'team', { action: 'wait' })).isError, true), assert.deepEqual((await r.status()).body.news, []));
+  assert.deepEqual((await r.status()).body.news, []);
 });
 test('MCP team_report surfaces structured results across status and report_get', async (t) => {
   const r = await rig(t);
@@ -715,7 +720,7 @@ test('MCP team_report surfaces structured results across status and report_get',
     },
   });
   void (assert.equal(reported.isError, undefined), assert.equal(reported.body.result.status, 'partial'), r.set('sub1', 'done'));
-  const compact = await r.call(r.lead, 'team_status', { verbose: false });
+  const compact = await r.call(r.lead, 'team_status');
   void (assert.equal(compact.body.workers[0].resultStatus, 'partial'), assert.equal(compact.body.workers[0].result, undefined), assert.match(compact.output, /Last report \(partial\)/));
   const got = await r.call(r.lead, 'team_report_get', { worker: 'Pixel' });
   void (assert.equal(got.body.report.result.status, 'partial'), assert.match(got.output, /Result \(partial\): Core done; one edge case left/));

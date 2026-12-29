@@ -6,7 +6,7 @@ import { extractMarkdownTitle } from '../../shared/whiteboard-markdown.js';
 import { ORCHESTRATOR_ID } from '../../shared/mission-control.js';
 import { findCard, readerOf, type Anchor, type Board, type Card, type Op } from '../../shared/whiteboard.js';
 import { formatImageLines, OfficeImageStore, type OfficeImageRef } from '../office-images.js';
-import { floorNamed } from '../remote-office.js';
+import { floorNamed } from './floor-ref.js';
 import type { WhiteboardStore } from '../whiteboard.js';
 import { readBoard, workerAuthor } from '../whiteboard-agent.js';
 import { cardFolder, ensureCardFolder } from '../whiteboard/card-files.js';
@@ -16,7 +16,7 @@ import { initCard } from './whiteboard-init.js';
 import { formatRead, printable } from './whiteboard-format.js';
 import type { PresentResult } from '../server-runtime/whiteboard-present.js';
 import { officeAccess, officeError, officeResult, ownFloor, record, type OfficeMcpCaller, type OfficeMcpDeps, type OfficeMcpServer } from './index.js';
-const floorArg = z.string().trim().min(1).max(4096).optional().describe('Floor id, name or path; required for building agents with multiple open floors. Floor workers can access only their own floor.');
+const floorArg = z.string().trim().min(1).max(4096).optional().describe('Floor id, number, name or path; required for building agents with multiple open floors. Floor workers can access only their own floor.');
 const point = z.object({ x: z.number(), y: z.number() });
 const anchor = z
   .object({
@@ -145,7 +145,7 @@ function resolveBoardFloor(caller: OfficeMcpCaller, deps: OfficeMcpDeps, floorRe
   const all = deps.remote?.floors() ?? [];
   if (!all.length) return 'No floor is open.';
   const of = (f: (typeof all)[number]): BoardFloor => ({ id: f.id, name: f.def.name, dir: f.dir, whiteboard: f.whiteboard, active: activeOn(f.workers) });
-  if (floorRef === undefined) return all.length === 1 ? of(all[0]) : 'Name the floor whose Whiteboard to read or write: pass floor with an open floor’s id, name or path from office_floors.';
+  if (floorRef === undefined) return all.length === 1 ? of(all[0]) : 'Name the floor whose Whiteboard to read or write: pass floor with an open floor’s id, number, name or path from office_floors.';
   const named = floorNamed(all, floorRef);
   return typeof named === 'string' ? named : of(named);
 }

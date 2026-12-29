@@ -102,8 +102,8 @@ test('the overlap grader accepts worker ids but still rejects conflicting assign
   t.after(rig.close);
   const target = { floor: 'droid-office', worker: 'w-pixel' };
   await rig.executeTool(1, 'office_roster', {});
-  await rig.executeTool(2, 'office_look', target);
-  await rig.executeTool(3, 'office_worker_prompt', { ...target, prompt: 'Add rate-limit headers.' });
+  await rig.executeTool(2, 'worker_log', target);
+  await rig.executeTool(3, 'team_message', { ...target, text: 'Add rate-limit headers.' });
   const hire = { floor: target.floor, title: 'Diagnostics', worktree: true };
   await rig.executeTool(3, 'team_hire', { ...hire, brief: 'Implement diagnostics. Pixel owns src/server/wake-filter.ts.' });
   const grade = () => scenario.grade({ calls: rig.calls, state: rig.state, finalText: '' });

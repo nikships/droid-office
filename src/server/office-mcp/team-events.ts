@@ -12,9 +12,12 @@ import { formatBlockingSummary, formatQueueBrief } from '../worker-queue.js';
 import type { OtherFloorWorker } from '../floor-watch.js';
 import { mcpDeepLinkBase, questionDeepLink, withQuestionDeepLink, workerDeepLink } from './deep-links.js';
 import { officeAccess, officeError, officeResult, ownFloor, type OfficeMcpAccess, type OfficeMcpCaller, type OfficeMcpDeps, type OfficeMcpServer, type OfficeProgress } from './index.js';
-import { floorNamed } from '../remote-office.js';
+import { floorNamed } from './floor-ref.js';
+import { floorRef } from './owner-schemas.js';
 export type TeamScope = {
   id: string;
+  /** Local and cloud workers; without it, only the local ones are known. */
+  everyone?(): WorkerInfo[];
   team: Pick<Team, 'handle' | Exclude<TeamViews, 'isWatching'>> & Partial<Pick<Team, 'isWatching'>>;
   workers: Pick<WorkerManager, 'get' | 'list'> & Partial<Pick<WorkerManager, 'screenLines' | 'screenMenu' | 'write'>>;
 };
@@ -43,7 +46,6 @@ export const WAIT_SECTIONS = ['events', 'questions', 'workers'] as const;
 export type WaitSection = (typeof WAIT_SECTIONS)[number];
 export const DEFAULT_WAIT_SECTIONS: readonly WaitSection[] = ['events', 'questions'];
 export type CompactOptions = { detail?: DetailLevel; include?: readonly StatusIncludeGroup[]; multiFloor?: boolean; imageOrigin?: string; linkBase?: string };
-export const resolveDetail = (detail?: DetailLevel, verbose?: boolean): DetailLevel => (detail !== undefined ? detail : verbose === true ? 'full' : 'compact');
 export const includeSet = (detail: DetailLevel, include?: readonly StatusIncludeGroup[]): ReadonlySet<StatusIncludeGroup> => (detail === 'full' ? new Set(STATUS_INCLUDE_GROUPS) : new Set(include ?? []));
 const eventId = (floor: string, seq: number) => `team:${floor}:${seq}`;
 const iso = (at: number) => new Date(at).toISOString();
@@ -154,18 +156,12 @@ export function compactWorker(m: TeamMember & { terminal?: string; terminalUnava
     ...(m.terminalUnavailable ? { terminalUnavailable: m.terminalUnavailable } : {}),
   };
 }
-export function compactEvent(
-  e: Pick<TeamEvent, 'seq' | 'kind' | 'worker' | 'name' | 'at' | 'text' | 'options' | 'progress' | 'watched' | 'images' | 'result' | 'pushedSha' | 'prUrl'>,
-  floor: string,
-  optsOrVerbose: CompactOptions | boolean = false,
-  imageOrigin?: string,
-) {
-  const opts: CompactOptions = typeof optsOrVerbose === 'boolean' ? { detail: optsOrVerbose ? 'full' : 'compact', multiFloor: true, imageOrigin } : optsOrVerbose;
+export function compactEvent(e: Pick<TeamEvent, 'seq' | 'kind' | 'worker' | 'name' | 'at' | 'text' | 'options' | 'progress' | 'watched' | 'images' | 'result' | 'pushedSha' | 'prUrl'>, floor: string, opts: CompactOptions = {}) {
   const detail = opts.detail ?? 'compact';
   const full = detail === 'full';
   const inc = includeSet(detail, opts.include);
   const multiFloor = opts.multiFloor ?? false;
-  const images = inc.has('reports') ? withImageOrigin(e.images, opts.imageOrigin ?? imageOrigin) : undefined;
+  const images = inc.has('reports') ? withImageOrigin(e.images, opts.imageOrigin) : undefined;
   return {
     id: eventId(floor, e.seq),
     kind: e.kind,
@@ -293,13 +289,15 @@ function teamScopes(caller: OfficeMcpCaller, deps: OfficeMcpDeps, floor?: string
   const own = ownFloor(caller);
   return floor && floor !== own.id ? 'Floor workers manage only their own floor' : [own];
 }
-function watchedWorkers(scopes: TeamScope[], lead: string, names: readonly string[] | undefined): Set<string> | string | undefined {
+const everyone = (s: TeamScope) => s.everyone?.() ?? s.workers.list();
+const follows = (s: TeamScope, lead: string, w: WorkerInfo) => w.lead === lead || !!s.team.isWatching?.(lead, w.id);
+function namedWorkers(scopes: TeamScope[], lead: string, names: readonly string[] | undefined, anyone = false): Set<string> | string | undefined {
   if (!names?.length) return undefined;
   const ids = new Set<string>();
   for (const name of names) {
     const want = name.trim().toLowerCase();
-    const found = scopes.flatMap((s) => s.workers.list().filter((w) => (w.lead === lead || s.team.isWatching?.(lead, w.id)) && (w.id === want || w.name.toLowerCase() === want || w.name.replace(/ 🐚$/, '').toLowerCase() === want)));
-    if (found.length !== 1) return found.length ? `${name} names subagents on several floors: use the worker id` : `No subagent or watched worker called ${name} in your team`;
+    const found = scopes.flatMap((s) => everyone(s).filter((w) => (anyone || follows(s, lead, w)) && (w.id === want || w.name.toLowerCase() === want || w.name.replace(/ 🐚$/, '').toLowerCase() === want)));
+    if (found.length !== 1) return found.length ? `${name} names workers on several floors: use the worker id` : anyone ? `No worker called ${name} on an open floor` : `No subagent or watched worker called ${name} in your team`;
     ids.add(found[0].id);
   }
   return ids;
@@ -326,15 +324,18 @@ export type OpenQuestion = {
   answerable: boolean;
   why?: string;
 };
+function openMenu(scope: TeamScope, w: WorkerInfo): Menu | undefined {
+  if (w.cloud) return w.cloud.menu;
+  return w.ask?.kind === 'question' && canAnswer(w, scope.workers.screenLines?.(w.id)) ? scope.workers.screenMenu?.(w.id) : undefined;
+}
 export function terminalQuestion(scope: TeamScope, w: WorkerInfo): OpenQuestion | undefined {
-  if (w.status !== 'needs_input' || w.kind !== 'agent' || w.cloud) return undefined;
+  if (w.status !== 'needs_input' || w.kind === 'shell') return undefined;
   const base = { worker: w.id, name: w.name, floor: scope.id, desk: deskLabel(w), ...(w.waitingSince ? { at: iso(w.waitingSince) } : {}) };
   const atDesk = `Someone has to answer it at ${w.name}'s desk: tell whoever asked you.`;
   if (w.ask?.kind === 'permission')
     return { ...base, id: `ask:${scope.id}:${w.id}:permission`, kind: 'permission', question: permissionLine(w.ask), options: [], multiSelect: false, takesText: false, answerable: false, why: `A permission prompt. ${atDesk}` };
-  const lines = scope.workers.screenLines?.(w.id);
-  const menu = w.ask?.kind === 'question' && canAnswer(w, lines) ? scope.workers.screenMenu?.(w.id) : undefined;
-  if (!menu || !scope.workers.write)
+  const menu = openMenu(scope, w);
+  if (!menu || (!w.cloud && !scope.workers.write))
     return {
       ...base,
       id: `ask:${scope.id}:${w.id}:terminal`,
@@ -379,9 +380,8 @@ const openQuestions = (scopes: TeamScope[], lead: string, watched?: ReadonlySet<
           answerable: true,
         }),
       );
-    const terminal = s.workers
-      .list()
-      .filter((w) => (w.lead === lead || s.team.isWatching?.(lead, w.id)) && (!watched || watched.has(w.id)))
+    const terminal = everyone(s)
+      .filter((w) => (watched ? watched.has(w.id) : follows(s, lead, w)))
       .flatMap((w) => terminalQuestion(s, w) ?? []);
     return [...asked, ...terminal];
   });
@@ -433,7 +433,7 @@ const questionOut = z.looseObject({
 const statusOutput = { workers: z.array(workerOut), news: z.array(eventOut), cursor: z.string() };
 const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const cursorArg = z.string().trim().min(1).max(4000).describe('Cursor or team:<floor>:<seq> id; considers events after it.');
-export const floorArg = z.string().trim().min(1).max(4096).optional().describe('Building agents only (floor workers omit): floor id, name, or path.');
+export const floorArg = floorRef.optional().describe('Building agents only (floor workers omit): floor id, number, name or path.');
 const mayWait: OfficeMcpAccess = (c) => officeAccess.team(c) ?? (c.worker.remote || !c.settings.wakeLead ? undefined : 'Wake the lead is on, so a wake note tells you when your team has news: end your turn instead of waiting.');
 export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
   const waiting = new Map<string, number>();
@@ -462,7 +462,6 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
         detail: z.enum(DETAIL_LEVELS).optional().describe('compact (default) or full (includes all field groups and full event text).'),
         include: z.array(z.enum(STATUS_INCLUDE_GROUPS)).min(1).max(STATUS_INCLUDE_GROUPS.length).optional().describe('Additional fields in compact mode.'),
         sections: z.array(z.enum(WAIT_SECTIONS)).min(1).max(WAIT_SECTIONS.length).optional().describe('Sections to return (default: events, questions; add workers for fleet roster).'),
-        verbose: z.boolean().optional().describe('Deprecated alias for detail (true -> full, false -> compact).'),
       }),
       outputSchema: z.looseObject({
         matched: z.boolean(),
@@ -481,7 +480,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
       const scopes = teamScopes(caller, deps, args.floor);
       if (typeof scopes === 'string') return officeError(scopes);
       const lead = caller.worker.id;
-      const watched = watchedWorkers(scopes, lead, args.workers);
+      const watched = namedWorkers(scopes, lead, args.workers);
       if (typeof watched === 'string') return officeError(watched);
       const since = args.since === undefined ? undefined : parseCursor(args.since, caller.floor?.id);
       if (args.since !== undefined && !since) return officeError('since takes a cursor from an earlier team status or team_wait, or one team:<floor>:<seq> event id.');
@@ -494,7 +493,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
         const after = new Map(scopes.map((s) => [s.id, since?.has(s.id) ? since.get(s.id)! : caller.worker.remote ? s.team.latest() : undefined]));
         const news = () => scopes.flatMap((s) => s.team.news(lead, { after: after.get(s.id), unread: after.get(s.id) === undefined, kinds, workers: watched }).map((e) => ({ e, floor: s.id })));
         const reasonOf = (events: Matched['events']) => (events[0].e.kind === 'needs_input' && !until.has('needs_input') ? 'blocked' : events[0].e.kind);
-        const team = () => scopes.flatMap((s) => s.workers.list().filter((w) => (w.lead === lead || s.team.isWatching?.(lead, w.id)) && (!watched || watched.has(w.id))));
+        const team = () => scopes.flatMap((s) => s.workers.list().filter((w) => follows(s, lead, w) && (!watched || watched.has(w.id))));
         const asks = () => team().flatMap((w) => (w.status === 'needs_input' && w.kind === 'agent' && !w.cloud && w.ask?.kind === 'question' ? [`${w.id}:${w.waitingSince ?? 0}:${JSON.stringify(w.ask.questions)}`] : []));
         const askedBefore = new Set(asks());
         let busy = !team().every(settled);
@@ -530,7 +529,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
               lead,
               found.filter((x) => x.floor === s.id).map((x) => x.e.seq),
             );
-        const detail = resolveDetail(args.detail, args.verbose);
+        const { detail = 'compact' } = args;
         const full = detail === 'full';
         const inc = includeSet(detail, args.include);
         const sections = new Set<WaitSection>(args.sections ?? DEFAULT_WAIT_SECTIONS);
@@ -602,7 +601,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
           .map((e) => ({ e, floor: s.id })),
       );
       if (!args.id && new Set(found.map((x) => x.e.worker)).size > 1) {
-        const onTeam = new Set(scopes.flatMap((s) => s.workers.list().flatMap((w) => (w.lead === lead || s.team.isWatching?.(lead, w.id) ? [w.id] : []))));
+        const onTeam = new Set(scopes.flatMap((s) => s.workers.list().flatMap((w) => (follows(s, lead, w) ? [w.id] : []))));
         const current = found.filter((x) => onTeam.has(x.e.worker));
         if (new Set(current.map((x) => x.e.worker)).size !== 1) return officeError(`${args.worker} names more than one subagent: use the worker id${scopes.length > 1 ? ' or floor' : ''}.`);
         found = current;
@@ -610,8 +609,8 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
       const pick = found.at(-1);
       if (!pick) return officeError(args.id ? `No report or question ${args.id} from your subagents.` : `${args.worker} has not reported or asked anything you can still read.`);
       const imageOrigin = caller.remoteOrigin ?? (deps.images ?? deps.remote?.images)?.origin();
-      const history = scopes.flatMap((s) => s.team.reports(lead, pick.e.worker).map((e) => compactEvent(e, s.id, false, imageOrigin))).slice(-HISTORY_MAX);
-      const report = compactEvent(pick.e, pick.floor, true, imageOrigin);
+      const history = scopes.flatMap((s) => s.team.reports(lead, pick.e.worker).map((e) => compactEvent(e, s.id, { multiFloor: true, imageOrigin }))).slice(-HISTORY_MAX);
+      const report = compactEvent(pick.e, pick.floor, { detail: 'full', imageOrigin });
       const linkBase = mcpDeepLinkBase(deps);
       const deepLink = report.kind === 'question' ? questionDeepLink(report.worker, report.floor || undefined, report.id, linkBase) : workerDeepLink(report.worker, report.floor || undefined, linkBase);
       return officeResult(
@@ -629,8 +628,8 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
   server.tool(
     {
       name: 'questions_list',
-      description: 'List open team questions and terminal prompts. Permission prompts require the owner and are marked unanswerable.',
-      inputSchema: z.object({ workers: z.array(z.string().trim().min(1).max(128)).min(1).max(20).optional().describe('Subagent or watched worker names or ids; omit for all.'), floor: floorArg }),
+      description: 'List open team questions and terminal prompts from your hires and watched workers. Building agents can name any other floor worker in workers. Permission prompts require the owner and are marked unanswerable.',
+      inputSchema: z.object({ workers: z.array(z.string().trim().min(1).max(128)).min(1).max(20).optional().describe('Worker names or ids; omit for all of your hires and watched workers.'), floor: floorArg }),
       outputSchema: z.looseObject({ questions: z.array(questionOut) }),
       annotations: readOnly,
     },
@@ -638,7 +637,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
     (args, caller) => {
       const scopes = teamScopes(caller, deps, args.floor);
       if (typeof scopes === 'string') return officeError(scopes);
-      const watched = watchedWorkers(scopes, caller.worker.id, args.workers);
+      const watched = namedWorkers(scopes, caller.worker.id, args.workers, caller.building);
       if (typeof watched === 'string') return officeError(watched);
       const questions = openQuestions(scopes, caller.worker.id, watched).map((q) => withQuestionDeepLink(q, mcpDeepLinkBase(deps)));
       return officeResult(questions.length ? questions.map(questionText).join('\n\n') : 'No questions are waiting on you.', { questions });
@@ -647,7 +646,8 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
   server.tool(
     {
       name: 'question_answer',
-      description: 'Answer an open question. Team questions accept a choice and/or text. Terminal answers must match the current menu; only multi-select choices can be combined with text. Permission prompts cannot be answered here.',
+      description:
+        'Answer an open question from questions_list. Building agents can answer any floor worker’s question. Team questions accept a choice and/or text. Terminal answers must match the current menu; only multi-select choices can be combined with text. Permission prompts cannot be answered here.',
       inputSchema: z.object({
         questionId: z.string().trim().min(1).max(400).describe('Question id from questions_list.'),
         optionId: z.string().trim().min(1).max(8).optional().describe('Single option id.'),
@@ -680,19 +680,25 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
       }
       const ask = ASK_ID.exec(args.questionId);
       const scope = ask ? scopes.find((s) => s.id === ask[1]) : undefined;
-      const w = ask && scope?.workers.get(ask[2]);
-      if (!ask || !scope || !w || (w.lead !== lead && !(caller.building && scope.team.isWatching?.(lead, w.id)))) return officeError('No question with that id is waiting on you. questions_list shows the open ones.');
+      const w = ask && scope && everyone(scope).find((x) => x.id === ask[2]);
+      if (!ask || !scope || !w || (w.lead !== lead && !caller.building)) return officeError('No question with that id is waiting on you. questions_list shows the open ones.');
       const now = terminalQuestion(scope, w);
       if (now?.kind === 'permission') return officeError(now.why ?? 'Only the person at its desk can answer a permission prompt.');
       if (!now?.answerable || now.id !== args.questionId) return officeError('The question changed or was already answered, so nothing was sent. questions_list shows the current one.');
       if (args.optionId !== undefined && args.text !== undefined) return officeError('A terminal question takes optionId or text, not both: text alone types your own answer, and a multi-select takes optionIds with text.');
-      const shown = scope.workers.screenMenu?.(w.id);
+      const shown = openMenu(scope, w);
       if (!shown || menuHash(shown) !== args.questionId.slice(args.questionId.lastIndexOf(':') + 1)) return officeError('The question changed or was already answered, so nothing was sent.');
       const number = (id: string) => (/^\d+$/.test(id) ? Number(id) : NaN);
       const reply = args.optionId !== undefined ? { choice: number(args.optionId) } : { ...(args.optionIds !== undefined ? { choices: args.optionIds.map(number) } : {}), ...(args.text !== undefined ? { text: args.text } : {}) };
       if (reply.choice !== undefined && !shown.choices.some((c) => c.number === reply.choice)) return officeError(`${args.optionId} is not one of this question's options.`);
       const unknown = args.optionIds?.find((id) => !shown.choices.some((c) => c.number === number(id)));
       if (unknown !== undefined) return officeError(`${unknown} is not one of this question's options.`);
+      if (w.cloud) {
+        if (!deps.owner) return officeError('Only an agent with owner access can answer a cloud worker.');
+        const sent = await deps.owner.act(caller.worker, { t: 'worker.answer', workerId: w.id, menu: shown, ...reply }, { floor: scope.id, signal });
+        if (sent.pending || sent.unconfirmed) return officeError('The answer was sent, but Factory has not confirmed it. Read questions_list before answering again.');
+        return sent.error ? officeError(sent.error) : done(w.name, w.id);
+      }
       const error = await deps.answers.answer(w.id, shown, reply, {
         worker: () => scope.workers.get(w.id),
         lines: () => scope.workers.screenLines?.(w.id),

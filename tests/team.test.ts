@@ -87,7 +87,7 @@ class Fake implements TeamWorkers {
   resume(id: string, text?: string) {
     return this.resumed.push([id, text]), undefined;
   }
-  async kill(id: string) {
+  async dismiss(id: string) {
     return this.ws.delete(id), this.killed.push(id), this.gone?.(id), { note: 'Kept its worktree' };
   }
   tail(id: string) {
@@ -378,31 +378,24 @@ test('worker logs are bounded and safe dismissal is attributed to its lead acros
   const hired = (await r.call('lead', { action: 'hire', task: 'ticket' })).body.worker.id;
   r.fake.tails.set(hired, 'x'.repeat(60_000));
   const log = await r.call('lead', { action: 'log', worker: hired, tail: 400 });
-  void (assert.equal(log.body.terminal.length, 48_000), assert.equal(log.body.truncated, true), assert.equal((await r.call('lead', { action: 'dismiss', worker: hired, pruneWorktree: true })).status, 409));
-  assert.equal((await r.call('lead', { action: 'dismiss', worker: hired, pruneWorktree: false })).status, 409);
-  assert.equal((await r.call('lead', { action: 'dismiss', worker: hired, keepBranch: true })).status, 409);
-  void (assert.deepEqual(r.fake.killed, [], 'explicit retention must not fall back to a legacy kill that could prune'), assert.ok(r.fake.get(hired), 'unavailable safe cleanup cannot fall through to legacy cleanup'));
-  (r.fake as TeamWorkers).dismiss = async (id, prune, keep) => (assert.equal(prune, true), assert.equal(keep, true), await Promise.resolve(), r.fake.kill(id));
-  void (assert.equal((await r.call('lead', { action: 'dismiss', worker: hired, pruneWorktree: true })).status, 200), assert.deepEqual((await r.call('lead', { action: 'status' })).body.events, []));
+  void (assert.equal(log.body.terminal.length, 48_000), assert.equal(log.body.truncated, true));
+  const dismiss = r.fake.dismiss.bind(r.fake);
+  (r.fake as TeamWorkers).dismiss = async (id, prune, keep) => (assert.equal(prune, true), assert.equal(keep, true), await Promise.resolve(), dismiss(id));
+  void (assert.equal((await r.call('lead', { action: 'dismiss', worker: hired, cleanup: 'worktree' })).status, 200), assert.deepEqual((await r.call('lead', { action: 'status' })).body.events, []));
   assert.equal((await r.call('lead', { action: 'log', worker: 'missing' })).status, 404);
 });
-test('direct dismissal validates new cleanup flags without changing legacy dismissal', async (t) => {
+test('dismissal keeps the worktree and branch unless cleanup says otherwise', async (t) => {
   const r = rig(t);
   const hired = (await r.call('lead', { action: 'hire', task: 'ticket' })).body.worker.id;
   const calls: unknown[] = [];
   (r.fake as TeamWorkers).dismiss = async (...args) => (calls.push(args), {});
-  for (const flags of [{ pruneWorktree: 'false' }, { pruneWorktree: 0 }, { keepBranch: 'true' }, { keepBranch: false }, { pruneWorktree: false, keepBranch: false }])
-    assert.equal((await r.call('lead', { action: 'dismiss', worker: hired, ...flags })).status, 400, JSON.stringify(flags));
-  void (assert.deepEqual(calls, []), assert.deepEqual(r.fake.killed, []), assert.equal((await r.call('lead', { action: 'dismiss', worker: hired, pruneWorktree: false })).status, 200));
-  assert.equal((await r.call('lead', { action: 'dismiss', worker: hired, keepBranch: true })).status, 200);
-  assert.equal((await r.call('lead', { action: 'dismiss', worker: hired, pruneWorktree: true, keepBranch: false })).status, 200);
-  void (assert.deepEqual(calls, [
+  for (const cleanup of [undefined, 'keep', 'worktree', 'all']) assert.equal((await r.call('lead', { action: 'dismiss', worker: hired, cleanup })).status, 200);
+  assert.deepEqual(calls, [
     [hired, false, true],
     [hired, false, true],
+    [hired, true, true],
     [hired, true, false],
-  ]),
-  assert.equal((await r.call('lead', { action: 'dismiss', worker: hired })).status, 200));
-  assert.deepEqual(r.fake.killed, [hired], 'omitting cleanup flags preserves legacy behavior');
+  ]);
 });
 test('direct diff inspection validates commit bounds and mutually exclusive revision selectors', async (t) => {
   const r = rig(t);

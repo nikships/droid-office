@@ -375,7 +375,7 @@ test('office_image carries images up to the store limit both ways in either resp
   }
   assert.equal((await plain({ data: 'A'.repeat(UPLOAD_WIRE_MAX) })).status, 413);
 });
-test('End-to-end Tailnet image exchange: upload -> team_hire / team_message / office_worker_prompt -> team_report / lead_notify / whiteboard_read / office_worker_thread -> Tailnet GET', async (t) => {
+test('End-to-end Tailnet image exchange: upload -> team_hire / team_message -> team_report / lead_notify / whiteboard_read / office_worker_thread -> Tailnet GET', async (t) => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'office-images-e2e-'));
   const cleanups: (() => void | Promise<void>)[] = [];
   const rig: Cleanup = { after: (fn) => cleanups.push(fn) };
@@ -467,7 +467,7 @@ test('End-to-end Tailnet image exchange: upload -> team_hire / team_message / of
       if (text || images?.length) deliveredPrompts.push({ workerId: wid, text: adoptWithText(wid, text ?? '', [...(images ?? [])]), mode: 'resumed' });
       return undefined;
     },
-    kill: async (wid) => (people.delete(wid), {}),
+    dismiss: async (wid) => (people.delete(wid), {}),
     tail: () => screenRows.join('\n'),
     screenLines: () => screenRows,
     screenMenu: () => readMenu(screenRows),
@@ -574,7 +574,7 @@ test('End-to-end Tailnet image exchange: upload -> team_hire / team_message / of
   assert.equal(queuedRejected.isError, true);
   await grokClient.callTool({ name: 'team_message', arguments: { worker: sub1.id, floor: 'alpha', text: 'Urgent interrupt with image', images: [up2.id], urgent: true } });
   void (assert.equal(deliveredPrompts.at(-1)?.mode, 'sent'), assert.deepEqual(readFileSync(splitImages(deliveredPrompts.at(-1)!.text)!.paths[0]), SAMPLE_JPG));
-  const ownerPrompt = await grokClient.callTool({ name: 'office_worker_prompt', arguments: { worker: sub2.id, floor: 'alpha', prompt: 'Owner-level prompt with uploaded image', images: [up1.id] } });
+  const ownerPrompt = await grokClient.callTool({ name: 'team_message', arguments: { worker: sub2.id, floor: 'alpha', text: '/review with uploaded image', images: [up1.id] } });
   void (assert.equal(ownerPrompt.isError, undefined), assert.deepEqual(readFileSync(splitImages(deliveredPrompts.at(-1)!.text)!.paths[0]), SAMPLE_PNG));
   const sub1Client = new Client({ name: 'sub-1-mcp', version: '1' });
   rig.after(() => sub1Client.close());

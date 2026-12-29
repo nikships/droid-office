@@ -51,7 +51,7 @@ function fixture(t: { after(fn: () => void): void }) {
     },
     prompt: () => undefined,
     resume: () => undefined,
-    kill: async () => ({}),
+    dismiss: async () => ({}),
     tail: () => '',
   };
   const team = (opts: Partial<TeamOptions> = {}) => {

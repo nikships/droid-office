@@ -76,7 +76,7 @@ function rig(t: Cleanup) {
       },
       prompt: (wid, text) => (store.identity(wid) ? store.enqueue(wid, text, id) : undefined),
       resume: (wid, text) => (text && store.identity(wid) ? store.enqueue(wid, text, id) : undefined),
-      kill: async (wid) => (people.delete(wid), {}),
+      dismiss: async (wid) => (people.delete(wid), {}),
       tail: () => 'working',
     };
     const team = new Team({ ...workers, get }, { dataDir: data, dir: data, git: false, settings: () => settings, toast() {}, now: () => now });
@@ -202,49 +202,28 @@ test('a building lead leads teams on every floor from no desk, with the owner’
   void (assert.equal((status.body.team as unknown[]).length, 5), assert.equal(r.office.inbox(id).messages.length, 1, 'status does not consume a remote report'));
   assert.equal((await r.office.team(worker, { action: 'send', worker: sub.id, text: 'Please continue' })).status, 200);
   assert.equal((await r.office.team(worker, { action: 'send', worker: 'Byte', text: 'Ambiguous' })).status, 409);
-  const broadcast = await r.office.team(worker, { action: 'send', all: true, text: 'Shared API changed.' });
-  void (assert.equal((broadcast.body.results as unknown[]).length, 5), assert.equal((broadcast.body.results as { floor: string }[])[0].floor, 'alpha'));
-  const subset = await r.office.team(worker, { action: 'send', workers: [sub.id], text: 'Update your caller.' });
-  void (assert.equal((subset.body.results as { id: string }[])[0].id, sub.id), assert.equal((subset.body.results as unknown[]).length, 1));
-  const singleFloor = await r.office.team(worker, { action: 'send', all: true, floor: 'alpha', text: 'Alpha only.' });
-  void (assert.equal((singleFloor.body.results as unknown[]).length, 1), r.office.inbox(id, [inbox.messages[0].id]), assert.equal(r.office.inbox(id).messages.length, 0), r.office.revoke(id));
+  void (r.office.inbox(id, [inbox.messages[0].id]), assert.equal(r.office.inbox(id).messages.length, 0), r.office.revoke(id));
   void (assert.equal(r.maps[0].get(sub.id)?.lead, undefined, 'its subagents carry on as independent workers'), assert.ok([...r.maps[1].values()].every((w) => w.lead !== id)));
   assert.equal(r.store.identity(id), undefined);
 });
-test('building broadcasts validate empty teams and text, canonicalize aliases, and fail if nobody receives', async (t) => {
+test('remote hires name an open floor and inspection resolves across floors', async (t) => {
   const r = rig(t);
   const lead = r.remote.worker;
-  assert.match((await r.office.team(lead, { action: 'send', all: true, text: '' })).body.error as string, /Provide text/);
-  assert.match((await r.office.team(lead, { action: 'send', all: true, text: 'Nobody.' })).body.error as string, /No subagents/);
-  const hire = await r.office.team(lead, { action: 'hire', repo: 'alpha', task: 'One', worktree: false });
-  const sub = hire.body.worker as WorkerInfo;
-  const once = await r.office.team(lead, { action: 'send', workers: ['Byte', 'byte', sub.id, sub.id.toUpperCase()], text: 'Only once.' });
-  const results = once.body.results as { id: string; name: string; floor: string }[];
-  void (assert.equal(once.status, 200), assert.equal(results.length, 1), assert.equal(results[0].id, sub.id), assert.equal(results[0].name, 'Byte'), assert.equal(results[0].floor, 'alpha'));
-  r.maps[0].get(sub.id)!.status = 'starting';
-  for (const targets of [{ all: true }, { workers: ['Byte', 'missing'] }]) {
-    const failed = await r.office.team(lead, { action: 'send', ...targets, text: 'Cannot deliver.' });
-    void (assert.equal(failed.status, 409), assert.match(failed.body.error as string, /every recipient failed/));
-  }
-});
-test('remote hires select an open task repository and inspection resolves across floors', async (t) => {
-  const r = rig(t);
-  const lead = r.remote.worker;
-  const hire = await r.office.team(lead, { action: 'hire', repo: 'beta', task: 'Inspect beta', worktree: false });
+  const hire = await r.office.team(lead, { action: 'hire', floor: 'beta', task: 'Inspect beta', worktree: false });
   assert.equal(hire.status, 200);
   const sub = hire.body.worker as WorkerInfo;
   void (assert.equal(r.maps[1].has(sub.id), true), assert.equal(r.maps[0].has(sub.id), false));
   const log = await r.office.team(lead, { action: 'log', worker: sub.id, tail: 10 });
-  void (assert.equal(log.body.terminal, 'working'), assert.equal((await r.office.team(lead, { action: 'hire', repo: 'missing', task: 'No' })).status, 404));
+  void (assert.equal(log.body.terminal, 'working'), assert.equal((await r.office.team(lead, { action: 'hire', floor: 'missing', task: 'No' })).status, 404));
   assert.equal((await r.office.team(lead, { action: 'log', worker: 'missing', tail: 10 })).status, 404);
   const unnamed = await r.office.team(lead, { action: 'hire', task: 'No floor named', worktree: false });
   void (assert.equal(unnamed.status, 400, 'a building agent has no floor of its own to hire on'), assert.match(String(unnamed.body.error), /Name the floor/));
-  const byPath = await r.office.team(lead, { action: 'hire', repo: r.floors[0].dir, task: 'By path', worktree: false });
+  const byPath = await r.office.team(lead, { action: 'hire', floor: r.floors[0].dir, task: 'By path', worktree: false });
   void (assert.equal(byPath.status, 200), assert.equal(r.maps[0].has((byPath.body.worker as WorkerInfo).id), true));
-  const byName = await r.office.team(lead, { action: 'hire', repo: 'ALPHA', task: 'By name', worktree: false });
+  const byName = await r.office.team(lead, { action: 'hire', floor: 'ALPHA', task: 'By name', worktree: false });
   void (assert.equal(byName.status, 200), assert.equal(r.maps[0].has((byName.body.worker as WorkerInfo).id), true));
 });
-test('a building agent hires through MCP by naming a floor, and a structured task needs no invented base branch', async (t) => {
+test('a building agent hires through MCP by naming a floor, and needs no invented base branch', async (t) => {
   const r = rig(t);
   const hostname = 'office.example.ts.net';
   const server = remoteMcpListener({ answers: new Answers(), remote: r.office, remoteTransport: { hostname: () => hostname, owner: () => undefined }, floor: r.floor, settings: () => r.settings });
@@ -257,11 +236,11 @@ test('a building agent hires through MCP by naming a floor, and a structured tas
     return { ...result, text: (result.content as { type: string; text?: string }[]).map((c) => c.text ?? '').join('\n'), body: result.structuredContent as Record<string, any> };
   };
   const unnamed = await call({ title: 'Count the tests', brief: 'Count tests/*.test.ts and report the number.', worktree: false });
-  void (assert.equal(unnamed.isError, true), assert.match(unnamed.text, /names the floor/), assert.match(unnamed.text, /office_floors/));
+  void (assert.equal(unnamed.isError, true), assert.match(unnamed.text, /Name the floor to hire on/));
   const hired = await call({ title: 'Count the tests', brief: 'Count tests/*.test.ts and report the number.', floor: 'beta', worktree: false });
   assert.equal(hired.isError, undefined, hired.text);
   void (assert.equal(r.maps[1].has(hired.body.worker.id), true, 'the worker landed on the floor the building agent named'), assert.equal(r.maps[0].has(hired.body.worker.id), false));
-  const structured = await call({ task: { title: 'Inspect alpha', brief: 'Read the checkout and report what it is.', repo: 'alpha' }, worktree: false });
+  const structured = await call({ title: 'Inspect alpha', brief: 'Read the checkout and report what it is.', floor: 'alpha', acceptanceCriteria: ['Names the project'], worktree: false });
   void (assert.equal(structured.isError, undefined, structured.text), assert.equal(r.maps[0].has(structured.body.worker.id), true));
   r.settings.models = [
     { id: 'custom:GPT-5.4-Pro-0', note: 'architecture' },
@@ -276,7 +255,7 @@ test('a building agent hires through MCP by naming a floor, and a structured tas
   const allowed = await call({ title: 'Allowed model', brief: 'Use GLM.', floor: 'beta', model: 'custom:GLM-5.1-3', worktree: false });
   assert.equal(allowed.isError, undefined, allowed.text);
 });
-test('a building agent’s team tools take a floor by id, name or path, and refuse a shared name, two floors at once and a bare seq', async (t) => {
+test('a building agent’s team tools take a floor by id, name or path, and refuse a shared name and a bare seq', async (t) => {
   const r = rig(t);
   void ((r.floors[0].def.name = 'Web'), (r.floors[1].def.name = 'API'));
   const hostname = 'office.example.ts.net';
@@ -293,7 +272,7 @@ test('a building agent’s team tools take a floor by id, name or path, and refu
   const hired = await call('team_hire', { ...ticket, floor: 'api' });
   void (assert.equal(hired.error, false, hired.text), assert.equal(r.maps[1].has(hired.body.worker.id), true));
   for (const floor of ['beta', 'API', r.floors[1].dir]) {
-    const status = await call('team_status', { floor, verbose: false });
+    const status = await call('team_status', { floor });
     void (assert.equal(status.error, false, `${floor}: ${status.text}`),
     assert.deepEqual(
       status.body.workers.map((w: { id: string }) => w.id),
@@ -303,13 +282,12 @@ test('a building agent’s team tools take a floor by id, name or path, and refu
     assert.equal(status.body.cursor, 'team:beta:0', 'one floor’s cursor');
   }
   assert.equal((await call('team_message', { worker: hired.body.worker.id, floor: 'API', text: 'Carry on' })).error, false);
-  assert.match((await call('team_status', { floor: 'attic' })).text, /No open floor attic\. office_floors lists them: Web \(alpha\), API \(beta\)\./);
+  assert.match((await call('team_status', { floor: 'attic' })).text, /No open floor attic\. Floors: 1 Web \(alpha\), 2 API \(beta\)\./);
   const before = r.maps[0].size + r.maps[1].size;
-  const split = await call('team_hire', { task: { title: 'Ticket', brief: 'Read it', repo: 'alpha' }, floor: 'beta', worktree: false });
-  void (assert.equal(split.error, true), assert.match(split.text, /floor and task\.repo name different floors \(API and Web\)/), (r.floors[0].def.name = 'app'), (r.floors[1].def.name = 'App'));
+  void ((r.floors[0].def.name = 'app'), (r.floors[1].def.name = 'App'));
   const shared = await call('team_hire', { ...ticket, floor: 'app' });
-  void (assert.equal(shared.error, true), assert.match(shared.text, /Several open floors are called app\. Use the floor id: alpha, beta\./), assert.equal((await call('team_status', { floor: 'APP' })).error, true));
-  assert.equal(r.maps[0].size + r.maps[1].size, before, 'neither refusal hired anyone');
+  void (assert.equal(shared.error, true), assert.match(shared.text, /Several floors are called app\. Use a floor id or elevator number: /), assert.equal((await call('team_status', { floor: 'APP' })).error, true));
+  assert.equal(r.maps[0].size + r.maps[1].size, before, 'the refusal hired nobody');
   for (const [name, args] of [
     ['team_status', { since: '3' }],
     ['team_wait', { since: '3', timeoutSec: 1 }],
@@ -373,15 +351,15 @@ test('a remote lead gets structured status, cursors, waits and questions across 
     (await client.listTools()).tools.some((tool) => tool.name === 'team_wait'),
     'an external worker has no wake notes, so it may wait',
   );
-  const first = await call('team_status', { verbose: false });
+  const first = await call('team_status');
   void (assert.deepEqual(
     first.workers.map((w: { id: string; floor: string }) => `${w.id}@${w.floor}`),
     [`${alpha.id}@alpha`, `${beta.id}@beta`],
   ),
   assert.equal(first.cursor, 'team:alpha:0,team:beta:0'));
-  assert.equal((await call('team_status', { worker: alpha.id, verbose: false })).cursor, 'team:alpha:0,team:beta:0', 'a named status cursor covers every floor, so a building-wide status can reuse it');
+  assert.equal((await call('team_status', { worker: alpha.id })).cursor, 'team:alpha:0,team:beta:0', 'a named status cursor covers every floor, so a building-wide status can reuse it');
   assert.equal((await r.teams[0].handle(r.maps[0].get(alpha.id)!, { action: 'report', text: 'Which API?', question: true, options: ['REST', 'GraphQL'] })).status, 200);
-  const news = await call('team_status', { since: first.cursor, verbose: false });
+  const news = await call('team_status', { since: first.cursor });
   void (assert.deepEqual(
     news.news.map((e: { id: string; kind: string }) => `${e.kind} ${e.id}`),
     ['question team:alpha:1'],
@@ -704,16 +682,12 @@ test('external-bot tools/list returns exactly the supported tools and their docu
     'team_merge',
     'team_pr',
     'office_roster',
-    'office_look',
-    'office_send_home',
     'office_worker_spawn',
     'office_worker_interrupt',
-    'office_worker_prompt',
-    'office_worker_answer',
     'office_worker_thread',
     'whiteboard_read',
   ];
-  void (assert.equal(listed.length, 30), assert.deepEqual(new Set(listed.map((tool) => tool.name)), new Set(expected)));
+  void (assert.equal(listed.length, 26), assert.deepEqual(new Set(listed.map((tool) => tool.name)), new Set(expected)));
   t.diagnostic(
     `external-bot tools/list: ${listed.length} tools, exact set equality passed: ${listed
       .map((tool) => tool.name)
@@ -726,6 +700,10 @@ test('external-bot tools/list returns exactly the supported tools and their docu
     'visit_message',
     'visit_reply',
     'team',
+    'office_look',
+    'office_send_home',
+    'office_worker_prompt',
+    'office_worker_answer',
     'models_list',
     'whiteboard_guide',
     'whiteboard_card',

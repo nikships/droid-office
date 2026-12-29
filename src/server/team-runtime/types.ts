@@ -39,8 +39,7 @@ export type TeamWorkers = {
   blockingTool?(id: string, now?: number): BlockingToolState | undefined;
   resume(id: string, prompt?: string, images?: readonly string[]): string | undefined;
   switchModel?(id: string, model: { id: string; name: string }, effort?: AgentEffort): Promise<{ applied: 'now' | 'next_launch' } | { error: string }>;
-  kill(id: string): Promise<{ note?: string; error?: string }>;
-  dismiss?(id: string, pruneWorktree: boolean, keepBranch: boolean): Promise<{ note?: string; error?: string }>;
+  dismiss(id: string, pruneWorktree: boolean, keepBranch: boolean): Promise<{ note?: string; error?: string }>;
   tail(id: string, lines: number): string | undefined;
   runtime?(id: string): WorkerRuntimeSnapshot | undefined;
   awaitingBackground?(id: string): boolean;

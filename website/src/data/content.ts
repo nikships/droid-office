@@ -116,7 +116,7 @@ export const hookSignals = [
 export const todoDemo = { worker: 'Pixel', desk: 'desk 07', title: 'Refresh the marketing site', done: 3, total: 5, now: 'Screenshot the changed sections' };
 export const officeTools = [
   ['team_hire', 'hire a subagent to a desk'],
-  ['team', 'check on, message or dismiss them'],
+  ['team_status', 'check on the whole team'],
   ['team_report', 'a subagent reports to its lead'],
   ['visit_message', 'tell, ask or hand over to a peer'],
   ['whiteboard_card', 'put a page on the wall'],

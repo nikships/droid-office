@@ -2,15 +2,17 @@ import { z } from 'zod';
 import { DESK_BY_ID } from '../../shared/layout.js';
 import { ORCHESTRATOR_ID, type MissionAgent } from '../../shared/mission-control.js';
 import { OFFICE_SHELL_ID } from '../../shared/office-shell.js';
-import type { ClientMsg, ServerMsg, WorkerInfo, WorktreeState } from '../../shared/protocol.js';
+import type { ClientMsg, ServerMsg, WorkerInfo, WorktreeCleanup, WorktreeState } from '../../shared/protocol.js';
 import type { ThreadEntry } from '../../shared/worker-thread.js';
 import { analyzeCheckoutSafety, workerLocation } from '../floor-watch.js';
 import type { StoredImageMeta } from '../office-images.js';
-import { buildWorkerInspection, describeTaskLabel, formatTaskTag, formatWorkerInspection, slimWorkerInspection, type SlimWorkerInspection, type WorkerInspection, type WorkerTaskLabel } from '../worker-status.js';
+import type { TeamReply } from '../team.js';
+import { buildWorkerInspection, describeTaskLabel, formatTaskTag, type WorkerInspection, type WorkerTaskLabel } from '../worker-status.js';
 import { formatBlockingSummary, formatQueueBrief, type BlockingToolState, type WorkerQueueState } from '../worker-queue.js';
 import { floorDeepLink, mcpDeepLinkBase, workerDeepLink } from './deep-links.js';
+import { floorNamed } from './floor-ref.js';
 import { officeError, officeResult, type OfficeMcpAccess, type OfficeMcpCaller, type OfficeMcpDeps, type OfficeMcpServer } from './index.js';
-import { floorRef, resolveWorkerTarget, WORKER_TARGET_ERROR, workerTarget } from './owner-schemas.js';
+import { floorRef } from './owner-schemas.js';
 import { registerOwnerTools } from './owner-tools.js';
 export const OWNER_ACTIONS = ['worker.spawn', 'worker.prompt', 'worker.answer', 'worker.interrupt', 'thread.read', 'worker.kill', 'worker.worktree'] as const satisfies readonly ClientMsg['t'][];
 export type OwnerAction = (typeof OWNER_ACTIONS)[number];
@@ -72,19 +74,6 @@ export const hasOwnerAccess = (caller: Pick<OfficeMcpCaller, 'building'>, owner:
 export const buildingOnly: OfficeMcpAccess = (c) => (c.building ? undefined : 'Only building agents have owner access through the Office MCP');
 const REPLY_MAX = 60_000;
 const TERMINAL_MAX = 48_000;
-export function pickFloor(floors: OwnerFloor[], ref: string): { floor: OwnerFloor; number: number } | string {
-  const want = ref.trim().toLowerCase();
-  const n = /^\d+$/.test(want) ? Number(want) : undefined;
-  const id = floors.findIndex((f) => f.id.toLowerCase() === want);
-  const numbered = n !== undefined && n >= 1 && n <= floors.length ? n - 1 : -1;
-  const names = floors.flatMap((f, at) => (f.name.toLowerCase() === want ? [at] : []));
-  if (id < 0 && numbered < 0 && names.length > 1) return `Several floors are called ${ref}. Use a floor id or elevator number: ${names.map((at) => `${at + 1} (${floors[at].id})`).join(', ')}.`;
-  if (id < 0 && numbered >= 0 && names.some((at) => at !== numbered)) return `${ref} is both an elevator number and a different floor's name. Use the floor id.`;
-  let at = names[0] ?? -1;
-  if (numbered >= 0) at = numbered;
-  if (id >= 0) at = id;
-  return at < 0 ? `No floor ${ref}. Floors: ${floors.map((f, x) => `${x + 1} ${f.name} (${f.id})`).join(', ') || 'none open'}` : { floor: floors[at], number: at + 1 };
-}
 export function roster(
   floors: OwnerFloor[],
   caller: string,
@@ -144,9 +133,9 @@ export function roster(
 export function findWorker(floors: OwnerFloor[], ref: string, floor?: string): { worker: WorkerInfo; floor: OwnerFloor; number: number } | string {
   let scope = floors.map((f, i) => ({ floor: f, number: i + 1 }));
   if (floor) {
-    const picked = pickFloor(floors, floor);
+    const picked = floorNamed(floors, floor);
     if (typeof picked === 'string') return picked;
-    scope = [picked];
+    scope = scope.filter((s) => s.floor === picked);
   }
   const want = ref.trim().toLowerCase();
   const byId = scope.flatMap((s) => s.floor.workers.filter((w) => w.id.toLowerCase() === want).map((worker) => ({ ...s, worker })));
@@ -254,7 +243,6 @@ function outcomeText(r: OwnerReply): string {
   if (r.pending) return 'started; no outcome yet. Read the office before repeating it.';
   return r.unconfirmed ? 'sent. The office neither refused nor confirmed it; check the notes or the office before repeating it.' : 'done.';
 }
-const terminalText = (text: string): { text: string; truncated?: true } => (text.length > TERMINAL_MAX ? { text: text.slice(-TERMINAL_MAX), truncated: true } : { text });
 function replyText(r: OwnerReply): { text: string; truncated: boolean } {
   const json = r.reply ? JSON.stringify(r.reply, null, 1) : '';
   const truncated = json.length > REPLY_MAX;
@@ -277,15 +265,74 @@ export function ownerResult(name: string, result: OwnerReply, extra?: { floor?: 
     ...(result.reply ? (details.truncated ? { replyType: result.reply.t, replyTruncated: true } : { reply: result.reply }) : {}),
   });
 }
-function renderLookWithTerminal(title: string, shown: { text: string; truncated?: true }, emptyLabel: string, state?: WorkerInspection | SlimWorkerInspection, opts?: { includeSteps?: boolean; detail?: 'compact' | 'full' }): string {
-  const truncBanner = shown.truncated ? '[Truncated: latest 48,000 characters]\n' : '';
-  if (!state) return `${title}:\n\n${truncBanner}${shown.text || emptyLabel}`;
-  const stateBlock = formatWorkerInspection(state, opts);
-  const prefix = `${title}:\n\n${stateBlock}\n\nTerminal:\n${truncBanner}`;
-  const budget = Math.max(0, TERMINAL_MAX - prefix.length);
-  const body = shown.text.length > budget ? shown.text.slice(-budget) : shown.text;
-  const out = `${prefix}${body || emptyLabel}`;
-  return out.length > TERMINAL_MAX ? out.slice(-TERMINAL_MAX) : out;
+const notFound = (error: string): TeamReply => ({ status: error.startsWith('No worker') ? 404 : 409, body: { error } });
+/** The one floor worker a building agent names. Mission Control agents never direct one another. */
+export function floorWorker(owner: OwnerOffice, tool: string, ref: string, floor?: string): Exclude<ReturnType<typeof findWorker>, string> | TeamReply {
+  const found = findWorker(owner.floors(), ref, floor);
+  if (typeof found !== 'string') return found;
+  const agent = findMissionAgent(owner, ref);
+  return agent ? { status: 403, body: { error: missionControlRefusal(agent, tool) } } : notFound(found);
+}
+export async function promptWorker(owner: OwnerOffice, caller: OfficeMcpCaller, w: WorkerInfo, floor: string, args: { text: string; images?: string[]; urgent?: boolean; issue?: number }, signal: AbortSignal): Promise<TeamReply> {
+  if (w.cloud && args.urgent) return { status: 400, body: { error: `${w.name} is a cloud worker: call office_worker_interrupt first, then send the message without urgent.` } };
+  const { text: prompt, images, urgent, issue } = args;
+  const result = await owner.act(caller.worker, { t: 'worker.prompt', workerId: w.id, prompt, ...(images ? { images } : {}), ...(urgent ? { urgent } : {}), ...(issue ? { issue } : {}) }, { floor, signal });
+  if (result.error) return { status: 409, body: { error: `${w.name}: ${result.error}` } };
+  const status = outcomeStatus(result);
+  const warning = [...(status === 'done' ? [] : [outcomeText(result)]), ...result.notes].join('\n');
+  return { status: 200, body: { worker: { id: w.id, name: w.name }, floor, delivery: status === 'done' ? 'sent' : status, ...(warning ? { warning } : {}) } };
+}
+export async function dismissWorker(
+  owner: OwnerOffice,
+  caller: OfficeMcpCaller,
+  { worker: w, floor }: { worker: WorkerInfo; floor: OwnerFloor },
+  args: { cleanup: WorktreeCleanup; discard?: boolean; deleteSession?: boolean },
+  signal: AbortSignal,
+): Promise<TeamReply> {
+  const { cleanup, discard, deleteSession = false } = args;
+  const read = w.worktree ? await owner.act(caller.worker, { t: 'worker.worktree', workerId: w.id }, { floor: floor.id, signal }) : undefined;
+  const state = read?.reply?.t === 'worker.worktree' ? read.reply.state : undefined;
+  if (signal.aborted) return { status: 409, body: { error: 'Cancelled before sending anyone home.' } };
+  const unsafe = !state || state.error || state.dirty || (cleanup === 'all' && state.unpushed);
+  if (w.worktree && cleanup !== 'keep' && !discard && unsafe)
+    return {
+      status: 409,
+      body: {
+        error: `${w.name} was not sent home: ${state ? worktreeWords(state) : 'The office could not read its worktree.'} Keep the worktree, or pass discard: true if the owner asked to throw that work away.`,
+        ...(state ? { worktree: state } : {}),
+      },
+    };
+  const result = await owner.act(caller.worker, { t: 'worker.kill', workerId: w.id, cleanup, deleteSession }, { floor: floor.id, signal });
+  if (result.error) return { status: 409, body: { error: `${w.name} was not sent home: ${result.error}` } };
+  const status = outcomeStatus(result);
+  const note = [...(status === 'done' ? [] : [outcomeText(result)]), ...(state ? [worktreeWords(state)] : []), ...result.notes].join('\n');
+  return { status: 200, body: { id: w.id, name: w.name, floor: floor.id, status, cleanup, ...(w.cloud ? { deleteSession } : {}), ...(state ? { worktree: state } : {}), ...(note ? { note } : {}) } };
+}
+export async function readWorkerLog(owner: OwnerOffice, ref: string, floor: string | undefined, tail: number): Promise<TeamReply> {
+  const terminalOf = (id: string, on?: string) => {
+    const terminal = tail > 0 ? owner.tail(id, tail, on) : undefined;
+    return { terminal: terminal?.slice(-TERMINAL_MAX) ?? null, truncated: (terminal?.length ?? 0) > TERMINAL_MAX };
+  };
+  if (ref.toLowerCase() === OFFICE_SHELL_ID) {
+    const on = floor === undefined ? 'Name the floor whose shell to read.' : floorNamed(owner.floors(), floor);
+    if (typeof on === 'string') return { status: 400, body: { error: on } };
+    const shown = terminalOf(OFFICE_SHELL_ID, on.id);
+    return shown.terminal === null
+      ? { status: 409, body: { error: tail ? `${on.name}'s shell is not running.` : 'office-shell has only terminal lines; pass tail >= 1.' } }
+      : { status: 200, body: { worker: OFFICE_SHELL_ID, floor: on.id, ...shown } };
+  }
+  const found = findWorker(owner.floors(), ref, floor);
+  let w: WorkerInfo;
+  if (typeof found === 'string') {
+    const agent = findMissionAgent(owner, ref);
+    if (!agent) return notFound(found);
+    if (agent.worker.id !== ORCHESTRATOR_ID) return { status: 403, body: { error: outsideOffice(agent, 'terminal') } };
+    w = agent.worker;
+  } else w = found.worker;
+  const on = typeof found === 'string' ? undefined : found.floor.id;
+  if (w.cloud && tail > 0) return { status: 409, body: { error: `${w.name} is a cloud worker with no terminal here: use office_worker_thread.` } };
+  const inspection = (await owner.inspect?.(w.id, on)) ?? buildWorkerInspection({ worker: w, labelsOn: owner.labelsOn?.() ?? true });
+  return { status: 200, body: { worker: w.id, ...(on ? { floor: on } : {}), ...terminalOf(w.id), inspection, ...owner.workerMeta?.(w.id) } };
 }
 export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
   const owner = deps.owner;
@@ -323,9 +370,9 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
       const labelsOn = owner.labelsOn?.() ?? true;
       let only: string | undefined;
       if (floor) {
-        const picked = pickFloor(floors, floor);
+        const picked = floorNamed(floors, floor);
         if (typeof picked === 'string') return officeError(picked);
-        only = picked.floor.id;
+        only = picked.id;
       }
       const selectedFloors = floors.filter((f) => !only || f.id === only);
       const safety = analyzeCheckoutSafety(selectedFloors);
@@ -363,172 +410,6 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
         mission,
         ...(full ? { workerLabelsEnabled: labelsOn } : {}),
       });
-    },
-  );
-  const hasWorker = (a: { worker?: string; workerId?: string; name?: string }) => resolveWorkerTarget(a) !== undefined;
-  server.tool(
-    {
-      name: 'office_look',
-      description: `Read a local agent’s or the Orchestrator’s structured state with optional terminal output. The floor shell returns terminal lines only (default 40). Read-only. Use office_worker_thread for cloud workers and history.`,
-      inputSchema: z
-        .strictObject({
-          ...workerTarget,
-          floor: floorRef.optional(),
-          lines: z.number().int().min(0).max(400).optional().describe(`Latest terminal lines (default 0 for agent workers = structured state only, 40 for ${OFFICE_SHELL_ID}; max 400).`),
-          detail: z.enum(['compact', 'full']).default('compact').describe('compact (default) or full inspection fields.'),
-          include: z
-            .array(z.enum(['steps', 'links']))
-            .max(2)
-            .optional()
-            .describe('Optional extra fields in compact mode: steps (plan.steps[] with lines > 0), links (deepLink).'),
-        })
-        .refine(hasWorker, WORKER_TARGET_ERROR),
-      annotations: readOnly,
-    },
-    buildingOnly,
-    async (args, caller) => {
-      const name = resolveWorkerTarget(args)!;
-      const { floor, lines, detail, include } = args;
-      const full = detail === 'full';
-      const wantLinks = full || Boolean(include?.includes('links'));
-      if (name.toLowerCase() === OFFICE_SHELL_ID) {
-        const shellLines = lines ?? 40;
-        if (shellLines === 0) return officeError(`${OFFICE_SHELL_ID} has no structured agent state; pass lines >= 1.`);
-        const floors = owner.floors();
-        let shellFloor: OwnerFloor | undefined;
-        if (floor) {
-          const picked = pickFloor(floors, floor);
-          if (typeof picked === 'string') return officeError(picked);
-          shellFloor = picked.floor;
-        } else shellFloor = floors.find((f) => f.workers.some((w) => w.id === caller.worker.id));
-        if (!shellFloor) return officeError('Name the floor whose shell to read.');
-        const text = owner.tail(OFFICE_SHELL_ID, shellLines, shellFloor.id);
-        if (text === undefined) return officeError(`${shellFloor.name}'s shell is not running.`);
-        const shown = terminalText(text);
-        return officeResult(`${shellFloor.name}'s shell:\n\n${shown.truncated ? '[Truncated: latest 48,000 characters]\n' : ''}${shown.text || '(empty)'}`, {
-          worker: OFFICE_SHELL_ID,
-          floor: shellFloor.id,
-          tail: shellLines,
-          truncated: Boolean(shown.truncated),
-          terminalBytes: Buffer.byteLength(shown.text, 'utf8'),
-        });
-      }
-      const wantLines = lines ?? 0;
-      const wantSteps = full || wantLines === 0 || Boolean(include?.includes('steps'));
-      const found = findWorker(owner.floors(), name, floor);
-      if (typeof found === 'string') {
-        const building = findMissionAgent(owner, name);
-        if (!building) return officeError(found);
-        if (building.worker.id !== ORCHESTRATOR_ID) return officeError(outsideOffice(building, 'terminal'));
-        const state = await owner.inspect?.(building.worker.id);
-        const deepLink = wantLinks ? workerDeepLink(building.worker.id, undefined, mcpDeepLinkBase(deps)) : undefined;
-        if (wantLines === 0) {
-          const raw = state ?? buildWorkerInspection({ worker: building.worker, labelsOn: owner.labelsOn?.() ?? true });
-          const snap = slimWorkerInspection(raw, { detail, includeSteps: wantSteps });
-          return officeResult(`${building.worker.name} in Mission Control:\n\n${formatWorkerInspection(snap, { includeSteps: wantSteps, detail })}`, {
-            worker: building.worker.id,
-            floor: null,
-            missionControl: true,
-            ...(deepLink ? { deepLink } : {}),
-            lines: 0,
-            state: snap,
-          });
-        }
-        const text = owner.tail(building.worker.id, wantLines);
-        if (text === undefined) return officeError(`${building.worker.name} has no terminal yet (${building.worker.status}).`);
-        const shown = terminalText(text);
-        const snap = state ? slimWorkerInspection(state, { detail, includeSteps: wantSteps }) : undefined;
-        return officeResult(renderLookWithTerminal(`${building.worker.name} in Mission Control`, shown, '(its terminal is empty)', snap, { includeSteps: wantSteps, detail }), {
-          worker: building.worker.id,
-          floor: null,
-          missionControl: true,
-          ...(deepLink ? { deepLink } : {}),
-          tail: wantLines,
-          truncated: Boolean(shown.truncated),
-          terminalBytes: Buffer.byteLength(shown.text, 'utf8'),
-          ...(snap ? { state: snap } : {}),
-        });
-      }
-      const state = await owner.inspect?.(found.worker.id, found.floor.id);
-      const deepLink = wantLinks ? workerDeepLink(found.worker.id, found.floor.id, mcpDeepLinkBase(deps)) : undefined;
-      if (wantLines === 0) {
-        const raw = state ?? buildWorkerInspection({ worker: found.worker, labelsOn: owner.labelsOn?.() ?? true });
-        const snap = slimWorkerInspection(raw, { detail, includeSteps: wantSteps });
-        return officeResult(`${found.worker.name} on floor ${found.number} (${found.floor.name}):\n\n${formatWorkerInspection(snap, { includeSteps: wantSteps, detail })}`, {
-          worker: found.worker.id,
-          floor: found.floor.id,
-          ...(deepLink ? { deepLink } : {}),
-          lines: 0,
-          state: snap,
-        });
-      }
-      const text = owner.tail(found.worker.id, wantLines);
-      if (text === undefined) return officeError(`${found.worker.name} has no terminal to read (${found.worker.cloud ? 'a cloud worker: use office_worker_thread' : found.worker.status}).`);
-      const shown = terminalText(text);
-      const snap = state ? slimWorkerInspection(state, { detail, includeSteps: wantSteps }) : undefined;
-      return officeResult(renderLookWithTerminal(`${found.worker.name} on floor ${found.number} (${found.floor.name})`, shown, '(its terminal is empty)', snap, { includeSteps: wantSteps, detail }), {
-        worker: found.worker.id,
-        floor: found.floor.id,
-        ...(deepLink ? { deepLink } : {}),
-        tail: wantLines,
-        truncated: Boolean(shown.truncated),
-        terminalBytes: Buffer.byteLength(shown.text, 'utf8'),
-        ...(snap ? { state: snap } : {}),
-      });
-    },
-  );
-  server.tool(
-    {
-      name: 'office_send_home',
-      description: 'Send a floor worker home (prefer team_dismiss for subagents; accepts worker, name, or workerId). Default cleanup keeps the worktree and branch; remove them only when the owner asks.',
-      inputSchema: z
-        .strictObject({
-          ...workerTarget,
-          floor: floorRef.optional(),
-          cleanup: z.enum(['keep', 'worktree', 'all']).default('keep').describe('Default keep; worktree/all only when asked.'),
-          deleteSession: z.boolean().default(false).describe('Cloud only: delete Factory session when asked.'),
-        })
-        .refine(hasWorker, WORKER_TARGET_ERROR),
-      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
-    },
-    buildingOnly,
-    async (args, caller, signal) => {
-      const name = resolveWorkerTarget(args)!;
-      const { floor, cleanup, deleteSession } = args;
-      const found = findWorker(owner.floors(), name, floor);
-      if (typeof found === 'string') {
-        const building = findMissionAgent(owner, name);
-        return officeError(building ? missionControlRefusal(building, 'office_send_home') : found);
-      }
-      const { worker } = found;
-      const before = worker.worktree ? await owner.act(caller.worker, { t: 'worker.worktree', workerId: worker.id }, { signal }) : undefined;
-      const state = before?.reply?.t === 'worker.worktree' ? before.reply.state : undefined;
-      if (signal.aborted) return officeError('Cancelled before sending anyone home.');
-      const result = await owner.act(caller.worker, { t: 'worker.kill', workerId: worker.id, cleanup, deleteSession }, { signal });
-      if (result.error) return officeError(`${worker.name} was not sent home: ${result.error}`);
-      const status = outcomeStatus(result);
-      const target = `${worker.name} on floor ${found.number} (${found.floor.name}), cleanup ${cleanup}`;
-      return officeResult(
-        [
-          status === 'done' ? `Sent ${worker.name} home from floor ${found.number} (${found.floor.name}), cleanup ${cleanup}.` : `Dismissal requested for ${target}: ${outcomeText(result)}`,
-          ...(state ? [worktreeWords(state)] : []),
-          ...(worker.cloud ? [`Factory session deletion ${deleteSession ? 'requested' : 'not requested (keep)'}.`] : []),
-          ...result.notes,
-        ].join('\n'),
-        {
-          status,
-          worker: worker.id,
-          name: worker.name,
-          floor: found.floor.id,
-          floorNumber: found.number,
-          cleanup,
-          deleteSession,
-          ...(state ? { worktree: state } : {}),
-          notes: result.notes,
-          ...(result.pending ? { pending: true } : {}),
-          ...(result.unconfirmed ? { unconfirmed: true } : {}),
-        },
-      );
     },
   );
   registerOwnerTools(server, owner, deps);

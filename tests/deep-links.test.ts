@@ -128,7 +128,7 @@ test('Office MCP tools and Grok Bot webhooks return clickable Tailscale deepLink
     },
     prompt: () => undefined,
     resume: () => undefined,
-    kill: async (wid) => (people.delete(wid), {}),
+    dismiss: async (wid) => (people.delete(wid), {}),
     tail: () => 'ready>',
   };
   const team = new Team({ ...workers, get }, { dataDir: alphaDir, dir: alphaDir, git: false, settings: () => settings, toast() {} });
@@ -181,9 +181,9 @@ test('Office MCP tools and Grok Bot webhooks return clickable Tailscale deepLink
   const rosterRes = await botClient.callTool({ name: 'office_roster', arguments: { include: ['links'] } });
   const rosterStruct = rosterRes.structuredContent as { floors: Array<{ id: string; deepLink: string }>; workers: Array<{ id: string; deepLink: string; questionDeepLink?: string }> };
   void (assert.equal(rosterStruct.floors[0]?.deepLink, `${TAILNET_BASE}/open/floor/alpha`), assert.equal(rosterStruct.workers.find((w) => w.id === 'lead-1')?.deepLink, `${TAILNET_BASE}/open/worker/lead-1?floor=alpha`));
-  const lookDefault = await botClient.callTool({ name: 'office_look', arguments: { worker: 'lead-1', lines: 5 } });
+  const lookDefault = await botClient.callTool({ name: 'worker_log', arguments: { worker: 'lead-1', tail: 5 } });
   assert.equal((lookDefault.structuredContent as { deepLink?: string }).deepLink, undefined);
-  const lookRes = await botClient.callTool({ name: 'office_look', arguments: { worker: 'lead-1', lines: 5, include: ['links'] } });
+  const lookRes = await botClient.callTool({ name: 'worker_log', arguments: { worker: 'lead-1', tail: 5, include: ['links'] } });
   assert.equal((lookRes.structuredContent as { deepLink?: string }).deepLink, `${TAILNET_BASE}/open/worker/lead-1?floor=alpha`);
   const hireRes = await botClient.callTool({ name: 'team_hire', arguments: { floor: 'alpha', title: 'Check deep links', brief: 'Verify links', worktree: false } });
   const hireStruct = hireRes.structuredContent as { deepLink: string; worker: { id: string; deepLink: string } };

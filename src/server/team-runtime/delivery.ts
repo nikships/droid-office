@@ -201,7 +201,7 @@ export async function handleNote(ctx: TeamRuntimeContext, w: WorkerInfo, b: Reco
 }
 export async function handleSend(ctx: TeamRuntimeContext, lead: WorkerInfo, b: Record<string, unknown>): Promise<TeamReply> {
   const text = str(b.text, TASK_MAX).trim();
-  if (!text) return no(400, 'Provide text for team with action message');
+  if (!text) return no(400, 'Provide text for team_message.');
   const images = parseAttachImages(ctx, b.images);
   if (images && !Array.isArray(images)) return images;
   if (b.workers !== undefined || b.all === true) {

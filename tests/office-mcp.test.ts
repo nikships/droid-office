@@ -66,7 +66,7 @@ async function rig(t: { after(fn: () => void | Promise<void>): void }, probes = 
     hire: () => 'Not used by this test',
     prompt: () => undefined,
     resume: () => undefined,
-    kill: async () => ({}),
+    dismiss: async () => ({}),
     tail: () => '',
   };
   const team = new Team(workers, { dataDir: dir, dir, git: true, settings: () => settings, toast() {} });
@@ -121,7 +121,7 @@ test('real MCP integrates and hands off committed worker work, then returns stru
   assert.ok(r.people.has('sub'), 'a local integration is not permission to terminate the worker');
   let hiredFrom: string | undefined;
   r.workers.hire = (deskId, _by, _brief, _worktree, _choice, lead, { from }) => ((hiredFrom = from), worker('fixer', { deskId, lead, worktree: { path: '.droid-office/worktrees/fixer', branch: 'office/fixer', base: from } }));
-  const handoff = await client.callTool({ name: 'team_hire', arguments: { task: { title: 'Follow up', brief: 'Continue the feature', repo: r.dir, baseBranch: 'worker:sub' } } });
+  const handoff = await client.callTool({ name: 'team_hire', arguments: { title: 'Follow up', brief: 'Continue the feature', from: 'worker:sub' } });
   void (assert.notEqual(handoff.isError, true), assert.ok(handoff.structuredContent), assert.equal(hiredFrom, sha), assert.equal((handoff.structuredContent.handoff as { commit: string }).commit, sha));
   commit(cwd, 'shared.txt', 'worker edit\n');
   const before = commit(r.dir, 'shared.txt', 'lead edit\n');
@@ -298,7 +298,7 @@ test('internal workers retain the tools removed from remote-bot MCP under their 
   const r = await rig(t, false);
   const lead = await r.connect('lead');
   const names = new Set((await lead.listTools()).tools.map((tool) => tool.name));
-  for (const name of ['team', 'models_list', 'visit_roster', 'visit_look', 'whiteboard_read', 'whiteboard_card', 'whiteboard_state', 'whiteboard_marks', 'whiteboard_apply']) assert.ok(names.has(name), name);
+  for (const name of ['team_status', 'models_list', 'visit_roster', 'visit_look', 'whiteboard_read', 'whiteboard_card', 'whiteboard_state', 'whiteboard_marks', 'whiteboard_apply']) assert.ok(names.has(name), name);
   assert.ok(!names.has('team_report'), 'only subagents report to a lead');
   const subagent = await r.connect('sub');
   assert.ok((await subagent.listTools()).tools.some((tool) => tool.name === 'team_report'));
@@ -330,7 +330,7 @@ test('discovery and direct calls apply the same permissions per caller, includin
   void (assert.equal(forbidden.isError, true), assert.match(JSON.stringify(forbidden.content), /subagent/), assert.equal((await lead.callTool({ name: 'test_report', arguments: {} })).isError, true));
   void ((r.settings.on = false), (r.settings.visits = false), assert.deepEqual(await names(lead), ['office_whoami', 'test_error', 'test_team']));
   void (assert.ok(
-    (await lead.listTools()).tools.some((tool) => tool.name === 'team'),
+    (await lead.listTools()).tools.some((tool) => tool.name === 'team_status'),
     'an existing lead keeps team status when hiring is off',
   ),
   r.people.delete('sub'));
@@ -436,7 +436,7 @@ test('tool failures return useful errors without internal diagnostics', async (t
   assert.deepEqual([failure.sessionId, failure.d.outcome, failure.d.errorCode, failure.d.error], ['bound', 'error', 'internal_error', { name: 'Error' }]);
   assert.doesNotMatch(JSON.stringify(events), /private diagnostic|Read the current state/);
 });
-test('split team tools have strict action-specific schemas and retain the deprecated alias', async (t) => {
+test('team tools have strict action-specific schemas', async (t) => {
   const r = await rig(t);
   const client = await r.connect('lead');
   const listed = (await client.listTools()).tools;
@@ -444,7 +444,6 @@ test('split team tools have strict action-specific schemas and retain the deprec
     const tool = listed.find((tool) => tool.name === name);
     void (assert.ok(tool, name), assert.equal(tool.inputSchema.additionalProperties, false, name));
   }
-  assert.match(listed.find((tool) => tool.name === 'team')!.description!, /Deprecated/);
   assert.equal((await client.callTool({ name: 'team_message', arguments: { worker: 'sub' } })).structuredContent?.code, 'bad_argument');
   assert.equal((await client.callTool({ name: 'team_status', arguments: { text: 'not a status argument' } })).isError, true);
   assert.equal((await client.callTool({ name: 'team_status', arguments: { worker: 'missing' } })).structuredContent?.code, 'unknown_worker');
@@ -458,7 +457,7 @@ test('split team tools have strict action-specific schemas and retain the deprec
   assert.equal((await client.callTool({ name: 'worker_diff', arguments: { worker: 'sub', base: '--output=/tmp/no' } })).isError, true);
   let dismissal: unknown;
   r.workers.dismiss = async (...args) => ((dismissal = args), { note: 'Kept worktree' });
-  assert.equal((await client.callTool({ name: 'team_dismiss', arguments: { worker: 'sub', keepBranch: false } })).isError, true);
+  assert.equal((await client.callTool({ name: 'team_dismiss', arguments: { worker: 'sub', cleanup: 'everything' } })).isError, true);
   const dismissed = await client.callTool({ name: 'team_dismiss', arguments: { worker: 'sub' } });
   void (assert.equal(dismissed.isError, undefined), assert.deepEqual(dismissal, ['sub', false, true]));
 });
@@ -510,7 +509,7 @@ test('full model discovery distinguishes owner restrictions from unavailable mod
   const result = await client.callTool({ name: 'models_list', arguments: {} });
   void (assert.match(JSON.stringify(result.content), /Not allowed: opus: Opus/), assert.match(JSON.stringify(result.content), /Unavailable: custom:mine: Mine/));
 });
-test('structured hire controls base and branch and immediately returns its worktree', async (t) => {
+test('a hire controls base and branch and immediately returns its worktree', async (t) => {
   const r = await rig(t);
   const client = await r.connect('lead');
   let brief = '';
@@ -518,47 +517,13 @@ test('structured hire controls base and branch and immediately returns its workt
     void ((brief = prompt), assert.equal(worktree, true), assert.equal(lead, 'lead'), assert.equal(from, 'main'), assert.equal(branch, 'feat/ticket'));
     return worker('new', { lead, worktree: { path: '.droid-office/worktrees/new', branch: branch!, base: 'abc' } });
   };
-  const task = { title: 'Ticket', brief: 'Fix the bug', repo: r.dir, baseBranch: 'main', branch: 'feat/ticket', prNumber: 375, acceptanceCriteria: ['Regression tests pass'] };
-  const result = await client.callTool({ name: 'team_hire', arguments: { task } });
+  r.settings.worktree = false;
+  const ticket = { title: 'Ticket', brief: 'Fix the bug', from: 'main', branch: 'feat/ticket', prNumber: 375, acceptanceCriteria: ['Regression tests pass'] };
+  const result = await client.callTool({ name: 'team_hire', arguments: ticket });
   void (assert.equal(result.isError, undefined), assert.equal(result.structuredContent?.worktree, path.join(r.dir, '.droid-office/worktrees/new')), assert.equal(result.structuredContent?.branch, 'feat/ticket'));
-  void (assert.match(brief, /Regression tests pass/), assert.match(brief, /Pull request: #375/));
-  for (const args of [{}, { task, from: 'other' }, { task, worktree: false }, { task: { ...task, repo: '/another/repo' } }])
+  assert.equal(brief.includes('Fix the bug\n\nPull request: #375\n\nAcceptance criteria:\n- Regression tests pass'), true, brief);
+  for (const args of [{}, { ...ticket, worktree: false }, { ...ticket, floor: 'elsewhere' }, { ...ticket, acceptanceCriteria: Array(15).fill('x'.repeat(2000)) }])
     assert.equal((await client.callTool({ name: 'team_hire', arguments: args })).structuredContent?.code, 'bad_argument');
-});
-test('a structured task with no baseBranch of its own starts from the base named with from', async (t) => {
-  const r = await rig(t);
-  const client = await r.connect('lead');
-  const bases: (string | undefined)[] = [];
-  r.workers.hire = (_desk, _by, _prompt, _worktree, _choice, lead, { from }) => (bases.push(from), worker('new', { lead, worktree: { path: '.droid-office/worktrees/new', branch: 'office/new', base: 'abc' } }));
-  const task = { title: 'Ticket', brief: 'Fix the bug', repo: r.dir };
-  for (const args of [{ task, from: 'release' }, { task }, { task: { ...task, baseBranch: 'release' }, from: 'release' }]) {
-    const hired = await client.callTool({ name: 'team_hire', arguments: args });
-    assert.equal(hired.isError, undefined, JSON.stringify(hired.content));
-  }
-  assert.deepEqual(bases, ['release', undefined, 'release']);
-});
-test('from and task.baseBranch are one setting: origin/main agrees with main, and different bases are refused naming both', async (t) => {
-  const r = await rig(t);
-  const client = await r.connect('lead');
-  const bases: (string | undefined)[] = [];
-  r.workers.hire = (_desk, _by, _prompt, _worktree, _choice, lead, { from }) => (bases.push(from), worker('new', { lead, worktree: { path: '.droid-office/worktrees/new', branch: 'office/new', base: 'abc' } }));
-  const task = { title: 'Ticket', brief: 'Fix the bug', repo: r.dir, baseBranch: 'main', branch: 'feat/ticket' };
-  for (const args of [
-    { task, from: 'origin/main' },
-    { task, from: 'main' },
-    { task: { ...task, baseBranch: 'origin/main' }, from: 'main' },
-  ]) {
-    const hired = await client.callTool({ name: 'team_hire', arguments: args });
-    assert.equal(hired.isError, undefined, JSON.stringify(hired.content));
-  }
-  assert.deepEqual(bases, ['main', 'main', 'origin/main'], 'the structured task’s baseBranch is the one the hire uses');
-  const refused = await client.callTool({ name: 'team_hire', arguments: { task: { ...task, baseBranch: 'dev' }, from: 'origin/main' } });
-  assert.equal(refused.structuredContent?.code, 'bad_argument');
-  assert.match(JSON.stringify(refused.content), /from \(origin\/main\) and task\.baseBranch \(dev\) name different bases\. They set the same thing, so give only one\./);
-  void (assert.equal((await client.callTool({ name: 'team_hire', arguments: { task, from: 'origin/dev' } })).structuredContent?.code, 'bad_argument'), assert.equal(bases.length, 3, 'a refused hire starts nothing'));
-  const tools = (await client.listTools()).tools.find((tool) => tool.name === 'team_hire')!;
-  const props = tools.inputSchema.properties as Record<string, { description?: string; properties?: Record<string, { description?: string }> }>;
-  void (assert.match(props.from.description!, /same setting as task\.baseBranch/), assert.match(props.task.properties!.baseBranch.description!, /same setting as from/));
 });
 test('ordinary workers may hire through MCP but subagents cannot list or invoke nested hiring', async (t) => {
   const r = await rig(t, false);

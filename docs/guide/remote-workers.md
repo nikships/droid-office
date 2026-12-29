@@ -77,24 +77,25 @@ Tailscale at all; Settings then says so. CI and office clones run that way.
   and omit the optional base and branch. It has the owner's access: the Subagents
   permission, the allowed-model list and the per-lead team size do not limit it.
   Office capacity still applies, and a model that cannot run is still refused.
-- Use `team_status`, `team_message` and `team_dismiss` to read, message, or
-  dismiss its subagents across floors, and `worker_log` and `worker_diff` to
-  inspect one. Status defaults to all its teams. Use a worker id or the optional
-  `floor` argument (id, name or checkout path) when names repeat. Use `team_report_get` for a full report.
-- Direct independent floor workers with `office_worker_prompt`. Building agents
-  have no visit tools and are not on floor workers' visit rosters.
+- Use `team_message`, `team_dismiss`, `worker_log`, `questions_list` and
+  `question_answer` on any floor worker, hired by it or not. Use a worker id or
+  the optional `floor` argument (id, elevator number, name or checkout path) when
+  names repeat. `team_status` covers its own teams and the workers it watches,
+  `worker_diff` shows what one of them changed, and `team_report_get` reads a
+  full report. Building agents have no visit tools and are not on floor workers'
+  visit rosters.
 - Read messages and team updates from every floor with `office_inbox`.
   Reads do not consume messages. After processing an item, send its exact `id`
   in a later call's `ack` array. Deduplicate by id: delivery is at least once.
 - Inspect and control workers across the office. `office_roster` lists every worker on
   every floor and building agents in a separate Mission Control section;
-  `office_look` reads floor terminals and the Orchestrator's terminal;
-  `office_send_home` sends floor workers home, including workers you hired and
-  other leads' subagents, but never building agents or itself.
-  It keeps the worktree and branch unless asked otherwise, and says first
-  whether the worktree had uncommitted or unpushed work. `office_worker_spawn`
-  hires an independent worker; `office_worker_prompt`, `office_worker_interrupt`,
-  `office_worker_answer` and `office_worker_thread` direct or inspect one.
+  `worker_log` reads floor terminals and the Orchestrator's terminal, and
+  `office_worker_thread` a conversation. `team_dismiss` sends floor workers home,
+  including workers you hired and other leads' subagents, but never building
+  agents or itself. It keeps the worktree and branch unless asked otherwise, says
+  whether the worktree had uncommitted or unpushed work, and removes that work
+  only with `discard: true`. `office_worker_spawn` hires an independent worker,
+  and `office_worker_interrupt` stops a running turn.
   Integrate branches with `team_merge`, naming a target local branch, or use
   `team_hire` from `worker:<name or id>` or a worktree path for a follow-up.
   Open PRs from pushed worker branches with `team_pr`.

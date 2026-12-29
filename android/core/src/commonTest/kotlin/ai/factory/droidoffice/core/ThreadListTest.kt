@@ -20,7 +20,7 @@ class ThreadListTest {
     private val expanded = mapOf("turn:u1" to true)
 
     @Test fun officeGroupKeepsFailuresWhenFoldedAndShowsInputWhileWaiting() {
-        val call = assertNotNull(ThreadPresentation.action(kotlinx.serialization.json.Json.parseToJsonElement("""{"id":"t1","officeTool":"office_look","icon":"eye","state":"working","arguments":{"label":"Input"}}""")))
+        val call = assertNotNull(ThreadPresentation.action(kotlinx.serialization.json.Json.parseToJsonElement("""{"id":"t1","officeTool":"worker_log","icon":"eye","state":"working","arguments":{"label":"Input"}}""")))
         assertEquals(ToolCards.Glyph.Eye, ToolCards.glyph(call))
         val detail = assertIs<ThreadView.Detail.Shown>(ThreadView.detail(call, entry("t1", "").copy(input = "{}")))
         assertEquals("Input" to "{}", detail.arguments)

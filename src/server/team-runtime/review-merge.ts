@@ -114,7 +114,7 @@ export async function handleHire(ctx: TeamRuntimeContext, lead: WorkerInfo, b: R
   const tooMany = limit(pending());
   if (tooMany) return no(409, tooMany);
   if (b.worktree === true && !ctx.opts.git) return no(400, "This floor's project isn't a git checkout, so subagents can't have worktrees: set worktree: false in team_hire");
-  const worktree = (typeof b.worktree === 'boolean' ? b.worktree : b.structured === true ? true : s.worktree) && ctx.opts.git;
+  const worktree = (typeof b.worktree === 'boolean' ? b.worktree : b.structured === true || b.from || b.branch ? true : s.worktree) && ctx.opts.git;
   let from = typeof b.from === 'string' && b.from.trim() ? b.from.trim() : undefined;
   let handoff: Awaited<ReturnType<typeof handoffStart>> | undefined;
   if (from && worktree && (from.startsWith('worker:') || path.isAbsolute(from)))
@@ -281,17 +281,13 @@ export async function handleLog(ctx: TeamRuntimeContext, caller: WorkerInfo, b: 
 export async function handleDismiss(ctx: TeamRuntimeContext, lead: WorkerInfo, b: Record<string, unknown>): Promise<TeamReply> {
   const w = ctx.resolve(lead, b.worker);
   if (typeof w === 'string') return no(404, w);
-  if (w.lead !== lead.id) return no(409, `${w.name} is a watched floor worker, not your hired subagent. Call team_watch with watch: false to stop watching, or office_send_home only when the owner asks to dismiss it.`);
-  if (b.pruneWorktree !== undefined && typeof b.pruneWorktree !== 'boolean') return no(400, 'pruneWorktree takes true or false.');
-  if (b.keepBranch !== undefined && typeof b.keepBranch !== 'boolean') return no(400, 'keepBranch takes true or false.');
-  if (b.keepBranch === false && b.pruneWorktree !== true) return no(400, 'keepBranch: false requires pruneWorktree: true.');
-  const safe = b.pruneWorktree !== undefined || b.keepBranch !== undefined;
-  if (safe && !ctx.workers.dismiss) return no(409, 'Safe worktree cleanup is unavailable on this floor; no worker was dismissed');
+  if (w.lead !== lead.id) return no(409, `${w.name} is a watched floor worker, not your hired subagent. Call team_watch with watch: false to stop watching, or ask the owner to send it home.`);
+  const { cleanup = 'keep' } = b;
   ctx.rememberSubagent(w);
   let result: { note?: string; error?: string };
   ctx.sending.set(w.id, 'lead');
   try {
-    result = await (safe ? ctx.workers.dismiss!(w.id, b.pruneWorktree === true, b.keepBranch !== false) : ctx.workers.kill(w.id));
+    result = await ctx.workers.dismiss(w.id, cleanup !== 'keep', cleanup !== 'all');
   } finally {
     ctx.sending.delete(w.id);
   }
