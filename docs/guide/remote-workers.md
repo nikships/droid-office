@@ -77,13 +77,12 @@ Tailscale at all; Settings then says so. CI and office clones run that way.
   and omit the optional base and branch. It has the owner's access: the Subagents
   permission, the allowed-model list and the per-lead team size do not limit it.
   Office capacity still applies, and a model that cannot run is still refused.
-- Use `team_message`, `team_dismiss`, `worker_log`, `questions_list` and
+- Use `team_message`, `team_dismiss`, `worker_log`, `worker_diff`, `questions_list` and
   `question_answer` on any floor worker, hired by it or not. Use a worker id or
   the optional `floor` argument (id, elevator number, name or checkout path) when
   names repeat. `team_status` covers its own teams and the workers it watches,
-  `worker_diff` shows what one of them changed, and `team_report_get` reads a
-  full report. Building agents have no visit tools and are not on floor workers'
-  visit rosters.
+  and `team_report_get` reads a full report. Building agents have no visit tools
+  and are not on floor workers' visit rosters.
 - Read messages and team updates from every floor with `office_inbox`.
   Reads do not consume messages. After processing an item, send its exact `id`
   in a later call's `ack` array. Deduplicate by id: delivery is at least once.

@@ -26,6 +26,7 @@ import type { BuildingAgents } from '../src/server/building-agent.js';
 import { SUBAGENT_DEFAULTS, type WorkerInfo } from '../src/shared/protocol.js';
 import { DESKS } from '../src/shared/layout.js';
 import { mcpTelemetry } from './helpers/mcp-telemetry.js';
+import { forkRepository } from './helpers/workers-fixture.js';
 type Cleanup = { after(fn: () => void | Promise<void>): void };
 const proxyFetch: typeof fetch = async (input, init) => {
   const req = new Request(input, init);
@@ -45,7 +46,7 @@ function temporary(t: Cleanup) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'remote-mcp-'));
   return t.after(() => rmSync(dir, { recursive: true, force: true })), dir;
 }
-function rig(t: Cleanup, options: { wakeFilter?: WakeGate; office?: RemoteOfficeOptions } = {}) {
+function rig(t: Cleanup, options: { wakeFilter?: WakeGate; office?: RemoteOfficeOptions; git?: boolean } = {}) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'remote-mcp-'));
   const store = new RemoteWorkers(dir);
   const settings = { ...SUBAGENT_DEFAULTS, visits: true, maxPerLead: 3 };
@@ -80,7 +81,7 @@ function rig(t: Cleanup, options: { wakeFilter?: WakeGate; office?: RemoteOffice
       dismiss: async (wid) => (people.delete(wid), {}),
       tail: () => 'working',
     };
-    const team = new Team({ ...workers, get }, { dataDir: data, dir: data, git: false, settings: () => settings, toast() {}, now: () => now, ...(options.wakeFilter ? { wakeFilter: options.wakeFilter } : {}) });
+    const team = new Team({ ...workers, get }, { dataDir: data, dir: data, git: options.git ?? false, settings: () => settings, toast() {}, now: () => now, ...(options.wakeFilter ? { wakeFilter: options.wakeFilter } : {}) });
     teams.push(team);
     const visit = new Visits({ ...workers, get, tell: workers.prompt, cancelTurn: () => false, turnScreen: () => undefined }, { on: () => settings.visits, emit() {}, now: () => now });
     void (visits.push(visit), floors.push({ id, dir: data, def: { name: id }, workers, team, visits: visit, whiteboard: new WhiteboardStore(data) }));
@@ -490,6 +491,38 @@ test('nothing for an external lead goes through the noise gate, while a local le
   const [first] = [await hire(ada), await hire(ada)];
   assert.equal((await team.handle(people.get(first)!, { action: 'report', text: 'Finished' })).body.traffic, 'hold_for_batch');
   void (assert.equal(team.news(ada.id)[0].gate, 'held'), assert.deepEqual(gated, [`team_report ${ada.id}`]));
+});
+test('worker_diff reads independent workers and other leads’ hires without watching or granting control', async (t) => {
+  const r = rig(t, { git: true });
+  const bot = r.remote.worker;
+  const independent = r.local(0, 'Ada');
+  const sub = r.local(0, 'Byte');
+  sub.lead = independent.id;
+  const peer = r.local(0, 'Peer');
+  const root = r.floors[0].dir;
+  const git = forkRepository({ root });
+  writeFileSync(path.join(root, 'file.txt'), 'second commit\n');
+  git('commit', '-qam', 'second');
+  writeFileSync(path.join(root, 'file.txt'), `${'working\n'.repeat(6500)}last line\n`);
+  writeFileSync(path.join(root, 'other.txt'), 'excluded');
+  const args = { action: 'diff', worker: 'ada', floor: 'alpha', base: 'HEAD~1', files: ['file.txt'] };
+  const first = await r.office.team(bot, args);
+  assert.equal(first.status, 200, String(first.body.error));
+  assert.equal(first.body.worker, independent.id);
+  assert.match(String(first.body.diff), /-committed/);
+  assert.ok(first.body.nextCursor);
+  const next = await r.office.team(bot, { ...args, cursor: first.body.nextCursor });
+  assert.match(String(next.body.diff), /last line/);
+  assert.doesNotMatch(String(first.body.diff) + next.body.diff, /excluded/);
+  const committed = await r.office.team(bot, { action: 'diff', worker: sub.id, commits: 1 });
+  assert.equal(committed.body.worker, sub.id);
+  assert.match(String(committed.body.diff), /\+second commit/);
+  assert.doesNotMatch(String(committed.body.diff), /working/);
+  for (const worker of [independent.id, sub.id]) {
+    assert.equal(r.teams[0].isWatching(bot.id, worker), false);
+    assert.equal((await r.teams[0].handle(peer, { action: 'diff', worker })).status, 404);
+    for (const action of ['switch_model', 'merge', 'pr']) assert.equal((await r.office.team(bot, { action, worker })).status, 404);
+  }
 });
 test('a bot that sends only its key gets its worker id from the office, and any named key connects as it', async (t) => {
   const r = rig(t);
