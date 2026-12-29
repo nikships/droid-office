@@ -36,7 +36,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.max
 import kotlin.time.Clock
 import kotlinx.coroutines.*
-@Composable fun rememberNow(periodMs: Long = 1_000): Long { val now by produceState(Clock.System.now().toEpochMilliseconds()) { while (true) { delay(periodMs); value = Clock.System.now().toEpochMilliseconds() } }; return now }
+/** The time, for a list to hand down unread: whoever reads it is composed again at every tick, so derive from it the words that are shown. */
+@Composable fun rememberClock(periodMs: Long = 1_000): State<Long> = produceState(Clock.System.now().toEpochMilliseconds()) { while (true) { delay(periodMs); value = Clock.System.now().toEpochMilliseconds() } }
+@Composable fun rememberNow(periodMs: Long = 1_000): Long = rememberClock(periodMs).value
 @OptIn(ExperimentalMaterial3Api::class) @Composable
 fun HomeScreen(onOpenWorker: (String) -> Unit, selected: String?, onCloseWorker: () -> Unit, onOffices: () -> Unit, onScan: () -> Unit) {
     val graph = LocalGraph.current
@@ -74,7 +76,7 @@ fun HomeScreen(onOpenWorker: (String) -> Unit, selected: String?, onCloseWorker:
 }
 @OptIn(ExperimentalMaterial3Api::class) @Composable
 private fun WorkerList(officeName: String, legacy: Boolean, link: Link, data: OfficeData, selected: String?, onOpen: (String) -> Unit, onActions: (String) -> Unit, onOffices: () -> Unit, onScan: () -> Unit, onHire: () -> Unit, onRetry: () -> Unit, onFloor: (String) -> Boolean) {
-    val now = rememberNow()
+    val clock = rememberClock()
     var refreshing by remember { mutableStateOf(false) }
     LaunchedEffect(refreshing, link.phase) { if (refreshing && link.phase == Phase.Connected) { delay(400); refreshing = false } else if (refreshing) { delay(8_000); refreshing = false } }
     val ids = remember(data.floors) { data.floors.map { it.id } }
@@ -110,11 +112,11 @@ private fun WorkerList(officeName: String, legacy: Boolean, link: Link, data: Of
         if (data.floors.size > 1) FloorChips(data, slideTo, highlight = ids.getOrNull(pager.currentPage) ?: data.floorId)
         setup?.warning?.let { WorktreeWarning(it) { reviewing = true } }
         PullToRefreshBox(isRefreshing = refreshing, onRefresh = { refreshing = true; onRetry() }, modifier = Modifier.fillMaxSize()) {
-            if (!data.synced) { Box(Modifier.fillMaxSize().tagged(Tags.Home.LOADING).semantics { contentDescription = "Loading the office" }, contentAlignment = Alignment.Center) { if (link.phase == Phase.Connecting || link.phase == Phase.Idle) Spinner(Modifier.size(26.dp)) } } else if (ids.size < 2) { FloorPage(data.floor, data, now, selected, onOpen, onActions, onHire) } else { HorizontalPager(state = pager, modifier = Modifier.fillMaxSize().tagged(Tags.Home.PAGER), pageSpacing = 16.dp, key = { ids[it] }) { page -> FloorPage(data.floors[page], data, now, selected, onOpen, onActions, onHire) } }
+            if (!data.synced) { Box(Modifier.fillMaxSize().tagged(Tags.Home.LOADING).semantics { contentDescription = "Loading the office" }, contentAlignment = Alignment.Center) { if (link.phase == Phase.Connecting || link.phase == Phase.Idle) Spinner(Modifier.size(26.dp)) } } else if (ids.size < 2) { FloorPage(data.floor, data, clock, selected, onOpen, onActions, onHire) } else { HorizontalPager(state = pager, modifier = Modifier.fillMaxSize().tagged(Tags.Home.PAGER), pageSpacing = 16.dp, key = { ids[it] }) { page -> FloorPage(data.floors[page], data, clock, selected, onOpen, onActions, onHire) } }
         }
     }
 }
-@Composable private fun FloorPage(floor: FloorInfo?, data: OfficeData, now: Long, selected: String?, onOpen: (String) -> Unit, onActions: (String) -> Unit, onHire: () -> Unit) {
+@Composable private fun FloorPage(floor: FloorInfo?, data: OfficeData, clock: State<Long>, selected: String?, onOpen: (String) -> Unit, onActions: (String) -> Unit, onHire: () -> Unit) {
     val rows = remember(floor?.id, floor?.workers, data.floorId, data.workers, data.buildingWorkers, data.mission) { val workers = if (floor == null) data.workers.values else FloorPager.workers(floor, data.floorId, data.workers, data.buildingWorkers); workers?.filterNot { MissionControl.reportsToBuildingAgent(it, data.mission) }?.let(Workers::arrange) }
     val pulls = if (floor == null) data.pulls else FloorPager.pulls(floor, data.floorId, data.pulls, data.buildingPulls)
     val name = floor?.name?.ifBlank { null } ?: "This floor"
@@ -122,10 +124,10 @@ private fun WorkerList(officeName: String, legacy: Boolean, link: Link, data: Of
     Box(Modifier.fillMaxSize().then(if (floor != null) Modifier.tagged(Tags.Home.floorPage(floor.id)) else Modifier)) {
         if (rows == null) { Box(Modifier.fillMaxSize().tagged(Tags.Home.LOADING).semantics { contentDescription = "Loading $name" }, contentAlignment = Alignment.Center) { Spinner(Modifier.size(26.dp)) } } else if (rows.isEmpty() && !missionShown) { EmptyFloor(onHire, Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(28.dp)) } else {
             LazyColumn(Modifier.fillMaxSize().tagged(Tags.Home.LIST), contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 110.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (missionShown) item(key = "mission") { MissionControlSection(data.mission, now, selected, onOpen, Modifier.animateItem()) }
+                if (missionShown) item(key = "mission") { MissionControlSection(data.mission, clock, selected, onOpen, Modifier.animateItem()) }
                 if (missionShown) item(key = "floor") { Eyebrow(name, Modifier.padding(start = 4.dp, top = 6.dp)) }
                 if (rows.isEmpty()) item(key = "empty") { EmptyFloor(onHire, Modifier.fillMaxWidth().padding(vertical = 36.dp, horizontal = 14.dp)) }
-                items(rows, key = { it.worker.id }) { row -> WorkerCard(row, pulls, now, row.worker.id == selected, onOpen, onActions, Modifier.animateItem()) }
+                items(rows, key = { it.worker.id }) { row -> WorkerCard(row, pulls, clock, row.worker.id == selected, onOpen, onActions, Modifier.animateItem()) }
             }
         }
     }
@@ -144,7 +146,7 @@ private fun WorkerList(officeName: String, legacy: Boolean, link: Link, data: Of
     }
 }
 @Composable internal fun ConnectionBanner(link: Link, legacy: Boolean, synced: Boolean, onRetry: () -> Unit, onScan: () -> Unit) {
-    val now = rememberNow(500)
+    val clock = rememberClock(500)
     val show = link.phase != Phase.Connected && !(link.phase == Phase.Connecting && !synced) && link.phase != Phase.Idle && link.phase != Phase.Unauthorized
     AnimatedVisibility(show, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
         val (color, title) = when (link.phase) {
@@ -159,7 +161,7 @@ private fun WorkerList(officeName: String, legacy: Boolean, link: Link, data: Of
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleSmall, color = Palette.Text)
-                val retry = link.retryAt?.let { ((it - now) / 1000).coerceAtLeast(0) }
+                val retry = link.retryAt?.let { ((it - clock.value) / 1000).coerceAtLeast(0) }
                 val detail = listOfNotNull(link.detail, retry?.takeIf { it > 0 }?.let { "retrying in ${it}s" }).joinToString(" · ")
                 if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
@@ -285,7 +287,7 @@ private object NarrowSlot
         }
     }
 }
-@Composable internal fun WorkerCard(row: WorkerRow, pulls: List<GhPull>, now: Long, selected: Boolean, onOpen: (String) -> Unit, onActions: (String) -> Unit, modifier: Modifier = Modifier) {
+@Composable internal fun WorkerCard(row: WorkerRow, pulls: List<GhPull>, clock: State<Long>, selected: Boolean, onOpen: (String) -> Unit, onActions: (String) -> Unit, modifier: Modifier = Modifier) {
     val w = row.worker
     val graph = LocalGraph.current
     val catalogue by graph.connection.catalogue.collectAsStateWithLifecycle()
@@ -316,7 +318,7 @@ private object NarrowSlot
                         StatusIcon(state, acked = w.acked, tag = Tags.Home.CARD_STATUS)
                     }
                     val effort = Workers.effort(w)?.takeIf { !w.isShell && model != null }
-                    val rest = meta(w, now)
+                    val rest by remember(w, clock) { derivedStateOf { meta(w, clock.value) } }
                     val shown = model?.takeIf { !w.isShell }?.let(Models::plainName)?.uppercase()
                     val spoken = listOfNotNull(model?.takeIf { !w.isShell }?.let { it + (effort?.let { e -> " · ${EffortDial.label(e)}" } ?: "") }, rest.takeIf { it.isNotEmpty() }).joinToString(" · ")
                     val metaStyle = LocalOfficeType.current.eyebrow.copy(fontSize = 10.sp)
