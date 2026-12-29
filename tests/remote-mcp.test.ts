@@ -652,7 +652,7 @@ test('external-bot tools/list returns exactly the supported tools and their docu
   const r = rig(t);
   const hostname = 'office.example.ts.net';
   const owner = { mission: () => [], tail: () => undefined, act: async () => ({ notes: [] }) };
-  const hostUpdates = { request: () => Promise.reject(new Error('unused')), keepsTerminals: async () => undefined };
+  const hostUpdates = { request: () => Promise.reject(new Error('unused')) };
   const server = remoteMcpListener({ answers: new Answers(), owner, hostUpdates, remote: r.office, remoteTransport: { hostname: () => hostname, owner: () => undefined }, floor: r.floor, settings: () => r.settings });
   const url = new URL('/office/mcp', await listening(t, server));
   const client = new Client({ name: 'doc-sync', version: '1' });

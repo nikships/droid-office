@@ -238,16 +238,15 @@ Check for a newer Droid Office release and, with `install: true`, install it. It
 | Argument | Type | Required | Description |
 | --- | --- | --- | --- |
 | `install` | boolean | no, default `false` | Install the newest release. Without it, the call only checks. |
-| `restartTerminals` | boolean | no, default `false` | Accept a release that ends every local terminal. Droid workers resume their sessions; shells and background commands stop. |
 
 To update:
 
-1. Call `office_update` with `{}`. It returns `currentVersion`, `phase` (`latest` or `available`), the offered `version` and `keepsTerminals`.
+1. Call `office_update` with `{}`. It returns `currentVersion`, `phase` (`latest` or `available`) and the offered `version`.
 2. Call it with `{"install": true}`. It returns once the download starts (`phase: "downloading"`). Repeating the call reports progress and never starts a second install.
 3. When the download is ready, the app restarts and the connection drops, usually for about 20 seconds. The MCP URL, keys and inbox survive. Retry with the same URL and key until the office answers. A `team_wait` held at that moment ends with a connection error; call it again.
 4. Call `office_update` with `{}` again. `currentVersion` is the new version. If the install failed instead, the office never restarts and this call returns `update_failed` with the reason until you retry with `install: true`.
 
-Most releases leave worker terminals running through the restart. A release that changes the office's terminal host can't (`keepsTerminals: false`), and `null` means the office couldn't tell. Both are refused with `restarts_terminals` and nothing is downloaded, unless you pass `restartTerminals: true`; `workers` lists who is running. Droid workers then resume their sessions, and ones that were mid-turn are told to carry on. Shells and background commands stop. Your status shows `offline` until you call `office_status` again.
+Most releases leave worker terminals running through the restart. When one changes the office's terminal host, Droid workers resume their sessions, and ones that were mid-turn are told to carry on. Shells and background commands stop. Your status shows `offline` until you call `office_status` again.
 
 ### `office_image`
 

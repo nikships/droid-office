@@ -64,7 +64,7 @@ export type OfficeMcpDeps = {
   telemetry?: Pick<Telemetry, 'enabled' | 'record' | 'run'>;
   remote?: RemoteOffice;
   owner?: OwnerOffice;
-  hostUpdates?: Pick<HostUpdates, 'request' | 'keepsTerminals'>;
+  hostUpdates?: Pick<HostUpdates, 'request'>;
   orchestrator?: { authenticate(id: string, token: string): WorkerInfo | undefined; cwd: string };
   remoteTransport?: { hostname(): string | undefined; httpsPort?(): number | undefined; owner(): string | undefined };
   images?: OfficeImageStore;
