@@ -265,13 +265,12 @@ export function ownerResult(name: string, result: OwnerReply, extra?: { floor?: 
     ...(result.reply ? (details.truncated ? { replyType: result.reply.t, replyTruncated: true } : { reply: result.reply }) : {}),
   });
 }
-const notFound = (error: string): TeamReply => ({ status: error.startsWith('No worker') ? 404 : 409, body: { error } });
 /** The one floor worker a building agent names. Mission Control agents never direct one another. */
 export function floorWorker(owner: OwnerOffice, tool: string, ref: string, floor?: string): Exclude<ReturnType<typeof findWorker>, string> | TeamReply {
   const found = findWorker(owner.floors(), ref, floor);
   if (typeof found !== 'string') return found;
   const agent = findMissionAgent(owner, ref);
-  return agent ? { status: 403, body: { error: missionControlRefusal(agent, tool) } } : notFound(found);
+  return agent ? { status: 403, body: { error: missionControlRefusal(agent, tool) } } : { status: 404, body: { error: found } };
 }
 export async function promptWorker(owner: OwnerOffice, caller: OfficeMcpCaller, w: WorkerInfo, floor: string, args: { text: string; images?: string[]; urgent?: boolean; issue?: number }, signal: AbortSignal): Promise<TeamReply> {
   if (w.cloud && args.urgent) return { status: 400, body: { error: `${w.name} is a cloud worker: call office_worker_interrupt first, then send the message without urgent.` } };
@@ -325,7 +324,7 @@ export async function readWorkerLog(owner: OwnerOffice, ref: string, floor: stri
   let w: WorkerInfo;
   if (typeof found === 'string') {
     const agent = findMissionAgent(owner, ref);
-    if (!agent) return notFound(found);
+    if (!agent) return { status: 404, body: { error: found } };
     if (agent.worker.id !== ORCHESTRATOR_ID) return { status: 403, body: { error: outsideOffice(agent, 'terminal') } };
     w = agent.worker;
   } else w = found.worker;

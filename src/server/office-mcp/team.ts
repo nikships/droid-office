@@ -156,8 +156,9 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
         };
         if (one) result = await send(target(one));
         else {
-          const floors = args.floor ? [floorNamed(owner.floors(), args.floor)] : owner.floors();
-          const hires = floors.flatMap((f) => (typeof f === 'string' ? [] : f.workers.filter((w) => w.lead === caller.worker.id).map((w) => w.id)));
+          const named = args.floor ? floorNamed(owner.floors(), args.floor) : undefined;
+          if (typeof named === 'string') return officeError(named);
+          const hires = (named ? [named] : owner.floors()).flatMap((f) => f.workers.filter((w) => w.lead === caller.worker.id).map((w) => w.id));
           const results = new Map<string, TeamDelivery>();
           for (const ref of workers ?? hires) {
             const found = target(ref);

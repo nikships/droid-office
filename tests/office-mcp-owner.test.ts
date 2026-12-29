@@ -290,6 +290,7 @@ test('team_message broadcasts once per worker, reports each outcome and fails wh
   void (assert.equal(r.led.length, 1), assert.equal(r.calls.length, 1));
   assert.match((await r.call('team_message', { all: true, text: 'Hires only.' })).text, /^Byte \(f-app\): sent$/);
   assert.match((await r.call('team_message', { all: true, floor: 'docs', text: 'No hires there.' })).text, /No subagents/);
+  assert.match((await r.call('team_message', { all: true, floor: 'attic', text: 'Wrong floor.' })).text, /No open floor attic\. Floors: 1 app/);
   r.answers['worker.prompt'] = () => ({ error: 'No such worker', notes: [] });
   const failed = await r.call('team_message', { workers: ['Pixel', 'Nobody'], text: 'Cannot deliver.' });
   void (assert.equal(failed.error, true), assert.match(failed.text, /every recipient failed/));
