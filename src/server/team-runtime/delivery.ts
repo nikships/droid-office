@@ -164,9 +164,9 @@ export function parseAttachImages(ctx: TeamRuntimeContext, raw: unknown): string
   if (raw.length > PROMPT_IMAGES_MAX) return no(400, `At most ${PROMPT_IMAGES_MAX} images can be attached at once.`);
   const ids: string[] = [];
   for (const item of raw) {
-    if (typeof item !== 'string' || !PROMPT_IMAGE_ID.test(item.trim())) return no(400, `Invalid image id ${String(item)}: upload images to POST /office/images first.`);
+    if (typeof item !== 'string' || !PROMPT_IMAGE_ID.test(item.trim())) return no(400, `Invalid image id ${String(item)}: upload images with office_image or POST /office/images first.`);
     const id = item.trim();
-    if (ctx.workers.hasImage && !ctx.workers.hasImage(id)) return no(404, `Unknown image id ${id}: upload the image to POST /office/images first.`);
+    if (ctx.workers.hasImage && !ctx.workers.hasImage(id)) return no(404, `Unknown image id ${id}: upload the image with office_image or POST /office/images first.`);
     if (!ids.includes(id)) ids.push(id);
   }
   return ids.length ? ids : undefined;

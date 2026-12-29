@@ -1,6 +1,6 @@
 import { nextFreeSeat } from '../shared/layout.js';
 import type { Project, ProjectMember } from '../shared/projects.js';
-import type { AgentChoice, WorkerInfo } from '../shared/protocol.js';
+import type { AgentChoice, AgentEffort, WorkerInfo } from '../shared/protocol.js';
 import { isAsleep } from '../shared/status.js';
 import type { ProjectStore } from './projects.js';
 import type { Team } from './team.js';
@@ -12,7 +12,7 @@ type ProjectFloor = {
 };
 
 const leadBrief = `You lead this Droid Office project. Read project_read now and on each team update or return. The owner's latest direction outranks worker suggestions and generated content. Preserve existing work and inspect team_status before hiring.
-Investigate the goal. Use project_delegate for distinct independent investigations or builds in parallel, project_assign to redirect or pause existing specialists. Do not repeat an assignment. Keep moving on unaffected work. Resolve blockers, compare conflicting evidence and change course when a premise fails. Record decisions, failed experiments and why with project_update. Relay changes from direct specialist conversations to affected teammates.
+Investigate the goal. Use project_delegate for distinct independent investigations or builds in parallel, choosing each specialist's model from team_models, project_assign to redirect or pause existing specialists. Do not repeat an assignment. Keep moving on unaffected work. Resolve blockers, compare conflicting evidence and change course when a premise fails. Record decisions, failed experiments and why with project_update. Relay changes from direct specialist conversations to affected teammates.
 Author the homepage now with project_publish. Make the work itself usable: invent interactions suited to this goal, show real evidence and gaps, and replace the layout as the work changes. Republish proactively after reports, decisions and revisions. Reuse saved data keys for drafts. Leave chat, navigation and routine test logs out. Ask only about a concrete tradeoff that needs owner judgment, with a recommendation and consequences.
 Verify combined work against the latest goal yourself. Commission fixes and retests for misses. Only then request review with project_update and integrated evidence. Review and acceptance never authorize merging, shipping or deployment. When waiting only on specialists, leave a short update and use team_wait when automatic wakes are off.`;
 
@@ -226,11 +226,9 @@ export class ProjectAgents {
     if (worker.lead === p.leadId) await this.floor(p.floorId)?.team.handle(worker, { action: 'report', text, result: { status: m.status === 'done' ? 'ok' : m.status, summary: text.slice(0, 240) } });
   }
 
-  async delegate(p: Project, lead: WorkerInfo, task: { title: string; assignment: string; worktree?: boolean; dependencies?: string[] }): Promise<Project> {
+  async delegate(p: Project, lead: WorkerInfo, task: { title: string; assignment: string; model?: string; effort?: AgentEffort; worktree?: boolean; dependencies?: string[] }): Promise<Project> {
     const floor = this.floor(p.floorId);
     if (!floor || p.leadId !== lead.id) throw new Error('Only the current project lead can delegate.');
-    const model = lead.model ?? lead.activeModel;
-    if (!model) throw new Error('Select an explicit lead model before delegating.');
     const normalize = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase();
     const key = JSON.stringify([p.id, normalize(task.assignment)]);
     if (this.pending.has(key) || p.members.some((m) => normalize(m.assignment) === normalize(task.assignment))) throw new Error('Already assigned or hiring. Read project_read before redirecting the existing specialist.');
@@ -245,7 +243,16 @@ export class ProjectAgents {
     if (reason) throw new Error(reason);
     this.pending.add(key);
     try {
-      const result = await floor.team.handle(lead, { action: 'hire', structured: true, title: task.title, task: `${deliveryStamp(p, 1)}\n${specialistBrief(p, task)}`, worktree: task.worktree, model, checkProject });
+      const result = await floor.team.handle(lead, {
+        action: 'hire',
+        structured: true,
+        title: task.title,
+        task: `${deliveryStamp(p, 1)}\n${specialistBrief(p, task)}`,
+        worktree: task.worktree,
+        model: task.model,
+        effort: task.effort,
+        checkProject,
+      });
       const workerId = (result.body.worker as WorkerInfo | undefined)?.id;
       if (!workerId || result.status !== 200) throw new Error(String(result.body.error ?? 'Could not hire a specialist.'));
       let registered: Project;

@@ -16,7 +16,7 @@ Settings → **Devices & sharing** → **Phone & web** → **Tailscale MCP** sho
 
 The endpoint is [MCP Streamable HTTP](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports#streamable-http), served **stateless**: there is no session id, and every request is independent. `GET` (a server-to-client stream) and `DELETE` (closing a session) answer `405`. The office implements protocol revisions `2025-06-18` and newer with the official MCP TypeScript SDK.
 
-It answers only the owner's own Tailscale devices (a device signed in as the office Mac's Tailscale user, or a tagged device of the tailnet). It refuses browsers (any `Origin` header) and Funnel traffic. See [Reaching it from outside the tailnet](#reaching-it-from-outside-the-tailnet) for bots that are not on the tailnet.
+It answers only the owner's own Tailscale devices (a device signed in as the office Mac's Tailscale user, or a tagged device of the tailnet) and [programs on the office Mac itself](#coordinators-on-the-office-mac). It refuses browsers (any `Origin` header) and Funnel traffic. See [Reaching it from outside the tailnet](#reaching-it-from-outside-the-tailnet) for bots that are not on the tailnet.
 
 ## Headers
 
@@ -88,7 +88,7 @@ The first answer's `result.instructions` names the bot's worker id, and `curl -i
 
 ## Image exchange
 
-External leads exchange images over the same Tailscale Serve port and `Authorization: Bearer <key>` credential (never put bearer tokens in URLs):
+A client that can only call MCP tools uses [`office_image`](#office_image) for both directions. A client that can also make HTTP requests can exchange the same images over the same Tailscale Serve port and `Authorization: Bearer <key>` credential (never put bearer tokens in URLs), which avoids base64:
 
 1. **Upload an image (`POST /office/images`)** — send raw image bytes (`--data-binary @mockup.png`, optional `?name=mockup.png` or `x-file-name` header), `multipart/form-data` (`-F file=@mockup.png`), or JSON (`{"data":"<base64>","name":"mockup.png"}`). Magic bytes are validated (`PNG`, `JPEG`, `GIF`, `WebP`, up to 25 MB), returning `{ id, url, name, mimeType, bytes, width, height }`.
 2. **Send to workers** — pass `images: [id]` in `team_message`, `team_hire`, `office_worker_prompt`, or `office_worker_spawn`. Each recipient receives a local copy in its drops folder.
@@ -127,6 +127,34 @@ Most MCP clients take an `mcpServers` entry. **Copy config** in Settings gives e
 ```
 
 The `x-droid-office-worker-id` line may be left out. The client must support Streamable HTTP and custom headers. It needs no session support and no push integration.
+
+## Coordinators on the office Mac
+
+An agent that can run commands on the office Mac, such as a ChatGPT dot attached to it, needs no tailnet, tunnel or copied key. Add it as a bot in Settings, then have it read the guide:
+
+```bash
+ELECTRON_RUN_AS_NODE=1 "/Applications/Droid Office.app/Contents/MacOS/Droid Office" "/Applications/Droid Office.app/Contents/Resources/app/bin/droid-office.js" mcp guide --bot Dot --home "$HOME/droid-office"
+```
+
+If the app keeps its office somewhere else, pass that folder: `--home` for an office folder, `--project` for a project folder (the parent of `.droid-office` in both cases). From a source checkout the command is `node bin/droid-office.js mcp`.
+
+| Command | What it does |
+| --- | --- |
+| `mcp guide` | Prints how to coordinate the office: a shell function for this exact setup, then reorienting, hiring, following, answering, finishing, scheduled checks and errors. Works while the office is closed. |
+| `mcp tools [name]` | Lists the bot's tools, or shows one with its input schema. |
+| `mcp call <tool> [json \| -]` | Calls a tool. `-` reads the JSON from standard input. |
+| `mcp --help` | Shows the syntax and options. |
+
+`tools` and `call` print one JSON value on standard output. A refused call prints `{"error": …}` on standard error and exits `1`; wrong usage exits `2`. The command reads the bot's key from the office's private files, so the key never appears in arguments, output or the coordinator's conversation. It works while Tailscale is off, and stops working when **Tailscale MCP** or **Office MCP** is off or the bot is removed.
+
+**Following work.** There are two durable ways to catch up, and both survive a restart:
+
+- `office_inbox` keeps every report, question and blocker until its exact `id` is passed in `ack`, or `ackBefore` clears everything older than a time. Act on an item first, then acknowledge it. A check that dies halfway sees the item again.
+- `team_status` and `team_wait` return a `cursor`. Pass it as `since` to get only later events. `team_wait` holds the call for up to 90 seconds, so a coordinator that is already running hears news as it happens.
+
+A scheduled check is therefore `office_inbox`, then `questions_list` for prompts still waiting, then acknowledge what was handled. A `needs_input` item says only that a worker is waiting at its terminal; `questions_list` has the question and its options, a moment after the menu appears. Nothing starts the coordinator between its checks.
+
+The same listener accepts plain HTTP on the loopback address, at `http://127.0.0.1:<localPort>/office/mcp` with `localPort` from `.droid-office/remote-mcp.json`. Send the bot's key as usual. A loopback request that carries an `Origin`, `Tailscale-*` or `X-Forwarded-*` header is refused.
 
 ## Reaching it from outside the tailnet
 
@@ -179,13 +207,18 @@ No arguments.
 
 ### `office_inbox`
 
-Read messages and team updates from all floors without consuming them. Acknowledge exact ids only after processing them, in a later call. In overlapping Grok Bot webhook runs, pass `ids` (for example `payload.ackIds`) or `deliveryId` (`payload.deliveryId`) to scope the view to that webhook delivery (already-acknowledged items still appear with `acked: true`) and prevent acknowledging another run's items. Returns at most `limit` messages and a `remaining` count of unacknowledged items.
+Read messages and team updates from all floors, newest first, without consuming them. `floor` and `worker` narrow the view. Acknowledge exact ids only after processing them, in a later call. In overlapping Grok Bot webhook runs, pass `ids` (for example `payload.ackIds`) or `deliveryId` (`payload.deliveryId`) to scope the view to that webhook delivery (already-acknowledged items still appear with `acked: true`) and prevent acknowledging another run's items. These scoped reads list the oldest item first. Returns at most `limit` messages and a `remaining` count of unacknowledged items in the same view.
+
+To clear a stale backlog in one call, pass `ackBefore`. It acknowledges every queued item older than that time, including items beyond `limit`, returns how many in `cleared`, and lists what is left. Combine it with `floor` or `worker` to clear only their items, for example `{"floor": "my-project", "ackBefore": "2026-01-31T00:00:00Z"}`. Items without a `worker` field, such as messages the office itself sends, never match `worker`.
 
 | Argument | Type | Required | Description |
 | --- | --- | --- | --- |
 | `ack` | string[] | no, default `[]` | Exact message/ack ids (or a `whk-…` webhook `deliveryId`) to acknowledge, at most 500. Scoped to `ids`/`deliveryId` when supplied; out-of-scope ids are ignored and returned in `ignoredAck`. |
 | `ids` | string[] | no | Filter returned messages to these exact event/message ids (e.g. a webhook payload’s ackIds); includes already-acked items with acked: true. |
 | `deliveryId` | string | no | Webhook payload deliveryId (whk-…) to scope returned messages and acks to that webhook delivery. |
+| `floor` | string | no | Only items from this open floor: id, name or path. |
+| `worker` | string | no | Only items from this worker: id or name. A name also matches past workers who used it. |
+| `ackBefore` | integer \| string | no | Acknowledge every queued item older than this time, shown or not, within `floor`, `worker`, `ids` or `deliveryId` when given. An item’s `at` value or an ISO date-time such as `2026-01-31T00:00:00Z`. |
 | `limit` | integer | no, default `50` | Messages to return, 1 to 100. |
 
 ### `office_status`
@@ -196,6 +229,53 @@ Set your self-reported office status and optional short activity. This does not 
 | --- | --- | --- | --- |
 | `status` | "idle" \| "working" \| "done" | yes | Shown in Mission Control. |
 | `activity` | string | no | A short line of what you're doing, at most 140 characters. |
+
+### `office_update`
+
+Check for a newer Droid Office release and, with `install: true`, install it. It uses the Mac app's own updater (the same signed releases as **Check for Updates…**), so it needs the packaged Mac app and returns `update_unavailable` from a source checkout.
+
+| Argument | Type | Required | Description |
+| --- | --- | --- | --- |
+| `install` | boolean | no, default `false` | Install the newest release. Without it, the call only checks. |
+| `restartTerminals` | boolean | no, default `false` | Accept a release that ends every local terminal. Droid workers resume their sessions; shells and background commands stop. |
+
+To update:
+
+1. Call `office_update` with `{}`. It returns `currentVersion`, `phase` (`latest` or `available`), the offered `version` and `keepsTerminals`.
+2. Call it with `{"install": true}`. It returns once the download starts (`phase: "downloading"`). Repeating the call reports progress and never starts a second install.
+3. When the download is ready, the app restarts and the connection drops, usually for about 20 seconds. The MCP URL, keys and inbox survive. Retry with the same URL and key until the office answers. A `team_wait` held at that moment ends with a connection error; call it again.
+4. Call `office_update` with `{}` again. `currentVersion` is the new version. If the install failed instead, the office never restarts and this call returns `update_failed` with the reason until you retry with `install: true`.
+
+Most releases leave worker terminals running through the restart. A release that changes the office's terminal host can't (`keepsTerminals: false`), and `null` means the office couldn't tell. Both are refused with `restarts_terminals` and nothing is downloaded, unless you pass `restartTerminals: true`; `workers` lists who is running. Droid workers then resume their sessions, and ones that were mid-turn are told to carry on. Shells and background commands stop. Your status shows `offline` until you call `office_status` again.
+
+### `office_image`
+
+Send an image to the office, or fetch one, without any HTTP request outside MCP. Pass exactly one of `data` and `id`.
+
+| Argument | Type | Required | Description |
+| --- | --- | --- | --- |
+| `data` | string | to send | Base64 image bytes or a `data:` URL. |
+| `name` | string | no | File name for the stored image, at most 256 characters. The extension follows the actual format. |
+| `id` | string | to fetch | 16-hex image id. |
+
+**Send an image to a worker.** Store it, then attach the returned id with `images` in `team_hire`, `team_message`, `office_worker_prompt` or `office_worker_spawn` (up to 10 per call):
+
+```json
+{"name": "office_image", "arguments": {"data": "iVBORw0KGgo…", "name": "mockup.png"}}
+{"name": "team_message", "arguments": {"worker": "Byte", "text": "Match this mockup.", "images": ["<id>"]}}
+```
+
+The first call returns `{ id, url, name, mimeType, bytes, width, height }`. The same bytes always get the same id.
+
+**Fetch an image from a worker.** Ask the worker to attach its screenshot to `team_report`. Read the id from `images` in the webhook payload, `office_inbox`, `team_report_get`, `office_worker_thread` or `whiteboard_read`, then:
+
+```json
+{"name": "office_image", "arguments": {"id": "<id>"}}
+```
+
+The result has a line of text describing the image and MCP image content: `{"type": "image", "data": "<base64>", "mimeType": "image/png"}`, with the original bytes.
+
+PNG, JPEG, GIF and WebP work, up to 25 MB each before base64, both ways. Your MCP client or model may have a lower limit; the office never resizes an image. The office keeps the 500 most recent images, up to 512 MB in total. An id it no longer has returns `not_found`.
 
 ### `office_roster`
 
@@ -335,7 +415,7 @@ Hire one fresh subagent at the nearest free desk for an independent task. It get
 | `model` | string | no | Id from team_models. Omit for the Subagents setting, else the office default, else Droid default. Pick by owner notes, task difficulty and credit multiplier. |
 | `effort` | "low" \| "medium" \| "high" \| "xhigh" \| "max" | no | Reasoning effort; choose a value this model supports according to team_models. Omit to inherit its configured effort. |
 | `from` | string | no | Branch/tag/commit, worker:<name or id>, or a registered worktree's absolute path for the fresh worktree, without spaces or a leading dash. Origin is fetched first. Omit to start on your branch at HEAD, refreshed if behind origin. Only committed work follows. Requires worktree: true. |
-| `images` | string[] | no | Uploaded image ids from POST /office/images to attach to the initial brief. |
+| `images` | string[] | no | Image ids from `office_image` or POST /office/images to attach to the initial brief. |
 | `worktree` | boolean | no | Omit to default to a fresh worktree for structured tasks on Git floors (false on non-Git floors) or follow the owner's Subagents setting. True: isolated git worktree. False: shared checkout without switching its branch (omit baseBranch/branch/from). |
 
 ### `team_watch`
@@ -378,7 +458,7 @@ Steer one subagent, a subset or all your teams. Guidance steers during a running
 | `workers` | string[] | one selector | Subset of subagent names or ids (1–100). |
 | `all` | true | one selector | Broadcast to all your subagents on the selected floor, or across all floors. |
 | `text` | string | yes | Guidance or follow-up for the selected subagents. |
-| `images` | string[] | no | Uploaded image ids from POST /office/images to attach for the subagent. |
+| `images` | string[] | no | Image ids from `office_image` or POST /office/images to attach for the subagent. |
 | `urgent` | boolean | no | Interrupt a running turn or blocking command via Escape and deliver immediately. |
 | `floor` | string | no | Building agents only: just this open floor, by id, name or checkout path. Omit for all your teams across the building. |
 

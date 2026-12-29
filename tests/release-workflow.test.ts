@@ -5,10 +5,22 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { runInNewContext } from 'node:vm';
-import { androidVersionChanged, changedFiles, checksFor, unpublishedChecks } from '../.github/scripts/release-changes.mjs';
+import { androidVersionChanged, changedFiles, checksFor, nativeBuilds, unpublishedChecks } from '../.github/scripts/release-changes.mjs';
 const none = { node: false, website: false, mac: false, android: false, ios: false };
 const all = { node: true, website: true, mac: true, android: true, ios: true };
 const workflow = readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8');
+test('ordinary PRs run platform tests without rebuilding unrelated native bundles', () => {
+  const files = ['src/server/server.ts', 'android/core/src/commonMain/kotlin/Protocol.kt'];
+  assert.deepEqual(checksFor(files), { ...all, website: false });
+  assert.deepEqual(nativeBuilds(files, 'pull_request'), { macNative: false, xcode: false });
+  for (const file of ['native/quick-send/main.swift', 'native/presenter/src/input_view.mm', 'skills/whiteboard-guide/assets/rotor-white.svg', 'package-lock.json', 'electron-builder.yml']) {
+    assert.equal(nativeBuilds([...files, file], 'pull_request').macNative, true, file);
+  }
+  for (const file of ['ios/DroidOffice.xcodeproj/project.pbxproj', 'android/mobile/src/iosMain/Main.kt', 'android/core/build.gradle.kts', 'android/gradle/libs.versions.toml', 'android/app/src/main/assets/terminal/input.js']) {
+    assert.equal(nativeBuilds([...files, file], 'pull_request').xcode, true, file);
+  }
+  for (const event of ['push', 'workflow_dispatch']) assert.deepEqual(nativeBuilds([], event), { macNative: true, xcode: true });
+});
 test('pushes compare the entire before/after range, including deletions and both sides of renames', () => {
   const calls: string[][] = [];
   const files = changedFiles('push', { before: 'a'.repeat(40), after: 'b'.repeat(40) }, (args: string[]) => (calls.push(args), 'android/app/build.gradle.kts\0archive/build.gradle.kts\0src/client/file with\nnewline.ts\0'));

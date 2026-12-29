@@ -16,6 +16,8 @@
 # Left out or disarmed on purpose, because a started office acts on them:
 #   workers.json, cloud-workers.json, guests.json  a started office resumes every saved worker, so a
 #                                                  copy would run the owner's real sessions twice
+#   remote-workers.json, remote-grok-bots.json     external bots' keys and webhooks: a copy would message
+#                                                  the owner's real bots
 #   guest-funnel.json                              the owner's public Funnel mapping; start.sh also keeps
 #                                                  external sharing locked (DROID_OFFICE_GUEST_SHARING=off)
 #   pty.sock, pty-host.*, hook-port, shell.*       the running office's terminals and hooks
@@ -34,7 +36,7 @@ while [[ $# -gt 0 ]]; do
     --office) OFFICE=$2; shift 2 ;;
     --dest) DEST=$2; shift 2 ;;
     --port) PORT=$2; shift 2 ;;
-    -h | --help) sed -n '2,23p' "$0"; exit 0 ;;
+    -h | --help) sed -n '2,24p' "$0"; exit 0 ;;
     *) echo "clone-office: unknown option $1" >&2; exit 2 ;;
   esac
 done
@@ -86,7 +88,8 @@ else
 EXCLUDES=(--exclude workers.json --exclude cloud-workers.json --exclude guests.json
   --exclude /telemetry/ --exclude /telemetry.json
   --exclude /orchestrator/
-  --exclude remote-workers.json --exclude remote-mcp.json --exclude tailnet-https.json --exclude guest-funnel.json
+  --exclude remote-workers.json --exclude remote-grok-bots.json
+  --exclude remote-mcp.json --exclude tailnet-https.json --exclude guest-funnel.json
   --exclude pty.sock --exclude 'pty-host.*' --exclude hook-port --exclude 'shell.*'
   --exclude scrollback/ --exclude worktrees/ --exclude drops/ --exclude images/ --exclude 'wiki-run*'
   --exclude bin/ --exclude 'droid-*.json' --exclude 'system-*.md' --exclude grok-home/ --exclude muse-home/

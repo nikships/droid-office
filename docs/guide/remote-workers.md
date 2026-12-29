@@ -106,6 +106,10 @@ Tailscale at all; Settings then says so. CI and office clones run that way.
   every operation. A `pending` or `unconfirmed` result must be checked before
   retrying a mutation. Cloud sessions are kept on dismissal unless
   `deleteSession: true` is explicitly requested.
+- Update the Mac app to the newest release with `office_update`, then reconnect with
+  the same URL and key. See [`office_update`](remote-mcp.md#office_update).
+- Send an image to a worker, or fetch one a worker reported, with `office_image`.
+  See [`office_image`](remote-mcp.md#office_image).
 - Report `idle`, `working`, or `done` with `office_status`, optionally with an
   `activity` line. This is self-reported activity, not proof the bot is online.
   After an office restart it shows offline until it reports status again.

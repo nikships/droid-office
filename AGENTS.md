@@ -64,9 +64,10 @@ Run from the repository root with npm (`package-lock.json` is the sole lockfile)
 - `npm run lint` runs Oxlint (`.oxlintrc.json`) and Biome (`biome.jsonc`).
 - `npm run typecheck` uses the npm-locked `bun` binary across all five projects. After `npm ci --ignore-scripts`, run `npm rebuild bun` first.
 
-## Companion parity
+## Companion testing and parity
 
-When a web companion (`/dashboard`) fix or feature applies to mobile, implement and verify the matching Android change in the same work. Centralize shared logic in `src/shared/` where practical; where platform boundaries prevent sharing, keep behavior aligned and tested on both sides.
+- Test the Mac Companion and web Companion (`/dashboard`) UI only at a full-screen 16:10 MacBook Pro viewport. Never test either at phone or other mobile sizes or require additional viewport checks.
+- Android is the mobile app. When a web Companion fix or feature applies to Android, implement and verify the matching Android change in the same work. Centralize shared logic in `src/shared/` where practical; where platform boundaries prevent sharing, keep behavior aligned and tested on both sides.
 
 ## Testing the running office
 
@@ -97,7 +98,7 @@ gh pr create --repo nikships/droid-office --base main
 
 ## Validation before a PR
 
-Local checks: `npm ci`, `npm run lint`, `npm run typecheck`, and `npm run test:coverage` (or `npm test`). CI runs coverage on PRs, `main` pushes, and manual releases.
+Local checks: `npm ci`, `npm run lint`, `npm run typecheck`, and `npm run test:coverage` (or `npm test`). CI splits the Node suite across two runners on PRs and enforces combined coverage on `main` pushes and manual releases.
 
 - **Server startup changes**: run the "Start the office from the checkout" smoke step from `.github/workflows/release.yml` locally.
 - **Packaging or Mac app startup changes**: package and run the Electron startup smoke check locally before merging (packaging and notarization run only on `main`; see [docs/guide/development.md](docs/guide/development.md#releases)).

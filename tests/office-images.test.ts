@@ -323,6 +323,58 @@ test('Tailnet /office/images enforces auth/Funnel/Origin/Host/owner gates, suppo
   assert.equal((await proxyFetch(`${collectionUrl}/invalid-id`, { method: 'GET', headers: authHeaders() })).status, 404);
   void (assert.equal((await proxyFetch(collectionUrl, { method: 'GET', headers: authHeaders() })).status, 404), (ownerLogin = undefined));
 });
+test('office_image carries images up to the store limit both ways in either response format, and explains refusals', async (t) => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'office-images-mcp-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const office = new RemoteOffice(new RemoteWorkers(dir), () => []);
+  t.after(() => office.stop());
+  const bot = office.add('grokbot');
+  const hostname = 'office.example.ts.net';
+  const recorded: { type: string; d: Record<string, unknown> }[] = [];
+  const telemetry = { enabled: true, record: (e: (typeof recorded)[number]) => void recorded.push(e), run: <T>(_: unknown, fn: () => T) => fn() };
+  const server = remoteMcpListener({ telemetry, answers: new Answers(), remote: office, remoteTransport: { hostname: () => hostname, owner: () => undefined }, floor: () => undefined, settings: () => SUBAGENT_DEFAULTS });
+  const url = new URL('/office/mcp', await listening(t, server));
+  const headers = { host: `${hostname}:8443`, Authorization: `Bearer ${bot.token}` };
+  const client = new Client({ name: 'grok', version: '1' });
+  t.after(() => client.close());
+  await client.connect(new StreamableHTTPClientTransport(url, { fetch: proxyFetch, requestInit: { headers } }));
+  const call = (args: Record<string, unknown>) => client.callTool({ name: 'office_image', arguments: args });
+  const largest = Buffer.alloc(DROP_MAX_BYTES, 0x41);
+  SAMPLE_PNG.copy(largest);
+  const sent = await call({ data: largest.toString('base64'), name: 'retina.png' });
+  assert.equal(sent.isError, undefined);
+  const { id } = sent.structuredContent as OfficeImageRef;
+  const streamed = (await call({ id })).content.find((c) => c.type === 'image')!;
+  assert.ok(Buffer.from(streamed.data, 'base64').equals(largest));
+  const plain = async (args: Record<string, unknown>) =>
+    proxyFetch(url, {
+      method: 'POST',
+      headers: { ...headers, 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'office_image', arguments: args } }),
+    });
+  type Plain = { result: { structuredContent: OfficeImageRef; content: { data?: string }[] } };
+  const again = (await (await plain({ data: `data:image/png;base64,${largest.toString('base64')}` })).json()) as Plain;
+  assert.equal(again.result.structuredContent.id, id, 'the same picture keeps its id');
+  assert.ok(Buffer.from(((await (await plain({ id })).json()) as Plain).result.content[1].data!, 'base64').equals(largest));
+  assert.deepEqual(
+    recorded.filter((e) => e.type === 'mcp.request' && e.d.method === 'tools/call').map((e) => e.d.tool),
+    Array(4).fill('office_image'),
+  );
+  for (const [args, code] of [
+    [{}, 'bad_argument'],
+    [{ id, data: 'AAAA' }, 'bad_argument'],
+    [{ data: 'not base64!' }, 'bad_argument'],
+    [{ data: '' }, 'bad_argument'],
+    [{ data: Buffer.from('<svg/>').toString('base64') }, 'unsupported_media_type'],
+    [{ data: Buffer.concat([largest, Buffer.alloc(1)]).toString('base64') }, 'too_large'],
+    [{ id: 'ffffffffffffffff' }, 'not_found'],
+    [{ id: '../workers.json' }, 'bad_argument'],
+  ] as const) {
+    const refused = await call(args);
+    assert.deepEqual([refused.isError, refused.structuredContent?.code], [true, code]);
+  }
+  assert.equal((await plain({ data: 'A'.repeat(UPLOAD_WIRE_MAX) })).status, 413);
+});
 test('End-to-end Tailnet image exchange: upload -> team_hire / team_message / office_worker_prompt -> team_report / lead_notify / whiteboard_read / office_worker_thread -> Tailnet GET', async (t) => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'office-images-e2e-'));
   const cleanups: (() => void | Promise<void>)[] = [];
@@ -493,9 +545,10 @@ test('End-to-end Tailnet image exchange: upload -> team_hire / team_message / of
   const up1Res = await proxyFetch(`${remoteBase}${OFFICE_IMAGES_PATH}?name=wireframe.png`, { method: 'POST', headers: { host: `${hostname}:8443`, Authorization: `Bearer ${grok.token}`, 'content-type': 'image/png' }, body: SAMPLE_PNG });
   assert.equal(up1Res.status, 200);
   const up1 = (await up1Res.json()) as OfficeImageRef;
-  const up2Res = await proxyFetch(`${remoteBase}${OFFICE_IMAGES_PATH}?name=annotation.jpg`, { method: 'POST', headers: { host: `${hostname}:8443`, Authorization: `Bearer ${grok.token}`, 'content-type': 'image/jpeg' }, body: SAMPLE_JPG });
-  assert.equal(up2Res.status, 200);
-  const up2 = (await up2Res.json()) as OfficeImageRef;
+  const up2Res = await grokClient.callTool({ name: 'office_image', arguments: { data: SAMPLE_JPG.toString('base64'), name: 'annotation.jpg' } });
+  assert.equal(up2Res.isError, undefined);
+  const up2 = up2Res.structuredContent as OfficeImageRef;
+  void (assert.equal(up2.name, 'annotation.jpg'), assert.equal(up2.url, `${remoteOrigin}/office/images/${up2.id}`));
   const badHire = await grokClient.callTool({ name: 'team_hire', arguments: { title: 'Bad image', brief: 'Try missing image', floor: 'alpha', images: ['0000000000000000'], worktree: false } });
   void (assert.equal(badHire.isError, true), assert.equal(people.size, 0));
   const hire1 = await grokClient.callTool({ name: 'team_hire', arguments: { title: 'Implement UI', brief: 'Match the attached wireframe.', floor: 'alpha', images: [up1.id], worktree: false } });
@@ -565,6 +618,12 @@ test('End-to-end Tailnet image exchange: upload -> team_hire / team_message / of
   const inboxRes = (await grokClient.callTool({ name: 'office_inbox', arguments: {} })).structuredContent as { messages: { kind: string; images?: OfficeImageRef[] }[] };
   const inboxReport = inboxRes.messages.find((m) => m.kind === 'report');
   void (assert.equal(inboxReport?.images?.length, 3), assert.equal(inboxReport?.images?.[0].url, `${remoteOrigin}/office/images/${inboxReport?.images?.[0].id}`));
+  for (const img of inboxReport?.images ?? []) {
+    const fetched = await grokClient.callTool({ name: 'office_image', arguments: { id: img.id } });
+    const picture = fetched.content.find((c) => c.type === 'image')!;
+    void (assert.equal(fetched.isError, undefined), assert.equal(picture.mimeType, img.mimeType));
+    assert.deepEqual(Buffer.from(picture.data, 'base64'), { 'image/png': SAMPLE_PNG, 'image/webp': SAMPLE_WEBP, 'image/gif': SAMPLE_GIF }[img.mimeType as string]);
+  }
   const statusCompact = (await grokClient.callTool({ name: 'team_status', arguments: { floor: 'alpha', since: 'team:alpha:0' } })).structuredContent as {
     workers: { id: string; images?: OfficeImageRef[] }[];
     news: { id: string; imageCount?: number; images?: OfficeImageRef[] }[];

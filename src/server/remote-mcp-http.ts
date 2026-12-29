@@ -3,7 +3,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { isLoopback } from './lan.js';
-import { handleOfficeImages, parseImageRoute } from './office-images.js';
+import { handleOfficeImages, parseImageRoute, UPLOAD_WIRE_MAX } from './office-images.js';
 import { createOfficeMcp, OFFICE_MCP_PATH, OFFICE_MCP_WORKER_HEADER, type OfficeMcpDeps } from './office-mcp/index.js';
 import type { RemoteOffice } from './remote-office.js';
 import type { GrokBotInput } from './remote-workers.js';
@@ -47,7 +47,7 @@ export function remoteMcpListener(deps: OfficeMcpDeps & { remote: RemoteOffice; 
     let bytes = 0;
     req.on('data', (chunk: Buffer) => {
       bytes += chunk.length;
-      if (bytes > 2 * 1024 * 1024) req.destroy();
+      if (bytes > UPLOAD_WIRE_MAX) req.destroy();
     });
     try {
       await mcp.handle(req, res);
@@ -58,12 +58,13 @@ export function remoteMcpListener(deps: OfficeMcpDeps & { remote: RemoteOffice; 
   });
   return (server.requestTimeout = 60_000), (server.headersTimeout = 10_000), server;
 }
-type Saved = { on: boolean; backendPort?: number; httpsPort?: number };
+// backendPort is the port Tailscale Serve was last pointed at; localPort is the one the office process pid listens on now.
+type Saved = { on: boolean; backendPort?: number; httpsPort?: number; localPort?: number; pid?: number };
 const port = (v: unknown) => (Number.isInteger(v) && (v as number) > 0 && (v as number) < 65536 ? (v as number) : undefined);
-function readSaved(file: string): Saved {
+export function readSaved(file: string): Saved {
   try {
     const raw = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
-    return { on: raw.on !== false, backendPort: port(raw.backendPort), httpsPort: port(raw.httpsPort) };
+    return { on: raw.on !== false, backendPort: port(raw.backendPort), httpsPort: port(raw.httpsPort), localPort: port(raw.localPort), pid: Number.isInteger(raw.pid) && (raw.pid as number) > 0 ? (raw.pid as number) : undefined };
   } catch {
     return { on: true };
   }
@@ -174,6 +175,7 @@ export class RemoteMcp {
     this.triedAt = Date.now();
     if (this.status !== 'serving') this.status = 'starting';
     const backend = await this.listen();
+    if (this.saved.localPort !== backend || this.saved.pid !== process.pid) this.save({ ...this.saved, localPort: backend, pid: process.pid });
     const self = await this.cli.self();
     if (!self?.dnsName) return this.unavailable('Tailscale isn’t running on this computer, or MagicDNS is off. This turns on by itself once it is.');
     const routes = await this.cli.routes(self.dnsName);
@@ -226,7 +228,9 @@ export class RemoteMcp {
     throw new Error('No free port for the external workers’ MCP');
   }
   private closeListener() {
-    void (this.server?.closeAllConnections(), this.server?.close(), (this.server = undefined));
+    if (!this.server) return;
+    void (this.server.closeAllConnections(), this.server.close(), (this.server = undefined));
+    this.save({ ...this.saved, localPort: undefined, pid: undefined });
   }
   private save(next: Saved) {
     this.saved = next;
