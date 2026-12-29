@@ -4,10 +4,10 @@ import type { TeamReply } from '../../team.js';
 import { enrichTeamReplyBody, mcpDeepLinkBase } from '../deep-links.js';
 import { markFailure, splitFailure } from '../failure.js';
 import { officeError, officeResult, ownFloor, type OfficeMcpCaller, type OfficeMcpDeps } from '../index.js';
+export { workerRef as worker } from '../owner-schemas.js';
 export const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 export const changesState = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
 export const text = z.string().trim().min(1).max(20_000);
-export const worker = z.string().trim().min(1).max(200).describe('Worker name or id.');
 export const attachImagesSchema = z.array(z.string().regex(PROMPT_IMAGE_ID)).max(PROMPT_IMAGES_MAX).optional().describe('Image ids from office_image or POST /office/images.');
 
 export function reply(result: TeamReply, describe: (body: Record<string, unknown>) => string) {

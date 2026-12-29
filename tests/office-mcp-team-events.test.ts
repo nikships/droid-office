@@ -62,7 +62,7 @@ async function rig(t: { after(fn: () => void | Promise<void>): void }) {
     },
     prompt: (id, message) => (prompts.push([id, message]), undefined),
     resume: () => undefined,
-    kill: async (id) => (people.delete(id), team.onWorkerGone(id), {}),
+    dismiss: async (id) => (people.delete(id), team.onWorkerGone(id), {}),
     tail: () => '',
     screenLines: (id) => screens.get(id),
     screenMenu: (id) => (screens.has(id) ? readMenu(screens.get(id)!) : undefined),
@@ -95,7 +95,7 @@ async function rig(t: { after(fn: () => void | Promise<void>): void }) {
     return { ...result, text, body: result.structuredContent as Record<string, any> };
   }
   const hire = (title = 'Fix login') => call(lead, 'team_hire', { title, brief: 'Fix the redirect, test, commit and report.' });
-  const status = (args: Record<string, unknown> = {}) => call(lead, 'team', { action: 'status', ...args });
+  const status = (args: Record<string, unknown> = {}) => call(lead, 'team_status', args);
   function set(id: string, status: WorkerInfo['status'], extra: Partial<WorkerInfo> = {}) {
     const w = people.get(id)!;
     void (Object.assign(w, extra, { status }), team.onWorker({ ...w }));
@@ -106,7 +106,7 @@ async function rig(t: { after(fn: () => void | Promise<void>): void }) {
   }
   return { dir, url, settings, people, screens, writes, prompts, team, connect, call, lead, hire, status, set, held, tick: (ms: number) => (now += ms) };
 }
-test('status defaults to compact canonical structuredContent and supports detail: full, verbose alias, and include groups', async (t) => {
+test('status defaults to compact canonical structuredContent and supports detail: full, and include groups', async (t) => {
   const r = await rig(t);
   await r.hire();
   const sub = await r.connect('sub1');
@@ -139,7 +139,7 @@ test('status defaults to compact canonical structuredContent and supports detail
   void (assert.equal(compact.body.workers[0].status, undefined, 'status is cut in compact mode'), assert.equal(compact.body.workers[0].doing, undefined, 'doing is gated behind include: ["tools"]'));
   void (assert.equal(compact.body.workers[0].worktree, undefined, 'worktree is gated behind include: ["paths"]'), assert.equal(compact.body.workers[0].deepLink, undefined, 'deepLink is gated behind include: ["links"]'));
   void (assert.equal(compact.body.news[0].text, undefined), assert.equal(compact.body.news[0].result, undefined));
-  assert.equal((await r.status({ name: 'pixel', verbose: false })).body.workers.length, 1, 'name filters the structured workers too');
+  assert.equal((await r.status({ worker: 'pixel' })).body.workers.length, 1, 'name filters the structured workers too');
   const full = await r.call(r.lead, 'team_report_get', { worker: 'Pixel' });
   void (assert.equal(full.isError, undefined), assert.equal(full.body.report.text, LONG_REPORT), assert.equal(full.body.report.id, 'team:floor:2'));
   assert.deepEqual(
@@ -148,35 +148,30 @@ test('status defaults to compact canonical structuredContent and supports detail
   );
   void (assert.equal((await r.call(r.lead, 'team_report_get', { id: 'team:floor:1' })).body.report.id, 'team:floor:1'), assert.equal((await r.call(r.lead, 'team_report_get', { id: 'team:floor:99' })).isError, true));
   void (assert.equal((await r.call(r.lead, 'team_report_get', { id: 'team:floor:1,team:floor:2' })).isError, true, 'a cursor is not one id'), assert.equal((await r.call(r.lead, 'team_report_get', {})).isError, true));
-  void (await r.call(r.lead, 'team', { action: 'dismiss', name: 'Pixel' }), assert.equal((await r.call(r.lead, 'team_report_get', { worker: 'Pixel' })).body.report.text, LONG_REPORT, 'reports outlive the subagent'));
-  for (const args of [
-    { action: 'message', name: 'Pixel', text: 'hi', verbose: false },
-    { action: 'dismiss', name: 'Pixel', since: '1' },
-    { action: 'status', since: 'yesterday' },
-  ])
-    assert.equal((await r.call(r.lead, 'team', args)).isError, true, JSON.stringify(args));
+  void (await r.call(r.lead, 'team_dismiss', { worker: 'Pixel' }), assert.equal((await r.call(r.lead, 'team_report_get', { worker: 'Pixel' })).body.report.text, LONG_REPORT, 'reports outlive the subagent'));
+  assert.equal((await r.call(r.lead, 'team_message', { worker: 'Pixel', text: 'hi' })).isError, true, 'a dismissed subagent cannot be messaged');
 });
 test('team_report_get by a name reused after a dismissal reads the subagent on the team now', async (t) => {
   const r = await rig(t);
-  void (await r.hire(), await r.call(await r.connect('sub1'), 'team_report', { text: 'First Pixel: 235 lines.' }), assert.equal((await r.call(r.lead, 'team', { action: 'dismiss', name: 'sub1' })).isError, undefined));
+  void (await r.hire(), await r.call(await r.connect('sub1'), 'team_report', { text: 'First Pixel: 235 lines.' }), assert.equal((await r.call(r.lead, 'team_dismiss', { worker: 'sub1' })).isError, undefined));
   void (await r.hire(), (r.people.get('sub2')!.name = 'Pixel'), await r.call(await r.connect('sub2'), 'team_report', { text: 'Second Pixel: 234 lines.' }));
   const now = await r.call(r.lead, 'team_report_get', { worker: 'Pixel' });
   void (assert.equal(now.isError, undefined, now.text), assert.equal(now.body.report.text, 'Second Pixel: 234 lines.'), assert.equal(now.body.report.worker, 'sub2'));
   assert.equal((await r.call(r.lead, 'team_report_get', { worker: 'sub1' })).body.report.text, 'First Pixel: 235 lines.', 'the id still reads the former one');
-  assert.equal((await r.call(r.lead, 'team', { action: 'dismiss', name: 'sub2' })).isError, undefined);
+  assert.equal((await r.call(r.lead, 'team_dismiss', { worker: 'sub2' })).isError, undefined);
   const gone = await r.call(r.lead, 'team_report_get', { worker: 'Pixel' });
   void (assert.equal(gone.isError, true, 'two former subagents by one name stay ambiguous'), assert.match(gone.text, /Pixel names more than one subagent: use the worker id/));
   assert.doesNotMatch(gone.text, /several floors/, 'they are on one floor');
 });
-test('team_status returns canonical workers, news and cursor, with detail, include, sections, verbose alias, since and kinds', async (t) => {
+test('team_status returns canonical workers, news and cursor, with detail, include, sections, since and kinds', async (t) => {
   const r = await rig(t);
   await r.hire();
   const pixel = await r.connect('sub1');
   await r.call(pixel, 'team_report', { text: LONG_REPORT });
-  const full = await r.call(r.lead, 'team_status', { verbose: true });
+  const full = await r.call(r.lead, 'team_status', { detail: 'full' });
   void (assert.match(full.text, /Last report:\nDone: fixed the redirect\./), assert.equal(full.body.team, undefined), assert.equal(full.body.workers[0].lastReportId, 'team:floor:1'));
   void (assert.equal(full.body.news[0].id, 'team:floor:1'), assert.equal(full.body.cursor, 'team:floor:1'), await r.call(pixel, 'team_report', { text: 'Which branch?', question: true }));
-  const compact = await r.call(r.lead, 'team_status', { worker: 'Pixel', verbose: false, kinds: ['question'] });
+  const compact = await r.call(r.lead, 'team_status', { worker: 'Pixel', kinds: ['question'] });
   void (assert.match(compact.text, /^Pixel \(sub1\) blocked_on_question/),
   assert.equal(compact.body.team, undefined),
   assert.deepEqual(
@@ -199,20 +194,20 @@ test('since reads news after a cursor without draining what else is unread, and 
   void (await r.hire(), await r.hire());
   const pixel = await r.connect('sub1');
   await r.call(pixel, 'team_report', { text: 'First' });
-  const cursor = (await r.status({ verbose: false })).body.cursor;
+  const cursor = (await r.status()).body.cursor;
   void (r.set('sub2', 'needs_input', { activity: 'Allow rm?' }), await r.call(pixel, 'team_report', { text: 'Which branch?', question: true }));
-  const blocked = await r.status({ kinds: ['blocked'], verbose: false });
+  const blocked = await r.status({ kinds: ['blocked'] });
   assert.deepEqual(
     blocked.body.news.map((e: { kind: string }) => e.kind),
     ['needs_input'],
   );
-  const after = await r.status({ since: cursor, verbose: false });
+  const after = await r.status({ since: cursor });
   assert.deepEqual(
     after.body.news.map((e: { kind: string; id: string }) => `${e.kind} ${e.id}`),
     ['needs_input team:floor:2', 'question team:floor:3'],
     'since includes news already heard',
   );
-  void (assert.deepEqual((await r.status({ verbose: false })).body.news, [], 'the since read drained what it showed'), assert.deepEqual((await r.status({ since: after.body.cursor })).body.news, []));
+  void (assert.deepEqual((await r.status()).body.news, [], 'the since read drained what it showed'), assert.deepEqual((await r.status({ since: after.body.cursor })).body.news, []));
   assert.equal((await r.status({ since: '2' })).body.news.length, 1, 'a bare seq is on the caller’s floor');
   void (assert.deepEqual(
     [...parseCursor('team:a:3,team:b-2:7,team:a:1', 'own')!],
@@ -254,7 +249,7 @@ test('a question makes the subagent blocked_on_question until its lead answers t
       hire: () => 'no',
       prompt: () => undefined,
       resume: () => undefined,
-      kill: async () => ({}),
+      dismiss: async () => ({}),
       tail: () => '',
     },
     { dataDir: r.dir, dir: r.dir, git: true, settings: () => r.settings, toast() {} },
@@ -350,7 +345,7 @@ test('the team event seq never goes back, so cursors stay valid after a lead lea
     hire: () => 'no',
     prompt: () => undefined,
     resume: () => undefined,
-    kill: async () => ({}),
+    dismiss: async () => ({}),
     tail: () => '',
   };
   const options = { dataDir: dir, dir, git: true, settings: () => ({ ...SUBAGENT_DEFAULTS, wakeLead: false }), toast() {} };

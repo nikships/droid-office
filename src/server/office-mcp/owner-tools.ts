@@ -1,22 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { ORCHESTRATOR_ID } from '../../shared/mission-control.js';
-import { MESSAGE_DELIVERY } from '../../shared/prompts.js';
 import type { ClientMsg } from '../../shared/protocol.js';
 import { AUTO_DESK } from '../../shared/protocol.js';
 import { formatImageLines, type StoredImageMeta } from '../office-images.js';
 import { mcpDeepLinkBase } from './deep-links.js';
 import type { OfficeMcpDeps, OfficeMcpServer } from './index.js';
 import { officeError } from './index.js';
-import { buildingOnly, findMissionAgent, findWorker, missionControlRefusal, outsideOffice, pickFloor, ownerResult, type OwnerAction, type OwnerOffice } from './owner.js';
-import { cloud, effort, floorRef, id, images, menu, model, PROMPT_TEXT_ERROR, resolvePromptText, resolveWorkerTarget, text, WORKER_TARGET_ERROR, workerTarget } from './owner-schemas.js';
+import { floorNamed } from './floor-ref.js';
+import { buildingOnly, findMissionAgent, findWorker, missionControlRefusal, outsideOffice, ownerResult, type OwnerAction, type OwnerOffice } from './owner.js';
+import { cloud, effort, floorRef, id, images, model, text, workerRef } from './owner-schemas.js';
 import { withImageOrigin } from './team-events.js';
 type WireInput<A extends OwnerAction> = Omit<Extract<ClientMsg, { t: A }>, 't' | 'request' | 'requestId' | 'requestFloor' | 'floor'>;
-type Input<A extends OwnerAction> = (A extends 'worker.prompt'
-  ? Omit<WireInput<A>, 'workerId' | 'prompt'> & { worker?: string; workerId?: string; name?: string; prompt?: string; text?: string }
-  : 'workerId' extends keyof WireInput<A>
-    ? Omit<WireInput<A>, 'workerId'> & { worker?: string; workerId?: string; name?: string }
-    : WireInput<A>) & { floor?: string };
+type Input<A extends OwnerAction> = ('workerId' extends keyof WireInput<A> ? Omit<WireInput<A>, 'workerId'> & { worker: string } : WireInput<A>) & { floor?: string };
 type Scope = 'floor' | 'worker';
 type Effect = 'read' | 'write' | 'delete';
 const tool = <A extends OwnerAction>(action: A, name: string, description: string, inputSchema: z.ZodObject & z.ZodType<Input<NoInfer<A>>>, scope: Scope, effect: Effect = 'write', external = false) => ({
@@ -28,8 +24,7 @@ const tool = <A extends OwnerAction>(action: A, name: string, description: strin
   annotations: { readOnlyHint: effect === 'read', destructiveHint: effect === 'delete', idempotentHint: effect === 'read', openWorldHint: external },
 });
 const floor = { floor: floorRef.optional() };
-const worker = { ...workerTarget, ...floor };
-const hasWorker = (a: { worker?: string; workerId?: string; name?: string }) => resolveWorkerTarget(a) !== undefined;
+const worker = { worker: workerRef, ...floor };
 const number = z.number().int().positive();
 export const OWNER_TOOLS = [
   tool(
@@ -56,40 +51,10 @@ export const OWNER_TOOLS = [
     true,
   ),
   tool(
-    'worker.prompt',
-    'office_worker_prompt',
-    ['Prompt or steer an independent floor worker. For subagents use team_message; use office_look to rule out a terminal permission prompt before steering.', ...MESSAGE_DELIVERY, 'Cloud workers do not accept urgent.'].join(' '),
-    z
-      .strictObject({
-        ...worker,
-        prompt: text.min(1).optional().describe('Prompt message (or pass text).'),
-        text: text.min(1).optional().describe('Alias for prompt.'),
-        issue: number.optional(),
-        images: images.optional(),
-        urgent: z.boolean().optional().describe('True: interrupt a running turn or blocking command via Escape and deliver immediately.'),
-      })
-      .refine(hasWorker, WORKER_TARGET_ERROR)
-      .refine((a) => resolvePromptText(a) !== undefined, PROMPT_TEXT_ERROR),
-    'worker',
-    'write',
-    true,
-  ),
-  tool(
-    'worker.answer',
-    'office_worker_answer',
-    'Answer an independent floor worker’s AskUser menu using its exact screen snapshot (for subagents use question_answer; never for permission prompts).',
-    z
-      .strictObject({ ...worker, menu, choice: number.optional().describe('Single option number.'), choices: z.array(number).optional().describe('Checkbox option numbers.'), text: text.optional().describe('Typed answer.') })
-      .refine(hasWorker, WORKER_TARGET_ERROR)
-      .refine((a) => (a.choice !== undefined ? a.choices === undefined && a.text === undefined : a.choices !== undefined || a.text !== undefined), 'Send choice alone, or choices and/or text without choice.'),
-    'worker',
-    'delete',
-  ),
-  tool(
     'worker.interrupt',
     'office_worker_interrupt',
-    'Stop a floor worker’s running turn without dismissing it: a local agent gets Escape (Droid’s cancel key) and a cloud worker’s Factory session is interrupted. Shells have no turn and are refused, as is a worker that is not running. The worker keeps its desk and session, ready for office_worker_prompt.',
-    z.strictObject({ ...worker }).refine(hasWorker, WORKER_TARGET_ERROR),
+    'Stop a floor worker’s running turn without dismissing it: a local agent gets Escape (Droid’s cancel key) and a cloud worker’s Factory session is interrupted. Shells have no turn and are refused, as is a worker that is not running. The worker keeps its desk and session, ready for team_message.',
+    z.strictObject(worker),
     'worker',
     'delete',
     true,
@@ -98,7 +63,7 @@ export const OWNER_TOOLS = [
     'thread.read',
     'office_worker_thread',
     'Read one page of a local or cloud worker’s conversation (or Orchestrator’s), read-only.',
-    z.strictObject({ ...worker, before: z.number().int().nonnegative().optional().describe('Entry sequence for older history.') }).refine(hasWorker, WORKER_TARGET_ERROR),
+    z.strictObject({ ...worker, before: z.number().int().nonnegative().optional().describe('Entry sequence for older history.') }),
     'worker',
     'read',
     true,
@@ -112,8 +77,8 @@ export function registerOwnerTools(server: OfficeMcpServer, owner: OwnerOffice, 
       delete args.floor;
       let floor: string | undefined;
       if (entry.scope === 'worker') {
-        const target = resolveWorkerTarget(input as { worker?: string; workerId?: string; name?: string })!;
-        void (delete args.worker, delete args.name);
+        const target = String(args.worker);
+        delete args.worker;
         const found = findWorker(owner.floors(), target, ref);
         if (typeof found === 'string') {
           const building = findMissionAgent(owner, target);
@@ -122,19 +87,16 @@ export function registerOwnerTools(server: OfficeMcpServer, owner: OwnerOffice, 
           if (building.worker.id !== ORCHESTRATOR_ID) return officeError(outsideOffice(building, 'conversation'));
           args.workerId = building.worker.id;
         } else {
-          if (entry.action === 'worker.prompt' && found.worker.cloud && args.urgent === true) return officeError(`${found.worker.name} is a cloud worker: call office_worker_interrupt first, then office_worker_prompt.`);
           void ((args.workerId = found.worker.id), (floor = found.floor.id));
         }
-        if (entry.action === 'worker.prompt') void ((args.prompt = resolvePromptText(input as { prompt?: string; text?: string })!), delete args.text);
       } else {
         const at = ref ?? caller.floor?.id;
         if (!at) return officeError('Name the floor: office_floors lists them.');
-        const picked = pickFloor(owner.floors(), at);
+        const picked = floorNamed(owner.floors(), at);
         if (typeof picked === 'string') return officeError(picked);
-        floor = picked.floor.id;
+        floor = picked.id;
       }
       if (entry.action === 'thread.read') args.request = randomUUID();
-      if (args.urgent === undefined) delete args.urgent;
       if (signal.aborted) return officeError('Cancelled before taking the action.');
       const result = await owner.act(caller.worker, { ...args, t: entry.action }, { floor, signal });
       const out = ownerResult(entry.name, result, { floor, linkBase: deps ? mcpDeepLinkBase(deps) : undefined });

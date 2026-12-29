@@ -91,7 +91,7 @@ The first answer's `result.instructions` names the bot's worker id, and `curl -i
 A client that can only call MCP tools uses [`office_image`](#office_image) for both directions. A client that can also make HTTP requests can exchange the same images over the same Tailscale Serve port and `Authorization: Bearer <key>` credential (never put bearer tokens in URLs), which avoids base64:
 
 1. **Upload an image (`POST /office/images`)** — send raw image bytes (`--data-binary @mockup.png`, optional `?name=mockup.png` or `x-file-name` header), `multipart/form-data` (`-F file=@mockup.png`), or JSON (`{"data":"<base64>","name":"mockup.png"}`). Magic bytes are validated (`PNG`, `JPEG`, `GIF`, `WebP`, up to 25 MB), returning `{ id, url, name, mimeType, bytes, width, height }`.
-2. **Send to workers** — pass `images: [id]` in `team_message`, `team_hire`, `office_worker_prompt`, or `office_worker_spawn`. Each recipient receives a local copy in its drops folder.
+2. **Send to workers** — pass `images: [id]` in `team_message`, `team_hire` or `office_worker_spawn`. Each recipient receives a local copy in its drops folder.
 3. **Fetch worker & Whiteboard images (`GET /office/images/<id>`)** — images workers attach in `team_report` / `lead_notify`, put on a floor's Whiteboard (`whiteboard_read`, including `png: true` rendered card tiles), or view in `office_worker_thread` return `{ id, url, name, mimeType, bytes, width, height }` in tool results, `office_inbox`, and Grok Bot webhook payloads. Fetch `url` with `Authorization: Bearer $KEY`:
 
 ```bash
@@ -175,19 +175,20 @@ The office never turns on [Tailscale Funnel](https://tailscale.com/kb/1223/funne
 Remote-bot `tools/list` returns the tools below. The list is stable when local hiring or visit permissions change. Hiring and the worker-control tools do not depend on the local Subagents toggle or team-size limit; the Subagents model allowlist (**Settings → Subagents & visits → Models leads can pick**), office capacity, model availability and the owner's normal action checks apply identically to floor leads, the Orchestrator and external bots (existing workers keep their saved models when resumed or prompted). Turning off **Office MCP** or revoking a bot's key cuts off access.
 
 **Choosing a tool:**
-- Manage your own subagents with `team_*`, `worker_log`, `worker_diff`, `questions_list` and `question_answer`.
-- Inspect the building with `office_roster`, `office_look` and `office_worker_thread`.
-- Hire an independent worker with `office_worker_spawn`, direct one with `office_worker_prompt`, or control its current turn with `office_worker_interrupt` and `office_worker_answer`.
+- `team_message`, `team_dismiss`, `worker_log`, `questions_list` and `question_answer` work the same way for every floor worker, whether you hired it or not. So do `office_worker_interrupt` and `office_worker_thread`.
+- `team_hire` hires a subagent that reports to you. `office_worker_spawn` hires an independent worker, shell or cloud worker that doesn't.
+- `team_watch` follows a worker you didn't hire, so its news reaches you and `worker_diff`, `worker_model`, `team_merge` and `team_pr` accept it.
+- `office_roster` lists everyone in the building.
 
-Worker-control tools have strict input schemas, including nested objects. Unknown fields are refused. Floor references accept an id, elevator number or name. Worker references accept an id or unambiguous name; an explicitly supplied floor must contain that worker. Worker operations follow the target worker's floor; spawning requires `floor`. Internal protocol fields and request ids are supplied by the server. Building agents in Mission Control are not controllable through these tools: `office_look` and `office_worker_thread` may read the Orchestrator, but nothing may prompt, interrupt, answer or send home a building agent.
+Worker-control tools have strict input schemas, including nested objects. Unknown fields are refused. `floor` accepts an id, elevator number, name or checkout path in every tool. Worker references accept an id or unambiguous name; an explicitly supplied floor must contain that worker. Worker operations follow the target worker's floor; spawning requires `floor`. Internal protocol fields and request ids are supplied by the server. Building agents in Mission Control are not controllable through these tools: `worker_log` and `office_worker_thread` may read the Orchestrator, but nothing may prompt, interrupt, answer or send home a building agent.
 
-Owner action results contain `status: done | pending | unconfirmed`, notes, and any bounded reply; refusals return `isError`. `pending` means no confirmed outcome within 30 seconds. `unconfirmed` means the handler neither confirmed nor refused it. Neither is a safe reason to retry a mutation. `office_send_home` keeps worktrees, branches and cloud sessions unless deletion is explicitly requested.
+Owner action results contain `status: done | pending | unconfirmed`, notes, and any bounded reply; refusals return `isError`. `pending` means no confirmed outcome within 30 seconds. `unconfirmed` means the handler neither confirmed nor refused it. Neither is a safe reason to retry a mutation. `team_dismiss` keeps worktrees, branches and cloud sessions unless deletion is explicitly requested.
 
-Worker, floor, question and Whiteboard tool results (including `office_whoami`, `office_floors`, `office_inbox`, `office_roster`, `office_look`, `office_worker_spawn`/`prompt`/`answer`/`interrupt`/`thread`, `team_hire`, `team_watch`, `team_status`, `team_message`, `worker_log`, `team_wait`, `team_report_get`, `questions_list`, and Grok Bot webhook payloads) include token-free `deepLink` URLs (`http(s)://<office-tailscale-or-lan>:<port>/open/worker|floor|card|question/<id>?...`, or `droidoffice://open/...` when loopback-only, plus `questionDeepLink` on blocked workers) that open the paired Droid Office Android app straight to that worker's terminal, floor, Whiteboard card or pending AskUser question when tapped in chat.
+Worker, floor, question and Whiteboard tool results (including `office_whoami`, `office_floors`, `office_inbox`, `office_roster`, `office_worker_spawn`/`interrupt`/`thread`, `team_hire`, `team_watch`, `team_status`, `team_message`, `worker_log`, `team_wait`, `team_report_get`, `questions_list`, and Grok Bot webhook payloads) include token-free `deepLink` URLs (`http(s)://<office-tailscale-or-lan>:<port>/open/worker|floor|card|question/<id>?...`, or `droidoffice://open/...` when loopback-only, plus `questionDeepLink` on blocked workers) that open the paired Droid Office Android app straight to that worker's terminal, floor, Whiteboard card or pending AskUser question when tapped in chat.
 
 A bot's key still conveys owner-level worker control, including hiring agents that execute commands and answering terminal menus. Floor workers do not see these owner tools. All paths and `cwd` values refer to the **office machine**, not the bot's host.
 
-Remote bots can read floor Whiteboards with `whiteboard_read` (including downloadable image URLs and ids), while Whiteboard mutation, visits, raw terminal input, floor-management, forge, pipeline, settings, connection, picture and jukebox tools stay internal. Internal workers retain `team`, `models_list`, `team_report`, `visit_roster`, `visit_look`, `whiteboard_read`, `whiteboard_card`, `whiteboard_state`, `whiteboard_marks` and `whiteboard_apply`, subject to their existing permissions.
+Remote bots can read floor Whiteboards with `whiteboard_read` (including downloadable image URLs and ids), while Whiteboard mutation, visits, raw terminal input, floor-management, forge, pipeline, settings, connection, picture and jukebox tools stay internal. Internal workers retain `models_list`, `team_report`, `visit_roster`, `visit_look`, `whiteboard_read`, `whiteboard_card`, `whiteboard_state`, `whiteboard_marks` and `whiteboard_apply`, subject to their existing permissions.
 
 `tests/remote-mcp.test.ts` asserts exact set equality for an external-bot session and checks this reference against the live tool arguments.
 
@@ -216,7 +217,7 @@ To clear a stale backlog in one call, pass `ackBefore`. It acknowledges every qu
 | `ack` | string[] | no, default `[]` | Exact message/ack ids (or a `whk-…` webhook `deliveryId`) to acknowledge, at most 500. Scoped to `ids`/`deliveryId` when supplied; out-of-scope ids are ignored and returned in `ignoredAck`. |
 | `ids` | string[] | no | Filter returned messages to these exact event/message ids (e.g. a webhook payload’s ackIds); includes already-acked items with acked: true. |
 | `deliveryId` | string | no | Webhook payload deliveryId (whk-…) to scope returned messages and acks to that webhook delivery. |
-| `floor` | string | no | Only items from this open floor: id, name or path. |
+| `floor` | string | no | Only items from this open floor: id, elevator number, name or path. |
 | `worker` | string | no | Only items from this worker: id or name. A name also matches past workers who used it. |
 | `ackBefore` | integer \| string | no | Acknowledge every queued item older than this time, shown or not, within `floor`, `worker`, `ids` or `deliveryId` when given. An item’s `at` value or an ISO date-time such as `2026-01-31T00:00:00Z`. |
 | `limit` | integer | no, default `50` | Messages to return, 1 to 100. |
@@ -257,7 +258,7 @@ Send an image to the office, or fetch one, without any HTTP request outside MCP.
 | `name` | string | no | File name for the stored image, at most 256 characters. The extension follows the actual format. |
 | `id` | string | to fetch | 16-hex image id. |
 
-**Send an image to a worker.** Store it, then attach the returned id with `images` in `team_hire`, `team_message`, `office_worker_prompt` or `office_worker_spawn` (up to 10 per call):
+**Send an image to a worker.** Store it, then attach the returned id with `images` in `team_hire`, `team_message` or `office_worker_spawn` (up to 10 per call):
 
 ```json
 {"name": "office_image", "arguments": {"data": "iVBORw0KGgo…", "name": "mockup.png"}}
@@ -282,36 +283,9 @@ List every worker in the building, or on one floor (compact by default): id, nam
 
 | Argument | Type | Required | Description |
 | --- | --- | --- | --- |
-| `floor` | string | no | Floor id, number (1 is the top of the elevator list) or name. |
+| `floor` | string | no | Floor id, number (1 is the top of the elevator list), name or path. |
 | `detail` | "compact" \| "full" | no, default `"compact"` | `"compact"` (default) or `"full"` worker/floor/mission metadata. |
 | `include` | array of "paths" \| "links" | no | Optional extra fields in compact mode: `paths` (`floors[].dir`, `workers[].cwd`), `links` (`deepLink`). |
-
-### `office_look`
-
-Read structured worker state (plan steps and progress, current or last tool call, hook age, queued messages, model retry or subscription cooldown with reset time, and PR/CI/Release runs) and optional terminal output of any worker, on any floor, without typing anything. Defaults to `lines: 0` (structured worker state only) for agent workers and `40` for `"office-shell"` (`lines >= 1`). When `lines > 0`, raw terminal text appears in `content[0].text` only (at most 48,000 characters, with a truncation marker if older text was omitted) while `structuredContent` carries `{ tail, truncated, terminalBytes }`. In Mission Control, it reads the Orchestrator; an external bot has no terminal on this machine. A snapshot, not a transcript; for conversation history or a cloud worker's thread use `office_worker_thread`.
-
-| Argument | Type | Required | Description |
-| --- | --- | --- | --- |
-| `worker` | string | one target | Worker id or name from office_roster (or `"office-shell"`). |
-| `name` | string | alias | Alias for `worker`. |
-| `workerId` | string | alias | Alias for `worker`. |
-| `floor` | string | no | Floor id, number (1 is the top of the elevator list) or name. |
-| `lines` | integer | no | Latest terminal lines (default `0` for agent workers = structured state only, `40` for `office-shell`; max 400). |
-| `detail` | "compact" \| "full" | no, default `"compact"` | `"compact"` (default) or `"full"` inspection fields. |
-| `include` | array of "steps" \| "links" | no | Optional extra fields in compact mode: `steps` (`plan.steps[]` with `lines > 0`), `links` (`deepLink`). |
-
-### `office_send_home`
-
-Send any floor worker home, exactly as the owner's SEND HOME does: an owner-hired worker or any lead's subagent, yours included. Building agents in Mission Control, you included, stay. cleanup keep (the default) leaves its worktree and branch; worktree deletes the worktree and keeps the branch; all deletes both, including commits no remote has. deleteSession true also deletes a cloud worker's Factory session, only when the owner asked. The reply preserves the target and pre-dismissal worktree report even when the outcome is uncertain. Its subagents stay, without a lead.
-
-| Argument | Type | Required | Description |
-| --- | --- | --- | --- |
-| `worker` | string | one target | Worker id or name from office_roster. |
-| `name` | string | alias | Alias for `worker`. |
-| `workerId` | string | alias | Alias for `worker`. |
-| `floor` | string | no | Floor id, number (1 is the top of the elevator list) or name. |
-| `cleanup` | "keep" \| "worktree" \| "all" | no, default `"keep"` | What becomes of its worktree. Default keep. Use worktree or all only when the owner asked to delete it. |
-| `deleteSession` | boolean | no, default `false` | Also delete a cloud worker’s Factory session, only when the owner asked. Otherwise it is kept. |
 
 ### `office_worker_spawn`
 
@@ -319,7 +293,7 @@ Hire an independent worker, shell or cloud worker on a floor. For a subagent tha
 
 | Argument | Type | Required | Description |
 | --- | --- | --- | --- |
-| `floor` | string | yes | Floor id, elevator number or name from office_floors. |
+| `floor` | string | yes | Floor id, elevator number, name or path from office_floors. |
 | `deskId` | string | no, default `"auto"` | Seat id, or auto for the first free seat. |
 | `prompt` | string | no |  |
 | `worktree` | boolean | no | Use an isolated Git worktree for a local agent. |
@@ -334,52 +308,14 @@ Hire an independent worker, shell or cloud worker on a floor. For a subagent tha
 | `cloud.environmentId` | string | no | Factory environment id; starts a computer for this worker, which may incur charges. |
 | `cloud.cwd` | string | no | Working folder on that remote computer; omit for its home. |
 
-### `office_worker_prompt`
-
-Prompt or steer any floor worker as the owner, as a message in its session. Your own subagents take team_message. Droid steers during a running turn; `urgent: true` interrupts a running turn or blocking command via Escape and delivers immediately.
-
-| Argument | Type | Required | Description |
-| --- | --- | --- | --- |
-| `worker` | string | one target | Worker id or unambiguous name from office_roster. May target any worker, not only your subagents. |
-| `workerId` | string | alias | Alias for `worker`. |
-| `name` | string | alias | Alias for `worker`. |
-| `floor` | string | no | Floor id, elevator number or name. Required when the name exists on more than one floor; a building agent has no current floor. |
-| `prompt` | string | one body | Prompt message (or pass `text`). |
-| `text` | string | alias | Alias for `prompt`. |
-| `issue` | integer | no |  |
-| `images` | string[] | no | Existing office-upload image ids, not paths or image bytes. |
-| `urgent` | boolean | no | Interrupt a running turn or blocking command via Escape and deliver immediately. |
-
-### `office_worker_answer`
-
-Answer a worker’s currently displayed menu as the owner. Supply its exact menu snapshot; changed menus are refused. Unlike question_answer, this is owner-level terminal control.
-
-| Argument | Type | Required | Description |
-| --- | --- | --- | --- |
-| `worker` | string | one target | Worker id or unambiguous name from office_roster. May target any worker, not only your subagents. |
-| `workerId` | string | alias | Alias for `worker`. |
-| `name` | string | alias | Alias for `worker`. |
-| `floor` | string | no | Floor id, elevator number or name. Required when the name exists on more than one floor; a building agent has no current floor. |
-| `menu` | object | yes | Exact menu snapshot from the worker’s screen. The server refuses an answer if the menu changed. |
-| `menu.question` | string | no | Exact question currently shown. |
-| `menu.choices` | object[] | yes | The currently displayed options, in order, with their original numbers and labels. |
-| `menu.pointer` | integer | no | Currently focused zero-based option. |
-| `menu.freeText` | boolean | yes | Whether the displayed menu accepts a typed answer. |
-| `menu.multiSelect` | boolean | no | Whether the displayed menu has checkboxes. |
-| `choice` | integer | no | One displayed option number; not with choices or text. |
-| `choices` | integer[] | no | Complete set of checkbox option numbers; may accompany text. |
-| `text` | string | no | Typed answer, optionally accompanying checkbox choices. |
-
 ### `office_worker_interrupt`
 
-Interrupt any worker’s current turn without dismissing it. Sends Escape locally or interrupts its Factory session.
+Interrupt any floor worker’s current turn without dismissing it, hired by you or not. Sends Escape locally or interrupts its Factory session. The worker keeps its desk and session, ready for `team_message`.
 
 | Argument | Type | Required | Description |
 | --- | --- | --- | --- |
-| `worker` | string | one target | Worker id or unambiguous name from office_roster. May target any worker, not only your subagents. |
-| `workerId` | string | alias | Alias for `worker`. |
-| `name` | string | alias | Alias for `worker`. |
-| `floor` | string | no | Floor id, elevator number or name. Required when the name exists on more than one floor; a building agent has no current floor. |
+| `worker` | string | yes | Worker id or name. A name used on several floors needs its id or `floor`. |
+| `floor` | string | no | Building agents only: an open floor’s id, elevator number, name or path. |
 
 ### `office_worker_thread`
 
@@ -387,10 +323,8 @@ Read one page of any local or cloud agent’s conversation, including the Orches
 
 | Argument | Type | Required | Description |
 | --- | --- | --- | --- |
-| `worker` | string | one target | Worker id or unambiguous name from office_roster. May target any worker, not only your subagents. |
-| `workerId` | string | alias | Alias for `worker`. |
-| `name` | string | alias | Alias for `worker`. |
-| `floor` | string | no | Floor id, elevator number or name. Required when the name exists on more than one floor; a building agent has no current floor. |
+| `worker` | string | yes | Worker id or name. A name used on several floors needs its id or `floor`. |
+| `floor` | string | no | Building agents only: an open floor’s id, elevator number, name or path. |
 | `before` | integer | no | Exclusive entry sequence for older history; omit for the newest page. |
 
 ### `team_models`
@@ -403,23 +337,25 @@ Read the models allowed for your subagents, led by a compact per-provider `Subsc
 
 ### `team_hire`
 
-Hire one fresh subagent at the nearest free desk for an independent task. It gets your brief, its own terminal, and normally a fresh worktree on Git floors. Pass top-level `title` + `brief` for a simple hire, or `task` when adding branch, PR, or acceptance-criteria metadata. Read team_models first. Permission, capacity and model refusals explain what to do; no desk is taken for an unavailable model. Commit shared prerequisites before hiring. A building agent names the open floor it hires on, either with `floor` or in `task.repo`.
+Hire one fresh subagent at the nearest free desk for an independent task. It gets your brief, its own terminal, and a fresh worktree when `worktree` says so. Read `team_models` first. Permission, capacity and model refusals explain what to do; no desk is taken for an unavailable model. Commit shared prerequisites before hiring. A building agent always names the open floor it hires on.
 
 | Argument | Type | Required | Description |
 | --- | --- | --- | --- |
-| `title` | string | no | Short task title, required unless task supplies it. |
-| `brief` | string | no | Complete task ticket, required unless task supplies it. Quotes, dollar signs and backticks are preserved. |
-| `floor` | string | no | Building agents only: the open floor to hire on, by id, name or checkout path (or set `task.repo`). |
-| `task` | object | no | Structured task ticket. Its title/brief take precedence; Fields: `title`, `brief`, optional `repo` (an open floor's id, name or path; omit to use your floor or top-level `floor`), optional `baseBranch`, `branch`, `prNumber` and `acceptanceCriteria`. Defaults to a fresh worktree on Git floors and shared folder on non-Git floors unless `worktree` overrides it. |
-| `model` | string | no | Id from team_models. Omit for the Subagents setting, else the office default, else Droid default. Pick by owner notes, task difficulty and credit multiplier. |
-| `effort` | "low" \| "medium" \| "high" \| "xhigh" \| "max" | no | Reasoning effort; choose a value this model supports according to team_models. Omit to inherit its configured effort. |
-| `from` | string | no | Branch/tag/commit, worker:<name or id>, or a registered worktree's absolute path for the fresh worktree, without spaces or a leading dash. Origin is fetched first. Omit to start on your branch at HEAD, refreshed if behind origin. Only committed work follows. Requires worktree: true. |
+| `title` | string | yes | Short task title, at most 80 characters. |
+| `brief` | string | yes | Complete task ticket. Quotes, dollar signs and backticks are preserved. |
+| `floor` | string | for building agents | The open floor to hire on: id, elevator number, name or checkout path. |
+| `from` | string | no | Where its fresh worktree starts: a branch, tag or commit, `worker:<name or id>`, or a registered worktree's absolute path. Origin is fetched first. Omit to start at the lead's HEAD, or the floor's base for a building agent. Only committed work follows. |
+| `branch` | string | no | Name for its new local branch. |
+| `prNumber` | integer | no | Pull request to add to the brief. |
+| `acceptanceCriteria` | string[] | no | Checklist to add to the brief. |
+| `model` | string | no | Id from `team_models`. Omit for the Subagents setting, else the office default, else Droid default. Pick by owner notes, task difficulty and credit multiplier. |
+| `effort` | "low" \| "medium" \| "high" \| "xhigh" \| "max" | no | Reasoning effort this model supports according to `team_models`. Omit to inherit its configured effort. |
 | `images` | string[] | no | Image ids from `office_image` or POST /office/images to attach to the initial brief. |
-| `worktree` | boolean | no | Omit to default to a fresh worktree for structured tasks on Git floors (false on non-Git floors) or follow the owner's Subagents setting. True: isolated git worktree. False: shared checkout without switching its branch (omit baseBranch/branch/from). |
+| `worktree` | boolean | no | True: isolated Git worktree. False: shared checkout without switching its branch (omit `from` and `branch`). Defaults to true with `from` or `branch`, otherwise to the owner's Subagents setting. |
 
 ### `team_watch`
 
-Follow or unfollow independent floor workers without re-hiring or interrupting them. Watched workers remain independent (their system prompt, Stop hook and owner attention stay unchanged), appear in `team_status`, `team_wait` and `questions_list` with `watched: true`, and wake you on turn completion, terminal `AskUser` questions, stops, departures and pull-request updates (`pr`). `team_dismiss` refuses watched independent workers so owner sessions are never accidentally sent home.
+Follow or unfollow independent floor workers without re-hiring or interrupting them. Watched workers remain independent (their system prompt, Stop hook and owner attention stay unchanged), appear in `team_status`, `team_wait` and `questions_list` with `watched: true`, and wake you on turn completion, terminal `AskUser` questions, stops, departures and pull-request updates (`pr`). Watching never makes a worker your hire: only a building agent can send one home, when the owner asks.
 
 | Argument | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -427,50 +363,53 @@ Follow or unfollow independent floor workers without re-hiring or interrupting t
 | `workers` | string[] | no | Subset of worker names or ids (1–100). |
 | `all` | true | no | Watch (or unwatch) every independent worker on the floor. |
 | `watch` | boolean | no, default `true` | Default true to watch; false to stop watching. |
-| `floor` | string | no | Building agents only (floor workers omit): floor id, name, or path. |
+| `floor` | string | no | Building agents only (floor workers omit): floor id, elevator number, name or path. |
 
 ### `team_status`
 
-Read your subagents, watched floor workers, and unread team news at once without waiting; optionally one worker, with recent terminal lines. `structuredContent` uses one canonical shape (`{ workers?, news?, floorWorkers?, cursor }`) and defaults to `detail: "compact"` with `sections: ["workers", "news"]` (checkout `warnings` still surface independent floor workers). Opt into extra field groups via `include` (`tools`, `forge`, `notes`, `paths`, `reports`, `links`) or `detail: "full"` (`verbose` stays as a deprecated alias); `team_report_get` reads a full report.
+Read your subagents, watched floor workers, and unread team news at once without waiting; optionally one worker, with recent terminal lines. `structuredContent` uses one canonical shape (`{ workers?, news?, floorWorkers?, cursor }`) and defaults to `detail: "compact"` with `sections: ["workers", "news"]` (checkout `warnings` still surface independent floor workers). Opt into extra field groups via `include` (`tools`, `forge`, `notes`, `paths`, `reports`, `links`) or `detail: "full"`; `team_report_get` reads a full report.
 
-For an external worker, status news follows a cursor kept for that bot across reconnects and office restarts: the first status call sets a baseline without replaying old reports, later calls return only newer events that have not already been acknowledged in `office_inbox`. `team` with action `status` reads the same cursor. Reading status does not acknowledge anything in `office_inbox`.
+For an external worker, status news follows a cursor kept for that bot across reconnects and office restarts: the first status call sets a baseline without replaying old reports, later calls return only newer events that have not already been acknowledged in `office_inbox`. Reading status does not acknowledge anything in `office_inbox`.
 
 | Argument | Type | Required | Description |
 | --- | --- | --- | --- |
 | `worker` | string | no | Your subagent’s name or id, case-insensitive. Omit for all. |
-| `floor` | string | no | Building agents only: just this open floor, by id, name or checkout path. Omit for all your teams across the building. |
+| `floor` | string | no | Building agents only: just this open floor, by id, elevator number, name or path. Omit for all floors. |
 | `lines` | integer | no | Include this many recent terminal lines (0–400, default 0; capped at 40 per worker when `worker` is omitted). |
 | `detail` | "compact" \| "full" | no | compact (default) or full (includes all field groups and full report/event text). |
 | `include` | "tools" \| "forge" \| "notes" \| "paths" \| "reports" \| "links"[] | no | Extra field groups to include in compact mode. |
 | `sections` | "workers" \| "news" \| "floor"[] | no | Sections to return (default: workers, news; add floor for other floor workers; checkout warnings always surface). |
-| `verbose` | boolean | no | Deprecated alias for detail (true -> full, false -> compact). |
 | `since` | string | no | A cursor from an earlier status (cursor field) or one event id. News is everything after it, heard or not, instead of only unread news. |
 | `kinds` | "question" \| "report" \| "pr" \| "needs_input" \| "stopped" \| "left" \| "sent_home" \| "done" \| "blocked"[] | no | Just these news kinds (blocked is needs_input). Other news stays unread, but the cursor moves past it: reuse a filtered cursor only with the same kinds. |
 
 ### `team_message`
 
-Steer one subagent, a subset or all your teams. Guidance steers during a running turn (at the next tool step through hooks, or via plain Enter in Droid's TUI). Pass `urgent: true` to cancel a running turn or blocking command via Escape and deliver immediately. Select exactly one of `worker`, `workers` or `all: true`. Responses give canonical worker ids, readable names, floors, blocking-command warnings, and per-recipient delivery (`next_step`, `interrupted`, `sent`, `resumed`) or errors. Names and ids resolving to the same worker deliver once. Empty teams and entirely failed broadcasts return tool errors; partial delivery keeps all recipient outcomes. A permission prompt still needs the person at its desk.
+Message one worker, a list, or all of your hires. Choose exactly one of `worker`, `workers` and `all`. This one tool reaches every floor worker: your own hires get the text as a message from their lead, and any other worker gets it as the owner's prompt, so message those only when the owner asks. A slash command such as `/review` is typed as is; one that opens a confirmation, such as `/compact`, then waits for someone at the desk. Droid steers during a running turn, and an asleep local worker resumes.
+
+A single delivery returns `delivery`: `next_step`, `interrupted`, `sent` or `resumed`, or `pending` / `unconfirmed` when the office has no outcome yet. A list or `all` returns one result per worker, and fails only when nobody received the message.
 
 | Argument | Type | Required | Description |
 | --- | --- | --- | --- |
-| `worker` | string | one selector | Your subagent’s name or id, case-insensitive. |
-| `workers` | string[] | one selector | Subset of subagent names or ids (1–100). |
-| `all` | true | one selector | Broadcast to all your subagents on the selected floor, or across all floors. |
-| `text` | string | yes | Guidance or follow-up for the selected subagents. |
-| `images` | string[] | no | Image ids from `office_image` or POST /office/images to attach for the subagent. |
-| `urgent` | boolean | no | Interrupt a running turn or blocking command via Escape and deliver immediately. |
-| `floor` | string | no | Building agents only: just this open floor, by id, name or checkout path. Omit for all your teams across the building. |
+| `worker` | string | one selector | Worker id or name. A name used on several floors needs its id or `floor`. |
+| `workers` | string[] | one selector | Worker names or ids (1–100), on any floors. |
+| `all` | true | one selector | All your subagents, on `floor` or across the building. |
+| `text` | string | yes | Message, or a slash command. |
+| `images` | string[] | no | Image ids from `office_image` or POST /office/images. |
+| `issue` | integer | no | Building agents only: forge issue to assign with the message. |
+| `floor` | string | no | Building agents only: an open floor’s id, elevator number, name or path. |
+| `urgent` | boolean | no | Interrupt a running turn or blocking command via Escape and deliver immediately. For a cloud worker, call `office_worker_interrupt` first instead. |
 
 ### `team_dismiss`
 
-Dismiss a subagent, keeping its worktree and branch by default. pruneWorktree: true stops the worker, even mid-turn, then removes its worktree, and only a clean worktree the office made; the main checkout always stays. keepBranch: false, with pruneWorktree, asks Git for a safe local branch deletion, which Git may refuse. Git is never forced.
+Send one worker home. A building agent can send home any floor worker, hired by it or not (only when the owner asks), but never another building agent or itself. A floor lead can dismiss its own subagents. The worktree and branch stay by default, and the reply says whether the worktree held uncommitted or unpushed work. Uncommitted or unmerged work is never removed without `discard`. A dismissed worker's own subagents stay, without a lead.
 
 | Argument | Type | Required | Description |
 | --- | --- | --- | --- |
-| `worker` | string | yes | Your subagent’s name or id, case-insensitive. |
-| `floor` | string | no | Building agents only: just this open floor, by id, name or checkout path. Omit for all your teams across the building. |
-| `pruneWorktree` | boolean | no | Remove the subagent's worktree if it is clean and owned by the office. Default false. |
-| `keepBranch` | boolean | no | Default true. False also deletes the local branch safely; needs `pruneWorktree: true`. |
+| `worker` | string | yes | Worker id or name. A name used on several floors needs its id or `floor`. |
+| `floor` | string | no | Building agents only: an open floor’s id, elevator number, name or path. |
+| `cleanup` | "keep" \| "worktree" \| "all" | no, default `"keep"` | `keep` leaves both. `worktree` removes a clean worktree and keeps the branch. `all` also deletes the branch when its work is merged or pushed. |
+| `discard` | boolean | no | Building agents only: with `cleanup` `worktree` or `all`, also throw away unsaved work. Only when the owner asked for that. |
+| `deleteSession` | boolean | no | Cloud workers only: also delete the Factory session, when the owner asked. Otherwise it is kept. |
 
 ### `team_merge`
 
@@ -479,7 +418,7 @@ Integrate a worker's committed branch into an existing local target, without swi
 | Argument | Type | Required | Description |
 | --- | --- | --- | --- |
 | `worker` | string | yes | Your subagent's name or id. |
-| `floor` | string | no | Open floor id, name or checkout path, when needed to resolve the worker. |
+| `floor` | string | no | Open floor id, elevator number, name or path, when needed to resolve the worker. |
 | `target` | string | yes for building agents | Existing local target branch. |
 | `mode` | "merge" \| "cherry-pick" | no | Default merge. |
 | `commits` | string[] | no | With cherry-pick, explicit revisions in application order, at most 1000. |
@@ -491,7 +430,7 @@ Open a PR/MR from an already-pushed worker branch through its floor's forge. Doe
 | Argument | Type | Required | Description |
 | --- | --- | --- | --- |
 | `worker` | string | yes | Your subagent's name or id. |
-| `floor` | string | no | Open floor id, name or checkout path, when needed to resolve the worker. |
+| `floor` | string | no | Open floor id, elevator number, name or path, when needed to resolve the worker. |
 | `title` | string | yes | Pull request title. |
 | `body` | string | no | Description and checks. |
 | `base` | string | no | Target branch on the forge; omit for the worker's recorded starting branch, then the floor branch. No leading dash. |
@@ -507,7 +446,7 @@ A `note` explains results that could mislead: a worker without its own worktree 
 | Argument | Type | Required | Description |
 | --- | --- | --- | --- |
 | `worker` | string | yes | Your subagent’s name or id, case-insensitive (including dismissed subagents). |
-| `floor` | string | no | Building agents only: just this open floor, by id, name or checkout path. Omit for all your teams across the building. |
+| `floor` | string | no | Building agents only: just this open floor, by id, elevator number, name or path. Omit for all floors. |
 | `base` | string | no | Revision to diff against instead of the recorded base. Not with `commits`. |
 | `commits` | integer | no | Diff only the last N commits through HEAD, 1 to 1000. Not with `base`. |
 | `files` | string[] | no | Only these files or folders, relative to the repository root, at most 100. |
@@ -515,26 +454,26 @@ A `note` explains results that could mislead: a worker without its own worktree 
 
 ### `worker_log`
 
-Read your subagent's structured runtime state (plan steps, current/last tool, hook age, queued messages, model retry or cooldown with reset time, PR/CI/Release runs) and optional terminal output, read-only. Defaults to `tail: 0` (structured state only); pass `tail: 1–400` for raw terminal text in `content[0].text` only (capped at 48,000 characters, with `{ tail, truncated, terminalBytes }` in `structuredContent`).
+Read a worker's structured runtime state (plan steps, current/last tool, hook age, queued messages, model retry or cooldown with reset time, PR/CI/Release runs) and optional terminal output, read-only. Building agents can read any floor worker, the Orchestrator, or a floor's `office-shell`; floor leads read their own subagents. The default `tail: 0` returns structured state only; `tail: 1–400` adds raw terminal text in `content[0].text` only (capped at 48,000 characters, with `{ tail, truncated, terminalBytes }` in `structuredContent`). For a conversation, or a cloud worker, use `office_worker_thread`.
 
 | Argument | Type | Required | Description |
 | --- | --- | --- | --- |
-| `worker` | string | yes | Your subagent’s name or id, case-insensitive. |
-| `floor` | string | no | Building agents only: just this open floor, by id, name or checkout path. Omit for all your teams across the building. |
-| `tail` | integer | no, default `0` | Latest terminal lines to read, 0 to 400 (default `0` = structured worker state only). |
+| `worker` | string | yes | Worker id or name. A name used on several floors needs its id or `floor`. `office-shell` (with `floor`) reads a floor's shell. |
+| `floor` | string | no | Building agents only: an open floor’s id, elevator number, name or path. |
+| `tail` | integer | no | Latest terminal lines to read, 0 to 400. Default 0, or 40 for `office-shell`. |
 | `detail` | "compact" \| "full" | no, default `"compact"` | `"compact"` (default) or `"full"` inspection fields. |
 | `include` | array of "steps" \| "links" | no | Optional extra fields in compact mode: `steps` (`plan.steps[]` with `tail > 0`), `links` (`deepLink`). |
 
 ### `worker_model`
 
-Change Model: switch your subagent's Droid model the way the owner types `/model` in its terminal (building agents can also switch floor workers they watch with `team_watch`). `team_message` can't run slash commands, so use this instead. Pass the words you would type after `/model`: `Sol` picks GPT Sol on Factory credits, `droidproxy sol` picks DroidProxy's Sol on its subscription, and the same pattern picks any other model (`opus`, `opus 5`, `droidproxy terra`). An exact model id or name from `team_models` works too. Factory's own models win over your own-key (BYOK) ones unless the words name the gateway, whole words win over prefixes, then the shortest name, then Droid's own order (newest first). The response names the model it picked (`model`), any `otherMatches`, and `applied`: `now` for a running session (mid-turn, from its next model call), `next_launch` for an asleep one. The model allowlist and quota checks `team_hire` enforces apply, and the switch is kept when the worker resumes.
+Change Model: switch your subagent's Droid model the way the owner types `/model` in its terminal (building agents can also switch floor workers they watch with `team_watch`). Sending `/model` with `team_message` doesn't switch models, so use this instead. Pass the words you would type after `/model`: `Sol` picks GPT Sol on Factory credits, `droidproxy sol` picks DroidProxy's Sol on its subscription, and the same pattern picks any other model (`opus`, `opus 5`, `droidproxy terra`). An exact model id or name from `team_models` works too. Factory's own models win over your own-key (BYOK) ones unless the words name the gateway, whole words win over prefixes, then the shortest name, then Droid's own order (newest first). The response names the model it picked (`model`), any `otherMatches`, and `applied`: `now` for a running session (mid-turn, from its next model call), `next_launch` for an asleep one. The model allowlist and quota checks `team_hire` enforces apply, and the switch is kept when the worker resumes.
 
 | Argument | Type | Required | Description |
 | --- | --- | --- | --- |
 | `worker` | string | yes | Your subagent’s name or id, case-insensitive. |
 | `model` | string | yes | What you would type after `/model` in Droid (`Sol`, `droidproxy sol`, `opus 5`), or an exact model id or name from `team_models`. |
 | `effort` | "low" \| "medium" \| "high" \| "xhigh" \| "max" | no | Reasoning effort from `team_models` to pick with the model; omit to keep Droid's selection for it. |
-| `floor` | string | no | Building agents only: just this open floor, by id, name or checkout path. Omit for all your teams across the building. |
+| `floor` | string | no | Building agents only: just this open floor, by id, elevator number, name or path. Omit for all floors. |
 ### `team_wait`
 
 Wait until one of your subagents reports, asks, gets blocked in its terminal or settles, then return with what happened: typed events with ids, waiting questions and a cursor. Matching news you have not heard (or news after since) returns at once. A terminal question counts when it appears during the wait, and idle when every watched subagent settles during it; questions already waiting are listed without ending the wait. Each call holds at most 90 s on the server so MCP clients do not abort with `-32001` request timeouts around 200–240 s; when nothing matches in that slice it returns `matched: false` (with `capped: true` when `timeoutSec > 90`) and a `cursor` to pass as `since` on the next wait. The cursor moves past news that until leaves out, so reuse it with the same until. Without since, a local lead hears the news it is shown, as with team_status. With a progress token it also reports progress every 15 s.
@@ -547,11 +486,10 @@ Without `since`, an external worker's wait starts from the news as it stands whe
 | `workers` | string[] | no | Subagent names or ids to watch. Omit for your whole team. |
 | `timeoutSec` | integer | no | Longest wait in seconds, default 30, at most 600 (each call holds at most 90 s and returns `matched: false` + `cursor` to continue). |
 | `since` | string | no | A cursor from an earlier response (cursor field), or one event id: only events after it are considered, whether or not you have heard them. |
-| `floor` | string | no | Building agents only: just this open floor, by id, name or checkout path. Omit for all your teams across the building. |
+| `floor` | string | no | Building agents only: just this open floor, by id, elevator number, name or path. Omit for all floors. |
 | `detail` | "compact" \| "full" | no | compact (default) or full (includes all field groups and full event text). |
 | `include` | "tools" \| "forge" \| "notes" \| "paths" \| "reports" \| "links"[] | no | Extra field groups to include in compact mode. |
 | `sections` | "events" \| "questions" \| "workers"[] | no | Sections to return (default: events, questions; add workers for fleet roster). |
-| `verbose` | boolean | no | Deprecated alias for detail (true -> full, false -> compact). |
 
 ### `team_report_get`
 
@@ -561,24 +499,24 @@ Read one full report or question from your subagents, by its event id (lastRepor
 | --- | --- | --- | --- |
 | `worker` | string | no | Subagent name or id: its latest report or question. A name hired again after a dismissal means the one on your team now. |
 | `id` | string | no | An event id such as team:<floor>:<seq>. |
-| `floor` | string | no | Building agents only: just this open floor, by id, name or checkout path. Omit for all your teams across the building. |
+| `floor` | string | no | Building agents only: just this open floor, by id, elevator number, name or path. Omit for all floors. |
 
 ### `questions_list`
 
-List questions waiting on you from your subagents, like the owner's Asks inbox: team_report questions, and AskUser questions in their own terminals with numbered options. Permission prompts are listed but only the person at that desk can answer them. Answer with question_answer using the id. Reading changes nothing.
+List questions waiting on you from your hires and watched workers, like the owner's Asks inbox: `team_report` questions, and AskUser questions in their own terminals with numbered options. A building agent can name any other floor worker in `workers`, cloud workers included. Permission prompts are listed but only the person at that desk can answer them. Answer with `question_answer` using the id. Reading changes nothing.
 
 | Argument | Type | Required | Description |
 | --- | --- | --- | --- |
-| `workers` | string[] | no | Subagent names or ids. Omit for your whole team. |
-| `floor` | string | no | Building agents only: just this open floor, by id, name or checkout path. Omit for all your teams across the building. |
+| `workers` | string[] | no | Worker names or ids. Omit for all your hires and watched workers. |
+| `floor` | string | no | Building agents only: an open floor’s id, elevator number, name or path. |
 
 ### `question_answer`
 
-Answer one question from questions_list by its id: optionId picks a numbered option, optionIds the boxes of a multi-select question, text a typed answer (with optionIds, the typed extra). A team question gets your answer as a message, optionId and text together; a terminal question takes optionId or text, not both, and is answered in the subagent terminal only while it still shows the same question. Permission prompts are refused: only the person at the desk can approve.
+Answer one question from `questions_list` by its id: `optionId` picks a numbered option, `optionIds` the boxes of a multi-select question, `text` a typed answer (with `optionIds`, the typed extra). A building agent can answer any floor worker's question. A team question gets your answer as a message, `optionId` and `text` together; a terminal question takes `optionId` or `text`, not both, and is answered only while the terminal still shows the same question. Permission prompts are refused: only the person at the desk can approve.
 
 | Argument | Type | Required | Description |
 | --- | --- | --- | --- |
-| `questionId` | string | yes | The id from questions_list. |
+| `questionId` | string | yes | The id from `questions_list`. |
 | `optionId` | string | no | One option id. |
 | `optionIds` | string[] | no | Multi-select only: every option to have selected. |
 | `text` | string | no | A typed answer. |
@@ -589,7 +527,7 @@ Read a floor's Whiteboard cards (Markdown/HTML, state, marks, CHANGED pieces, an
 
 | Argument | Type | Required | Description |
 | --- | --- | --- | --- |
-| `floor` | string | no | Building agents only (floor workers omit): floor id, name, or path. |
+| `floor` | string | no | Building agents only (floor workers omit): floor id, elevator number, name or path. |
 | `cards` | string[] | no | Card ids; omit for whole board. |
 | `onlyChanged` | boolean | no | Return only cards and removals with unread changes since your last read. |
 | `feedbackOnly` | boolean | no | Limit each card to new feedback and change summaries, without the page or earlier discussion. Pair with `cards` to read one card. |

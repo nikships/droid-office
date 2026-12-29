@@ -398,7 +398,7 @@ test('diff inspection refuses a plain floor nested inside a Git checkout without
     hire: () => 'unused',
     prompt: () => undefined,
     resume: () => undefined,
-    kill: async () => ({}),
+    dismiss: async () => ({}),
     tail: () => undefined,
   };
   const team = new Team(workers, { dataDir: floor, dir: floor, git: false, settings: () => SUBAGENT_DEFAULTS, toast: () => {} });

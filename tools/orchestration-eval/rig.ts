@@ -254,7 +254,6 @@ export async function createEvalRig(config: EvalWorldConfig, toolsOnly = false) 
         if (w) w.status = 'working';
         return undefined;
       },
-      kill: async (id) => (state.dismissedWorkers.push(id), people.delete(id), team.onWorkerGone(id), { note: 'Kept its worktree' }),
       dismiss: async (id, pruneWorktree) => (state.dismissedWorkers.push(id), people.delete(id), team.onWorkerGone(id), { note: pruneWorktree ? 'Removed its clean worktree' : 'Kept its worktree' }),
       tail: (id, lines) => {
         const raw = tails.get(id) ?? '';
@@ -431,7 +430,7 @@ export async function createEvalRig(config: EvalWorldConfig, toolsOnly = false) 
       return workerId === ORCHESTRATOR_ID ? 'Orchestrator active' : undefined;
     },
     act: async (_by, msg, opts): Promise<OwnerReply> => {
-      if (msg.t === 'worker.prompt') return state.messagedWorkers.push({ id: String(msg.workerId), text: String(msg.prompt ?? ''), via: 'office_worker_prompt', step: currentStep }), { notes: [`Sent prompt to ${String(msg.workerId)}`] };
+      if (msg.t === 'worker.prompt') return state.messagedWorkers.push({ id: String(msg.workerId), text: String(msg.prompt ?? ''), via: 'owner', step: currentStep }), { notes: [`Sent prompt to ${String(msg.workerId)}`] };
       if (msg.t === 'worker.spawn') {
         const num = ++hireSeq;
         const id = `spawned-${num}`;

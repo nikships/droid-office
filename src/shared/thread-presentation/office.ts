@@ -9,15 +9,14 @@ export function officeCall(name: string | undefined, args: Record<string, unknow
   const mcp = mcpParts(name);
   if (mcp?.server !== 'droid-office') return;
   const workers = Array.isArray(args.workers) ? args.workers.map(str).filter(Boolean) : [];
-  const who = str(args.worker) || str(args.workerId) || str(args.name) || (args.all ? 'all workers' : threadList(workers));
+  const who = str(args.worker) || (args.all ? 'all workers' : threadList(workers));
   const worker = who || 'a worker';
   const their = (what: string) => `${who ? `${who}’s` : 'worker'} ${what}`;
   const floor = str(args.floor);
   const card = str(args.title) || str(args.card);
   const unconfirmed =
     output !== undefined &&
-    (mcp.tool.startsWith('office_worker_') || mcp.tool === 'office_send_home') &&
-    /^(?:office_worker_\w+|Dismissal requested for .+): (?:started; no outcome yet|sent\. The office neither refused nor confirmed it)/.test(output);
+    (/^(?:office_worker_\w+: (?:started; no outcome yet|sent\. The office neither refused nor confirmed it)|Dismissal requested for )/.test(output) || (mcp.tool === 'team_message' && /: (?:pending|unconfirmed)(?: — |$)/m.test(output)));
   const line = (icon: ThreadToolIcon, label: string, verb: string, past: string, subject: string) => ({
     officeTool: mcp.tool,
     icon,
@@ -26,12 +25,7 @@ export function officeCall(name: string | undefined, args: Record<string, unknow
     subject: clip(subject.replace(/\s+/g, ' '), 100),
     failedLabel: 'Failed',
   });
-  const tool = mcp.tool === 'team' && ['status', 'message', 'dismiss'].includes(str(args.action)) ? `team_${args.action}` : mcp.tool;
-  switch (tool) {
-    case 'team':
-      return line('users', 'team action', 'Run', 'Ran', 'a team action');
-    case 'office_look':
-      return line('eye', 'status', 'Check', 'Checked', their('status'));
+  switch (mcp.tool) {
     case 'office_whoami':
       return line('user', 'identity', 'Check', 'Checked', 'my identity');
     case 'office_floors':
@@ -42,20 +36,14 @@ export function officeCall(name: string | undefined, args: Record<string, unknow
       return line('clock', 'status update', 'Set', 'Set', 'my status');
     case 'office_roster':
       return line('users', 'roster', 'List', 'Listed', `${floor || 'office'} workers`);
-    case 'office_send_home':
-      return line('user', 'send home', 'Send home', 'Sent home', worker);
     case 'office_worker_spawn':
       return line('user', 'new worker', 'Start', 'Started', floor ? `a worker on ${floor}` : 'a worker');
-    case 'office_worker_prompt':
-      return line('mail', 'prompt', 'Prompt', 'Prompted', worker);
-    case 'office_worker_answer':
-      return line('chat', 'menu answer', 'Answer', 'Answered', their('menu'));
     case 'office_worker_interrupt':
       return line('stop', 'interrupt', 'Interrupt', 'Interrupted', their('turn'));
     case 'office_worker_thread':
       return line('report', 'thread', 'Read', 'Read', their('thread'));
     case 'team_hire': {
-      const title = str((args.task as Record<string, unknown> | undefined)?.title) || str(args.title);
+      const title = str(args.title);
       const hire = hiredWorker(output ?? '')?.[1]?.trim() || 'a worker';
       return line('users', 'hire', 'Hire', 'Hired', title ? `${hire} for “${title}”` : hire);
     }
@@ -86,7 +74,7 @@ export function officeCall(name: string | undefined, args: Record<string, unknow
     case 'worker_diff':
       return line('branch', 'diff', 'Inspect', 'Inspected', their('changes'));
     case 'worker_log':
-      return line('eye', 'log', 'Read', 'Read', their('terminal'));
+      return Number(args.tail) > 0 ? line('eye', 'log', 'Read', 'Read', their('terminal')) : line('eye', 'status', 'Check', 'Checked', their('status'));
     case 'worker_model':
       return line('gear', 'model change', 'Switch', 'Switched', their('model'));
     case 'models_list':

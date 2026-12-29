@@ -110,7 +110,7 @@ asks you to.
 
   office call team_watch '{"worker":"<id>","floor":"<floor id>"}'
   office call office_worker_thread '{"worker":"<id>"}'
-  office call office_worker_prompt '{"worker":"<id>","text":"…"}'
+  office call team_message '{"worker":"<id>","text":"…"}'
 
 ## Rules
 

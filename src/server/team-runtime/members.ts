@@ -59,7 +59,7 @@ export function formerMatches(ctx: TeamRuntimeContext, lead: string, ref: string
 }
 export function resolveWorker(ctx: TeamRuntimeContext, lead: WorkerInfo, ref: unknown): WorkerInfo | string {
   const want = typeof ref === 'string' ? ref.trim().toLowerCase() : '';
-  if (!want) return 'Name the subagent: team with action status shows your team';
+  if (!want) return 'Name the subagent: team_status shows your team';
   const team = ctx.followedOf(lead.id);
   const found = team.find((w) => w.id === want || w.name.toLowerCase() === want || w.name.replace(/ 🐚$/, '').toLowerCase() === want);
   if (found) return found;
@@ -69,7 +69,7 @@ export function resolveWorker(ctx: TeamRuntimeContext, lead: WorkerInfo, ref: un
 }
 export function resolveWithFormer(ctx: TeamRuntimeContext, lead: WorkerInfo, ref: unknown): { live?: WorkerInfo; record: SubagentRecord } | TeamReply {
   const want = typeof ref === 'string' ? ref.trim().toLowerCase() : '';
-  if (!want) return no(404, 'Name the subagent: team with action status shows your team');
+  if (!want) return no(404, 'Name the subagent: team_status shows your team');
   const team = ctx.teamOf(lead.id);
   const found = team.find((w) => w.id === want || w.name.toLowerCase() === want || w.name.replace(/ 🐚$/, '').toLowerCase() === want);
   if (found) return { live: found, record: rememberSubagent(ctx, found)! };

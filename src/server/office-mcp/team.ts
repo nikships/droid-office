@@ -1,13 +1,14 @@
 import { z } from 'zod';
 import { MESSAGE_DELIVERY, MESSAGE_REPLY } from '../../shared/prompts.js';
-import { teamBoardText, type TeamBoardMember, type TeamMember } from '../team.js';
+import { teamBoardText, teamDeliveryReply, type TeamBoardMember, type TeamDelivery, type TeamMember, type TeamReply } from '../team.js';
 import { cardFolder, ensureCardFolder } from '../whiteboard/card-files.js';
 import { floorDeepLink, mcpDeepLinkBase, workerDeepLink } from './deep-links.js';
+import { floorNamed } from './floor-ref.js';
 import { officeAccess, officeError, officeResult, ownFloor, type OfficeMcpCaller, type OfficeMcpDeps, type OfficeMcpServer } from './index.js';
-import { hasOwnerAccess } from './owner.js';
+import { dismissWorker, floorWorker, hasOwnerAccess, promptWorker } from './owner.js';
 import { floorArg } from './team-events.js';
 import { registerHire, registerIntegration } from './team/actions.js';
-import { registerAlias, registerInspection, registerStatus } from './team/inspection.js';
+import { registerInspection, registerStatus } from './team/inspection.js';
 import { registerModelsList, registerTeamModels } from './team/models.js';
 import { registerReporting } from './team/reporting.js';
 import { attachImagesSchema, changesState, readOnly, reply, teamCommands, text, worker } from './team/shared.js';
@@ -46,7 +47,7 @@ function buildingWhoami(deps: OfficeMcpDeps, caller: OfficeMcpCaller) {
           : 'Wake notes: none; poll office_inbox or team_wait.'
         : `Wake notes: ${s.wakeLead ? 'on' : 'off'}.`,
       'May visit: no.',
-      ...(owner ? ['Owner access: yes. Focused office_* tools act across the building as the owner does. Use team_* for your subagents.'] : []),
+      ...(owner ? ['Owner access: yes. Worker tools reach every floor worker, hired by you or not. Direct workers you did not hire only when the owner asks.'] : []),
     ].join('\n'),
     identity,
   );
@@ -118,23 +119,56 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
   server.tool(
     {
       name: 'team_message',
-      description: ['Send a message to one worker, a list, or all hired subagents. Choose exactly one target.', ...MESSAGE_DELIVERY, MESSAGE_REPLY, 'Delivery can differ by recipient. Permission prompts are for the owner.'].join(' '),
+      description: [
+        'Message one worker, a list, or all of your hires. Choose exactly one target. Building agents can also message any worker on any floor; it arrives as the owner’s prompt, so do that only when the owner asks.',
+        ...MESSAGE_DELIVERY,
+        MESSAGE_REPLY,
+        'Delivery can differ by recipient. Permission prompts are for the owner.',
+      ].join(' '),
       inputSchema: z.strictObject({
         worker: worker.optional(),
         workers: z.array(worker).min(1).max(100).optional(),
-        all: z.literal(true).optional(),
-        text,
+        all: z.literal(true).optional().describe('Every subagent you hired.'),
+        text: text.describe('Message, or a slash command to type as is.'),
         images: attachImagesSchema,
+        issue: z.number().int().positive().optional().describe('Building agents only: forge issue to assign with the message.'),
         floor: floorArg,
-        urgent: z.boolean().optional().describe('Attempt to interrupt a running turn or blocking command before delivery.'),
+        urgent: z.boolean().optional().describe('Attempt to interrupt a running turn or blocking command before delivery. Not for cloud workers.'),
       }),
-      annotations: changesState,
+      annotations: { ...changesState, openWorldHint: true },
     },
     officeAccess.team,
-    async (args, caller) => {
-      if (args.floor && !caller.building) return officeError('Floor workers manage only their own floor');
+    async (args, caller, signal) => {
+      if ((args.floor || args.issue) && !caller.building) return officeError(args.floor ? 'Floor workers manage only their own floor' : 'Only building agents assign issues');
       if ([args.worker !== undefined, args.workers !== undefined, args.all === true].filter(Boolean).length !== 1) return officeError('Choose exactly one of worker, workers, or all: true.');
-      return replyFor(caller, await command(caller, { action: 'send', ...args }), (body) =>
+      const { owner } = deps;
+      let result: TeamReply;
+      if (!caller.building || !owner) result = await command(caller, { action: 'send', ...args });
+      else {
+        const { worker: one, workers, all: _all, ...message } = args;
+        const target = (ref: string) => floorWorker(owner, 'team_message', ref, args.floor);
+        const send = async (found: ReturnType<typeof target>): Promise<TeamReply> => {
+          if ('status' in found) return found;
+          const { worker: w, floor } = found;
+          // Droid runs a slash command only when it is typed as is, outside the lead's message wrapper.
+          const asLead = w.lead === caller.worker.id && !args.issue && !/^\/[a-z][\w-]*(\s|$)/i.test(args.text);
+          return asLead ? command(caller, { action: 'send', ...message, worker: w.id, floor: floor.id }) : promptWorker(owner, caller, w, floor.id, message, signal);
+        };
+        if (one) result = await send(target(one));
+        else {
+          const named = args.floor ? floorNamed(owner.floors(), args.floor) : undefined;
+          if (typeof named === 'string') return officeError(named);
+          const hires = (named ? [named] : owner.floors()).flatMap((f) => f.workers.filter((w) => w.lead === caller.worker.id).map((w) => w.id));
+          const results = new Map<string, TeamDelivery>();
+          for (const ref of workers ?? hires) {
+            const found = target(ref);
+            const at = 'status' in found ? { id: ref } : { id: found.worker.id, name: found.worker.name, floor: found.floor.id };
+            if (!results.has(at.id)) results.set(at.id, { ...at, ...(await send(found)).body });
+          }
+          result = results.size ? teamDeliveryReply([...results.values()]) : { status: 400, body: { error: 'No subagents selected for this broadcast.' } };
+        }
+      }
+      return replyFor(caller, result, (body) =>
         body.results
           ? (body.results as Record<string, unknown>[]).map((r) => `${r.name ?? r.id}${r.floor ? ` (${r.floor})` : ''}: ${r.error ?? r.delivery}${r.warning ? ` — Warning: ${r.warning}` : ''}`).join('\n')
           : `${(body.worker as TeamMember).name}: ${body.delivery}${body.warning ? `\nWarning: ${body.warning}` : ''}`,
@@ -172,20 +206,28 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
   server.tool(
     {
       name: 'team_dismiss',
-      description: 'Send a subagent you hired home. Its worktree and branch are kept by default.',
+      description: 'Send a subagent home. Building agents can also send home any floor worker, only when the owner asks. The worktree and branch are kept by default, and uncommitted or unmerged work is never removed without discard.',
       inputSchema: z.strictObject({
         worker,
         floor: floorArg,
-        pruneWorktree: z.boolean().optional().describe('Remove the clean worktree.'),
-        keepBranch: z.boolean().optional().describe('False also deletes the merged branch; requires pruneWorktree.'),
+        cleanup: z.enum(['keep', 'worktree', 'all']).default('keep').describe('keep both; worktree removes a clean worktree; all also deletes its merged or pushed branch.'),
+        discard: z.boolean().optional().describe('Building agents only: with cleanup, also throw away unsaved work. Only when the owner asks.'),
+        deleteSession: z.boolean().optional().describe('Cloud workers only: delete the Factory session when the owner asks.'),
       }),
-      annotations: { ...changesState, destructiveHint: true },
+      annotations: { ...changesState, destructiveHint: true, openWorldHint: true },
     },
     officeAccess.team,
-    async (args, caller) => {
-      if (args.floor && !caller.building) return officeError('Floor workers manage only their own floor');
-      if (args.keepBranch === false && !args.pruneWorktree) return officeError('keepBranch: false requires pruneWorktree: true.');
-      return reply(await command(caller, { action: 'dismiss', ...args, pruneWorktree: args.pruneWorktree ?? false }), (body) => `Sent ${body.name} home.${body.note ? ` ${body.note}.` : ''}`);
+    async ({ worker: ref, floor, cleanup, ...options }, caller, signal) => {
+      if ((floor || options.discard || options.deleteSession) && !caller.building) return officeError(floor ? 'Floor workers manage only their own floor' : 'Only building agents use discard and deleteSession');
+      if (options.discard && cleanup === 'keep') return officeError('discard goes with cleanup worktree or all.');
+      const found = caller.building && deps.owner ? floorWorker(deps.owner, 'team_dismiss', ref, floor) : undefined;
+      let result: TeamReply;
+      if (found && 'status' in found) result = found;
+      else if (found && (found.worker.lead !== caller.worker.id || options.discard || options.deleteSession)) {
+        if (options.deleteSession && !found.worker.cloud) return officeError(`${found.worker.name} is not a cloud worker, so it has no Factory session to delete.`);
+        result = await dismissWorker(deps.owner!, caller, found, { cleanup, ...options }, signal);
+      } else result = await command(caller, { action: 'dismiss', worker: found?.worker.id ?? ref, floor: found?.floor.id ?? floor, cleanup });
+      return reply(result, (body) => `${body.status && body.status !== 'done' ? `Dismissal requested for ${body.name}` : `Sent ${body.name} home`}.${body.note ? ` ${body.note}` : ''}`);
     },
   );
   void (registerModelsList(server, deps), registerInspection(server, deps));
@@ -232,5 +274,5 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
       );
     },
   );
-  void (registerTeamModels(server, deps), registerHire(server, deps), registerAlias(server, deps), registerReporting(server, deps));
+  void (registerTeamModels(server, deps), registerHire(server, deps), registerReporting(server, deps));
 }

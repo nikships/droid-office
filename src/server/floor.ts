@@ -315,7 +315,6 @@ export class Floor {
         blockingTool: (id, now) => workers.blockingTool(id, now),
         resume: (id, text, images) => workers.resume(id, text, images),
         switchModel: (id, model, effort) => workers.switchModel(id, model, effort),
-        kill: (id) => workers.kill(id),
         dismiss: (id, pruneWorktree, keepBranch) => workers.dismissTeam(id, pruneWorktree, keepBranch),
         tail: (id, lines) => workers.tail(id, lines),
         runtime: (id) => workers.runtime(id),

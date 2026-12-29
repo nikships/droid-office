@@ -117,7 +117,7 @@ test('MCP Factory quotas, model discovery, hire gates and retry rechecks share t
     hire: () => (hires++, worker('hired')),
     prompt: () => undefined,
     resume: () => undefined,
-    kill: async () => ({}),
+    dismiss: async () => ({}),
     tail: () => 'Retrying the model request (attempt 2/5)...',
     runtime: () => ({ screenRows: ['Retrying the model request (attempt 2/5)...'] }),
   };
