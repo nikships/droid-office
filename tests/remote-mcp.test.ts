@@ -11,13 +11,14 @@ import path from 'node:path';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { Answers } from '../src/server/answers.js';
 import { MAX_KEYS, RemoteWorkers } from '../src/server/remote-workers.js';
-import { RemoteOffice, type RemoteFloor } from '../src/server/remote-office.js';
+import { RemoteOffice, type RemoteFloor, type RemoteOfficeOptions } from '../src/server/remote-office.js';
 import { REMOTE_MCP_FILE, RemoteMcp, remoteMcpListener } from '../src/server/remote-mcp-http.js';
-import { acceptsOnlyJson, createOfficeMcp, tailnetIdentity } from '../src/server/office-mcp/index.js';
+import { acceptsOnlyJson, createOfficeMcp, OFFICE_MCP_WORKER_HEADER, tailnetIdentity } from '../src/server/office-mcp/index.js';
 import { planServe, serveFailure, TailscaleCli, type CliRun } from '../src/server/tailscale.js';
 import { remoteMcpConfig } from '../src/shared/remote-mcp.js';
 import { Team, type TeamWorkers } from '../src/server/team.js';
 import { Visits } from '../src/server/visits.js';
+import type { WakeGate, WakeVerdict } from '../src/server/wake-filter.js';
 import { WhiteboardStore } from '../src/server/whiteboard.js';
 import { WorkerManager } from '../src/server/workers.js';
 import { workerLeft } from '../src/server/floor.js';
@@ -44,13 +45,13 @@ function temporary(t: Cleanup) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'remote-mcp-'));
   return t.after(() => rmSync(dir, { recursive: true, force: true })), dir;
 }
-function rig(t: Cleanup) {
+function rig(t: Cleanup, options: { wakeFilter?: WakeGate; office?: RemoteOfficeOptions } = {}) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'remote-mcp-'));
   const store = new RemoteWorkers(dir);
   const settings = { ...SUBAGENT_DEFAULTS, visits: true, maxPerLead: 3 };
   let now = 1000;
   const floors: RemoteFloor[] = [];
-  const office = new RemoteOffice(store, () => floors);
+  const office = new RemoteOffice(store, () => floors, options.office);
   const maps: Map<string, WorkerInfo>[] = [];
   const teams: Team[] = [];
   const visits: Visits[] = [];
@@ -79,7 +80,7 @@ function rig(t: Cleanup) {
       kill: async (wid) => (people.delete(wid), {}),
       tail: () => 'working',
     };
-    const team = new Team({ ...workers, get }, { dataDir: data, dir: data, git: false, settings: () => settings, toast() {}, now: () => now });
+    const team = new Team({ ...workers, get }, { dataDir: data, dir: data, git: false, settings: () => settings, toast() {}, now: () => now, ...(options.wakeFilter ? { wakeFilter: options.wakeFilter } : {}) });
     teams.push(team);
     const visit = new Visits({ ...workers, get, tell: workers.prompt, cancelTurn: () => false, turnScreen: () => undefined }, { on: () => settings.visits, emit() {}, now: () => now });
     void (visits.push(visit), floors.push({ id, dir: data, def: { name: id }, workers, team, visits: visit, whiteboard: new WhiteboardStore(data) }));
@@ -455,6 +456,62 @@ test('office_inbox narrows by floor or worker, clears a backlog by age, and keep
   const byWorker = await inbox({ worker: beta.id, ackBefore: new Date(Date.now() + 60_000).toISOString() });
   void (assert.equal(byWorker.cleared, 1), assert.deepEqual(byWorker.messages, []), assert.deepEqual(said(await inbox()), ['three']));
   void (await inbox({ ack: [deliveryId] }), assert.deepEqual((await inbox()).messages, [], 'a delivery id still acknowledges its whole batch'));
+});
+test('nothing for an external lead goes through the noise gate, while a local lead’s completion is still held', async (t) => {
+  let traffic: WakeVerdict['traffic'] = 'hold_for_batch';
+  const gated: string[] = [];
+  const wakeFilter: WakeGate = { active: () => true, decide: async (p) => (gated.push(`${p.channel} ${p.lead.id}`), { traffic, source: 'model', reason: 'test', notify: [] }) };
+  const r = rig(t, { wakeFilter, office: { webhookDelayMs: 0 } });
+  const id = r.remote.worker.id;
+  const pushed: { kind: string; text?: string; result?: { summary: string }; worker?: { id: string } }[] = [];
+  let arrived = () => {};
+  const hook = createServer(async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    void (pushed.push(...JSON.parse(body).items), res.end('{}'), arrived());
+  });
+  r.office.setGrokBot(id, { webhookUrl: `${await listening(t, hook)}/hook`, webhookToken: 'test-token' });
+  const [team, people] = [r.teams[0], r.maps[0]];
+  const set = (worker: string, status: WorkerInfo['status']) => team.onWorker({ ...Object.assign(people.get(worker)!, { status }) });
+  const hire = async (lead: WorkerInfo) => {
+    const sub = (await team.handle(lead, { action: 'hire', task: 'Work' })).body.worker as WorkerInfo;
+    return set(sub.id, 'working'), sub.id;
+  };
+  const [reports, finishes, busy] = [await hire(r.remote.worker), await hire(r.remote.worker), await hire(r.remote.worker)];
+  r.floors[0].workers.authenticate = (worker) => people.get(worker);
+  const mcp = createOfficeMcp({ answers: new Answers(), remote: r.office, floor: r.floor, settings: () => r.settings, wakeFilter });
+  const url = new URL(
+    await listening(
+      t,
+      createServer((req, res) => void mcp.handle(req, res)),
+    ),
+  );
+  const client = new Client({ name: 'subagent-test', version: '1' });
+  t.after(() => client.close());
+  await client.connect(new StreamableHTTPClientTransport(url, { requestInit: { headers: { [OFFICE_MCP_WORKER_HEADER]: reports, Authorization: 'Bearer any' } } }));
+  const call = async (name: string, args: Record<string, unknown>) => (await client.callTool({ name, arguments: args })).structuredContent as Record<string, any>;
+
+  const report = await call('team_report', { text: 'Finished' });
+  void (assert.equal(people.get(busy)!.status, 'working'), assert.deepEqual(report.webhook, { pushed: true, status: 200 }), assert.equal(report.traffic, undefined));
+  assert.deepEqual(
+    pushed.map((i) => [i.kind, i.result?.summary, i.worker?.id]),
+    [['report', 'Finished', reports]],
+  );
+  const done = new Promise<void>((resolve) => (arrived = resolve));
+  void (set(finishes, 'done'), await done, assert.deepEqual([pushed.at(-1)!.kind, pushed.at(-1)!.worker?.id], ['done', finishes]));
+
+  traffic = 'block_and_coach';
+  assert.equal((await call('lead_notify', { text: 'Still going' })).pushed, true);
+  assert.equal(pushed.at(-1)!.text, 'Still going');
+  assert.equal((await call('team_note', { text: 'Still going' })).blocked, undefined);
+  assert.equal(team.board(id).find((m) => m.id === reports)?.note?.text, 'Still going');
+  assert.deepEqual(gated, [], 'the gate is never asked about an external lead’s team');
+
+  traffic = 'hold_for_batch';
+  const ada = r.local(0, 'Ada');
+  const [first] = [await hire(ada), await hire(ada)];
+  assert.equal((await team.handle(people.get(first)!, { action: 'report', text: 'Finished' })).body.traffic, 'hold_for_batch');
+  void (assert.equal(team.news(ada.id)[0].gate, 'held'), assert.deepEqual(gated, [`team_report ${ada.id}`]));
 });
 test('a bot that sends only its key gets its worker id from the office, and any named key connects as it', async (t) => {
   const r = rig(t);

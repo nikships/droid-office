@@ -10,7 +10,8 @@ import { formatBlockingSteerWarning, type BlockingToolState } from '../worker-qu
 import { clip, newsWords, no, noteAreas, ok, str, teamDeliveryReply } from './formatting.js';
 import { buildWorkerResult, cloneWorkerResult, parseWorkerResult, prNumberFromUrl } from './results.js';
 import { HOLD_MAX_MS, OPTION_MAX, OPTIONS_MAX, TASK_MAX, TYPING_MS, type TeamDelivery, type TeamEvent, type TeamReply, type TeamRuntimeContext } from './types.js';
-export const gateOn = (ctx: TeamRuntimeContext): boolean => Boolean(ctx.opts.wakeFilter?.active());
+// An external lead acts only on what is pushed to it, so nothing for its team is held or filtered.
+export const gateOn = (ctx: TeamRuntimeContext, lead: string): boolean => !ctx.workers.get(lead)?.remote && Boolean(ctx.opts.wakeFilter?.active());
 export async function decideWake(ctx: TeamRuntimeContext, packet: WakePacket): Promise<WakeVerdict> {
   try {
     return await ctx.opts.wakeFilter!.decide(packet);
@@ -42,7 +43,7 @@ export function wakeLead(ctx: TeamRuntimeContext, lead: string): WakeLeadView {
   const status = view?.status ?? w?.status;
   return { id: lead, name: view?.name ?? w?.name ?? lead, ...(building ? { building: true } : {}), ...(status ? { status } : {}), ...(task ? { task } : {}), ...(steps?.length ? { steps } : {}), ...(tail ? { tail } : {}) };
 }
-export function wakeContext(ctx: TeamRuntimeContext, lead: string, sender: WorkerInfo): Pick<WakePacket, 'lead' | 'sender' | 'teammates'> {
+function wakeContext(ctx: TeamRuntimeContext, lead: string, sender: WorkerInfo): Pick<WakePacket, 'lead' | 'sender' | 'teammates'> {
   const areas = ctx.notes.get(sender.id)?.areas;
   return {
     lead: wakeLead(ctx, lead),
@@ -57,13 +58,12 @@ export async function gateEvent(ctx: TeamRuntimeContext, event: TeamEvent, packe
   const e = ctx.log.find((x) => x.seq === event.seq);
   if (e?.gate !== 'held') return verdict;
   if (verdict.traffic === 'hold_for_batch') {
-    ctx.emit({ type: 'gate', event: { ...e }, traffic: 'hold_for_batch' });
     if (!ctx.holdTimers.has(e.lead)) {
       const timer = setTimeout(() => ctx.releaseHolds(e.lead), ctx.opts.holdMaxMs ?? HOLD_MAX_MS);
       void (timer.unref?.(), ctx.holdTimers.set(e.lead, timer));
     }
     ctx.recheckHolds(e.lead);
-  } else if (verdict.traffic === 'record_silently' || verdict.traffic === 'block_and_coach') void ((e.gate = 'silent'), ctx.persist(), ctx.emit({ type: 'gate', event: { ...e }, traffic: 'record_silently' }));
+  } else if (verdict.traffic === 'record_silently' || verdict.traffic === 'block_and_coach') void ((e.gate = 'silent'), ctx.persist());
   else ctx.releaseHolds(e.lead);
   return verdict;
 }
@@ -81,7 +81,6 @@ export function releaseHolds(ctx: TeamRuntimeContext, lead: string): void {
   if (!released.length) return;
   for (const e of released) void (delete e.gate, ctx.pendingGates.delete(e.seq));
   void (ctx.persist(), ctx.scheduleNudge(lead));
-  for (const e of released) ctx.emit({ type: 'gate', event: { ...e }, traffic: 'wake_immediately' });
 }
 export function unnudged(ctx: TeamRuntimeContext, lead: string): TeamEvent[] {
   const after = ctx.nudged.get(lead) ?? 0;
@@ -181,7 +180,7 @@ export async function handleNote(ctx: TeamRuntimeContext, w: WorkerInfo, b: Reco
   const areasChanged = b.areas !== undefined && areas.join('\n') !== (previous?.areas ?? []).join('\n');
   const candidates = () => ctx.teamOf(lead).filter((s) => s.id !== w.id && s.status === 'working' && !ctx.spoke.has(s.id));
   let verdict: WakeVerdict | undefined;
-  if (candidates().length && gateOn(ctx)) {
+  if (candidates().length && gateOn(ctx, lead)) {
     const ids = new Set(candidates().map((s) => s.id));
     const packet = wakePacket(ctx, 'team_note', lead, w, { text, areas, areasChanged });
     void ((packet.siblings = packet.teammates.filter((t) => ids.has(t.id))), (verdict = await decideWake(ctx, packet)));
@@ -291,7 +290,7 @@ export async function handleReport(ctx: TeamRuntimeContext, w: WorkerInfo, b: Re
   const result = buildWorkerResult(parsedResult, { status: question ? 'blocked' : progress ? 'partial' : 'ok', summary: clip(text, 240), prUrl: resultPrUrl, prNumber, sha });
   const images = restoreStoredImages(b.images);
   const provenance = { ...(sha ? { pushedSha: sha } : {}), ...(prUrl ? { prUrl } : {}), ...(images ? { images } : {}) };
-  const gating = !question && gateOn(ctx);
+  const gating = !question && gateOn(ctx, lead.id);
   const packet = gating
     ? wakePacket(ctx, 'team_report', lead.id, w, {
         text,
