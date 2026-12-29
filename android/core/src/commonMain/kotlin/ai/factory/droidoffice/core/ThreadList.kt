@@ -29,6 +29,9 @@ sealed interface ThreadItem {
     data class Group(
         override val key: String, override val gap: Int, val action: String, val details: String, val open: Boolean,
         val failed: Int = 0, val settled: String? = null, val cards: Boolean = false, val depth: Int = 0, val office: Boolean = false,
+        /** What the reader opens. Only a group of repeated commands, which stands in the first one's place under its key, has another [key]. */
+        val id: String = key,
+        val command: Boolean = false,
     ) : ThreadItem
 }
 /** The teammate a hand-off went to. */
@@ -137,12 +140,12 @@ object ThreadList {
             is ThreadBlock.Thought -> thoughts[block.id] = block
             is ThreadBlock.Tools -> for (action in block.actions) tools[action.id] = block to action
         }
-        fun tool(id: String, depth: Int = 0) {
+        fun tool(id: String, depth: Int = 0, key: String = id) {
             val (block, action) = tools[id] ?: return
             val card = action.card ?: block.card
             val changes = action.changes.orEmpty().size.takeIf { card == ThreadCardKind.Change } ?: 0
             for (change in 0 until maxOf(1, changes)) out += ThreadItem.Tool(
-                if (changes > 1) "${action.id}:$change" else action.id, stepGap(out), action, card, s.entries[action.id],
+                if (changes > 1) "$key:$change" else key, stepGap(out), action, card, s.entries[action.id],
                 if (action.state == ActivityState.Working) s.live?.let { ToolCards.live(it.tools, action.id) } else null,
                 action.delegation?.let(s.worker), depth, change.takeIf { changes > 0 },
             )
@@ -162,6 +165,14 @@ object ThreadList {
             val (verb, rest) = ToolCards.splitSummary(label)
             group(id, verb, rest, open, failed, settled) { actions.forEach { tool(it, 1) } }
         }
+        fun repeat(seg: ThreadSegment.Repeat) {
+            val first = seg.actionIds.firstOrNull() ?: return
+            // A call the reader opened stays where it is: its repeats join it once it is closed.
+            if (s.open(seg.id) == null && seg.actionIds.any { s.open(it) == true }) { seg.actionIds.forEach { tool(it) }; return }
+            val isOpen = s.open(seg.id) ?: seg.open
+            out += ThreadItem.Group(first, stepGap(out), seg.summaries.joinToString(" → "), "× ${seg.times}", isOpen, seg.failed, cards = true, id = seg.id, command = true)
+            if (isOpen) seg.actionIds.forEach { tool(it, 1, if (it == first) "${seg.id}:first" else it) }
+        }
         val segments = (if (s.folds) row.stepSegments else emptyList()).ifEmpty { row.segments }
         if (segments.isEmpty()) for (block in row.blocks) when (block) {
             is ThreadBlock.Thought -> thought(block.id)
@@ -178,7 +189,7 @@ object ThreadList {
                     (block as ThreadBlock.Tools).actions.forEach { if (seg.actionIds.isEmpty() || it.id in seg.actionIds) tool(it.id, 1) }
                 }
             }
-            is ThreadSegment.Repeat -> group(seg.id, seg.summaries.joinToString(" → "), if (seg.times == 1) "1 time" else "${seg.times} times", seg.open) { seg.actionIds.forEach { tool(it, 1) } }
+            is ThreadSegment.Repeat -> repeat(seg)
             is ThreadSegment.Tasks -> summary(seg.id, seg.label, seg.open, seg.failed, "${seg.settled}/${seg.actionIds.size}", seg.actionIds)
             is ThreadSegment.Step -> group(seg.id, seg.label, "", seg.open, seg.failed) { seg.actionIds.forEach { tool(it, 1) } }
         }

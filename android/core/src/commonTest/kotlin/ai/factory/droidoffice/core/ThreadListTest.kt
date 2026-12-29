@@ -106,6 +106,16 @@ class ThreadListTest {
         assertEquals(listOf("u1", "turn:u1", "explore:t1"), keys(rows, open = expanded))
         assertEquals(listOf("u1", "turn:u1", "explore:t1", "t1", "t2"), keys(rows, open = expanded + mapOf("explore:t1" to true)))
     }
+    @Test fun repeatedCommandsStandInTheFirstOnesPlaceUnlessTheReaderHasOneOpen() {
+        val repeat = ThreadSegment.Repeat("repeat:t1", listOf("t1", "t2"), listOf("Read tests"), times = 2, failed = 1, live = true, open = false)
+        val rows = listOf(work("t1", "t2", current = true, segments = listOf(repeat)))
+        val group = ThreadList.build(ThreadList.Source(rows, emptyMap())).single() as ThreadItem.Group
+        assertEquals(listOf("t1", "repeat:t1", "Read tests", "× 2"), listOf(group.key, group.id, group.action, group.details))
+        assertEquals(1, group.failed)
+        assertEquals(listOf("t1", "repeat:t1:first", "t2"), keys(rows, open = mapOf("repeat:t1" to true)))
+        assertEquals(listOf("t1", "t2"), keys(rows, open = mapOf("t1" to true)))
+        assertEquals(listOf("t1"), keys(rows, open = mapOf("t1" to true, "repeat:t1" to false)))
+    }
     @Test fun onlyTheLastMessageOfAReplyClosesItAndNoneWhileMoreIsBeingWritten() {
         val rows = listOf(ask, reply("a1", 2), reply("a2", 3), ThreadRow.Message("u2", 4, 4, ThreadRole.User, false), reply("a3", 5))
         fun closing(live: ThreadLive? = null) = ThreadList.build(ThreadList.Source(rows, emptyMap(), live)).filterIsInstance<ThreadItem.Message>().filter { it.closes }.map { it.key }

@@ -99,7 +99,13 @@ const standing = (rows: readonly ThreadRow[]) =>
   rows.flatMap((row) => {
     if (row.kind !== 'activity') return [row.id];
     const segments = (row.stepSegments ?? row.segments ?? []).flatMap((segment) =>
-      segment.kind === 'thought' ? [segment.blockId] : segment.kind === 'tool' ? [`line:${segment.actionId}`] : [segment.id, ...segment.actionIds.map((id) => `${segment.id}/${id}`)],
+      segment.kind === 'thought'
+        ? [segment.blockId]
+        : segment.kind === 'tool'
+          ? [`line:${segment.actionId}`]
+          : segment.kind === 'repeat'
+            ? segment.actionIds.map((id) => `line:${id}`)
+            : [segment.id, ...segment.actionIds.map((id) => `${segment.id}/${id}`)],
     );
     return [row.id, ...row.blocks.map((block) => block.id), ...segments];
   });
@@ -155,8 +161,33 @@ test('while a turn runs its steps are only ever added to, whatever it does', () 
   assert.deepEqual(
     settled.stepSegments?.map((segment) => segment.kind),
     ['thought', 'step', 'thought', 'explore', 'thought', 'repeat', 'explore', 'tool', 'tasks', 'tool'],
-    'repeats fold with their turn',
+    'repeats and tasks are folded once their turn is over',
   );
+});
+test('commands in a row that say the same are one line while the turn runs, and stay it once it settles', () => {
+  const run = (id: string, summary: string, extra: Partial<ThreadEntry> = {}) => tool(id, 'Execute', { command: `cat ${id}`, summary }, extra);
+  const start = prompt('p');
+  const calls = [
+    run('1', 'Read tests'),
+    run('2', 'Read tests', { error: true, output: 'boom' }),
+    run('3', 'Read tests', { output: undefined }),
+    run('4', 'Build'),
+    run('5', 'Test'),
+    run('6', 'Build'),
+    run('7', 'Test'),
+    thought('t', 1_000),
+    run('8', 'Test'),
+  ];
+  const lines = (entries: ThreadEntry[], busy: boolean) =>
+    activities(presentThread([start, ...entries], busy))[0].segments!.map((segment) =>
+      segment.kind === 'repeat' ? `${segment.id} ${segment.summaries.join(' → ')} × ${segment.times}, ${segment.failed} failed${segment.live ? ', live' : ''}` : segment.kind === 'tool' ? segment.actionId : segment.kind,
+    );
+  assert.deepEqual(lines(calls.slice(0, 1), true), ['tool:1']);
+  assert.deepEqual(lines(calls.slice(0, 2), true), ['repeat:tool:1 Read tests × 2, 1 failed']);
+  assert.deepEqual(lines(calls.slice(0, 3), true), ['repeat:tool:1 Read tests × 3, 1 failed, live']);
+  assert.deepEqual(lines(calls, true), ['repeat:tool:1 Read tests × 3, 1 failed', 'tool:4', 'tool:5', 'tool:6', 'tool:7', 'thought', 'tool:8'], 'only the same line folds, and a thought keeps two apart');
+  const done = calls.map((call) => (call.id === 'tool:3' ? { ...call, output: 'Done' } : call));
+  assert.deepEqual(lines([...done, outcome('p', 'completed', 5_000)], false), ['repeat:tool:1 Read tests × 3, 1 failed', 'repeat:tool:4 Build → Test × 2, 0 failed', 'thought', 'tool:8']);
 });
 test('a step that a message splits says its title once', () => {
   const step = { scriptId: 'tool:s1', stepId: 's1:0', stepText: 'Count to three' };
