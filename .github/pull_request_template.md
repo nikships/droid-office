@@ -14,7 +14,7 @@
 
 ## CI checks
 
-Run the checks below locally before pushing. CI runs the full Node suite with coverage on every PR and release touching Node paths.
+Run the checks below locally before pushing. For Node changes, CI runs all tests in two shards on PRs and checks whole-suite coverage on releases.
 
 - [ ] `npm ci` (its `prepare` script runs `npm run build`, building the client and the server)
 - [ ] `npm run lint`

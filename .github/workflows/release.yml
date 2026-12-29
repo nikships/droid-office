@@ -123,13 +123,20 @@ jobs:
       node: ${{ steps.paths.outputs.node }}
       website: ${{ steps.paths.outputs.website }}
       mac: ${{ steps.paths.outputs.mac }}
+      macNative: ${{ steps.paths.outputs.macNative }}
       android: ${{ steps.paths.outputs.android }}
       ios: ${{ steps.paths.outputs.ios }}
+      xcode: ${{ steps.paths.outputs.xcode }}
       version: ${{ steps.paths.outputs.version }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          # Merge bases and version counts need history, but name-only diffs don't need asset blobs.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/scripts/release-changes.mjs
+            /package.json
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -144,6 +151,10 @@ jobs:
     if: needs.changes.outputs.node == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      matrix:
+        # Coverage floors apply to the whole suite, never to individual shards.
+        suite: ${{ fromJSON(github.event_name == 'pull_request' && '["1/2", "2/2"]' || '["coverage"]') }}
     env:
       # Electron is only for the Mac app, which the mac job builds.
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
@@ -158,9 +169,11 @@ jobs:
       - name: Install and build
         run: npm ci --prefer-offline --no-audit --no-fund # its prepare script builds the client and the server
 
-      - run: npm run lint
-
-      - run: npm run typecheck
+      - parallel:
+          - run: npm run lint
+            if: strategy.job-index == 0
+          - run: npm run typecheck
+            if: strategy.job-index == 0
 
       - name: Choose the shared Chromium folder
         run: echo "DROID_OFFICE_BROWSERS_PATH=$RUNNER_TEMP/browsers" >> "$GITHUB_ENV"
@@ -179,6 +192,7 @@ jobs:
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: Check sandboxed Chromium rendering
+        if: strategy.job-index == 0
         timeout-minutes: 1
         run: |
           node --input-type=module <<'JS'
@@ -196,7 +210,14 @@ jobs:
           }
           JS
 
+      - name: Run Node tests
+        if: github.event_name == 'pull_request'
+        env:
+          NODE_COMPILE_CACHE: ${{ runner.temp }}/node-compile-cache
+        run: node --import tsx --test --test-timeout=60000 --test-shard=${{ matrix.suite }} tests/*.test.ts
+
       - run: npm run test:coverage
+        if: github.event_name != 'pull_request'
 
       - name: Set the release version
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
@@ -207,6 +228,7 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Start the office from the checkout
+        if: strategy.job-index == 0
         env:
           DROID_OFFICE_HOME: ${{ runner.temp }}/office
           DROID_OFFICE_REMOTE_MCP: 'off'
@@ -268,12 +290,21 @@ jobs:
           cache: npm
 
       - name: Install and build
+        if: needs.changes.outputs.macNative != 'false'
         env:
           # PRs compile the Node-API presenter without downloading the unused Electron runtime.
           ELECTRON_SKIP_BINARY_DOWNLOAD: ${{ env.PUBLISHING != 'true' && '1' || '' }}
         run: npm ci --prefer-offline --no-audit --no-fund # its prepare script builds the client, the server, the app's main process and the native Metal presenter
 
+      # The Mac tests run from source and compile their own Quick Send test binary.
+      - name: Prepare the Mac tests without rebuilding unchanged native apps
+        if: needs.changes.outputs.macNative == 'false'
+        run: |
+          npm ci --ignore-scripts --prefer-offline --no-audit --no-fund
+          npm run build:client
+
       - name: Check the native Metal presenter was built for the Mac app
+        if: needs.changes.outputs.macNative != 'false'
         run: |
           node="native/presenter/build/Release/presenter.node"
           test -f "$node"
@@ -573,9 +604,10 @@ jobs:
           fi
 
       - name: Build the iPhone core and run its simulator tests
-        run: ./gradlew :core:compileKotlinIosArm64 :core:iosSimulatorArm64Test
+        run: ./gradlew :core:compileKotlinIosArm64 :core:iosSimulatorArm64Test :mobile:compileKotlinIosSimulatorArm64
 
       - name: Build the iOS companion without signing
+        if: needs.changes.outputs.xcode != 'false'
         working-directory: ios
         run: xcodebuild build -project DroidOffice.xcodeproj -scheme DroidOffice -destination 'generic/platform=iOS Simulator' ARCHS=arm64 CODE_SIGNING_ALLOWED=NO
 

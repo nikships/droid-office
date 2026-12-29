@@ -67,9 +67,10 @@ test('rapid canvas edits serialize on acknowledged revisions and stay with the o
   for (const leave of [false, true]) {
     const run = await page.evaluateHandle((p) => (window as typeof window & { start(p: Project): Run }).start(p), p);
     const frame = page.frameLocator('iframe');
-    await frame.locator('select').first().press('ArrowDown');
+    // Typeahead emits trusted changes; ArrowDown opens a native menu on macOS.
+    await frame.locator('select').first().press('g');
     await page.waitForFunction((run) => run.writes.length === 1, run);
-    await frame.locator('select').last().press('ArrowDown');
+    await frame.locator('select').last().press('o');
     await frame.getByText('Edited').waitFor();
     const first = [['layout', 'Grid', 4]];
     assert.deepEqual(await run.evaluate((r) => r.writes), first);
