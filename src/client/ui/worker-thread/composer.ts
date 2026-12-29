@@ -42,7 +42,8 @@ export type ComposerController = {
   dispose: () => void;
 };
 const shortcut = (key: string, label: string) => h('span.wt-shortcut', {}, h('span.key', {}, key), label);
-const draftPictures = new Map<string, ReturnType<typeof promptImages>>();
+// A reopened draft waits for its own send before accepting another batch of pictures.
+const pendingPictures = new Map<string, { finish?: (error: string | undefined, pictures: string[]) => void }>();
 export function mountThreadComposer(deps: ComposerDeps): ComposerController {
   const { ctx } = deps;
   const screen = ctx.cloud ? undefined : ctx.opts.screen;
@@ -90,7 +91,8 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
   const queuePanel = mountQueuePanel({ ctx, screen, onEditMessage: (text) => void ((input.value = text), edited(), input.focus()), updateControls: deps.updateControls });
   const images = promptImages(input, ctx.worker().id, ctx.opts.floor);
   const pictureKey = `${ctx.opts.floor}:${ctx.worker().id}`;
-  draftPictures.set(pictureKey, images);
+  const pending = pendingPictures.get(pictureKey);
+  if (pending) sending = true;
   const file = h('input.hidden', { type: 'file', accept: 'image/png,image/jpeg,image/gif,image/webp', multiple: true, 'aria-label': 'Choose pictures' });
   file.addEventListener('change', () => void (images.add([...(file.files ?? [])]), (file.value = '')));
   const attach = h('button.btn.icon.sm.ghost.wt-attach', { type: 'button', 'data-tel': 'worker.attach', 'aria-label': 'Add files and images', title: 'Add files and images', onclick: () => file.click() }, icon('plus', 15));
@@ -161,14 +163,17 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
     const after = ctx.received() || !screen ? queuePanel.sequence() : Number.MAX_SAFE_INTEGER;
     // Pictures belong to this send until it fails, even if the pane closes meanwhile.
     const pictures = images.take();
+    if (pictures.length) pendingPictures.set(pictureKey, {});
     const result = await ctx.opts.send({ t: 'worker.prompt', workerId: current.id, prompt: text, images: pictures, keepImagesOnError: true, queue: queueSend });
     sending = false;
+    if (pictures.length) {
+      const replacement = pendingPictures.get(pictureKey)?.finish;
+      pendingPictures.delete(pictureKey);
+      if (replacement) return replacement(result, pictures);
+    }
     if (result) {
-      const destination = draftPictures.get(pictureKey);
-      if (pictures.length && !destination?.attach(pictures)) {
-        images.attach(pictures);
-        if (ctx.disposed()) images.part();
-      }
+      images.attach(pictures);
+      if (ctx.disposed()) images.part();
     } else {
       if (pendingGroup) queuePanel.recordSent(text, pictures.length > 0, after, pendingGroup);
       clearDraft();
@@ -257,6 +262,13 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
     else hint.replaceChildren(shortcut('/', 'commands'));
   };
   let detachQuote: (() => void) | undefined;
+  if (pending)
+    pending.finish = (error, pictures) => {
+      sending = false;
+      if (error) images.attach(pictures);
+      else clearDraft();
+      void (ctx.setError(error ?? ''), deps.updateControls());
+    };
   return {
     form,
     input,
@@ -270,6 +282,7 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
       if (focus) input.focus();
     },
     giveBack: (messages) => {
+      if (pendingPictures.has(pictureKey)) return [];
       const placed = messages.filter((message) => images.attach(message.images ?? []));
       if (!placed.length) return [];
       queuePanel.clear();
@@ -299,7 +312,7 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
     },
     dispose: () => {
       if (readyTimer) clearTimeout(readyTimer);
-      if (draftPictures.get(pictureKey) === images) draftPictures.delete(pictureKey);
+      if (pending) pending.finish = undefined;
       void (assist.dispose(), detachQuote?.(), images.part());
     },
   };
