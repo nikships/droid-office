@@ -28,7 +28,7 @@ prints {"error": …} on standard error and exits 1.
 ## Reorient (start of every session)
 
   office call office_whoami    who you are and whether you may hire
-  office call office_inbox     news you have not acknowledged
+  office call office_inbox     news you have not acknowledged, newest first
   office call questions_list   questions waiting for an answer
   office call team_status      your workers and what they are doing
   office call office_floors    projects, with the ids other tools take as floor
@@ -91,6 +91,8 @@ worker. Fetch one a worker reported by the id in its report.
    office call team_dismiss '{"worker":"<id>"}'
 5. Acknowledge the items you handled.
    office call office_inbox '{"ack":["<item id>"]}'
+   To clear a backlog you no longer need, pass a time instead of ids:
+   office call office_inbox '{"floor":"<floor id>","ackBefore":"2026-01-31T00:00:00Z"}'
 
 ## Scheduled check
 

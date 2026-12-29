@@ -40,6 +40,16 @@ export type RemoteOfficeOptions = {
   imageOrigin?: () => string | undefined;
 };
 type PendingPush = { type: 'team'; id: string; floor: RemoteFloor; event: TeamEvent } | { type: 'inbox'; id: string; message: RemoteMessage } | { type: 'direct'; id: string; item: GrokWebhookItem };
+type InboxFilter = { ids?: readonly string[]; deliveryId?: string; floor?: string; worker?: string; ackBefore?: number; origin?: string };
+type InboxView = {
+  messages: (Omit<RemoteMessage, 'images'> & { kind: string; acked?: boolean; images?: OfficeImageRef[] })[];
+  remaining: number;
+  cleared?: number;
+  filtered?: true;
+  missingIds?: string[];
+  ignoredAck?: string[];
+  floors: ReturnType<RemoteOffice['list']>;
+};
 const WEBHOOK_DELAY_MS = 1500;
 const PUSHED_HISTORY_MAX = 1000;
 export class RemoteOffice {
@@ -142,7 +152,7 @@ export class RemoteOffice {
         ...(sha ? [`Commit: ${sha}`] : []),
         ...formatImageLines(imageRefs),
       ].join('\n');
-      const enqueued = this.store.enqueueMessage(leadId, formatted.slice(0, 24_000), caller.floor.id, input.images);
+      const enqueued = this.store.enqueueMessage(leadId, formatted.slice(0, 24_000), caller.floor.id, input.images, { id: caller.worker.id, name: caller.worker.name });
       if (enqueued.message) ackId = enqueued.message.id;
     }
     const id = ackId ?? `test-${randomBytes(8).toString('hex')}`;
@@ -324,7 +334,12 @@ export class RemoteOffice {
   list(id: string) {
     return this.floors().map((f) => ({ id: f.id, name: f.def.name, cwd: f.dir, subagents: f.workers.list().filter((w) => w.lead === id).length, unreadTeam: f.team.inbox(id).length }));
   }
-  inbox(id: string, ack: readonly string[] = [], limit = 50, own = true, filter?: { ids?: readonly string[]; deliveryId?: string; origin?: string }) {
+  inbox(id: string, ack: readonly string[] = [], limit = 50, own = true, filter?: InboxFilter): InboxView {
+    if (filter?.ackBefore !== undefined) {
+      const { ackBefore, ...view } = filter;
+      const stale = this.inbox(id, ack, Infinity, own, view).messages.flatMap((m) => (!m.acked && m.at < ackBefore ? [m.id] : []));
+      return { ...this.inbox(id, [...ack, ...stale], limit, own, view), cleared: stale.length };
+    }
     const deliveryIds = filter?.deliveryId !== undefined ? (this.deliveryAckIds(id, filter.deliveryId) ?? []) : undefined;
     const scopedList = filter?.ids !== undefined || filter?.deliveryId !== undefined ? [...(deliveryIds ?? []), ...(filter?.ids ?? [])] : undefined;
     const onlyIds = scopedList ? new Set(scopedList) : undefined;
@@ -338,7 +353,7 @@ export class RemoteOffice {
     const ignoredAck = onlyIds ? expandedAck.filter((a) => !onlyIds.has(a)) : [];
     const effectiveAck = onlyIds ? expandedAck.filter((a) => onlyIds.has(a)) : expandedAck;
     const storeLimit = onlyIds ? Math.max(500, onlyIds.size) : 500;
-    const messages: Array<{ id: string; floor?: string; at: number; kind: string; text: string; acked?: boolean; images?: OfficeImageRef[] }> = own
+    const messages: InboxView['messages'] = own
       ? this.store.inbox(id, effectiveAck, storeLimit, onlyIds).messages.map((m) => {
           const { images: _raw, ...rest } = m;
           const images = this.images.withUrls(m.images, filter?.origin);
@@ -358,6 +373,7 @@ export class RemoteOffice {
         return {
           id: `${prefix}${e.seq}`,
           floor: floor.id,
+          worker: { id: e.worker, name: e.name },
           at: e.at,
           kind: e.kind,
           text: [`${e.name}: ${e.kind}${e.text ? `\n${e.text}` : ''}`, ...imgLines].join('\n'),
@@ -383,13 +399,17 @@ export class RemoteOffice {
       }
     }
     messages.sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
-    const shown = messages.slice(0, limit);
-    if (!onlyIds) return { messages: shown, remaining: Math.max(0, messages.length - limit), floors: this.list(id) };
+    const want = filter?.worker?.trim().toLowerCase();
+    const matching = messages.filter(
+      (m) => (!filter?.floor || m.floor === filter.floor) && (!want || (m.worker && (m.worker.id.toLowerCase() === want || m.worker.name.toLowerCase() === want || m.worker.name.replace(/ 🐚$/, '').toLowerCase() === want))),
+    );
+    if (!onlyIds) return { messages: matching.reverse().slice(0, limit), remaining: Math.max(0, matching.length - limit), floors: this.list(id) };
+    const shown = matching.slice(0, limit);
     const foundIds = new Set(messages.map((m) => m.id));
-    const missingIds = [...onlyIds].filter((want) => !foundIds.has(want));
-    const totalUnacked = messages.filter((m) => !m.acked).length;
+    const missingIds = [...onlyIds].filter((wanted) => !foundIds.has(wanted));
+    const totalUnacked = matching.filter((m) => !m.acked).length;
     const shownUnacked = shown.filter((m) => !m.acked).length;
-    return { messages: shown, remaining: Math.max(0, totalUnacked - shownUnacked), filtered: true as const, ...(missingIds.length ? { missingIds } : {}), ...(ignoredAck.length ? { ignoredAck } : {}), floors: this.list(id) };
+    return { messages: shown, remaining: Math.max(0, totalUnacked - shownUnacked), filtered: true, ...(missingIds.length ? { missingIds } : {}), ...(ignoredAck.length ? { ignoredAck } : {}), floors: this.list(id) };
   }
   async team(worker: WorkerInfo, args: { action: string; worker?: string; lines?: number; text?: string; floor?: string; since?: Record<string, number>; kinds?: string[]; [key: string]: unknown }): Promise<TeamReply> {
     if (args.action === 'send' && !args.text?.trim()) return { status: 400, body: { error: 'Provide text for team_message.' } };

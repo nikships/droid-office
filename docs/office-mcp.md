@@ -73,7 +73,7 @@ Floor workers retain their team, visit and Whiteboard contracts. External bots l
 | --- | --- | --- | --- |
 | `office_whoami` | `office-workers whoami`, `office-visit whoami` | none | every office worker |
 | `office_floors` | floor discovery | none | building agents |
-| `office_inbox` | queued delivery | `ack?` (exact message/ack ids or `whk-…` `deliveryId`), `ids?`, `deliveryId?`, `limit?` (1–100) | building agents; no implicit acknowledgment |
+| `office_inbox` | queued delivery | `ack?` (exact message/ack ids or `whk-…` `deliveryId`), `ids?`, `deliveryId?`, `floor?`, `worker?`, `ackBefore?` (acknowledge everything older in that scope), `limit?` (1–100) | building agents; newest first unless scoped by `ids`/`deliveryId`; no implicit acknowledgment |
 | `office_status` | external worker self-reported activity | `status`: idle/working/done; `activity?` | external workers only |
 | `office_update` | the Mac app's **Check for Updates…** | `install?` (default false only checks), `restartTerminals?` (default false refuses a release that ends local terminals); [full reference](guide/remote-mcp.md#office_update) | external workers only |
 | `office_image` | `/office/images` upload and download | exactly one of `data` (base64 or `data:` URL, with `name?`; returns the image id) or `id` (returns MCP image content); up to 25 MB; [full reference](guide/remote-mcp.md#office_image) | external workers only |
