@@ -1,6 +1,5 @@
 import type { BenchmarkModel } from '../../shared/benchmarks.js';
 import type { FactoryState } from '../../shared/factory.js';
-import type { WakeTraffic } from '../../shared/gemini-decisions.js';
 import type { GuestNamed } from '../../shared/guest-policy.js';
 import type { DeskDef } from '../../shared/layout.js';
 import type { PipelinesState } from '../../shared/pipelines.js';
@@ -90,11 +89,7 @@ export type WorkerResult = {
 };
 export const RESULT_STATUSES: readonly ResultStatus[] = ['ok', 'blocked', 'failed', 'partial'];
 export type TeamState = WorkerStatus | 'blocked_on_question';
-export type TeamSignal =
-  | { type: 'event'; event: TeamEvent }
-  | { type: 'worker'; worker: WorkerInfo }
-  /** The noise gate routed an event recorded earlier: woken (released) leads hear it now; held or silent ones wait. */
-  | { type: 'gate'; event: TeamEvent; traffic: WakeTraffic };
+export type TeamSignal = { type: 'event'; event: TeamEvent } | { type: 'worker'; worker: WorkerInfo };
 export type TeamEvent = {
   seq: number;
   lead: string;
