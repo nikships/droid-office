@@ -13,7 +13,7 @@ import { groundAt, type PlayerController } from '../player';
 import type { OfficeSound } from '../sound';
 import type { store, words } from '../state';
 import type { modelBadge } from '../ui/models';
-import { Worker, type PrBadge } from '../world/character';
+import { isSharedGeometry, Worker, type PrBadge } from '../world/character';
 import { Laptop } from '../world/laptop';
 import { Departures } from '../world/leaving';
 import { Visitors } from '../world/visitors';
@@ -73,6 +73,15 @@ export function createWorkerScene(host: WorkerSceneHost) {
     () => store.officeNow(),
   );
   const casualties = new Casualties(scene, (x, z, y) => groundAt(office.colliders, x, z, y));
+  // three.js holds a drawn geometry's GPU buffers until it is disposed, even once the worker is collected.
+  function discard(v: WorkerView) {
+    void (v.model.root.removeFromParent(), v.laptop.root.removeFromParent());
+    v.model.root.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh && !isSharedGeometry(m.geometry)) m.geometry.dispose();
+    });
+    void (v.model.dispose(), v.laptop.dispose());
+  }
   function syncWorkers() {
     for (const w of store.workers.values()) {
       let v = workerViews.get(w.id);
@@ -111,7 +120,7 @@ export function createWorkerScene(host: WorkerSceneHost) {
       const desk = office.desks.get(v.deskId);
       if (shotWorkers.has(id)) casualties.ascend(id, v.model, v.laptop, host.wandOut() ? 'spell' : 'blood');
       else if (desk && sentHome.has(id)) departures.add(v.model, v.laptop, desk);
-      else void (v.model.root.removeFromParent(), v.laptop.root.removeFromParent(), v.model.dispose(), v.laptop.dispose());
+      else discard(v);
       void (sound.removeTypist(id), host.lastWandShip.delete(id), workerViews.delete(id));
     }
     void (arrangeSeats(), visitors.sync(store.visits), host.renderWorkers(), syncMissionControl());
