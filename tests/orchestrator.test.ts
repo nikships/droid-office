@@ -275,7 +275,7 @@ test('an Orchestrator finishing check spans floors after reading reports, withou
     const sub: WorkerInfo = { ...r.orchestrator.info!, id: `sub-${id}`, name: 'Byte', deskId: 'desk-1', lead: ORCHESTRATOR_ID, status: 'done' };
     const workers = { list: () => [sub], get: (key: string) => (key === sub.id ? sub : r.orchestrator.identity()) };
     const team = new Team(
-      { ...workers, officeDefault: undefined, deskOccupied: () => false, hire: () => 'Not used', prompt: () => undefined, resume: () => undefined, kill: async () => ({}), tail: () => '' },
+      { ...workers, officeDefault: undefined, deskOccupied: () => false, hire: () => 'Not used', prompt: () => undefined, resume: () => undefined, dismiss: async () => ({}), tail: () => '' },
       { dataDir: path.join(r.dir, id), floorId: id, dir: r.dir, git: false, settings: () => SUBAGENT_DEFAULTS, toast() {} },
     );
     t.after(() => team.stop());
@@ -316,7 +316,7 @@ test('its team’s news is typed into an Orchestrator at rest, and handed over a
       hire: () => 'Not used',
       prompt: (id, text) => workers.tell(id, text),
       resume: () => undefined,
-      kill: async () => ({}),
+      dismiss: async () => ({}),
       tail: () => '',
     },
     { dataDir: path.join(dir, 'team'), dir, git: false, settings: () => ({ ...SUBAGENT_DEFAULTS, wakeLead: true }), toast() {}, nudgeDelayMs: 1, now: () => Date.now() + 60_000 },
