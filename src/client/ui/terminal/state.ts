@@ -3,7 +3,7 @@ import type { ServerMsg } from '../../../shared/protocol';
 import { hintToast, type Modal } from '../dom';
 export type CurrentTerminal = { workerId: string; modal: Modal; find(f: TerminalFind): void };
 export type InlineTerminal = { mount: HTMLElement; onLeave?: () => void; focus?: boolean; hideTeam?: boolean; readOnly?: boolean; externalFind?: boolean; onFindChange?: (open: boolean) => void };
-export type InlineTerminalHandle = { workerId: string; close(): void; focus(): void; toggleFind(): void };
+export type InlineTerminalHandle = { workerId: string; close(): void; suspend(): void; resume(): void; focus(): void; toggleFind(): void };
 let current: CurrentTerminal | null = null;
 export const threadDrafts = new Map<string, string>();
 export const THREAD_VIEW_KEY = 'droid-office.desk-thread-view.v2:';

@@ -98,7 +98,7 @@ export function createDashboardDialogs({ connection, action, canDismiss, goFloor
   }
   async function showChanges(id: string) {
     if (!connection.abilities.work) return;
-    const w = store.workers.get(id);
+    const w = net.worker(id);
     if (!w || w.cloud || w.ssh) return;
     if (w.lost) return toast(`${w.name}'s worktree is missing, so there are no changes to show`, 'warn');
     void ((changesUi ??= await import('../ui/changes')), changesUi.openChanges(net, id, undefined, undefined, { log: connection.abilities.tty }));
@@ -179,12 +179,12 @@ export function createDashboardDialogs({ connection, action, canDismiss, goFloor
     boardsUi.openOfficeBoard(kind, connection, action, openWorker);
   }
   function route(msg: ServerMsg) {
-    boardsUi?.routeBoardMessage(msg);
-    void (terminal?.routeTerminalMessage(msg), whiteboard?.routeWhiteboardMessage(msg), promptUi?.routeWorktreeMessage(msg), addFloorUi?.routeAddFloorMessage(msg), folderUi?.routeFolderMessage(msg));
+    void (boardsUi?.routeBoardMessage(msg), whiteboard?.routeWhiteboardMessage(msg), promptUi?.routeWorktreeMessage(msg), addFloorUi?.routeAddFloorMessage(msg), folderUi?.routeFolderMessage(msg));
+    terminal?.routeTerminalMessage(msg);
     changesUi?.routeChangesMessage(msg);
     if (msg.t === 'welcome') {
       const watching = changesUi?.openChangesFor();
-      if (watching && store.workers.has(watching.workerId)) net.send({ t: 'changes.watch', ...watching });
+      if (watching && net.worker(watching.workerId)) net.send({ t: 'changes.watch', ...watching });
     }
   }
   return {

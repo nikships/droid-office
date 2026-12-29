@@ -11,6 +11,7 @@ import { h, modalOpen, toast } from '../ui/dom';
 import { icon } from '../ui/icons';
 import { mountCompanionSideCard } from '../ui/companion-theme';
 import type { DashboardConnection } from './connection';
+import type { createProjects } from './projects';
 import type { DashboardWorkspace } from './workspace';
 import { warn, type WorkerAction } from './dialogs';
 import { read, remember } from './storage';
@@ -23,16 +24,16 @@ type SidebarOptions = {
   openHere(id: string, focus?: boolean): void;
   openAcross(id: string, floor: string): void;
   hire(): void;
-  promote(worker: WorkerInfo, floor: string): void;
-  sendHome(worker: WorkerInfo): void;
+  projects: ReturnType<typeof createProjects>;
+  sendHome(worker: WorkerInfo, floor: string): void;
   showOrchestratorSettings(): void;
   call(): void;
   calling(): boolean;
   action: WorkerAction;
   paint(): void;
 };
-export function createDashboardSidebar({ connection, workspace, busy, nativeCompanion, shellBtn, openHere, openAcross, hire, promote, sendHome, showOrchestratorSettings, call, calling, action, paint }: SidebarOptions) {
-  const { status, net, live } = connection;
+export function createDashboardSidebar({ connection, workspace, busy, nativeCompanion, shellBtn, openHere, openAcross, hire, projects, sendHome, showOrchestratorSettings, call, calling, action, paint }: SidebarOptions) {
+  const { status, live } = connection;
   const { openBesideHere, openBoardPane } = workspace;
   const sideTitle = h('h2.dash-side-title');
   const sideSub = h('p.dash-side-sub');
@@ -43,13 +44,24 @@ export function createDashboardSidebar({ connection, workspace, busy, nativeComp
   const missionRoster = createMissionRoster(missionList, { open: (id) => openHere(id, true), split: (id) => openBesideHere(id), member: (m) => openAcross(m.id, m.floor), settings: showOrchestratorSettings, call });
   const workerMenu = createWorkerMenu({
     state(id) {
-      const worker = store.workers.get(id);
-      return worker ? { worker, floor: status.floor, pane: paneOf(workspace.ws, id), live: live(), busy: busy.has(id), native: nativeCompanion, work: connection.abilities.work, owner: connection.abilities.owner } : undefined;
+      const worker = workspace.workerOf(id);
+      return worker
+        ? {
+            worker,
+            floor: workspace.workerFloor,
+            pane: paneOf(workspace.ws, id),
+            live: live(),
+            busy: busy.has(id),
+            native: nativeCompanion,
+            work: connection.abilities.work,
+            owner: connection.abilities.owner && !projects.selected,
+          }
+        : undefined;
     },
     run(command, { worker: w, floor: intended, pane }) {
       switch (command) {
         case 'project':
-          promote(w, intended);
+          projects.promote(w, intended);
           break;
         case 'open':
           openHere(w.id, true);
@@ -67,7 +79,7 @@ export function createDashboardSidebar({ connection, workspace, busy, nativeComp
           void action({ t: 'worker.interrupt', workerId: w.id }, w.id, intended).then(warn);
           break;
         case 'fork':
-          void import('../ui/fork-worker').then(({ openForkWorker }) => openForkWorker(net, w.id));
+          void import('../ui/fork-worker').then(({ openForkWorker }) => openForkWorker(connection.net, w.id));
           break;
         case 'pr':
           if (w.pr) {
@@ -81,7 +93,7 @@ export function createDashboardSidebar({ connection, workspace, busy, nativeComp
           void copy(command === 'copy-name' ? w.name : (w.worktree?.branch ?? '')).then((ok) => toast(ok ? 'Copied.' : 'Could not copy.', ok ? 'info' : 'warn'));
           break;
         case 'home':
-          sendHome(w);
+          sendHome(w, intended);
           break;
       }
     },
@@ -97,15 +109,11 @@ export function createDashboardSidebar({ connection, workspace, busy, nativeComp
   const sideHead = h('div.dash-side-head', {}, sideTitle, sideSub);
   mountCompanionSideCard(sideHead);
   const sideHire = h('div.dash-side-hire', {}, agentBtn, shellBtn, boardBtn);
-  const side = h('aside.dash-side', { 'aria-label': 'Floor' }, missionList, sideHead, workerList, h('footer.dash-side-foot', {}, sideHire, keyLegend()));
+  const hints = h('div.dash-keys', { 'aria-hidden': 'true' });
+  const side = h('aside.dash-side', { 'aria-label': 'Floor' }, missionList, sideHead, projects.links, workerList, h('footer.dash-side-foot', {}, sideHire, keyLegend()));
   function keyLegend() {
     const KEYS_KEY = 'droid-office.companion-keys';
-    const fold = h(
-      'details.dash-keys-fold',
-      { open: read(KEYS_KEY) === 'open' },
-      h('summary', {}, 'Keyboard shortcuts', h('span.wt-chevron', { 'aria-hidden': 'true' }, icon('chevron', 12))),
-      h('div.dash-keys', { 'aria-hidden': 'true' }, ...keyHints(workspaceKeyHints(nativeCompanion))),
-    ) as HTMLDetailsElement;
+    const fold = h('details.dash-keys-fold', { open: read(KEYS_KEY) === 'open' }, h('summary', {}, 'Keyboard shortcuts', h('span.wt-chevron', { 'aria-hidden': 'true' }, icon('chevron', 12))), hints) as HTMLDetailsElement;
     return fold.addEventListener('toggle', () => remember(KEYS_KEY, fold.open ? 'open' : '')), fold;
   }
   function keyHints(pairs: [string, string][]) {
@@ -128,14 +136,24 @@ export function createDashboardSidebar({ connection, workspace, busy, nativeComp
     const { ws } = workspace;
     const { abilities } = connection;
     const here = store.currentFloor();
-    void ((sideTitle.textContent = store.floor === ROOF ? 'Rooftop' : (here?.name ?? 'No floor')), (sideTitle.title = sideTitle.textContent));
+    void ((sideTitle.textContent = projects.active ? 'Projects' : store.floor === ROOF ? 'Rooftop' : (here?.name ?? 'No floor')), (sideTitle.title = sideTitle.textContent));
+    sideSub.hidden = projects.active;
+    workerList.hidden = projects.active && !projects.selected;
     const where = here ? [here.repo ?? 'Not a git repository', here.branch].filter(Boolean).join(' · ') : store.floors.length ? 'Choose a floor above.' : 'No floors yet. Add a floor above.';
     const subText = here?.repo && here.branch ? here.branch : where;
     const nextSubKey = `${where}\0${subText}`;
     if (nextSubKey !== sideSubKey) void ((sideSubKey = nextSubKey), sideSub.replaceChildren(icon('branch', 12), h('span', { title: where }, subText)));
-    roster.update({ floor, workers: [...store.workers.values()], focused: workspace.focusedWorker() ?? '', live: live(), switching, pane: (id) => paneOf(ws, id), mission: store.missionControl });
+    roster.update({
+      floor: projects.selected?.id ?? floor,
+      workers: workspace.listed().map(projects.displayWorker),
+      focused: workspace.focusedWorker() ?? '',
+      live: live(),
+      switching,
+      pane: (id) => paneOf(ws, id),
+      mission: store.missionControl,
+    });
     missionRoster.update({
-      mission: abilities.missionControl ? store.missionControl : undefined,
+      mission: abilities.missionControl && !projects.active ? store.missionControl : undefined,
       floor,
       focused: workspace.focusedWorker() ?? '',
       live: live(),
@@ -167,6 +185,15 @@ export function createDashboardSidebar({ connection, workspace, busy, nativeComp
   function updateControls(up: boolean) {
     const { abilities } = connection;
     const here = store.currentFloor();
+    const scope = !projects.active ? 'floor' : projects.el.hidden ? 'thread' : 'artifact';
+    if (hints.dataset.scope !== scope) {
+      hints.dataset.scope = scope;
+      hints.replaceChildren(...keyHints(workspaceKeyHints(nativeCompanion, projects.active, scope === 'artifact')));
+    }
+    const target = projects.active && here ? here.name : 'this floor';
+    agentBtn.title = projects.active ? `Hire a Droid on ${target}` : 'Hire a Droid on this floor (⌘ N)';
+    shellBtn.title = `Open a plain shell at the next free desk on ${target}`;
+    boardBtn.title = `Open the Whiteboard for ${target} in a pane`;
     void ((agentBtn.hidden = !abilities.work), (shellBtn.hidden = abilities.guest), (boardBtn.hidden = !boardPaneAllowed(abilities)), (sideHire.hidden = agentBtn.hidden && shellBtn.hidden && boardBtn.hidden));
     void ((agentBtn.disabled = shellBtn.disabled = !up || !here || busy.has('hire')), agentBtn.classList.toggle('accent', !here || store.workers.size > 0), (boardBtn.disabled = !up || !here));
   }

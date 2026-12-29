@@ -26,9 +26,9 @@ export const teamThreadChildren = (lead: string, workers: readonly WorkerInfo[])
   workers.filter((worker) => worker.id !== lead && worker.lead === lead && worker.kind === 'agent' && !worker.cloud).sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
 export type ActiveTeammate = { id: string; name: string; activity: string };
 type OfficeRoster = { floor: string | null; workers: ReadonlyMap<string, WorkerInfo>; building: ReadonlyMap<string, FloorRoster> };
-export function activeTeammates(lead: string, roster: OfficeRoster, owner: boolean): ActiveTeammate[] {
+export function activeTeammates(lead: string, roster: OfficeRoster, owner: boolean, projectFloor?: string): ActiveTeammate[] {
   if (!owner) return [];
-  const workers = new Map(roster.workers);
+  const workers = projectFloor ? new Map(roster.building.get(projectFloor)?.workers.map((w) => [w.id, w])) : new Map(roster.workers);
   if (lead === ORCHESTRATOR_ID) {
     // The current floor's worker updates can precede their building-wide copies.
     for (const [floor, other] of roster.building) {

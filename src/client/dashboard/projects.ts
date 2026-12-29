@@ -9,7 +9,7 @@ import { icon } from '../ui/icons';
 import { btn } from '../ui/kit';
 import { mdIcon, strokeSvg } from '../ui/svg/dom';
 import type { DashboardConnection } from './connection';
-import { activityLabel, dialog, draft, editable, leadFailure, projectControls, rememberProjectFocus, report, row, workerName, workers, type ProjectWrite } from './project-controls';
+import { activityLabel, dialog, draft, editable, leadFailure, projectControls, rememberProjectFocus, report, row, workerName, type ProjectWrite } from './project-controls';
 import { projectStart } from './project-start';
 import { read, remember } from './storage';
 import '../styles/dashboard-projects.css';
@@ -18,11 +18,10 @@ function status(p: Project) {
   if (p.archived) return 'Archived';
   if (p.status !== 'active') return { paused: 'Paused', accepted: 'Complete', review: 'Ready for review' }[p.status];
   const team = new Set([p.leadId, ...p.members.map((m) => m.workerId)]);
-  return leadFailure(p) || workers(p.floorId).some((w) => team.has(w.id) && w.status === 'needs_input') || p.members.some((m) => m.status === 'blocked' || m.status === 'failed') ? 'Needs you' : 'Active';
+  return leadFailure(p) || store.workersOn(p.floorId).some((w) => team.has(w.id) && w.status === 'needs_input') || p.members.some((m) => m.status === 'blocked' || m.status === 'failed') ? 'Needs you' : 'Active';
 }
 
-export function createProjects(connection: DashboardConnection, entry: URLSearchParams, enter: () => void, openThread: (worker: string, floor: string) => void) {
-  const phone = matchMedia('(max-width: 800px)');
+export function createProjects(connection: DashboardConnection, entry: URLSearchParams, enter: () => void, openThread: (worker: string, floor: string) => void, repaint: () => void) {
   const tab = h(
     'button.dash-floor-chip.pj-tab',
     {
@@ -36,32 +35,14 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
     strokeSvg('<path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/>'),
     'Projects',
   );
-  const links = h('nav', { 'aria-label': 'Projects' });
-  const keys = h(
-    'details.dash-keys-fold',
-    {},
-    h('summary', {}, 'Keyboard shortcuts', icon('chevron', 12)),
-    h(
-      'div.dash-keys',
-      {},
-      ...['⌘ N|New project', '⌘ K|Switch floors', '⌘ ↵|Start project', '↵|Send message', 'Esc|Close dialog'].map((pair) => {
-        const [key, label] = pair.split('|');
-        return h('span', {}, h('span.key', {}, key), label);
-      }),
-    ),
-  );
-  const sidebarStart = btn('New project', () => start(), 'pj-new');
-  sidebarStart.prepend(icon('plus', 14));
+  const links = h('nav.pj-links', { 'aria-label': 'Projects', hidden: true });
   const libraryStart = btn('New project', () => start(), 'accent');
-  const side = h('aside.pj-side', {}, links, h('footer', {}, sidebarStart, keys));
   const header = h('div.pj-header');
   const loader = h('div.pj-loading', { role: 'status' }, icon('projectCube', 22), 'Loading projects…');
   const error = h('div.note.warn', { role: 'alert', hidden: true });
-  const main = h('main', { id: 'project-detail', tabindex: -1 }, header, error);
-  const shade = h('button.pj-shade', { 'aria-label': 'Close sidebar', onclick: toggleSide });
-  const el = h('div.pj-shell', { hidden: true }, side, shade, main);
+  const main = h('main.dash-main.pj-shell', { id: 'project-detail', tabindex: -1, hidden: true }, header, error);
+  const back = btn('', () => navigate(page), 'sm ghost pj-return');
   let active = false;
-  let sideOpen = !phone.matches;
   let initial = entry.get('projects') === '1' || entry.has('promote');
   let promotion = entry.get('promote');
   let projects: Project[] = [];
@@ -104,7 +85,7 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
       const next: Project = result.project;
       if (!projects.some((item) => item.id === next.id && item.revision > next.revision)) projects = [next, ...projects.filter((item) => item.id !== next.id)];
       etag = '';
-      if (active && p) render();
+      if (active && p) repaint();
       return next;
     } finally {
       pending.delete(id);
@@ -136,14 +117,14 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
         const id = promotion;
         promotion = null;
         for (const f of store.floors) {
-          const worker = workers(f.id).find((w) => w.id === id);
+          const worker = store.workersOn(f.id).find((w) => w.id === id);
           if (worker) return promote(worker, f.id);
         }
         toast('That worker is no longer available.', 'warn');
       }
       const firstProject = !page && !projects.length;
       if (!page) page = projects.find((p) => p.id === read('droid-office.project'))?.id ?? 'all';
-      render();
+      repaint();
       if (firstProject) start();
     } catch (e) {
       if (session !== epoch) return;
@@ -158,39 +139,6 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
     }
   }
   setInterval(() => void refresh(), 3000);
-  function drawer() {
-    side.hidden = phone.matches && !sideOpen;
-    side.inert = !sideOpen;
-    shade.hidden = side.hidden || !phone.matches;
-    main.inert = !shade.hidden;
-  }
-  function toggleSide() {
-    if (form) return;
-    sideOpen = !sideOpen;
-    drawer();
-    enter();
-    if (sideOpen) links.querySelector('button')?.focus({ preventScroll: true });
-    else main.focus();
-  }
-  phone.onchange = () => {
-    sideOpen = !phone.matches;
-    drawer();
-    if (active) enter();
-  };
-  el.onkeydown = (e) => {
-    if (shade.hidden) return;
-    if (e.key === 'Escape') toggleSide();
-    if (e.key === 'Tab') {
-      const first = side.querySelector('button');
-      if (e.shiftKey && document.activeElement === first) {
-        e.preventDefault();
-        shade.focus();
-      } else if (!e.shiftKey && document.activeElement === shade) {
-        e.preventDefault();
-        first?.focus();
-      }
-    }
-  };
   function sync() {
     tab.hidden = !allowed();
     if (tab.hidden && (active || loaded || loading)) {
@@ -207,13 +155,12 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
       initial = false;
       active = true;
     }
-    const opening = active && el.hidden;
-    el.hidden = !active;
+    const opening = active && links.hidden;
+    links.hidden = !active;
     tab.classList.toggle('on', active);
     if (active) tab.setAttribute('aria-current', 'page');
     else tab.removeAttribute('aria-current');
     if (!active) return;
-    drawer();
     if (opening) void refresh();
     if (loaded || page) render();
     else if (error.hidden && !loader.isConnected) header.replaceChildren(loader);
@@ -232,12 +179,8 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
     if (page !== next) clearPage();
     page = next;
     promotion = null;
-    if (phone.matches) sideOpen = false;
     remember('droid-office.project', current()?.id ?? '');
-    stamp = '';
-    render();
-    drawer();
-    if (phone.matches && active) enter();
+    if (active) enter();
     if (!form) main.focus({ preventScroll: true });
   }
   function start(worker?: WorkerInfo, floor = store.floor ?? '') {
@@ -389,14 +332,21 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
     restore?.();
   }
   function renderPage(p: Project | undefined) {
-    const recent = projects.filter((item) => !item.archived);
+    const recent = projects.filter((item) => !item.archived && item !== p);
+    const quick = (label: string, mark: Parameters<typeof icon>[0], run: () => void) => btn(icon(mark, 15), run, 'sm ghost icon', { title: label, 'aria-label': label });
     links.replaceChildren(
-      row('Search', '', search, icon('search')),
-      row('All projects', '', () => navigate('all'), icon('projectGrid')),
-      row('Archived', '', () => navigate('archive'), icon('projectArchive')),
+      h(
+        'div.pj-tools',
+        {},
+        row('All projects', '', () => navigate('all'), icon('projectGrid')),
+        quick('Search projects', 'search', search),
+        quick('Archived projects', 'projectArchive', () => navigate('archive')),
+        quick('New project (⌘ N)', 'plus', () => start()),
+      ),
     );
-    if (page === 'all' || page === 'archive') links.children[page === 'all' ? 1 : 2].setAttribute('aria-current', 'page');
-    if (recent.length) links.append(h('h2', {}, 'Recent projects'), ...recent.slice(0, 6).map((item) => projectRow(item)));
+    if (page === 'all' || page === 'archive') links.querySelectorAll('button')[page === 'all' ? 0 : 2].setAttribute('aria-current', 'page');
+    if (p) links.append(projectRow(p));
+    else links.append(...recent.slice(0, 6).map((item) => projectRow(item)));
     const home = btn(h('span', {}, 'Projects'), () => navigate('all'), 'sm ghost pj-back', { 'aria-label': 'Back to all projects', title: 'All projects' });
     home.prepend(icon('back', 18));
     header.replaceChildren(home, icon('chevron', 12), h('strong', { title: p?.name }, p?.name ?? (page === 'archive' ? 'Archived' : 'All projects')));
@@ -444,23 +394,9 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
       btn(icon('clock'), () => controls.history(p), 'sm ghost icon', { title: 'Project history', 'aria-label': 'Project history' }),
       btn(mdIcon('more'), () => controls.options(p), 'sm ghost icon', { title: 'Project options', 'aria-label': 'Project options' }),
     );
-    const leadLink = row(lead, 'Open lead conversation', () => openThread(p.leadId, p.floorId), icon('message', 18));
-    leadLink.dataset.nav = `worker:${p.leadId}`;
-    links.append(h('h2', {}, 'In this project'), leadLink);
-    for (const m of p.members) {
-      const name = workerName(p, m.workerId);
-      const person = row(name, m.status ? m.status[0].toUpperCase() + m.status.slice(1) : 'Specialist', () => openThread(m.workerId, p.floorId), icon(m.status === 'done' ? 'check' : 'bot', 18));
-      person.dataset.nav = `worker:${m.workerId}`;
-      if (m.status === 'blocked' || m.status === 'failed') person.classList.add('pj-urgent');
-      links.append(
-        h(
-          'div.pj-member',
-          {},
-          person,
-          btn(icon('pencil', 14), () => controls.assignment(p, m), 'ghost sm icon', { 'data-nav': `assignment:${m.workerId}`, 'aria-label': `Assignment for ${name}`, title: 'Assignment' }),
-        ),
-      );
-    }
+    back.replaceChildren(icon('back', 16), h('span', {}, p.name));
+    back.title = `Back to ${p.name}`;
+    back.setAttribute('aria-label', back.title);
     if (!surface.isConnected) main.append(surface, delivery, compose);
     const failed = leadFailure(p);
     const last = failed ?? p.history.at(-1);
@@ -524,21 +460,28 @@ export function createProjects(connection: DashboardConnection, entry: URLSearch
   }
   return {
     tab,
-    el,
+    el: main,
+    links,
+    back,
+    get selected() {
+      return active ? current() : undefined;
+    },
+    displayWorker(w: WorkerInfo): WorkerInfo {
+      // Older saved fallback labels contain only the truncated delivery stamp.
+      if (!w.task?.name.startsWith('[Office project ')) return w;
+      const p = projects.find((item) => item.leadId === w.id || item.members.some((m) => m.workerId === w.id));
+      const name = p?.members.find((m) => m.workerId === w.id)?.assignment ?? p?.name ?? (w.lead ? 'Project specialist' : 'Project lead');
+      return { ...w, task: { ...w.task, name, summary: name } };
+    },
     sync,
-    toggleSide,
     start,
     promote,
     leave() {
       active = false;
       form?.close();
-      if (phone.matches) sideOpen = false;
     },
     get active() {
       return active;
-    },
-    get sideOpen() {
-      return sideOpen;
     },
   };
 }

@@ -34,7 +34,7 @@ import { createDashboardSidebar } from './dashboard/sidebar';
 import { worktreeWarning } from './ui/worktree-setup';
 import { createWorkspaceFrame, place } from './dashboard/splitter';
 import { read, remember } from './dashboard/storage';
-import { createWorkspace, ordered } from './dashboard/workspace';
+import { createWorkspace } from './dashboard/workspace';
 import { createVoiceCall } from './voice/call';
 import { ORCHESTRATOR_ID } from '../shared/mission-control';
 store.decodeBitmaps = false;
@@ -48,10 +48,13 @@ const workspace = createWorkspace(
   connection,
   paint,
   usable,
-  () => void (showingWorkers = false),
+  () => {
+    if (projects.active) restoreFloor();
+    showingWorkers = false;
+  },
   (card) => markPresentedLeft?.(card),
 );
-const { panes, workerOf, workerAbsent, floorClosed, openBesideHere, inMission } = workspace;
+const { panes, workerOf, workerAbsent, floorClosed, openBesideHere, inMission, ordered } = workspace;
 const busy = new Set<string>();
 let clearTurnedAway: ((card: string) => void) | undefined;
 const dialogs = createDashboardDialogs({ connection, action, canDismiss, goFloor, openBesideHere, onCardOpened: (card) => clearTurnedAway?.(card) });
@@ -63,7 +66,8 @@ const projects = createProjects(
   connection,
   entry,
   () => {
-    sidebar.compactThread(false);
+    sidebar.compactThread(window.innerWidth <= 800);
+    workspace.selectProject(projects.selected, true, true);
     showingWorkers = false;
     showQuiet(false);
     showLayouts(false);
@@ -71,9 +75,10 @@ const projects = createProjects(
     paint();
   },
   (worker, floor) => {
-    navigation.set({ worker, floor, view: 'thread' });
-    void followLink();
+    if (workspace.workerFloor !== floor || !workerOf(worker)) return toast('That worker is no longer available.', 'warn');
+    openHere(worker, true);
   },
+  paint,
 );
 const shellBtn = h('button.btn.dash-hire', { type: 'button', title: 'Open a plain shell at the next free desk', onclick: () => openShell() }, icon('terminal', 14), h('span', {}, 'Shell'));
 const sidebar = createDashboardSidebar({
@@ -82,7 +87,7 @@ const sidebar = createDashboardSidebar({
   busy,
   nativeCompanion,
   shellBtn,
-  promote: projects.promote,
+  projects,
   openHere,
   openAcross,
   hire: () => hire(),
@@ -103,7 +108,7 @@ const floorNav = createFloorNavigation({
   addFloor: () => void dialogs.addFloor(),
   showLayouts: (open): void => layoutMenu.showLayouts(open),
   closeWorkerMenu: () => workerMenu.close(),
-  toggleSide: () => (projects.active ? projects.toggleSide() : sidebar.toggleSide()),
+  toggleSide: sidebar.toggleSide,
   focusedWorker: workspace.focusedWorker,
   openAcross,
   openHere,
@@ -143,12 +148,17 @@ const subscriptions = h(
 );
 const settingsBtn = h('button.btn.icon.sm.ghost.dash-top-btn', { type: 'button', 'data-tel': 'settings.open', 'aria-label': 'Settings', title: 'Settings (⌘ ,)', onclick: () => void showSettings() }, icon('settings', 14));
 const guestBadgeEl = h('span.dash-guest-badge', { hidden: true });
-const shortcuts = boardShortcuts(connection, (kind) => dialogs.showBoard(kind, (id) => openHere(id, true)));
+const shortcuts = boardShortcuts(connection, (kind) => {
+  // Assignment boards offer the current floor's desks, not the project team.
+  if (projects.active && (kind === 'issues' || kind === 'pulls' || kind === 'jira')) showWorkers(false);
+  return dialogs.showBoard(kind, (id) => openHere(id, true));
+});
 const tools = h('div.dash-tools', {}, shortcuts.el, board, subscriptions, settingsBtn);
 const setupWarning = worktreeWarning(net, dialogs.hireForWorktreeSetup, () => connection.abilities.owner && live());
 const upperDeck = h('div.dash-top-upper', {}, brand, guestBadgeEl, gitPill, setupWarning.button, dragSpacer, pulse, topSep, h('div.dash-top-end', {}, allWorkersBtn, layoutMenu.el, tools));
 const top = h('header.dash-top', {}, upperDeck, lowerDeck);
-const content = h('div.dash-body', { hidden: true }, side, mainEl);
+mainEl.prepend(projects.back);
+const content = h('div.dash-body', { hidden: true }, side, mainEl, projects.el);
 const buildingView = createBuildingView({
   open: (row) => {
     if (!live()) return;
@@ -159,9 +169,15 @@ const buildingView = createBuildingView({
   dismiss: (row) => sendHome(row.worker, row.floorId),
   hire: () => hire(),
 });
-$('dashboard').replaceChildren(h('a.dash-skip', { href: '#worker-detail' }, 'Skip to the work'), top, banner, authPanel, projects.el, content, buildingView.el, presenter.noticeEl, live$);
-function showWorkers(show: boolean) {
+$('dashboard').replaceChildren(h('a.dash-skip', { href: '#worker-detail' }, 'Skip to the work'), top, banner, authPanel, content, buildingView.el, presenter.noticeEl, live$);
+// Select the destination before painting: mounting a saved thread marks it read.
+function restoreFloor() {
+  sidebar.compactThread(false);
   projects.leave();
+  workspace.selectProject();
+}
+function showWorkers(show: boolean) {
+  restoreFloor();
   void ((showingWorkers = show), showLayouts(false), showQuiet(false), workerMenu.close(), paint());
   if (show) buildingView.focus();
   else allWorkersBtn.focus({ preventScroll: true });
@@ -201,10 +217,12 @@ function paintGuestBadge() {
   guestBadgeEl.replaceChildren(icon('link', 12), h('b', {}, b.label), h('span.dash-guest-mode', {}, b.mode), b.expires ? h('span.dash-guest-expiry', {}, b.expires) : '');
 }
 function openHere(id: string, focusIt = false, targetPane?: number) {
+  if (projects.selected && !workerOf(id) && (store.worker(id) || inMission(id))) restoreFloor();
   const { ws } = workspace;
   if (!workerOf(id)) return;
-  sidebar.compactThread(projects.active && window.innerWidth < 720);
-  projects.leave();
+  sidebar.compactThread(projects.active && window.innerWidth <= 800);
+  if (projects.selected) ws.views[id] = 'thread';
+  else projects.leave();
   void ((showingWorkers = false), roster.reveal(id));
   const boardBefore = paneOf(ws, WHITEBOARD_PANE_ID);
   const presentedCard = boardBefore >= 0 && panes[boardBefore]?.boardPresented() ? panes[boardBefore]?.boardCard() : null;
@@ -217,6 +235,7 @@ function openHere(id: string, focusIt = false, targetPane?: number) {
 }
 function openAcross(id: string, to: string) {
   if (!live()) return;
+  if (projects.selected && workspace.workerFloor === to && workerOf(id)) return openHere(id, true);
   if (to === status.floor) return openHere(id, true);
   void (navigation.set({ worker: id, floor: to }), void followLink());
 }
@@ -235,11 +254,9 @@ const voiceCall = createVoiceCall({
 });
 void (store.on('missionControl', () => voiceCall.missionChanged()), voiceCall.onChange(() => paint()));
 const paneHost: PaneHost = {
-  get net() {
-    return net;
-  },
-  live: () => live(),
-  floor: () => status.floor,
+  net,
+  live,
+  floor: () => workspace.workerFloor,
   busy: (id) => busy.has(id),
   action: (msg, id, intendedFloor, done) => action(msg, id, intendedFloor, done),
   usable: (id, intendedFloor) => usable(id, intendedFloor),
@@ -254,7 +271,7 @@ const paneHost: PaneHost = {
   onBoardLeavePresented: (card) => presenter.markTurnedAway(card),
   ...workspace.paneControls,
   openBeside: (id) => openBesideHere(id),
-  sendHome: (w) => sendHome(w),
+  sendHome: (w) => sendHome(w, workspace.workerFloor),
   hire: (index) => hire('auto', index),
   worker: (id) => workerOf(id),
   mission: () => store.missionControl,
@@ -274,11 +291,8 @@ function goFloor(id: string) {
   if (!live() || !connection.abilities.floorSwitch) return;
   sidebar.compactThread(false);
   void (showQuiet(false), showLayouts(false));
-  if (showingWorkers) showWorkers(false);
-  if (projects.active) {
-    projects.leave();
-    paint();
-  }
+  showingWorkers = false;
+  if (projects.active) restoreFloor();
   if (id === store.floor) return paint();
   void (navigation.clear(), closeAllModals(), (status.switching = true));
   if (!net.send({ t: 'floor.go', floor: id })) void ((status.switching = false), toast('Disconnected. Nothing was sent.', 'warn'));
@@ -287,6 +301,7 @@ function goFloor(id: string) {
 async function followLink() {
   const target = navigation.pending;
   if (!live() || !target) return;
+  if (projects.active && !('card' in target)) restoreFloor();
   if ('card' in target) {
     if (!connection.abilities.owner || !connection.abilities.whiteboard) return navigation.clear();
     if (store.floor && (!target.floor || target.floor === store.floor) && store.whiteboard.state(store.floor) === 'live') {
@@ -313,7 +328,7 @@ async function followLink() {
   openHere(result.link.worker, true);
 }
 function usable(id: string, intendedFloor: string) {
-  return live() && status.floor === intendedFloor && !!workerOf(id);
+  return live() && workspace.workerFloor === intendedFloor && !!workerOf(id);
 }
 function canDismiss(id: string, floor: string) {
   if (!live() || !connection.abilities.work || !store.floors.some((f) => f.id === floor)) return false;
@@ -321,7 +336,7 @@ function canDismiss(id: string, floor: string) {
   return !!worker && !worker.remote;
 }
 async function action(msg: ClientMsg, id = '', intendedFloor = status.floor, done?: string, targetPane?: number): Promise<string | undefined> {
-  const valid = msg.t === 'worker.kill' ? canDismiss(id, intendedFloor) : live() && status.floor === intendedFloor && (!id || !!workerOf(id));
+  const valid = msg.t === 'worker.kill' ? canDismiss(id, intendedFloor) : id ? usable(id, intendedFloor) : live() && status.floor === intendedFloor;
   if (!valid) return 'The connection, floor or worker changed. Nothing was sent.';
   const key = id || 'hire';
   if (busy.has(key)) return 'An action for this worker is still waiting for confirmation.';
@@ -330,7 +345,7 @@ async function action(msg: ClientMsg, id = '', intendedFloor = status.floor, don
   const shellNavigation = msg.t === 'worker.spawn' && msg.kind === 'shell' ? { revision: navigationRevision, opener: document.activeElement } : undefined;
   let hired = '';
   try {
-    const result = await net.request(msg, msg.t === 'worker.spawn' && msg.cloud ? CLOUD_HIRE_CONFIRM_MS : undefined);
+    const result = await net.request(id ? { ...msg, requestFloor: intendedFloor } : msg, msg.t === 'worker.spawn' && msg.cloud ? CLOUD_HIRE_CONFIRM_MS : undefined);
     if (!result.ok) return result.error ?? 'The office refused this action.';
     if (done) say(done);
     const { floor } = status;
@@ -339,6 +354,7 @@ async function action(msg: ClientMsg, id = '', intendedFloor = status.floor, don
     void (busy.delete(key), paint());
   }
   if (shellNavigation && (showingWorkers || modalOpen() || navigationRevision !== shellNavigation.revision || (document.activeElement instanceof HTMLIFrameElement && document.activeElement !== shellNavigation.opener))) return;
+  if (hired && projects.active) restoreFloor();
   if (hired) openHere(hired, true, targetPane);
   if (hired && hirePrompt && hirePrompt === topModal()) dialogs.focusOnReturn(panes[workspace.ws.focused], hired);
 }
@@ -363,19 +379,28 @@ function paintNow() {
   title.textContent = officeName;
   const up = live();
   projects.sync();
+  workspace.selectProject(projects.selected, false, projects.active || showingWorkers);
+  if (authorized) workspace.sync();
+  const slots = visibleSlots(workspace.ws);
+  // Capture the reading anchor while the transcript still has a viewport.
+  if (projects.selected) workspace.parkThreads(slots);
+  const artifact = projects.active && (!projects.selected || !slots.some(Boolean));
+  projects.el.hidden = !artifact;
+  projects.back.hidden = !projects.active || artifact;
+  mainEl.hidden = artifact;
   const here = store.currentFloor();
   void (floorNav.controls(up, showingWorkers), sidebar.updateControls(up), layoutMenu.hideChoices(!!abilities.worker), paintGuestBadge(), (board.disabled = !up || !here));
-  void ((subscriptions.disabled = settingsBtn.disabled = !up), (layoutMenu.el.hidden = !authorized || showingWorkers || projects.active));
+  void ((subscriptions.disabled = settingsBtn.disabled = !up), (layoutMenu.el.hidden = !authorized || showingWorkers || artifact));
   if (!abilities.building) showingWorkers = false;
   const link = up ? 'Connected' : authorized && !net.up ? 'Disconnected' : 'Connecting';
   void ((linkDot.dataset.state = up ? 'up' : authorized && !net.up ? 'down' : 'wait'), linkDot.setAttribute('aria-label', link), (linkDot.title = link), content.classList.toggle('dash-stale', !up));
   void ((side.inert = !sidebar.sideOpen || !abilities.roster), content.classList.toggle('side-closed', side.inert));
   const nobody = floorClosed() || (workerAbsent() && !workspace.pinnedLast);
-  void ((content.hidden = !authorized || showingWorkers || nobody || projects.active), chat.available(!content.hidden && !workerAbsent()), (buildingView.el.hidden = !authorized || !showingWorkers));
+  void ((content.hidden = !authorized || showingWorkers || nobody), chat.available(!content.hidden && !workerAbsent() && !projects.active), (buildingView.el.hidden = !authorized || !showingWorkers));
   void ((allWorkersBtn.hidden = !authorized || !abilities.building), (allWorkersBtn.disabled = !authorized), allWorkersBtn.setAttribute('aria-pressed', String(showingWorkers)));
   void ($('dashboard')
     .querySelector('.dash-skip')
-    ?.setAttribute('href', projects.active ? '#project-detail' : showingWorkers ? '#all-workers-heading' : '#worker-detail'),
+    ?.setAttribute('href', artifact ? '#project-detail' : showingWorkers ? '#all-workers-heading' : '#worker-detail'),
   (authPanel.hidden = authorized && !nobody));
   void ((lowerDeck.hidden = !authorized || !abilities.roster), (topSep.hidden = !authorized), (board.hidden = !authorized || !abilities.whiteboard), (subscriptions.hidden = !authorized || !abilities.owner));
   void ((settingsBtn.hidden = !authorized), paintBanner());
@@ -392,14 +417,14 @@ function paintNow() {
   void ((allWorkersCount.textContent = String(buildingRows.length)), allWorkersBtn.setAttribute('aria-label', `All workers, ${buildingRows.length}`));
   if (showingWorkers) buildingView.update({ rows: buildingRows, labelsOn: abilities.owner && store.workerLabels.settings.on, live: up, canHire: !!here, mission, work: abilities.work, busy });
   const unread = store.floor ? changedCount(store.whiteboard.board(store.floor)) : 0;
-  void ((boardCount.textContent = String(unread)), boardCount.classList.toggle('hidden', !unread), board.setAttribute('aria-label', unread ? `Whiteboard, ${unread} unread` : 'Whiteboard'), workspace.sync());
+  void ((boardCount.textContent = String(unread)), boardCount.classList.toggle('hidden', !unread), board.setAttribute('aria-label', unread ? `Whiteboard, ${unread} unread` : 'Whiteboard'));
   void (sidebar.paintSide(), paintWorkspace());
   net.capture?.updateView();
   const { ws } = workspace;
-  setBackdropCovered(showingWorkers || ws.layout !== 'single' || Boolean(ws.slots[0] && (ws.slots[0] === WHITEBOARD_PANE_ID || workerOf(ws.slots[0]))));
+  setBackdropCovered(!artifact && (showingWorkers || ws.layout !== 'single' || Boolean(ws.slots[0] && (ws.slots[0] === WHITEBOARD_PANE_ID || workerOf(ws.slots[0])))));
 }
 function currentPane(): string {
-  if (projects.active) return 'projects';
+  if (projects.active && !projects.el.hidden) return 'projects';
   if (showingWorkers) return 'all-workers';
   const slot = workspace.ws.focused;
   const pane = panes[slot];
@@ -409,10 +434,17 @@ function paintWorkspace() {
   if (workspace.floor !== status.floor) return;
   const { ws, takeFocus } = workspace;
   const { abilities } = connection;
-  const count = SLOT_COUNT[ws.layout];
+  // Attaching a hidden thread would acknowledge it behind Projects or All Workers.
+  const count = content.hidden || mainEl.hidden || status.switching ? 0 : SLOT_COUNT[ws.layout];
   const rects = rectsFor(ws.layout, ws.col, ws.row);
-  const shown = visibleSlots(ws);
+  const shown = count ? visibleSlots(ws) : [];
   const candidates = ordered().filter((w) => !shown.includes(w.id));
+  if (projects.selected) {
+    for (const id of shown) {
+      const parked = id && workspace.resumePane(id);
+      if (parked) panes.push(parked);
+    }
+  }
   reconcilePanes(panes, shown);
   for (let i = 0; i < count; i++) {
     const p = panes[i] ?? createPane(paneHost, i);
@@ -423,9 +455,9 @@ function paintWorkspace() {
     const id = ws.slots[i];
     const isBoard = id === WHITEBOARD_PANE_ID && boardPaneAllowed(abilities);
     const w = id && !isBoard ? workerOf(id) : undefined;
-    const focused = !showingWorkers && !projects.active && ws.focused === i;
+    const focused = !showingWorkers && !mainEl.hidden && ws.focused === i;
     p.update({
-      worker: w,
+      worker: w && projects.displayWorker(w),
       whiteboard: isBoard,
       view: w ? workspace.viewOf(w.id) : 'terminal',
       focused,
@@ -447,13 +479,7 @@ function paintWorkspace() {
   const focusName = fid === WHITEBOARD_PANE_ID ? 'Whiteboard' : workerOf(fid ?? '')?.name;
   void (layoutMenu.update(ws, focusName), boardBtn.classList.toggle('on', paneOf(ws, WHITEBOARD_PANE_ID) >= 0));
   const { sideToggle } = floorNav;
-  const { sideOpen } = projects.active ? projects : sidebar;
-  if (projects.active) {
-    sideToggle.title = sideOpen ? 'Hide projects sidebar' : 'Show projects sidebar';
-    sideToggle.setAttribute('aria-label', sideToggle.title);
-    sideToggle.setAttribute('aria-pressed', String(!sideOpen));
-    return;
-  }
+  const { sideOpen } = sidebar;
   void (sideToggle.setAttribute('aria-label', sideOpen ? 'Hide floor' : 'Show floor'), sideToggle.setAttribute('aria-pressed', String(!sideOpen)), (sideToggle.title = `${sideOpen ? 'Hide floor' : 'Show floor'} (⌘ \\)`));
 }
 function openShell() {
@@ -510,7 +536,8 @@ bindDashboardKeys({
   sidebar,
   dialogs,
   busy,
-  showingWorkers: () => showingWorkers || projects.active,
+  showingWorkers: () => showingWorkers,
+  showingProjects: () => !projects.el.hidden,
   showWorkers,
   goFloor,
   openHere,

@@ -73,7 +73,7 @@ export function createTeamNavigation(host: PaneHost, teamNav: HTMLElement, pinne
     }
     if (w && mission && !(w.remote && w.id === mission.worker.id)) return paintMissionTeam(w, mission);
     if (w?.remote) return (teamKey = ''), (teamNav.hidden = true), teamNav.replaceChildren();
-    const team = w && workerTeams([...store.workers.values()]).find((t) => t.children.length && (t.lead.id === w.id || t.children.some((c) => c.id === w.id)));
+    const team = w && workerTeams(store.workersOn(host.floor())).find((t) => t.children.length && (t.lead.id === w.id || t.children.some((c) => c.id === w.id)));
     const members = team ? [team.lead, ...team.children] : [];
     const key = JSON.stringify([w?.id, host.live(), members.map((m) => [m.id, m.name, m.color, m.status, m.acked, m.lead])]);
     if (key === teamKey) return;

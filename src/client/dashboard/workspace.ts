@@ -1,4 +1,5 @@
 import type { WorkerInfo } from '../../shared/protocol';
+import type { Project } from '../../shared/projects';
 import { isAsleep } from '../../shared/status';
 import { workersByTeam } from '../../shared/team';
 import type { Pane, PaneHost } from '../dashboard-pane';
@@ -11,6 +12,7 @@ import {
   focusedWorker,
   openInSplit,
   paneOf,
+  prune,
   restoreWorkspace,
   serializeWorkspace,
   setLayout,
@@ -28,31 +30,92 @@ import { store } from '../state';
 import { toast } from '../ui/dom';
 import type { DashboardConnection } from './connection';
 import { read, remember } from './storage';
-export const ordered = () => workersByTeam(store.workers.values());
 export function createWorkspace(connection: DashboardConnection, paint: () => void, usable: (id: string, floor: string) => boolean, showWorkspace: () => void, onLeavePresented?: (card: string) => void) {
   const { live, status } = connection;
   const WS_KEY = 'droid-office.companion-workspace';
   let ws: Workspace = emptyWorkspace();
   let wsFloor = '';
   const panes: (Pane | undefined)[] = [];
+  const parked: (Pane | undefined)[] = [];
   let takeFocus = true;
   const names = new Map<string, string>();
   const onFloor = new Map<string, number>();
+  const onProject = new Map<string, number>();
+  let suspended: { floor: string; ws: Workspace } | undefined;
+  let project: Project | undefined;
+  function listed() {
+    if (!project) return [...store.workers.values()];
+    const ids = new Set([project.leadId, ...project.members.map((m) => m.workerId)]);
+    return store.workersOn(project.floorId).filter((w) => ids.has(w.id));
+  }
+  const ordered = () => workersByTeam(listed());
+  // Keep each project conversation until the worker leaves or the project changes.
+  // Panes borrowed from the original floor survive either case.
+  function parkThreads(shown: readonly (string | null)[], leaving = false) {
+    if (!suspended) return;
+    const keep = new Set(suspended.ws.slots);
+    if (!leaving) for (const w of listed()) keep.add(w.id);
+    for (const [i, pane] of parked.entries()) {
+      if (pane?.workerId() && !keep.has(pane.workerId())) {
+        pane.dispose();
+        parked[i] = undefined;
+      }
+    }
+    for (const [i, pane] of panes.entries()) {
+      const id = pane?.workerId();
+      if (pane && id && keep.has(id) && !shown.includes(id)) {
+        pane.suspend();
+        parked.push(pane);
+        panes[i] = undefined;
+      }
+    }
+  }
+  function selectProject(next?: Project, returnToArtifact = false, hideFloor = false) {
+    const reset = next?.id !== project?.id;
+    if (project && reset) parkThreads([], true);
+    if (!project && (next || hideFloor)) {
+      for (const pane of panes.splice(0)) {
+        pane?.suspend();
+        parked.push(pane);
+      }
+    }
+    if (next && !project) suspended = { floor: wsFloor, ws };
+    connection.net.projectFloor = next?.floorId !== status.floor ? next?.floorId : undefined;
+    project = next;
+    if (next && (reset || returnToArtifact)) {
+      onProject.clear();
+      ws = emptyWorkspace('single');
+      ws.auto = false;
+    }
+    if (reset) for (const pane of panes.splice(0)) pane?.dispose();
+    if (reset && !next) {
+      if (suspended?.floor === status.floor) ws = suspended.ws;
+      else loadWorkspace(status.floor);
+      suspended = undefined;
+    }
+    if (!next && !hideFloor) panes.push(...parked.splice(0));
+  }
   const staff = () => ordered().map((w) => w.id);
   function loadWorkspace(f: string) {
+    if (project) {
+      wsFloor = f;
+      return;
+    }
     void (disposePanes(), (wsFloor = f), (ws = restoreWorkspace(read(`${WS_KEY}:${f}`), ordered(), onFloor, keepSlot)), saveWorkspace());
   }
   function saveWorkspace() {
-    if (wsFloor) remember(`${WS_KEY}:${wsFloor}`, serializeWorkspace(ws));
+    if (wsFloor && !project) remember(`${WS_KEY}:${wsFloor}`, serializeWorkspace(ws));
   }
   function changed() {
     void (saveWorkspace(), paint());
   }
   function disposePanes() {
+    for (const p of parked.splice(0)) p?.dispose();
     for (const p of panes) p?.dispose();
     panes.length = 0;
   }
   function viewOf(id: string) {
+    if (project) return workerView(ws, id, 'thread');
     const w = store.workers.get(id);
     return !(id in ws.views) && w?.kind === 'agent' && isAsleep(w.status) ? 'thread' : workerView(ws, id);
   }
@@ -70,6 +133,7 @@ export function createWorkspace(connection: DashboardConnection, paint: () => vo
     void (toggleMax(ws, i), changed());
   }
   function workerOf(id: string): WorkerInfo | undefined {
+    if (project) return listed().find((w) => w.id === id);
     return store.workers.get(id) ?? missionWorker(store.missionControl, id) ?? (id === connection.abilities.worker ? pinnedLast : undefined);
   }
   let pinnedLast: WorkerInfo | undefined;
@@ -107,6 +171,12 @@ export function createWorkspace(connection: DashboardConnection, paint: () => vo
   function sync() {
     const { abilities } = connection;
     const { floor, fresh } = status;
+    if (project) {
+      const team = listed();
+      if (ws.auto) syncWorkspace(ws, team, onProject);
+      else prune(ws, (id) => team.some((w) => w.id === id));
+      return;
+    }
     if (abilities.worker) pinWorkspace(abilities.worker);
     else if (fresh && wsFloor === floor) {
       const { gone, filled } = syncWorkspace(ws, ordered(), onFloor, keepSlot);
@@ -137,7 +207,7 @@ export function createWorkspace(connection: DashboardConnection, paint: () => vo
     },
     toggleMax: (i) => toggleMaxPane(i),
     assign(i, id) {
-      if (!usable(id, status.floor)) return;
+      if (!usable(id, project?.floorId ?? status.floor)) return;
       const pane = panes[i];
       if (pane?.workerId() === WHITEBOARD_PANE_ID && id !== WHITEBOARD_PANE_ID && pane.boardPresented()) {
         const card = pane.boardCard();
@@ -152,6 +222,17 @@ export function createWorkspace(connection: DashboardConnection, paint: () => vo
     },
   };
   return {
+    listed,
+    ordered,
+    selectProject,
+    parkThreads,
+    resumePane(id: string) {
+      const index = parked.findIndex((pane) => pane?.workerId() === id);
+      if (index >= 0) return parked.splice(index, 1)[0];
+    },
+    get workerFloor() {
+      return project?.floorId ?? status.floor;
+    },
     get ws() {
       return ws;
     },
@@ -191,7 +272,8 @@ export function createWorkspace(connection: DashboardConnection, paint: () => vo
     paneControls,
     focusedWorker: () => focusedWorker(ws) ?? undefined,
     scopeChanged() {
-      if (panes.length) disposePanes();
+      disposePanes();
+      suspended = undefined;
       wsFloor = '';
     },
   };

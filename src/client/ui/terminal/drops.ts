@@ -17,10 +17,10 @@ export function openKittyPicture(img: ExpandedKittyImage, about: string, isAlive
     },
   });
 }
-export async function uploadDrop(workerId: string, f: File): Promise<string> {
+export async function uploadDrop(workerId: string, f: File, floor = store.floor ?? ''): Promise<string> {
   const name = f.name || 'That file';
   if (f.size > DROP_MAX_BYTES) throw new Error(`${name} is too big to drop into a terminal (${DROP_MAX_BYTES / 1024 / 1024} MB at most)`);
-  const q = new URLSearchParams({ floor: store.floor ?? '', worker: workerId, name: f.name });
+  const q = new URLSearchParams({ floor, worker: workerId, name: f.name });
   const res = await fetch(withToken(`/api/term/drop?${q}`), { method: 'POST', headers: { 'content-type': f.type || 'application/octet-stream' }, body: f });
   const r = (await res.json().catch(() => ({}))) as { path?: string; error?: string };
   if (!res.ok || !r.path) throw new Error(r.error ?? `${name} could not be dropped into the terminal`);
@@ -31,6 +31,7 @@ export type TerminalDropOptions = {
   backdrop: HTMLElement;
   host: HTMLElement;
   workerId: string;
+  floor?: string;
   readOnly?: boolean;
   canStart: () => 'ok' | 'skip' | 'disconnected';
   canFinish: () => boolean;
@@ -46,7 +47,7 @@ export function attachTerminalDrops(opts: TerminalDropOptions) {
     if (status === 'disconnected') return toast('Disconnected. No files were sent.', 'warn');
     el.classList.toggle('uploading', ++uploading > 0);
     try {
-      const paths = await Promise.all(files.map((f) => uploadDrop(workerId, f)));
+      const paths = await Promise.all(files.map((f) => uploadDrop(workerId, f, opts.floor)));
       if (!opts.canFinish()) return;
       opts.onPaste(droppedPaths(paths));
     } catch (err) {

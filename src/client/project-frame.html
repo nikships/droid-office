@@ -4,10 +4,19 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-__CANVAS_NONCE__'; worker-src blob:; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; connect-src 'none'">
 <meta name="referrer" content="no-referrer">
 <style>
-  :root { color-scheme: light dark; font: 16px/1.45 system-ui; overflow-wrap: anywhere }
+  @layer artifact {
+    __ARTIFACT_CSS__
+    html, body, .wb-shell { width: auto }
+    :root { color: light-dark(CanvasText, var(--text)); font: 16px/1.45 var(--font-sans); overflow-wrap: anywhere; accent-color: var(--accent) }
+    body { color: inherit; font: inherit; color-scheme: inherit }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+  }
+  /* Keep the published layout and its cards, but let the pane supply the dark page fill. */
+  :root.glass, :root.glass body { background-color: transparent !important }
   * { box-sizing: border-box } body { margin: 0 } button, input, select, textarea { font: inherit; max-width: 100% }
   button { cursor: pointer } img, svg { max-width: 100% }
 </style>
+<style id="palette">@layer artifact { :root {} }</style>
 <body>
 <script nonce="__CANVAS_NONCE__">
 'use strict';
@@ -19,6 +28,11 @@ addEventListener('message', function start(event) {
   const port = event.ports[0];
   const drafts = new Map(Object.entries(event.data.drafts));
   const root = document.body;
+  const palette = document.getElementById('palette').sheet.cssRules[0].cssRules[0].style;
+  function applyTheme(tokens) {
+    for (const [key, value] of Object.entries(tokens)) palette.setProperty(key, value);
+  }
+  applyTheme(event.data.tokens);
   const tags = new Set(('style main article section header footer nav aside div span p h1 h2 h3 h4 h5 h6 strong em b i u s small sub sup mark blockquote pre code br hr ul ol li dl dt dd details summary figure figcaption table caption thead tbody tfoot tr th td label input textarea select option optgroup button output fieldset legend meter progress time img svg g path rect circle line polyline polygon ellipse text tspan defs linearGradient radialGradient stop clipPath title desc').split(' '));
   const attrs = new Set(('data-key class id role title lang dir style tabindex type value placeholder checked disabled readonly required selected multiple rows cols min max step maxlength for open colspan rowspan alt width height viewBox preserveAspectRatio d points x y x1 y1 x2 y2 cx cy r rx ry transform fill stroke stroke-width stroke-linecap stroke-linejoin stroke-dasharray opacity text-anchor font-size offset stop-color clip-path').split(' '));
   let worker, composing = false, deferred, ready = false;
@@ -65,6 +79,11 @@ addEventListener('message', function start(event) {
     const key = active?.dataset.key;
     const selection = active?.selectionStart == null ? null : [active.selectionStart, active.selectionEnd];
     root.replaceChildren(fragment);
+    // Some older pages set dark ink on white paper without declaring a light scheme.
+    const style = getComputedStyle(root);
+    const rgb = /^rgba?\((\d+), (\d+), (\d+)/.exec(style.color);
+    const darkInk = rgb && 0.2126 * rgb[1] + 0.7152 * rgb[2] + 0.0722 * rgb[3] < 128;
+    document.documentElement.classList.toggle('glass', !darkInk && style.colorScheme.includes('dark'));
     if (key) {
       const next = [...root.querySelectorAll('[data-key]')].find(el => el.dataset.key === key);
       next?.focus({preventScroll:true});
@@ -169,6 +188,7 @@ addEventListener('message', function start(event) {
       }
     };
     port.onmessage = ({data:msg}) => {
+      if (msg.type === 'theme') return applyTheme(msg.tokens);
       if (msg.type === 'history') {
         // Include queue time and count overlapping waits once. Allow one
         // failed wait per entry, so a retry loop cannot renew a click.

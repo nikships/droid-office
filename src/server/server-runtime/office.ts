@@ -822,8 +822,8 @@ export async function startServer(cfg: Config) {
     },
     offFloorScreen: broadcastOffFloorScreen,
     screenChanged: (id) => threadWatches.screenChanged(id),
-    hasScreenViewer: (floor) => {
-      for (const c of clients.values()) if (c.floor === floor.id && c.ws.readyState === WebSocket.OPEN) return true;
+    hasScreenViewer: (floor, workerId) => {
+      for (const c of clients.values()) if (c.ws.readyState === WebSocket.OPEN && (c.floor === floor.id || (workerId && c.dashboard && !c.guest && !c.owner && c.attached.has(workerId)))) return true;
       return false;
     },
     connections: (floor) => [...clients.values()].filter((c) => c.floor === floor.id && !c.guest).length,
@@ -1416,7 +1416,19 @@ export async function startServer(cfg: Config) {
     const asked = (msg as { workerId?: unknown }).workerId;
     const crossFloor = (msg.t === 'worker.answer' || msg.t === 'worker.fork' || msg.t === 'worker.kill') && typeof asked === 'string' && asked !== ORCHESTRATOR_ID;
     const targetFloor = typeof asked === 'string' && asked !== ORCHESTRATOR_ID ? (workerFloor(asked) ?? floors.get(cloud.find(asked)?.floor.id ?? '')) : undefined;
-    if (crossFloor) {
+    // A Projects thread stays on the owner's current dashboard. Only accept
+    // explicitly addressed team actions while the worker still belongs there.
+    const projectAction =
+      c.dashboard &&
+      !c.guest &&
+      !c.owner &&
+      typeof asked === 'string' &&
+      targetFloor &&
+      msg.requestFloor === targetFloor.id &&
+      targetFloor.id !== c.floor &&
+      ['worker.prompt', 'worker.queue', 'worker.interrupt', 'worker.resume', 'worker.rewind', 'worker.side', 'worker.setting'].includes(msg.t) &&
+      projectAgents.store.forWorker(asked)?.floorId === targetFloor.id;
+    if (crossFloor || projectAction) {
       if (msg.requestFloor) {
         if (!floors.has(msg.requestFloor)) return done('The active floor changed. Nothing was sent.');
         if (targetFloor && msg.requestFloor !== targetFloor.id) return done('That worker is not on that floor. Nothing was sent.');
@@ -1913,7 +1925,14 @@ export async function startServer(cfg: Config) {
       case 'worker.attach': {
         const wid = str(msg.workerId, 32);
         if (msg.stream === false || c.guest) {
-          if (workersOf(wid)?.open(wid, c.id, !c.guest)) void (c.attached.add(wid), c.stale.delete(wid));
+          if (workersOf(wid)?.open(wid, c.id, !c.guest)) {
+            void (c.attached.add(wid), c.stale.delete(wid));
+            // Off-floor Threads need the current pending queue before the first delta.
+            if (c.dashboard && !c.guest && !c.owner && targetFloor && targetFloor.id !== c.floor) {
+              const frame = targetFloor.workers.fullScreen(wid);
+              if (frame) sendTo(c, { t: 'screen', workerId: wid, ...frame, full: true });
+            }
+          }
           break;
         }
         sendCheckpoint(wid, c, msg.additional);
@@ -1949,7 +1968,9 @@ export async function startServer(cfg: Config) {
         }
         const direction = !!(w && !c.guest && projectAgents.store.forWorker(w.wid));
         const finishPrompt = (target: typeof w, err: string | undefined, infoText?: string, fallbackFloor = w?.floor) => {
-          void ((target?.floor ?? fallbackFloor)?.workers.unstage(images), warn(c, err));
+          // A refused dashboard prompt returns its pictures to the draft for retry.
+          if (!err || !c.dashboard || c.guest || msg.keepImagesOnError !== true) (target?.floor ?? fallbackFloor)?.workers.unstage(images);
+          warn(c, err);
           if (!err && infoText) sendTo(c, { t: 'toast', text: infoText, level: 'info' });
           done(err, target?.wid ?? w?.wid);
           const issue = target?.info.kind === 'agent' ? issueNumber(msg.issue) : undefined;

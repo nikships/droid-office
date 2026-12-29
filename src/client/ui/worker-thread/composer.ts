@@ -34,6 +34,7 @@ export type ComposerController = {
   syncScope: () => void;
   loadSlash: () => void;
   setDraft: (text: string, focus?: boolean) => void;
+  afterSend: (receive: () => void) => void;
   /** Puts messages a stopped turn never took above the draft, and says which are in it. */
   giveBack: (messages: readonly ReturnedMessage[]) => string[];
   updateControls: () => void;
@@ -42,10 +43,20 @@ export type ComposerController = {
   dispose: () => void;
 };
 const shortcut = (key: string, label: string) => h('span.wt-shortcut', {}, h('span.key', {}, key), label);
+// A reopened draft waits for its own send before accepting another batch of pictures.
+type FinishSend = (error: string | undefined, pictures: string[], text: string, after: number, group?: 'queued' | 'steering') => void;
+const pendingPictures = new Map<string, { finish?: FinishSend }>();
 export function mountThreadComposer(deps: ComposerDeps): ComposerController {
   const { ctx } = deps;
   const screen = ctx.cloud ? undefined : ctx.opts.screen;
   let sending = false;
+  let returnedOffer: (() => void) | undefined;
+  const settleSend = () => {
+    sending = false;
+    const offer = returnedOffer;
+    returnedOffer = undefined;
+    offer?.();
+  };
   let stopping = false;
   const input = h('textarea.wt-input', { 'data-tel': 'worker.prompt', rows: 1, maxlength: 20000, placeholder: `Reply to ${ctx.worker().name}…`, 'aria-label': `Message to ${ctx.worker().name}` });
   input.value = ctx.opts.draft;
@@ -87,7 +98,10 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
     return (input.value = next.text), edited(), (recallAt = next.index), input.setSelectionRange(next.text.length, next.text.length), true;
   };
   const queuePanel = mountQueuePanel({ ctx, screen, onEditMessage: (text) => void ((input.value = text), edited(), input.focus()), updateControls: deps.updateControls });
-  const images = promptImages(input, ctx.worker().id);
+  const images = promptImages(input, ctx.worker().id, ctx.opts.floor);
+  const pictureKey = `${ctx.opts.floor}:${ctx.worker().id}`;
+  const pending = pendingPictures.get(pictureKey);
+  if (pending) sending = true;
   const file = h('input.hidden', { type: 'file', accept: 'image/png,image/jpeg,image/gif,image/webp', multiple: true, 'aria-label': 'Choose pictures' });
   file.addEventListener('change', () => void (images.add([...(file.files ?? [])]), (file.value = '')));
   const attach = h('button.btn.icon.sm.ghost.wt-attach', { type: 'button', 'data-tel': 'worker.attach', 'aria-label': 'Add files and images', title: 'Add files and images', onclick: () => file.click() }, icon('plus', 15));
@@ -115,6 +129,19 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
   const form = h('form.wt-composer', { 'data-lumen-state': 'idle', 'data-has-draft': 'false' }, mentionMenu, slashMenu, deps.sidePanel, file, queuePanel.element, shell);
   if (!ctx.readOnly) images.dropZone(form);
   const clearDraft = () => void ((input.value = ''), (recallAt = -1), ctx.opts.onDraft(''), ctx.setTold(''), assist.reset());
+  const finishSend: FinishSend = (result, pictures, text, after, group) => {
+    if (result) {
+      images.attach(pictures);
+      if (ctx.disposed()) images.part();
+    } else {
+      if (group) queuePanel.recordSent(text, pictures.length > 0, after, group);
+      if (draftText().trim() === text) clearDraft();
+      if (ctx.history.historical) ctx.history.clear(ctx.worker().sessionId);
+      deps.onSubmitted();
+      if (!slashOf(text)) ctx.expectTurn();
+    }
+    void (settleSend(), ctx.setError(result ?? ''), deps.updateControls());
+  };
   const submit = async (queueSend = false) => {
     if ((queueSend ? queue.disabled || queue.hidden : send.disabled) || sending) return;
     const worker = ctx.worker();
@@ -151,22 +178,21 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
     void ((sending = true), deps.updateControls(), await images.settled());
     const current = ctx.worker();
     if (ctx.disposed() || !ctx.active() || !ctx.connected() || current.status === 'needs_input' || ctx.opts.blocked?.()) {
-      void ((sending = false), deps.updateControls(), restoreFocus());
+      void (settleSend(), deps.updateControls(), restoreFocus());
       return;
     }
     const pendingGroup = isBusy(current.status) ? (queueSend || ctx.cloud ? 'queued' : 'steering') : undefined;
     const after = ctx.received() || !screen ? queuePanel.sequence() : Number.MAX_SAFE_INTEGER;
-    const hasImage = images.ids().length > 0;
-    const result = await ctx.opts.send({ t: 'worker.prompt', workerId: current.id, prompt: text, images: images.ids(), queue: queueSend });
-    sending = false;
-    if (!result) {
-      if (pendingGroup) queuePanel.recordSent(text, hasImage, after, pendingGroup);
-      void (images.take(), clearDraft());
-      if (ctx.history.historical) ctx.history.clear(ctx.worker().sessionId);
-      deps.onSubmitted();
+    // Pictures belong to this send until it fails, even if the pane closes meanwhile.
+    const pictures = images.take();
+    if (pictures.length) pendingPictures.set(pictureKey, {});
+    const result = await ctx.opts.send({ t: 'worker.prompt', workerId: current.id, prompt: text, images: pictures, keepImagesOnError: true, queue: queueSend });
+    if (pictures.length) {
+      const replacement = pendingPictures.get(pictureKey)?.finish;
+      pendingPictures.delete(pictureKey);
+      if (replacement) return replacement(result, pictures, text, after, pendingGroup);
     }
-    if (!result && !slashOf(text)) ctx.expectTurn();
-    void (ctx.setError(result ?? ''), deps.updateControls());
+    finishSend(result, pictures, text, after, pendingGroup);
     if (!result && !ctx.cloud && !queueSend && slashOf(text)?.command?.kind === 'tty') ctx.opts.raw?.();
     else restoreFocus();
   };
@@ -216,6 +242,7 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
     void (setShown(form, !(ctx.readOnly || answering || blocked), ctx.active() && ctx.received()), (input.disabled = !allowed || answering), (input.readOnly = sending));
     if (input.disabled || sending) void (assist.paintSlash(), assist.closeMention());
     attach.disabled = input.disabled || sending;
+    images.setEnabled(!attach.disabled);
     const busy = ctx.running();
     const thinking = busy || sending;
     updateDraft();
@@ -246,6 +273,7 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
     else hint.replaceChildren(shortcut('/', 'commands'));
   };
   let detachQuote: (() => void) | undefined;
+  if (pending) pending.finish = finishSend;
   return {
     form,
     input,
@@ -257,6 +285,11 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
     setDraft: (text, focus = false) => {
       void ((input.value = text), edited());
       if (focus) input.focus();
+    },
+    afterSend(receive) {
+      // Each offer contains the full set the office still holds for this worker.
+      if (sending) returnedOffer = receive;
+      else receive();
     },
     giveBack: (messages) => {
       const placed = messages.filter((message) => images.attach(message.images ?? []));
@@ -283,11 +316,12 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
           if (!next) return;
           void ((input.value = next.value), input.focus(), input.setSelectionRange(next.cursor, next.cursor), edited());
         },
-        () => ctx.active() && !input.disabled && form.checkVisibility(),
+        () => ctx.active() && !sending && !input.disabled && form.checkVisibility(),
       );
     },
     dispose: () => {
       if (readyTimer) clearTimeout(readyTimer);
+      if (pending) pending.finish = undefined;
       void (assist.dispose(), detachQuote?.(), images.part());
     },
   };

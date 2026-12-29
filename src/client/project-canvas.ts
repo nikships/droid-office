@@ -1,11 +1,19 @@
 import { parseCanvasRequest, projectCanvasData, type ProjectCanvas, type ProjectCanvasAction } from '../shared/project-canvas';
 import type { Project } from '../shared/projects';
+import { FACTORY_ARTIFACT_CSS } from '../shared/whiteboard/artifact-css';
 import runtime from './project-frame.html?raw';
 import { withToken } from './token';
 import { h } from './ui/dom';
-import { makeNonce } from './ui/whiteboard-surface/storage';
+import { artifactFrame } from './ui/whiteboard-surface/artifact-frame';
 
 const positions = new Map<string, number>();
+const projectRuntime = runtime.replace('__ARTIFACT_CSS__', () => FACTORY_ARTIFACT_CSS);
+
+function artifactTheme() {
+  const style = getComputedStyle(document.body);
+  const tokens = ['--text', '--text-secondary', '--accent', '--border', '--border-strong', '--surface', '--surface-raised'];
+  return Object.fromEntries(tokens.map((key) => [key, style.getPropertyValue(key)]));
+}
 
 export async function projectHistoryText(project: Project, index: number): Promise<string> {
   const entry = project.history[index];
@@ -44,11 +52,13 @@ export function mountProjectCanvas(container: HTMLElement, project: Project, onA
     }
   }
   let port: MessagePort | undefined;
+  const theme = new MutationObserver(() => port?.postMessage({ type: 'theme', tokens: artifactTheme() }));
   let watchdog: number | undefined;
   let destroyed = false;
   let cancelDecision: (() => void) | undefined;
   function stop() {
     clearInterval(watchdog);
+    theme.disconnect();
     port?.close();
     port = undefined;
     cancelDecision?.();
@@ -71,7 +81,8 @@ export function mountProjectCanvas(container: HTMLElement, project: Project, onA
       );
     }
     const positionKey = `${storageKey}:${canvas.revision}`;
-    const frame = h('iframe', { title: 'Project canvas', sandbox: 'allow-scripts', referrerpolicy: 'no-referrer', style: 'width:100%;height:100%;display:block;border:0' });
+    const { iframe: frame } = artifactFrame('Project canvas', { runtime: projectRuntime })!;
+    frame.style.cssText = 'width:100%;height:100%;display:block;border:0';
     const { port1, port2 } = new MessageChannel();
     port = port1;
     let ready = false;
@@ -231,11 +242,13 @@ export function mountProjectCanvas(container: HTMLElement, project: Project, onA
     frame.onload = () => {
       if (port !== port1) return;
       frame.onload = fail;
-      frame.contentWindow?.postMessage({ html: page.html, data: projectCanvasData(project), drafts: Object.fromEntries(drafts), readOnly: fallback || readOnly(project), trackScroll: true, scrollY: positions.get(positionKey) }, '*', [
-        port2,
-      ]);
+      theme.observe(document.body, { attributeFilter: ['data-theme'] });
+      frame.contentWindow?.postMessage(
+        { html: page.html, tokens: artifactTheme(), data: projectCanvasData(project), drafts: Object.fromEntries(drafts), readOnly: fallback || readOnly(project), trackScroll: true, scrollY: positions.get(positionKey) },
+        '*',
+        [port2],
+      );
     };
-    frame.srcdoc = runtime.replaceAll('__CANVAS_NONCE__', makeNonce());
     surface.append(frame);
     watchdog = window.setInterval(() => {
       if (document.hidden) return;

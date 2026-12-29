@@ -552,9 +552,21 @@ test('a Companion Thread message reaches project history once after promotion', 
   assert.equal(promoted?.model, 'claude-haiku-5-5');
   assert.equal(promoted?.effort, 'low');
   const dash = socket(t, o.base, 'client=dashboard');
-  await dash.wait('welcome');
+  const { floor: requestFloor } = await dash.wait('welcome');
+  const other = path.join(o.dir, 'notes');
+  mkdirSync(other);
+  dash.send({ t: 'floor.add', dir: other });
+  const { floor } = await dash.wait('floor.added');
+  assert.ok(floor && floor !== requestFloor);
+  dash.send({ t: 'floor.go', floor });
+  await dash.wait('floor.enter', (m) => m.arrival.floor === floor);
+  dash.messages.length = 0;
+  dash.send({ t: 'worker.attach', workerId, stream: false });
+  await dash.wait('screen', (m) => m.workerId === workerId && !!m.full);
   const prompt = 'Include the rollback plan';
-  dash.send({ t: 'worker.prompt', workerId, prompt, requestId: 'redirect' });
+  dash.send({ t: 'worker.prompt', workerId, prompt, requestId: 'stale', requestFloor: floor });
+  assert.equal((await dash.wait('action.result', (m) => m.requestId === 'stale')).ok, false);
+  dash.send({ t: 'worker.prompt', workerId, prompt, requestId: 'redirect', requestFloor });
   assert.equal((await dash.wait('action.result', (m) => m.requestId === 'redirect')).ok, true);
   const deadline = Date.now() + 5000;
   while (!o.typed(workerId).includes(prompt) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 25));
@@ -562,6 +574,7 @@ test('a Companion Thread message reaches project history once after promotion', 
   await o.hook(launch, 'UserPromptSubmit', { prompt });
   const history = (await call('project_read')).data.history as { kind: string; text: string }[];
   assert.equal(history.filter((e) => e.kind === 'direction' && e.text === prompt).length, 1);
+  assert.ok(!dash.messages.some((m) => m.t === 'floor.enter'));
 });
 test('local telemetry follows the owner switch across boots and joins Droid actions and MCP without copying session content', async (t) => {
   const o = await missionOffice(t);

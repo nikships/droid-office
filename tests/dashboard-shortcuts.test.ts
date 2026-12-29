@@ -42,6 +42,11 @@ test('⌘9 selects Auto beside the manual ⌘1–8 layouts, and passes through w
   assert.equal(inDirectory.prevented, false),
   assert.equal(ran.length, 1));
 });
+test('Projects keeps the floor sidebar shortcut without changing panes behind the artifact', () => {
+  const ran: WorkspaceCommand[] = [];
+  for (const key of ['\\', '9', 'ArrowDown', 'Enter']) workspaceShortcut(press(key), (command) => ran.push(command), false, 'projects');
+  assert.deepEqual(ran, [{ action: 'sidebar' }]);
+});
 test('⇧⌘O calls the Orchestrator while ⌘O opens it', () => {
   void (assert.deepEqual(workspaceCommand(press('O', { metaKey: true, shiftKey: true })), { action: 'call' }), assert.deepEqual(workspaceCommand(press('o')), { action: 'orchestrator' }));
   assert.equal(workspaceCommand(press('O', { shiftKey: true })), undefined);

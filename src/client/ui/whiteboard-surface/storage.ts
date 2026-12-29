@@ -53,14 +53,6 @@ export const LOCATE_DEBOUNCE_MS = 150;
 export const RESOLVE_SETTLE_MS = 800;
 export const VIEW_DEBOUNCE_MS = 900;
 export const DRAG_PX = 5;
-export function makeNonce(): string {
-  const bytes = new Uint8Array(24);
-  crypto.getRandomValues(bytes);
-  return btoa(String.fromCharCode(...bytes))
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_')
-    .replace(/=+$/, '');
-}
 export function loadSaved(floor: string, card: string): Saved | undefined {
   try {
     const all = JSON.parse(localStorage.getItem(VIEW_KEY) ?? '{}');

@@ -8,7 +8,7 @@ import type { createDashboardDialogs } from './dialogs';
 import type { createFloorNavigation } from './floors';
 import type { createLayoutMenu } from './layouts';
 import type { createDashboardSidebar } from './sidebar';
-import { ordered, type DashboardWorkspace } from './workspace';
+import type { DashboardWorkspace } from './workspace';
 type KeyOptions = {
   nativeCompanion: boolean;
   connection: DashboardConnection;
@@ -19,15 +19,16 @@ type KeyOptions = {
   dialogs: ReturnType<typeof createDashboardDialogs>;
   busy: ReadonlySet<string>;
   showingWorkers(): boolean;
+  showingProjects(): boolean;
   showWorkers(show: boolean): void;
   goFloor(id: string): void;
   openHere(id: string, focus?: boolean): void;
   hire(deskId?: string, targetPane?: number): void;
   call(): void;
 };
-export function bindDashboardKeys({ nativeCompanion, connection, workspace, floorNav, layoutMenu, sidebar, dialogs, busy, showingWorkers, showWorkers, goFloor, openHere, hire, call }: KeyOptions) {
+export function bindDashboardKeys({ nativeCompanion, connection, workspace, floorNav, layoutMenu, sidebar, dialogs, busy, showingWorkers, showingProjects, showWorkers, goFloor, openHere, hire, call }: KeyOptions) {
   const { live } = connection;
-  const { panes, inMission, workerOf, changeLayout, toggleMaxPane, changed } = workspace;
+  const { panes, inMission, workerOf, changeLayout, toggleMaxPane, changed, ordered } = workspace;
   const { roster, missionRoster, agentBtn, toggleSide, workerMenu } = sidebar;
   const { sendHome, openBoard, showSettings } = dialogs;
   const { showQuiet } = floorNav;
@@ -38,7 +39,7 @@ export function bindDashboardKeys({ nativeCompanion, connection, workspace, floo
   }
   if (nativeCompanion) {
     window.addEventListener('droid-office:auto-layout', () => {
-      if (!live() || connection.abilities.worker || showingWorkers() || floorNav.quietOpen || modalOpen() || workerMenu.isOpen()) return;
+      if (!live() || connection.abilities.worker || showingWorkers() || showingProjects() || floorNav.quietOpen || modalOpen() || workerMenu.isOpen()) return;
       selectAuto();
     });
     window.addEventListener('droid-office:close-pane', () => {
@@ -46,14 +47,14 @@ export function bindDashboardKeys({ nativeCompanion, connection, workspace, floo
       if (floorNav.quietOpen) return showQuiet(false, true);
       if (layoutMenu.open) return showLayouts(false, true);
       if (workerMenu.close(true) || closeTopModal()) return;
-      if (showingWorkers()) return showWorkers(false);
+      if (showingWorkers() || showingProjects()) return showWorkers(false);
       if (live() && (focusedWorker(ws) || SLOT_COUNT[ws.layout] > 1)) workspace.paneControls.close(ws.focused);
     });
     window.addEventListener('droid-office:send-home', () => {
       const { ws } = workspace;
-      if (!live() || showingWorkers() || floorNav.quietOpen || modalOpen() || workerMenu.isOpen()) return;
-      const w = store.workers.get(focusedWorker(ws) ?? '');
-      if (w && !busy.has(w.id)) sendHome(w);
+      if (!live() || showingWorkers() || showingProjects() || floorNav.quietOpen || modalOpen() || workerMenu.isOpen()) return;
+      const w = workspace.listed().find((worker) => worker.id === focusedWorker(ws));
+      if (w && !busy.has(w.id)) sendHome(w, workspace.workerFloor);
     });
   }
   window.addEventListener(
@@ -121,7 +122,7 @@ export function bindDashboardKeys({ nativeCompanion, connection, workspace, floo
               break;
             case 'orchestrator':
               showQuiet(false);
-              if (workerOf(ORCHESTRATOR_ID)) openHere(ORCHESTRATOR_ID, true);
+              if (workerOf(ORCHESTRATOR_ID) || inMission(ORCHESTRATOR_ID)) openHere(ORCHESTRATOR_ID, true);
               else void showSettings('orchestrator');
               break;
             case 'call':
@@ -139,7 +140,7 @@ export function bindDashboardKeys({ nativeCompanion, connection, workspace, floo
           }
         },
         nativeCompanion,
-        showingWorkers() || floorNav.quietOpen ? 'directory' : 'workspace',
+        showingWorkers() || floorNav.quietOpen ? 'directory' : showingProjects() ? 'projects' : 'workspace',
       );
     },
     true,

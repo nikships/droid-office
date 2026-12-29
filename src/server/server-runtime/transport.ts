@@ -45,7 +45,8 @@ export function createClientTransport({ clients, floors, sent }: { clients: Map<
     return dropped;
   };
   const broadcast = (msg: ServerMsg, except?: string, droppable = false, about?: readonly GuestNamed[]): boolean => fanout(msg, (c) => c.id !== except, { via: 'all', ...(about ? { about } : {}) }, droppable);
-  const toFloor = (floor: Floor, msg: ServerMsg, droppable = false, about?: readonly GuestNamed[]): boolean => fanout(msg, (c) => c.floor === floor.id, { via: 'floor', floor: floor.id, ...(about ? { about } : {}) }, droppable);
+  const toFloor = (floor: Floor, msg: ServerMsg, droppable = false, about?: readonly GuestNamed[]): boolean =>
+    fanout(msg, (c) => c.floor === floor.id || (msg.t === 'screen' && c.dashboard && !c.guest && !c.owner && c.attached.has(msg.workerId)), { via: 'floor', floor: floor.id, ...(about ? { about } : {}) }, droppable);
   const termEvent = (event: Extract<ServerMsg, { t: 'term.data' | 'term.geometry' }>, connectionIds: string[]) => {
     let json: string | undefined;
     for (const id of connectionIds) {

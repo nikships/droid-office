@@ -12,7 +12,7 @@ export type PromptImages = {
   settled(): Promise<void>;
   take(): string[];
   discard(): void;
-  /** Drops what was picked here, and keeps pictures of returned messages for this worker's next composer. */
+  /** Keep draft pictures for this worker's next composer. */
   part(): void;
   restage(): void;
   setEnabled(enabled: boolean): void;
@@ -26,11 +26,10 @@ function track(request: Promise<unknown>) {
   void request.then(done, done);
 }
 export const settlePromptImages = () => Promise.allSettled(pending);
-/** Pictures of returned messages whose composer closed, by worker. The draft's text outlives it, and so must they. */
-const parted = new Map<string, string[]>();
+/** Staged pictures and any files still uploading when the worker pane closed. */
+const parted = new Map<string, (string | File)[]>();
 type Item = { file?: File; url: string; id?: string; removed?: boolean };
-export function promptImages(textarea: HTMLTextAreaElement, worker?: string): PromptImages {
-  const floor = store.floor ?? '';
+export function promptImages(textarea: HTMLTextAreaElement, worker?: string, floor = store.floor ?? ''): PromptImages {
   const items: Item[] = [];
   const waiting: (() => void)[] = [];
   let enabled = true;
@@ -115,7 +114,15 @@ export function promptImages(textarea: HTMLTextAreaElement, worker?: string): Pr
     for (const id of staged) items.push({ id, url: withToken(`/api/prompt/image?${query({ id })}`) });
     return render(), true;
   };
-  if (worker && parted.has(worker)) void (attach(parted.get(worker)!), parted.delete(worker));
+  const key = worker && `${floor}:${worker}`;
+  if (key) {
+    const pending = parted.get(key) ?? [];
+    for (const picture of pending.splice(0, PROMPT_IMAGES_MAX)) {
+      if (typeof picture === 'string') attach([picture]);
+      else add([picture]);
+    }
+    if (!pending.length) parted.delete(key);
+  }
   return {
     element,
     add,
@@ -135,10 +142,11 @@ export function promptImages(textarea: HTMLTextAreaElement, worker?: string): Pr
       release();
     },
     part() {
-      const back = items.flatMap((item) => (item.file || !item.id ? [] : [item.id]));
-      if (worker && back.length) parted.set(worker, back);
-      items.splice(0, items.length, ...items.filter((item) => item.file));
-      this.discard();
+      if (!key) return this.discard();
+      if (items.length) parted.set(key, [...(parted.get(key) ?? []), ...items.map((item) => item.id ?? item.file!)]);
+      // A pending upload may finish after another pane starts staging the file.
+      for (const item of items) item.removed = true;
+      release();
     },
     restage() {
       const files = items.flatMap((item) => item.file ?? []);
@@ -149,16 +157,17 @@ export function promptImages(textarea: HTMLTextAreaElement, worker?: string): Pr
       enabled = next;
     },
     dropZone(zone, mark = zone) {
-      const hasFiles = (e: DragEvent) => enabled && !!e.dataTransfer?.types.includes('Files');
+      const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files');
       let depth = 0;
       const end = () => void ((depth = 0), mark.classList.remove('dropping'));
       zone.addEventListener('dragenter', (e) => {
         if (!hasFiles(e)) return;
+        if (!enabled) return e.preventDefault();
         void (e.preventDefault(), depth++, mark.classList.add('dropping'));
       });
       zone.addEventListener('dragover', (e) => {
         if (!hasFiles(e)) return;
-        void (e.preventDefault(), (e.dataTransfer!.dropEffect = 'copy'));
+        void (e.preventDefault(), (e.dataTransfer!.dropEffect = enabled ? 'copy' : 'none'));
       });
       zone.addEventListener('dragleave', (e) => {
         if (!enabled) return end();
@@ -167,7 +176,7 @@ export function promptImages(textarea: HTMLTextAreaElement, worker?: string): Pr
       zone.addEventListener('drop', (e) => {
         if (!hasFiles(e)) return;
         void (e.preventDefault(), end());
-        if (dropped.has(e)) return;
+        if (!enabled || dropped.has(e)) return;
         void (dropped.add(e), add([...e.dataTransfer!.files]));
       });
     },

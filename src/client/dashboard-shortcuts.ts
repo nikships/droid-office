@@ -6,27 +6,25 @@ export type WorkspaceCommand =
   | { action: 'floorIndex'; index: number };
 type ShortcutEvent = Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'isComposing' | 'defaultPrevented' | 'repeat' | 'preventDefault' | 'stopImmediatePropagation'> & { code?: string };
 export const autoLayoutKey = (nativeCompanion: boolean) => (nativeCompanion ? '⌘ 9 / ⌘ `' : '⌘ 9');
-export const workspaceKeyHints = (nativeCompanion: boolean): [string, string][] => [
+export const workspaceKeyHints = (nativeCompanion: boolean, projects = false, artifact = false): [string, string][] => [
   ['⌘ K', 'floors'],
   ['⇧ ⌘ 1–0', 'jump to floor'],
-  ['⌘ 1–8', 'layout'],
-  [autoLayoutKey(nativeCompanion), 'auto layout'],
-  ['⌘ ↵', 'maximize / restore'],
-  ['⌘ ← →', 'panes'],
-  ['⌘ ↑ ↓', 'workers'],
-  ['⌘ N', 'hire'],
+  ...(artifact
+    ? []
+    : ([
+        ['⌘ 1–8', 'layout'],
+        [autoLayoutKey(nativeCompanion), 'auto layout'],
+        ['⌘ ↵', 'maximize / restore'],
+        ['⌘ ← →', 'panes'],
+        ['⌘ ↑ ↓', 'workers'],
+      ] as [string, string][])),
+  ['⌘ N', projects ? 'new project' : 'hire'],
   ['⌘ B', 'board'],
   ['⌘ \\', 'sidebar'],
   ['⌘ ,', 'settings'],
   ['⌘ O', 'Orchestrator'],
   ['⇧ ⌘ O', 'call the Orchestrator'],
-  ...(nativeCompanion
-    ? ([
-        ['⌘ − +', 'step floor'],
-        ['⌘ W', 'close pane'],
-        ['⇧ ⌘ W', 'send home'],
-      ] as [string, string][])
-    : []),
+  ...(nativeCompanion ? ([['⌘ − +', 'step floor'], ['⌘ W', artifact ? 'leave Projects' : 'close pane'], ...(artifact ? [] : [['⇧ ⌘ W', 'send home']])] as [string, string][]) : []),
 ];
 function shiftedFloorIndex(e: ShortcutEvent): number | undefined {
   if (e.code) {
@@ -77,10 +75,11 @@ export function workspaceCommand(e: ShortcutEvent, nativeCompanion = false): Wor
       return { action: 'orchestrator' };
   }
 }
-export function workspaceShortcut(e: ShortcutEvent, run: (command: WorkspaceCommand) => void, nativeCompanion = false, scope: 'workspace' | 'directory' = 'workspace'): boolean {
+export function workspaceShortcut(e: ShortcutEvent, run: (command: WorkspaceCommand) => void, nativeCompanion = false, scope: 'workspace' | 'directory' | 'projects' = 'workspace'): boolean {
   const command = workspaceCommand(e, nativeCompanion);
   if (!command) return false;
-  if (scope === 'directory' && ['layout', 'auto', 'maximize', 'pane', 'worker', 'sidebar'].includes(command.action)) return false;
+  if (scope !== 'workspace' && ['layout', 'auto', 'maximize', 'pane', 'worker'].includes(command.action)) return false;
+  if (scope === 'directory' && command.action === 'sidebar') return false;
   void (e.preventDefault(), e.stopImmediatePropagation());
   if (!e.repeat) run(command);
   return true;

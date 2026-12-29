@@ -47,7 +47,7 @@ export function openTerminal(net: Net, workerId: string, onChanges?: () => void,
     }
     existing?.modal.close();
   }
-  const info = store.worker(workerId);
+  const info = net.worker(workerId);
   if (!info || info.remote) return;
   const canThread = !inline && info.kind === 'agent' && !info.cloud && !info.ssh;
   const readOnly = !!inline?.readOnly;
@@ -68,7 +68,7 @@ export function openTerminal(net: Net, workerId: string, onChanges?: () => void,
     deskThread.threadHost,
     host,
   );
-  const pathLinks = new TerminalPaths({ floor: () => store.floor ?? '', workerId, workerName: info.name, inert: readOnly });
+  const pathLinks = new TerminalPaths({ floor: () => net.projectFloor ?? store.floor ?? '', workerId, workerName: info.name, inert: readOnly });
   let findOpen = false;
   const { term, features } = createWebTerminal(
     { ...terminalOptions(), fontFamily: TERM_FONT, fontSize: termFontSize(), theme: termTheme(), disableStdin: true, scrollback: 5000 },
@@ -76,7 +76,7 @@ export function openTerminal(net: Net, workerId: string, onChanges?: () => void,
       onExpandImage: (img) =>
         openKittyPicture(
           img,
-          store.worker(workerId)?.name ?? info.name,
+          net.worker(workerId)?.name ?? info.name,
           () => alive,
           () => term.focus(),
           expanded,
@@ -87,6 +87,7 @@ export function openTerminal(net: Net, workerId: string, onChanges?: () => void,
   );
   term.beginSnapshot();
   let opened = false;
+  let suspended = false;
   let alive = true;
   let focusFrom = inline?.focus === false ? undefined : document.activeElement;
   const expanded = { modal: null as Modal | null };
@@ -100,10 +101,13 @@ export function openTerminal(net: Net, workerId: string, onChanges?: () => void,
     sendResize: (cols, rows) => net.send({ t: 'term.resize', workerId, cols, rows }),
   });
   let session = info.createdAt;
-  const attach = () => net.workerView(workerId, term, true);
+  const attach = () => {
+    if (opened && !suspended) net.workerView(workerId, term, true);
+  };
   const detach = () => net.workerView(workerId, term, null);
   const refresh = () => {
-    const w = store.worker(workerId);
+    if (suspended) return;
+    const w = net.worker(workerId);
     if (!w) {
       if (!readOnly) modal.close();
       return;
@@ -170,7 +174,7 @@ export function openTerminal(net: Net, workerId: string, onChanges?: () => void,
   });
   term.onData((data) => {
     // Removing a dismissed worker's pane can synchronously emit blur before the mirror disconnects.
-    if (readOnly || !mirror.ready || !net.up || !store.worker(workerId)) return;
+    if (readOnly || !mirror.ready || !net.up || !net.worker(workerId)) return;
     if (!isFocusReport(data)) {
       restoreReader = undefined;
       if (sizer.needsClaimOnInput()) requestFit(true);
@@ -179,7 +183,7 @@ export function openTerminal(net: Net, workerId: string, onChanges?: () => void,
   });
   const unbind = () => void (offPrefs(), mirror.disconnect());
   const visibility = () => {
-    if (!inline) return;
+    if (!inline || suspended) return;
     if (!document.hidden || term.buffer.active.viewportY >= term.buffer.active.baseY) {
       const changed = mirror.setVisible(!document.hidden);
       if (document.hidden && changed) detach();
@@ -189,7 +193,7 @@ export function openTerminal(net: Net, workerId: string, onChanges?: () => void,
   if (inline) document.addEventListener('visibilitychange', visibility);
   if (document.hidden) visibility();
   const offMsg = addTerminalListener((msg: ServerMsg) => {
-    if (!opened || deskThread.isThreadView()) return;
+    if (!opened || suspended || deskThread.isThreadView()) return;
     if (msg.t === 'term.data' && msg.workerId === workerId) mirror.data(msg.data);
     else if (msg.t === 'term.geometry' && msg.workerId === workerId) mirror.geometry(msg.cols, msg.rows);
     else if (msg.t === 'term.snapshot' && msg.workerId === workerId) {
@@ -198,7 +202,7 @@ export function openTerminal(net: Net, workerId: string, onChanges?: () => void,
       void (sizer.onSnapshot(msg.cols, msg.rows, msg.shared, true), mirror.snapshot(msg));
     }
   });
-  const offWorkers = store.on('workers', refresh);
+  const offWorkers = store.on(net.projectFloor ? 'building' : 'workers', refresh);
   const offMission = store.on('missionControl', refresh);
   const unsub = () => void (offWorkers(), offMission());
   const unsubCredits = store.on('factory', refresh);
@@ -213,7 +217,7 @@ export function openTerminal(net: Net, workerId: string, onChanges?: () => void,
     term.focus();
   };
   const offStatus = net.onStatus((up) => {
-    void (header?.refresh(store.worker(workerId) ?? info), deskThread.update(store.worker(workerId) ?? info, up));
+    void (header?.refresh(net.worker(workerId) ?? info), deskThread.update(net.worker(workerId) ?? info, up));
     if (up) return;
     if (mirror.ready) captureRawReader = true;
     void (mirror.disconnect(), disconnected.classList.remove('hidden'));
@@ -237,7 +241,7 @@ export function openTerminal(net: Net, workerId: string, onChanges?: () => void,
     inline.mount.replaceChildren(el));
   } else modal = openModal(el, { backdropCloses: true, escCloses: terminalEscCloses(host), doing: `💻 in ${info.name}'s terminal`, onClose });
   modalRef = modal;
-  const csiEnter = () => wantsCsiEnter(store.worker(workerId)?.kind);
+  const csiEnter = () => wantsCsiEnter(net.worker(workerId)?.kind);
   if (!inline)
     setCurrentTerminal({
       workerId,
@@ -258,7 +262,7 @@ export function openTerminal(net: Net, workerId: string, onChanges?: () => void,
       if (!alive) return;
       await openTerminalRenderer(term, host, () => alive, !readOnly);
       if (!alive) return;
-      void ((opened = true), sizer.setAdoptShared(store.worker(workerId)?.open === true));
+      void ((opened = true), sizer.setAdoptShared(net.worker(workerId)?.open === true));
       if (!deskThread.isThreadView() && (!inline || !document.hidden)) attach();
     } catch (error) {
       if (alive) void (toast(`Could not open terminal: ${error}`, 'error'), modal.close());
@@ -287,6 +291,7 @@ export function openTerminal(net: Net, workerId: string, onChanges?: () => void,
     backdrop: modal.backdrop,
     host,
     workerId,
+    floor: net.projectFloor,
     readOnly,
     canStart: () => (deskThread.isThreadView() ? 'skip' : mirror.ready && net.up ? 'ok' : 'disconnected'),
     canFinish: () => alive && mirror.ready && net.up,
@@ -298,6 +303,17 @@ export function openTerminal(net: Net, workerId: string, onChanges?: () => void,
   return {
     workerId,
     close: () => modal.close(),
+    suspend() {
+      if (mirror.ready) restoreReader = term.saveReader({ pending: restoreReader });
+      suspended = true;
+      focusFrom = undefined;
+      void (mirror.setVisible(false), detach(), term.setRenderingPaused(true), el.remove());
+    },
+    resume() {
+      suspended = false;
+      void (inline.mount.replaceChildren(el), term.setRenderingPaused(false), inline.onFindChange?.(findOpen));
+      if (!document.hidden) mirror.setVisible(true);
+    },
     focus: () => {
       if (opened) term.focus();
       else focusFrom = document.activeElement;

@@ -57,8 +57,8 @@ test('rapid canvas edits serialize on acknowledged revisions and stay with the o
   const p = project();
   applyProjectCanvas(p, {
     kind: 'publish',
-    html: `<select data-key="layout"><option>List</option><option>Grid</option></select>
-    <select data-key="order"><option>Newest</option><option>Oldest</option></select>
+    html: `<select size="2" data-key="layout"><option selected>List</option><option>Grid</option></select>
+    <select size="2" data-key="order"><option selected>Newest</option><option>Oldest</option></select>
     <script>canvas.onEvent = e => { if (e.type === 'change') { canvas.save(e.key, e.value); if (e.key === 'order') canvas.render('Edited'); } };</script>`,
   });
   p.revision++;
@@ -67,9 +67,17 @@ test('rapid canvas edits serialize on acknowledged revisions and stay with the o
   for (const leave of [false, true]) {
     const run = await page.evaluateHandle((p) => (window as typeof window & { start(p: Project): Run }).start(p), p);
     const frame = page.frameLocator('iframe');
-    // Typeahead emits trusted changes; ArrowDown opens a native menu on macOS.
+    // Typeahead commits a trusted change on both macOS and Linux.
     await frame.locator('select').first().press('g');
     await page.waitForFunction((run) => run.writes.length === 1, run);
+    // Changing appearance must reach the open frame without resetting the pending edit.
+    const accent = leave ? '#f3c45a' : '#ff599d';
+    await page.evaluate((value) => {
+      document.body.style.setProperty('--accent', value);
+      document.body.dataset.theme = value;
+    }, accent);
+    await page.frames()[1].waitForFunction((value) => getComputedStyle(document.body).getPropertyValue('--accent').trim() === value, accent, { timeout: 3000 });
+    assert.equal(await frame.locator('select').first().inputValue(), 'Grid');
     await frame.locator('select').last().press('o');
     await frame.getByText('Edited').waitFor();
     const first = [['layout', 'Grid', 4]];

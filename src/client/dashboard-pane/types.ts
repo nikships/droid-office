@@ -59,5 +59,6 @@ export type Pane = {
   boardPresented(): boolean;
   presentBoardCard(cardId: string, ready: (open?: () => boolean) => void): void;
   restoreBoardCard(cardId: string | null): void;
+  suspend(): void;
   dispose(): void;
 };

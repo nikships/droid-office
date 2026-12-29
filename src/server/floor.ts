@@ -74,7 +74,7 @@ export type FloorContext = {
   workerChanged(floor: Floor, w: WorkerInfo | string, about?: readonly GuestNamed[]): void;
   offFloorScreen?(floor: Floor, workerId: string): void;
   screenChanged?(workerId: string): void;
-  hasScreenViewer(floor: Floor): boolean;
+  hasScreenViewer(floor: Floor, workerId?: string): boolean;
   connections(floor: Floor): number;
   watches?(clientId: string): boolean;
   leaveOnMerge(): boolean;
@@ -208,7 +208,7 @@ export class Floor {
         data: (workerId, data, connectionIds) => ctx.termData(workerId, data, connectionIds),
         resize: (workerId, cols, rows, connectionIds) => ctx.termGeometry?.(workerId, cols, rows, connectionIds),
         previewNeeded: (worker) => {
-          if (worker.status === 'needs_input' || ctx.hasScreenViewer(this)) return true;
+          if (worker.status === 'needs_input' || ctx.hasScreenViewer(this, worker.id)) return true;
           ctx.screenChanged?.(worker.id);
           return false;
         },
