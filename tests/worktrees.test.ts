@@ -325,15 +325,63 @@ test('worker diffs distinguish working changes and last commits, bound output an
   writeFileSync(path.join(cwd, 'a.txt'), 'working change\n');
   let diff = await workerDiff(f.dir, w);
   void (assert.match(diff.diff, /working change/), assert.match(diff.stat, /a.txt/), assert.equal(diff.truncated, false), assert.equal(await pushedSha(f.dir, w), undefined));
-  void (assert.equal(await pushedSha(f.dir, { id: 'shared' } as WorkerInfo), undefined), await assert.rejects(workerDiff(f.dir, w, '--output=/tmp/no'), /leading dash/));
-  void (await assert.rejects(workerDiff(f.dir, w, 'unknown-ref'), /revision/), execFileSync('git', ['branch', '--set-upstream-to=origin/main', made.branch], { cwd, stdio: 'ignore' }));
+  void (assert.equal(await pushedSha(f.dir, { id: 'shared' } as WorkerInfo), undefined), await assert.rejects(workerDiff(f.dir, w, { base: '--output=/tmp/no' }), /leading dash/));
+  void (await assert.rejects(workerDiff(f.dir, w, { base: 'unknown-ref' }), /revision/), execFileSync('git', ['branch', '--set-upstream-to=origin/main', made.branch], { cwd, stdio: 'ignore' }));
   void (assert.equal(await pushedSha(f.dir, w), undefined, 'the unchanged origin/main base is not a worker push'), f.commit('next.txt'), execFileSync('git', ['merge', '--ff-only', 'main'], { cwd, stdio: 'ignore' }));
   void (assert.equal(await pushedSha(f.dir, w), undefined, 'a stale tracking ref must not be reported as the new work'), execFileSync('git', ['push', '-u', 'origin', made.branch], { cwd, stdio: 'ignore' }));
   assert.equal(await pushedSha(f.dir, w), execFileSync('git', ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8' }).trim(), 'an upstream matching the changed HEAD supplies provenance');
-  void ((diff = await workerDiff(f.dir, w, undefined, 1)), assert.match(diff.diff, /next.txt/), assert.doesNotMatch(diff.diff, /working change/));
+  void ((diff = await workerDiff(f.dir, w, { commits: 1 })), assert.match(diff.diff, /next.txt/), assert.doesNotMatch(diff.diff, /working change/));
   void (writeFileSync(path.join(cwd, 'a.txt'), `${'a large line\n'.repeat(10_000)}`), (diff = await workerDiff(f.dir, w)), assert.equal(diff.truncated, true), assert.ok(Buffer.byteLength(diff.diff) <= 48_000));
   const capped = await inspectGit(cwd, ['diff', '--no-ext-diff'], 40);
   assert.equal(capped.truncated, true);
+});
+test('a worker diff includes untracked files, narrows to paths and leaves the index alone', async (t) => {
+  const f = fixture(t);
+  const made = new Worktrees(f.dir).create('untracked');
+  if (typeof made === 'string') throw new Error(made);
+  const cwd = path.join(f.dir, made.path);
+  const w = { id: 'sub', worktree: made } as WorkerInfo;
+  const status = () => execFileSync('git', ['status', '--porcelain', '-uall'], { cwd, encoding: 'utf8' });
+  void (writeFileSync(path.join(cwd, 'a.txt'), 'tracked change\n'), mkdirSync(path.join(cwd, 'new')), writeFileSync(path.join(cwd, 'new', '[é].txt'), 'fresh\n'), writeFileSync(path.join(cwd, 'new', 'empty'), ''));
+  void (writeFileSync(path.join(cwd, '.gitignore'), 'secret\n'), writeFileSync(path.join(cwd, 'secret'), 'hidden'), execFileSync('git', ['init', '-q', path.join(cwd, 'nested')]));
+  const before = status();
+  const all = await workerDiff(f.dir, w);
+  for (const shown of [/\+tracked change/, /\+fresh/, /new\/empty/, /\+secret/]) assert.match(all.diff, shown);
+  void (assert.doesNotMatch(all.diff, /hidden|nested/), assert.match(all.stat, /new\/empty/), assert.equal(all.note, undefined), assert.equal(status(), before));
+  const one = await workerDiff(f.dir, w, { files: ['new/[é].txt'] });
+  void (assert.match(one.diff, /\+fresh/), assert.equal(one.diff.match(/^diff --git/gm)?.length, 1), assert.match(one.stat, /1 file changed/));
+  const folder = await workerDiff(f.dir, w, { files: ['new'] });
+  assert.equal(folder.diff.match(/^diff --git/gm)?.length, 2);
+  const missing = await workerDiff(f.dir, w, { files: ['typo.txt'] });
+  void (assert.equal(missing.diff, ''), assert.match(missing.note!, /No changes in these files/));
+});
+test('a large worker diff reads in parts without losing a byte and refuses a cursor whose earlier text changed', async (t) => {
+  const f = fixture(t);
+  const made = new Worktrees(f.dir).create('parts');
+  if (typeof made === 'string') throw new Error(made);
+  const cwd = path.join(f.dir, made.path);
+  const w = { id: 'sub', worktree: made } as WorkerInfo;
+  // One line longer than two parts, of three-byte characters, then many short ones.
+  writeFileSync(path.join(cwd, 'a.txt'), `${'語'.repeat(40_000)}\n${'short line\n'.repeat(8000)}`);
+  const whole = execFileSync('git', ['diff', made.base!], { cwd, encoding: 'utf8' });
+  let part = await workerDiff(f.dir, w);
+  let read = part.diff;
+  let parts = 1;
+  const second = part.nextCursor!;
+  for (; part.nextCursor; parts++) void ((part = await workerDiff(f.dir, w, { cursor: part.nextCursor })), (read += part.diff), assert.ok(Buffer.byteLength(part.diff) <= 48_000), assert.equal(part.stat, ''));
+  void (assert.equal(read, whole), assert.ok(parts > 3), assert.equal(part.truncated, false));
+  await assert.rejects(workerDiff(f.dir, w, { cursor: 'nonsense' }), /nextCursor/);
+  writeFileSync(path.join(cwd, 'a.txt'), 'rewritten\n');
+  await assert.rejects(workerDiff(f.dir, w, { cursor: second }), /Start again without cursor/);
+});
+test('a diff for a worker in the shared checkout says what it compares and what it leaves out', async (t) => {
+  const f = fixture(t);
+  const w = { id: 'shared', name: 'Shared' } as WorkerInfo;
+  f.commit('committed.txt');
+  const empty = await workerDiff(f.dir, w);
+  void (assert.equal(empty.diff, ''), assert.match(empty.note!, /shared checkout on main.*committed work is not shown.*No changes\./));
+  const committed = await workerDiff(f.dir, w, { base: 'origin/main' });
+  void (assert.match(committed.diff, /committed\.txt/), assert.match(committed.note!, /shared checkout on main/), assert.doesNotMatch(committed.note!, /not shown/));
 });
 test('diff inspection refuses a plain floor nested inside a Git checkout without exposing parent changes', async (t) => {
   const f = fixture(t);

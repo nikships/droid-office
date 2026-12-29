@@ -6,7 +6,7 @@ import type { WorkerInfo } from '../../shared/protocol.js';
 import { isBuildingAgent, MISSION_CONTROL_DOOR } from '../building-agent.js';
 import { analyzeCheckoutSafety } from '../floor-watch.js';
 import { modelList, outsideModelList, outsideModelListMessage } from '../model-policy.js';
-import { workerDiff } from '../team-inspect.js';
+import { workerDiff, type DiffOptions } from '../team-inspect.js';
 import { canonicalPath, currentBranch, handoffStart, integrateWorker, verifyPushed, workerBranch, workerCwd } from '../team-integrate.js';
 import { parseAttachImages } from './delivery.js';
 import { clip, no, ok, str } from './formatting.js';
@@ -247,9 +247,11 @@ export async function handleDiff(ctx: TeamRuntimeContext, caller: WorkerInfo, b:
   if (b.commits !== undefined && (typeof b.commits !== 'number' || !Number.isInteger(b.commits) || b.commits < 1 || b.commits > 1000)) return no(400, 'commits takes the last 1–1000 commits through HEAD.');
   if (b.base !== undefined && typeof b.base !== 'string') return no(400, 'base takes a branch, tag or commit.');
   if (b.base !== undefined && b.commits !== undefined) return no(400, 'Choose base or commits, not both.');
+  if (b.files !== undefined && (!Array.isArray(b.files) || !b.files.length || b.files.length > 100 || b.files.some((f) => typeof f !== 'string' || !f))) return no(400, 'files takes 1–100 file or folder paths.');
+  if (b.cursor !== undefined && typeof b.cursor !== 'string') return no(400, 'cursor takes the nextCursor from an earlier worker_diff.');
   const target = resolved.live ?? { id: resolved.record.id, name: resolved.record.name, worktree: resolved.record.worktree, dismissed: true };
   try {
-    return ok(await workerDiff(ctx.opts.dir, target, typeof b.base === 'string' ? b.base : undefined, typeof b.commits === 'number' ? b.commits : undefined));
+    return ok(await workerDiff(ctx.opts.dir, target, { base: b.base, commits: b.commits, files: b.files, cursor: b.cursor } as DiffOptions));
   } catch (err) {
     return no(400, (err as Error).message);
   }
