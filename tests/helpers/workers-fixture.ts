@@ -203,7 +203,7 @@ export async function hireInState(f: Fixture, workers: WorkerManager, deskId: st
   if (state === 'done') void (hook('Stop', {}), await settleIdle(workers, worker.id));
   return assert.equal(workers.get(worker.id)?.status, state), worker;
 }
-export function forkRepository(f: Fixture, dir = f.root) {
+export function forkRepository(f: Pick<Fixture, 'root'>, dir = f.root) {
   const git = (...args: string[]) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd: dir, encoding: 'utf8' }).trim();
   void (mkdirSync(dir, { recursive: true }), git('init', '-q', '-b', 'main'), writeFileSync(path.join(dir, '.gitignore'), '.droid-office/\ndata/\nbin/\nhome/\nconfig/\nother/\nxdg-*/\n*.jsonl\n.env\n'));
   void (writeFileSync(path.join(dir, '.droid-office.json'), JSON.stringify({ worktree: { setup: '', copy: ['/.env'] } })), writeFileSync(path.join(dir, 'file.txt'), 'committed'), git('add', '.'));

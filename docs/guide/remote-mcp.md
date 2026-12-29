@@ -175,9 +175,9 @@ The office never turns on [Tailscale Funnel](https://tailscale.com/kb/1223/funne
 Remote-bot `tools/list` returns the tools below. The list is stable when local hiring or visit permissions change. Hiring and the worker-control tools do not depend on the local Subagents toggle or team-size limit; the Subagents model allowlist (**Settings → Subagents & visits → Models leads can pick**), office capacity, model availability and the owner's normal action checks apply identically to floor leads, the Orchestrator and external bots (existing workers keep their saved models when resumed or prompted). Turning off **Office MCP** or revoking a bot's key cuts off access.
 
 **Choosing a tool:**
-- `team_message`, `team_dismiss`, `worker_log`, `questions_list` and `question_answer` work the same way for every floor worker, whether you hired it or not. So do `office_worker_interrupt` and `office_worker_thread`.
+- `team_message`, `team_dismiss`, `worker_log`, `worker_diff`, `questions_list` and `question_answer` work the same way for every floor worker, whether you hired it or not. So do `office_worker_interrupt` and `office_worker_thread`.
 - `team_hire` hires a subagent that reports to you. `office_worker_spawn` hires an independent worker, shell or cloud worker that doesn't.
-- `team_watch` follows a worker you didn't hire, so its news reaches you and `worker_diff`, `worker_model`, `team_merge` and `team_pr` accept it.
+- `team_watch` follows an independent worker, so its news reaches you and `worker_model`, `team_merge` and `team_pr` accept it.
 - `office_roster` lists everyone in the building.
 
 Worker-control tools have strict input schemas, including nested objects. Unknown fields are refused. `floor` accepts an id, elevator number, name or checkout path in every tool. Worker references accept an id or unambiguous name; an explicitly supplied floor must contain that worker. Worker operations follow the target worker's floor; spawning requires `floor`. Internal protocol fields and request ids are supplied by the server. Building agents in Mission Control are not controllable through these tools: `worker_log` and `office_worker_thread` may read the Orchestrator, but nothing may prompt, interrupt, answer or send home a building agent.
@@ -437,7 +437,7 @@ Open a PR/MR from an already-pushed worker branch through its floor's forge. Doe
 
 ### `worker_diff`
 
-Read a Git stat and diff for your subagent (including dismissed subagents whose worktree or branch still exists). Defaults to its recorded base versus the working tree, including untracked files that Git doesn't ignore (nested repositories are left out), or `base..branch` when the worktree was pruned and the branch kept. `base` selects another revision. `commits` selects the last N commits through HEAD, excluding uncommitted changes.
+Read a Git stat and diff for any floor worker, including another lead's subagent, without interrupting it or subscribing to its events. You can also inspect your own dismissed subagents whose worktree or branch still exists. Defaults to the recorded base versus the working tree, including untracked files that Git doesn't ignore (nested repositories are left out), or `base..branch` when the worktree was pruned and the branch kept. `base` selects another revision. `commits` selects the last N commits through HEAD, excluding uncommitted changes.
 
 Each call returns up to 48,000 bytes of diff. When there is more, the response has `truncated: true` and a `nextCursor`: repeat the call with the same arguments plus `cursor` until no `nextCursor` comes back. Only the first part has the stat. If the worker changes something you already read, the next call fails and asks you to start again, so no change is skipped silently.
 
@@ -445,7 +445,7 @@ A `note` explains results that could mislead: a worker without its own worktree 
 
 | Argument | Type | Required | Description |
 | --- | --- | --- | --- |
-| `worker` | string | yes | Your subagent’s name or id, case-insensitive (including dismissed subagents). |
+| `worker` | string | yes | Floor worker or your dismissed subagent, by name or id, case-insensitive. |
 | `floor` | string | no | Building agents only: just this open floor, by id, elevator number, name or path. Omit for all floors. |
 | `base` | string | no | Revision to diff against instead of the recorded base. Not with `commits`. |
 | `commits` | integer | no | Diff only the last N commits through HEAD, 1 to 1000. Not with `base`. |

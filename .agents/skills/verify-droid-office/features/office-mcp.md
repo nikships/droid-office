@@ -11,6 +11,7 @@ Every local Droid worker gets the `droid-office` MCP server, which has tools for
 - `mcp-model-lines` keeps the model id and name with its owner note when a lead filters `team_models` by line.
 - `mcp-finish-hires` checks dismissal after a merge, a rejection and an accepted read-only report.
 - `mcp-local-client` runs a coordinator’s whole loop through `droid-office mcp`.
+- `mcp-worker-diff` checks that reading a diff does not subscribe the caller to news.
 - `mcp-preview` tests a built app through the worker's own private preview and reads diagnostics without touching live state.
 
 ## How to get to it (user POV)
@@ -32,6 +33,8 @@ Preconditions:
 - **Finish hires (`mcp-finish-hires`).** Exercises the [finishing rule](../../../../docs/office-mcp.md). In a cloned Git floor, create a disposable target with `git worktree add -b proof/target "$RUN/accept-target" HEAD`. Use E at the Orchestrator with Haiku 5.5. Ask it to hire two Haiku 5.5 workers on separate worktrees, commit one distinct file each, read both reports, fast-forward the first into the target with plain Git and keep the second for review. Forbid pushes and external writes. Verify both reports were read, only the unmerged hire stays, and `git rev-list --count proof/target..<second branch>` returns `1`. Reject that change and ask for a read-only hire with `worktree: false` to report the README heading. Accept it. Check both desks are free and `git worktree list` still shows both branches.
 - **Local coordinator (`mcp-local-client`).** Launch with `DROID_OFFICE_REMOTE_MCP=on DROID_OFFICE_TAILSCALE_BIN=<stub that exits 1>`, add a polling bot named Dot in Settings, and call `node bin/droid-office.js mcp call <tool> … --bot Dot --home "$RUN/office"`. Hire one Haiku 5.5 worker with `team_hire`, have it ask with `team_report` and with AskUser, and answer both with `question_answer`. Then hire an independent worker with `office_worker_spawn` and use the same `team_message`, `worker_log` and `team_dismiss` calls on it. Interrupt a `sleep 240`, acknowledge one inbox item, restart the office, and expect the other items and the old `since` cursor to still work. Dismiss both workers. The bot's key never appears in output.
 - **App preview (`mcp-preview`).** Ask a local Droid for `whiteboard_card { action: "init", template: "app", title }`. Wait for `whiteboard_read { cards: [id], peek: true }` to show a good build. Request `whiteboard_card { action: "preview", card: id }`. [Exercise the browser preview](whiteboard.md#driving-it-with-drivesh-and-windowoffice), then repeat the read. Expect `preview.connected`, the same `contentRev` as the preview, and unchanged card state. Rebuild after an edit: expect `preview.stale`. A fresh preview should invalidate the first URL (HTTP 404). Remove the test card and send the worker home.
+
+- **Independent diff (`mcp-worker-diff`).** Use the local coordinator setup with two polling bots. Have one spawn a shell on a cloned Git floor. Without `team_watch`, have the other call `worker_diff` by name with `base` and `files`, then by id with `commits` covering more than 48,000 bytes. Follow `nextCursor` and compare the joined diff with `git diff HEAD~N HEAD` on the clone. Check the shell is still idle. Have the first bot dismiss it and check the reader's `team_status` for an empty roster and no departure news.
 
 ## Gotchas
 

@@ -112,7 +112,7 @@ export function registerInspection(server: OfficeMcpServer, deps: OfficeMcpDeps)
     {
       name: 'worker_diff',
       description:
-        'Inspect a subagent’s Git stat and diff, including uncommitted and untracked files unless commits is set. Available after dismissal if its branch or worktree remains. Specify at most one of base and commits. A large diff comes in parts: repeat the call with cursor until there is no nextCursor.',
+        'Inspect a worker’s Git stat and diff, including uncommitted and untracked files unless commits is set. Building agents can inspect any floor worker without watching it. Your dismissed hires remain available if their branch or worktree remains. Specify at most one of base and commits. A large diff comes in parts: repeat the call with cursor until there is no nextCursor.',
       inputSchema: z.strictObject({
         worker,
         floor: floorArg,

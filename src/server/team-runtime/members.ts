@@ -1,6 +1,7 @@
 import { factoryModelTier } from '../../shared/factory-limits.js';
 import type { WorkerInfo } from '../../shared/protocol.js';
 import { isSubscriptionModel } from '../../shared/subscriptions.js';
+import { isBuildingAgent } from '../building-agent.js';
 import type { DroidModelOption } from '../droid-models.js';
 import { analyzeCheckoutSafety, buildOtherFloorWorkers, workerLocation } from '../floor-watch.js';
 import { buildWorkerInspection, inspectTerminalRetry, type WorkerInspection } from '../worker-status.js';
@@ -73,8 +74,9 @@ export function resolveWithFormer(ctx: TeamRuntimeContext, lead: WorkerInfo, ref
   const team = ctx.teamOf(lead.id);
   const found = team.find((w) => w.id === want || w.name.toLowerCase() === want || w.name.replace(/ 🐚$/, '').toLowerCase() === want);
   if (found) return { live: found, record: rememberSubagent(ctx, found)! };
-  const watchedFound = ctx.watchedOf(lead.id).find((w) => w.id === want || w.name.toLowerCase() === want || w.name.replace(/ 🐚$/, '').toLowerCase() === want);
-  if (watchedFound) return { live: watchedFound, record: { id: watchedFound.id, name: watchedFound.name, lead: watchedFound.lead ?? lead.id, deskId: watchedFound.deskId } };
+  const others = isBuildingAgent(lead) ? ctx.workers.list() : ctx.watchedOf(lead.id);
+  const live = others.find((w) => w.id === want || w.name.toLowerCase() === want || w.name.replace(/ 🐚$/, '').toLowerCase() === want);
+  if (live) return { live, record: { id: live.id, name: live.name, lead: live.lead ?? lead.id, deskId: live.deskId } };
   const former = formerRecords(ctx, lead.id);
   const byId = former.find((r) => r.id.toLowerCase() === want);
   if (byId) return { record: byId };

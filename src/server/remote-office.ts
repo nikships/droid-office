@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { normalizeDeepLinkBase, questionDeepLink, workerDeepLink } from '../shared/deep-links.js';
 import type { WorkerInfo } from '../shared/protocol.js';
+import { isBuildingAgent } from './building-agent.js';
 import { buildGrokWebhookPayload, buildTeamWebhookItem, sendGrokWebhook, webhookWorkerFromMember, type GrokWebhookItem, type GrokWebhookResult } from './grok-webhook.js';
 import { formatImageLines, OfficeImageStore, type OfficeImageRef, type StoredImageMeta } from './office-images.js';
 import { floorNamed } from './office-mcp/floor-ref.js';
@@ -449,10 +450,11 @@ export class RemoteOffice {
     }
     if (args.worker) {
       const wanted = args.worker.trim().toLowerCase();
+      const floorDiff = args.action === 'diff' && isBuildingAgent(worker);
       const matches = floors.flatMap((f) =>
         f.workers
           .list()
-          .filter((w) => (w.lead === worker.id || f.team.isWatching?.(worker.id, w.id)) && (w.id === wanted || w.name.toLowerCase() === wanted || w.name.replace(/ 🐚$/, '').toLowerCase() === wanted))
+          .filter((w) => (floorDiff || w.lead === worker.id || f.team.isWatching?.(worker.id, w.id)) && (w.id === wanted || w.name.toLowerCase() === wanted || w.name.replace(/ 🐚$/, '').toLowerCase() === wanted))
           .map((w) => ({ f, w })),
       );
       if (!matches.length && args.action === 'diff') {
@@ -465,7 +467,8 @@ export class RemoteOffice {
         }
         if (picked.length > 1) return { status: 409, body: { error: `${args.worker} names more than one former subagent; use the worker id${floors.length > 1 ? ' or specify floor' : ''}` } };
       }
-      if (matches.length !== 1) return { status: matches.length ? 409 : 404, body: { error: matches.length ? 'That name occurs on several floors; use the worker id or specify floor' : 'No such subagent in your teams' } };
+      if (!matches.length) return { status: 404, body: { error: floorDiff ? 'No such floor worker or former subagent' : 'No such subagent in your teams' } };
+      if (matches.length > 1) return { status: 409, body: { error: 'That name occurs on several floors; use the worker id or specify floor' } };
       const { f, w } = matches[0];
       const result = await f.team.handle(worker, { ...args, worker: w.id, since: args.since ? args.since[f.id] : undefined });
       if (args.action !== 'status' || result.status >= 400) return result.status < 400 && !('floor' in result.body) ? { ...result, body: { ...result.body, floor: f.id } } : result;
