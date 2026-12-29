@@ -10,6 +10,7 @@
 #import <QuartzCore/CAMetalDisplayLink.h>
 #import <QuartzCore/CAMetalLayer.h>
 #include <napi.h>
+#include <sys/sysctl.h>
 
 #include <algorithm>
 #include <atomic>
@@ -1087,12 +1088,22 @@ class OcclusionWatcher : public Napi::ObjectWrap<OcclusionWatcher> {
 
 static Napi::Value Now(const Napi::CallbackInfo &info) { return Napi::Number::New(info.Env(), CACurrentMediaTime()); }
 
+// Percent of memory the kernel counts as available, or undefined when it can't be read.
+// The office process calls this, so it must not touch AppKit or Metal.
+static Napi::Value MemoryLevel(const Napi::CallbackInfo &info) {
+  int level = 0;
+  size_t size = sizeof(level);
+  if (sysctlbyname("kern.memorystatus_level", &level, &size, nullptr, 0) != 0 || size != sizeof(level)) return info.Env().Undefined();
+  return Napi::Number::New(info.Env(), level);
+}
+
 static Napi::Object Init(Napi::Env env, Napi::Object exports) {
   exports.Set("Presenter", Presenter::Define(env));
   exports.Set("OcclusionWatcher", OcclusionWatcher::Define(env));
   exports.Set("probe", Napi::Function::New(env, Probe));
   exports.Set("edrCapable", Napi::Function::New(env, EdrCapable));
   exports.Set("now", Napi::Function::New(env, Now));
+  exports.Set("memoryLevel", Napi::Function::New(env, MemoryLevel));
   DOInputRegisterExports(env, exports);
   return exports;
 }
