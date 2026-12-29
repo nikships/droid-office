@@ -34,6 +34,7 @@ export type ComposerController = {
   syncScope: () => void;
   loadSlash: () => void;
   setDraft: (text: string, focus?: boolean) => void;
+  afterSend: (receive: () => void) => void;
   /** Puts messages a stopped turn never took above the draft, and says which are in it. */
   giveBack: (messages: readonly ReturnedMessage[]) => string[];
   updateControls: () => void;
@@ -43,11 +44,19 @@ export type ComposerController = {
 };
 const shortcut = (key: string, label: string) => h('span.wt-shortcut', {}, h('span.key', {}, key), label);
 // A reopened draft waits for its own send before accepting another batch of pictures.
-const pendingPictures = new Map<string, { finish?: (error: string | undefined, pictures: string[]) => void }>();
+type FinishSend = (error: string | undefined, pictures: string[], text: string, after: number, group?: 'queued' | 'steering') => void;
+const pendingPictures = new Map<string, { finish?: FinishSend }>();
 export function mountThreadComposer(deps: ComposerDeps): ComposerController {
   const { ctx } = deps;
   const screen = ctx.cloud ? undefined : ctx.opts.screen;
   let sending = false;
+  let returnedOffer: (() => void) | undefined;
+  const settleSend = () => {
+    sending = false;
+    const offer = returnedOffer;
+    returnedOffer = undefined;
+    offer?.();
+  };
   let stopping = false;
   const input = h('textarea.wt-input', { 'data-tel': 'worker.prompt', rows: 1, maxlength: 20000, placeholder: `Reply to ${ctx.worker().name}…`, 'aria-label': `Message to ${ctx.worker().name}` });
   input.value = ctx.opts.draft;
@@ -120,6 +129,19 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
   const form = h('form.wt-composer', { 'data-lumen-state': 'idle', 'data-has-draft': 'false' }, mentionMenu, slashMenu, deps.sidePanel, file, queuePanel.element, shell);
   if (!ctx.readOnly) images.dropZone(form);
   const clearDraft = () => void ((input.value = ''), (recallAt = -1), ctx.opts.onDraft(''), ctx.setTold(''), assist.reset());
+  const finishSend: FinishSend = (result, pictures, text, after, group) => {
+    if (result) {
+      images.attach(pictures);
+      if (ctx.disposed()) images.part();
+    } else {
+      if (group) queuePanel.recordSent(text, pictures.length > 0, after, group);
+      if (draftText().trim() === text) clearDraft();
+      if (ctx.history.historical) ctx.history.clear(ctx.worker().sessionId);
+      deps.onSubmitted();
+      if (!slashOf(text)) ctx.expectTurn();
+    }
+    void (settleSend(), ctx.setError(result ?? ''), deps.updateControls());
+  };
   const submit = async (queueSend = false) => {
     if ((queueSend ? queue.disabled || queue.hidden : send.disabled) || sending) return;
     const worker = ctx.worker();
@@ -156,7 +178,7 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
     void ((sending = true), deps.updateControls(), await images.settled());
     const current = ctx.worker();
     if (ctx.disposed() || !ctx.active() || !ctx.connected() || current.status === 'needs_input' || ctx.opts.blocked?.()) {
-      void ((sending = false), deps.updateControls(), restoreFocus());
+      void (settleSend(), deps.updateControls(), restoreFocus());
       return;
     }
     const pendingGroup = isBusy(current.status) ? (queueSend || ctx.cloud ? 'queued' : 'steering') : undefined;
@@ -165,23 +187,12 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
     const pictures = images.take();
     if (pictures.length) pendingPictures.set(pictureKey, {});
     const result = await ctx.opts.send({ t: 'worker.prompt', workerId: current.id, prompt: text, images: pictures, keepImagesOnError: true, queue: queueSend });
-    sending = false;
     if (pictures.length) {
       const replacement = pendingPictures.get(pictureKey)?.finish;
       pendingPictures.delete(pictureKey);
-      if (replacement) return replacement(result, pictures);
+      if (replacement) return replacement(result, pictures, text, after, pendingGroup);
     }
-    if (result) {
-      images.attach(pictures);
-      if (ctx.disposed()) images.part();
-    } else {
-      if (pendingGroup) queuePanel.recordSent(text, pictures.length > 0, after, pendingGroup);
-      clearDraft();
-      if (ctx.history.historical) ctx.history.clear(ctx.worker().sessionId);
-      deps.onSubmitted();
-    }
-    if (!result && !slashOf(text)) ctx.expectTurn();
-    void (ctx.setError(result ?? ''), deps.updateControls());
+    finishSend(result, pictures, text, after, pendingGroup);
     if (!result && !ctx.cloud && !queueSend && slashOf(text)?.command?.kind === 'tty') ctx.opts.raw?.();
     else restoreFocus();
   };
@@ -262,13 +273,7 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
     else hint.replaceChildren(shortcut('/', 'commands'));
   };
   let detachQuote: (() => void) | undefined;
-  if (pending)
-    pending.finish = (error, pictures) => {
-      sending = false;
-      if (error) images.attach(pictures);
-      else clearDraft();
-      void (ctx.setError(error ?? ''), deps.updateControls());
-    };
+  if (pending) pending.finish = finishSend;
   return {
     form,
     input,
@@ -281,8 +286,12 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
       void ((input.value = text), edited());
       if (focus) input.focus();
     },
+    afterSend(receive) {
+      // Each offer contains the full set the office still holds for this worker.
+      if (sending) returnedOffer = receive;
+      else receive();
+    },
     giveBack: (messages) => {
-      if (pendingPictures.has(pictureKey)) return [];
       const placed = messages.filter((message) => images.attach(message.images ?? []));
       if (!placed.length) return [];
       queuePanel.clear();
@@ -307,7 +316,7 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
           if (!next) return;
           void ((input.value = next.value), input.focus(), input.setSelectionRange(next.cursor, next.cursor), edited());
         },
-        () => ctx.active() && !input.disabled && form.checkVisibility(),
+        () => ctx.active() && !sending && !input.disabled && form.checkVisibility(),
       );
     },
     dispose: () => {

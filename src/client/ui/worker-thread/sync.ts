@@ -101,9 +101,12 @@ export function createThreadSync(deps: SyncDeps): SyncController {
     if (msg.t === 'thread.live') return;
     if (msg.t === 'worker.returned') {
       if (msg.workerId !== worker.id || !ctx.active() || ctx.readOnly) return;
-      for (const id of composer.giveBack(msg.messages.filter((message) => !returned.has(message.id)))) returned.add(id);
-      const ids = msg.messages.flatMap(({ id }) => (returned.has(id) ? [id] : []));
-      if (ids.length) net.send({ t: 'worker.returned.taken', workerId: worker.id, ids });
+      composer.afterSend(() => {
+        if (ctx.disposed() || !ctx.active() || !ctx.connected() || watchedWorkerId !== worker.id) return;
+        for (const id of composer.giveBack(msg.messages.filter((message) => !returned.has(message.id)))) returned.add(id);
+        const ids = msg.messages.flatMap(({ id }) => (returned.has(id) ? [id] : []));
+        if (ids.length) net.send({ t: 'worker.returned.taken', workerId: worker.id, ids });
+      });
       return;
     }
     if (msg.t === 'worker.rewound' && msg.workerId === worker.id) {
