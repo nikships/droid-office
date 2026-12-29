@@ -384,7 +384,7 @@ For an external worker, status news follows a cursor kept for that bot across re
 
 ### `team_message`
 
-Message one worker, a list, or all of your hires. Choose exactly one of `worker`, `workers` and `all`. This one tool reaches every floor worker: your own hires get the text as a message from their lead, and any other worker gets it as the owner's prompt, so message those only when the owner asks. A slash command such as `/compact` is typed as is. Droid steers during a running turn, and an asleep local worker resumes.
+Message one worker, a list, or all of your hires. Choose exactly one of `worker`, `workers` and `all`. This one tool reaches every floor worker: your own hires get the text as a message from their lead, and any other worker gets it as the owner's prompt, so message those only when the owner asks. A slash command such as `/review` is typed as is; one that opens a confirmation, such as `/compact`, then waits for someone at the desk. Droid steers during a running turn, and an asleep local worker resumes.
 
 A single delivery returns `delivery`: `next_step`, `interrupted`, `sent` or `resumed`, or `pending` / `unconfirmed` when the office has no outcome yet. A list or `all` returns one result per worker, and fails only when nobody received the message.
 

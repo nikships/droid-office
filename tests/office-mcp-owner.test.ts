@@ -269,11 +269,11 @@ test('team_message reaches a hire as its lead and everyone else as the owner', a
   void (assert.equal(direct.text, 'Pixel: sent'), assert.deepEqual(r.calls, [{ by: 'Grok', floor: 'f-api', msg: { t: 'worker.prompt', workerId: 'pixel', prompt: 'Carry on', urgent: true } }]));
   assert.equal((await r.call('team_message', { worker: 'Byte', floor: '1', text: 'Named on its floor' })).error, false);
   void (assert.equal(r.led.length, 2), (r.calls.length = 0));
-  void (await r.call('team_message', { worker: 'b-1', text: '/compact' }), await r.call('team_message', { worker: 'b-1', text: 'Take this one', issue: 12 }));
+  void (await r.call('team_message', { worker: 'b-1', text: '/review' }), await r.call('team_message', { worker: 'b-1', text: 'Take this one', issue: 12 }));
   assert.deepEqual(
     r.calls.map((c) => [c.msg.workerId, c.msg.prompt, c.msg.issue]),
     [
-      ['b-1', '/compact', undefined],
+      ['b-1', '/review', undefined],
       ['b-1', 'Take this one', 12],
     ],
     'a command must reach Droid as typed, and an issue is assigned by the owner',

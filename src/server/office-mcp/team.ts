@@ -129,7 +129,7 @@ export function register(server: OfficeMcpServer, deps: OfficeMcpDeps): void {
         worker: worker.optional(),
         workers: z.array(worker).min(1).max(100).optional(),
         all: z.literal(true).optional().describe('Every subagent you hired.'),
-        text: text.describe('Message, or a slash command such as /compact.'),
+        text: text.describe('Message, or a slash command to type as is.'),
         images: attachImagesSchema,
         issue: z.number().int().positive().optional().describe('Building agents only: forge issue to assign with the message.'),
         floor: floorArg,
