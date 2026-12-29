@@ -149,7 +149,7 @@ If the app keeps its office somewhere else, pass that folder: `--home` for an of
 
 **Following work.** There are two durable ways to catch up, and both survive a restart:
 
-- `office_inbox` keeps every report, question and blocker until its exact `id` is passed in `ack`. Act on an item first, then acknowledge it. A check that dies halfway sees the item again.
+- `office_inbox` keeps every report, question and blocker until its exact `id` is passed in `ack`, or `ackBefore` clears everything older than a time. Act on an item first, then acknowledge it. A check that dies halfway sees the item again.
 - `team_status` and `team_wait` return a `cursor`. Pass it as `since` to get only later events. `team_wait` holds the call for up to 90 seconds, so a coordinator that is already running hears news as it happens.
 
 A scheduled check is therefore `office_inbox`, then `questions_list` for prompts still waiting, then acknowledge what was handled. A `needs_input` item says only that a worker is waiting at its terminal; `questions_list` has the question and its options, a moment after the menu appears. Nothing starts the coordinator between its checks.
@@ -207,13 +207,18 @@ No arguments.
 
 ### `office_inbox`
 
-Read messages and team updates from all floors without consuming them. Acknowledge exact ids only after processing them, in a later call. In overlapping Grok Bot webhook runs, pass `ids` (for example `payload.ackIds`) or `deliveryId` (`payload.deliveryId`) to scope the view to that webhook delivery (already-acknowledged items still appear with `acked: true`) and prevent acknowledging another run's items. Returns at most `limit` messages and a `remaining` count of unacknowledged items.
+Read messages and team updates from all floors, newest first, without consuming them. `floor` and `worker` narrow the view. Acknowledge exact ids only after processing them, in a later call. In overlapping Grok Bot webhook runs, pass `ids` (for example `payload.ackIds`) or `deliveryId` (`payload.deliveryId`) to scope the view to that webhook delivery (already-acknowledged items still appear with `acked: true`) and prevent acknowledging another run's items. These scoped reads list the oldest item first. Returns at most `limit` messages and a `remaining` count of unacknowledged items in the same view.
+
+To clear a stale backlog in one call, pass `ackBefore`. It acknowledges every queued item older than that time, including items beyond `limit`, returns how many in `cleared`, and lists what is left. Combine it with `floor` or `worker` to clear only their items, for example `{"floor": "my-project", "ackBefore": "2026-01-31T00:00:00Z"}`. Items without a `worker` field, such as messages the office itself sends, never match `worker`.
 
 | Argument | Type | Required | Description |
 | --- | --- | --- | --- |
 | `ack` | string[] | no, default `[]` | Exact message/ack ids (or a `whk-…` webhook `deliveryId`) to acknowledge, at most 500. Scoped to `ids`/`deliveryId` when supplied; out-of-scope ids are ignored and returned in `ignoredAck`. |
 | `ids` | string[] | no | Filter returned messages to these exact event/message ids (e.g. a webhook payload’s ackIds); includes already-acked items with acked: true. |
 | `deliveryId` | string | no | Webhook payload deliveryId (whk-…) to scope returned messages and acks to that webhook delivery. |
+| `floor` | string | no | Only items from this open floor: id, name or path. |
+| `worker` | string | no | Only items from this worker: id or name. A name also matches past workers who used it. |
+| `ackBefore` | integer \| string | no | Acknowledge every queued item older than this time, shown or not, within `floor`, `worker`, `ids` or `deliveryId` when given. An item’s `at` value or an ISO date-time such as `2026-01-31T00:00:00Z`. |
 | `limit` | integer | no, default `50` | Messages to return, 1 to 100. |
 
 ### `office_status`

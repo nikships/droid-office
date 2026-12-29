@@ -22,7 +22,14 @@ const storedImageSchema = z.object({
   ref: z.string().max(256).optional(),
   kind: z.enum(['attachment', 'content', 'picture', 'render', 'thread']).optional(),
 });
-const messageSchema = z.object({ id: z.string(), at: z.number(), text: z.string().max(24_000), floor: z.string().optional(), images: z.array(storedImageSchema).max(PROMPT_IMAGES_MAX).optional() });
+const messageSchema = z.object({
+  id: z.string(),
+  at: z.number(),
+  text: z.string().max(24_000),
+  floor: z.string().optional(),
+  worker: z.object({ id: z.string(), name: z.string() }).optional(),
+  images: z.array(storedImageSchema).max(PROMPT_IMAGES_MAX).optional(),
+});
 const tokenSchema = z.string().regex(/^[a-f0-9]{64}$/);
 const keySchema = z.object({ id: z.string(), name: z.string().min(1).max(60), token: tokenSchema, createdAt: z.number(), lastUsedAt: z.number().optional() });
 const grokBotSchema = z.object({ webhookUrl: z.string().min(1).max(2000), webhookToken: z.string().min(1).max(1000) });
@@ -202,14 +209,14 @@ export class RemoteWorkers {
   remove(id: string) {
     void (this.reported.delete(id), this.deliveries.delete(id), this.ackedHistory.delete(id), this.commit(this.records.filter((r) => r.id !== id)));
   }
-  enqueueMessage(id: string, text: string, floor?: string, images?: readonly StoredImageMeta[]): { message?: RemoteMessage; error?: string } {
+  enqueueMessage(id: string, text: string, floor?: string, images?: readonly StoredImageMeta[], worker?: RemoteMessage['worker']): { message?: RemoteMessage; error?: string } {
     const row = this.records.find((r) => r.id === id);
     if (!row) return { error: 'Remote worker was revoked' };
     if (!text.trim()) return { error: 'Empty message' };
     if (text.length > 24_000) return { error: 'Remote message is too long' };
     if (row.inbox.length >= 500) return { error: 'Remote inbox is full; the worker must acknowledge messages first' };
     const safeImages = restoreStoredImages(images);
-    const message: RemoteMessage = { id: randomBytes(12).toString('hex'), at: Date.now(), text, ...(floor ? { floor } : {}), ...(safeImages ? { images: safeImages } : {}) };
+    const message: RemoteMessage = { id: randomBytes(12).toString('hex'), at: Date.now(), text, ...(floor ? { floor } : {}), ...(worker ? { worker } : {}), ...(safeImages ? { images: safeImages } : {}) };
     try {
       return this.change(id, (r) => ({ ...r, inbox: [...r.inbox, message] })), { message };
     } catch {

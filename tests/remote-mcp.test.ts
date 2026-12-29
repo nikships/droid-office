@@ -403,6 +403,59 @@ test('a remote lead gets structured status, cursors, waits and questions across 
   assert.deepEqual(await call('question_answer', { questionId: question.id, optionId: '2' }), { answered: true, questionId: 'team:alpha:1', worker: alpha.id });
   assert.deepEqual((await call('questions_list')).questions, []);
 });
+test('office_inbox narrows by floor or worker, clears a backlog by age, and keeps webhook deliveries scoped', async (t) => {
+  const r = rig(t);
+  const hostname = 'office.example.ts.net';
+  const id = r.remote.worker.id;
+  const hook = createServer((req, res) => void (req.resume(), res.end('{}')));
+  const pushed: { deliveryId: string; ackIds: string[] }[] = [];
+  hook.on('request', (req) => {
+    const chunks: Buffer[] = [];
+    void (req.on('data', (chunk: Buffer) => chunks.push(chunk)), req.on('end', () => pushed.push(JSON.parse(Buffer.concat(chunks).toString('utf8')))));
+  });
+  r.office.setGrokBot(id, { webhookUrl: `${await listening(t, hook)}/hook`, webhookToken: 'test-token' });
+  const alpha = (await r.teams[0].handle(r.remote.worker, { action: 'hire', task: 'Work on alpha' })).body.worker as WorkerInfo;
+  const beta = (await r.teams[1].handle(r.remote.worker, { action: 'hire', task: 'Work on beta' })).body.worker as WorkerInfo;
+  r.maps[1].get(beta.id)!.name = 'Nibble 🐚';
+  const report = async (i: number, worker: string, text: string) => void (r.advance(1000), assert.equal((await r.teams[i].handle(r.maps[i].get(worker)!, { action: 'report', text })).status, 200));
+  void (await report(0, alpha.id, 'one'), await report(1, beta.id, 'two'), await report(0, alpha.id, 'three'), await r.office.flushLeadPush(id));
+  await r.office.notifyLead({ worker: r.maps[1].get(beta.id)!, floor: { id: 'beta', name: 'beta', dir: r.dir } }, { kind: 'update', text: 'four', pushedSha: 'abc1234' });
+  const server = remoteMcpListener({ answers: new Answers(), remote: r.office, remoteTransport: { hostname: () => hostname, owner: () => undefined }, floor: r.floor, settings: () => r.settings });
+  const client = new Client({ name: 'remote-test', version: '1' });
+  t.after(() => client.close());
+  await client.connect(new StreamableHTTPClientTransport(new URL('/office/mcp', await listening(t, server)), { fetch: proxyFetch, requestInit: { headers: { host: `${hostname}:8443`, Authorization: `Bearer ${r.remote.token}` } } }));
+  type Inbox = { messages: { id: string; at: number; text: string; acked?: boolean }[]; remaining: number; cleared?: number; missingIds?: string[]; ignoredAck?: string[] };
+  const inbox = async (args: Record<string, unknown> = {}) => (await client.callTool({ name: 'office_inbox', arguments: args })).structuredContent as Inbox;
+  const said = (view: Inbox) => view.messages.map((m) => m.text.split('\n')[1]);
+  const all = await inbox();
+  assert.deepEqual(said(all), ['four', 'three', 'two', 'one']);
+  const newest = await inbox({ limit: 1 });
+  void (assert.deepEqual(said(newest), ['four']), assert.equal(newest.remaining, 3));
+  assert.deepEqual(said(await inbox({ floor: 'alpha' })), ['three', 'one']);
+  for (const worker of [beta.id, 'nibble', 'Nibble 🐚']) assert.deepEqual(said(await inbox({ worker })), ['four', 'two'], worker);
+  assert.deepEqual(said(await inbox({ floor: 'alpha', worker: beta.id })), []);
+  for (const args of [{ floor: 'gamma', ackBefore: Date.now() + 60_000 }, { ackBefore: 'yesterday' }]) assert.equal((await client.callTool({ name: 'office_inbox', arguments: args })).isError, true);
+  assert.equal((await inbox()).messages.length, 4, 'a refused call clears nothing');
+
+  const { deliveryId, ackIds } = pushed.find((p) => p.ackIds.includes('team:alpha:1'))!;
+  const scoped = await inbox({ deliveryId, ack: ['team:alpha:1', all.messages[0].id], ackBefore: 0 });
+  void (assert.deepEqual(
+    scoped.messages.map((m) => [m.id, m.acked]),
+    ackIds.map((ackId) => [ackId, ackId === 'team:alpha:1']),
+  ),
+  assert.deepEqual(scoped.ignoredAck, [all.messages[0].id]));
+  assert.deepEqual(
+    (await inbox({ ids: ['team:alpha:2', 'team:alpha:1'] })).messages.map((m) => m.id),
+    ['team:alpha:1', 'team:alpha:2'],
+  );
+
+  const three = all.messages[1];
+  const old = await inbox({ ackBefore: three.at, limit: 1 });
+  void (assert.equal(old.cleared, 1, 'only two is older and still queued'), assert.deepEqual(said(old), ['four']), assert.equal(old.remaining, 1));
+  const byWorker = await inbox({ worker: beta.id, ackBefore: new Date(Date.now() + 60_000).toISOString() });
+  void (assert.equal(byWorker.cleared, 1), assert.deepEqual(byWorker.messages, []), assert.deepEqual(said(await inbox()), ['three']));
+  void (await inbox({ ack: [deliveryId] }), assert.deepEqual((await inbox()).messages, [], 'a delivery id still acknowledges its whole batch'));
+});
 test('a bot that sends only its key gets its worker id from the office, and any named key connects as it', async (t) => {
   const r = rig(t);
   const hostname = 'office.example.ts.net';
