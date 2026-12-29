@@ -1,8 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { HostUpdateCommand, HostUpdateResponse, HostUpdateState } from '../shared/host-update.js';
 import { isHostUpdateState } from '../shared/host-update-state.js';
-import { ANDROID_RELEASE_REPO } from './github-releases.js';
-import { PTY_PROTOCOL } from './ptys.js';
 type Channel = Pick<NodeJS.Process, 'on' | 'off' | 'send' | 'connected'>;
 const UNAVAILABLE: HostUpdateState = {
   supported: false,
@@ -19,17 +17,12 @@ export function hostUpdateCommand(value: unknown): HostUpdateCommand | undefined
   if (c.action === 'check') return { action: 'check' };
   if (c.action === 'install' && typeof c.version === 'string' && c.version.length > 0 && c.version.length <= 100) return { action: 'install', version: c.version };
 }
-export const ptyProtocolIn = (source: string): number | undefined => {
-  const found = /^export const PTY_PROTOCOL = (\d+);/m.exec(source)?.[1];
-  return found === undefined ? undefined : Number(found);
-};
 export class HostUpdates {
   private closed = false;
   private pending = new Map<string, { resolve: (state: HostUpdateState) => void; reject: (error: Error) => void; timer: NodeJS.Timeout }>();
   constructor(
     private readonly channel: Channel = process,
     private readonly timeoutMs = 5000,
-    private readonly fetchImpl: typeof fetch = fetch,
   ) {
     void (channel.on('message', this.message), channel.on('disconnect', this.disconnected));
   }
@@ -54,16 +47,6 @@ export class HostUpdates {
         fail(err as Error);
       }
     });
-  }
-  /** The office stops a terminal host whose protocol differs from its own. Undefined when the release's protocol can't be read. */
-  async keepsTerminals(version: string): Promise<boolean | undefined> {
-    try {
-      const res = await this.fetchImpl(`https://raw.githubusercontent.com/${ANDROID_RELEASE_REPO}/v${encodeURIComponent(version)}/src/server/ptys.ts`, { signal: AbortSignal.timeout(10_000) });
-      const protocol = res.ok ? ptyProtocolIn(await res.text()) : undefined;
-      return protocol === undefined ? undefined : protocol === PTY_PROTOCOL;
-    } catch {
-      return undefined;
-    }
   }
   dispose() {
     if (this.closed) return;
