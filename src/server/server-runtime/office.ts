@@ -1965,7 +1965,7 @@ export async function startServer(cfg: Config) {
         const direction = !!(w && !c.guest && projectAgents.store.forWorker(w.wid));
         const finishPrompt = (target: typeof w, err: string | undefined, infoText?: string, fallbackFloor = w?.floor) => {
           // A refused dashboard prompt returns its pictures to the draft for retry.
-          if (!err || !c.dashboard || c.guest) (target?.floor ?? fallbackFloor)?.workers.unstage(images);
+          if (!err || !c.dashboard || c.guest || msg.keepImagesOnError !== true) (target?.floor ?? fallbackFloor)?.workers.unstage(images);
           warn(c, err);
           if (!err && infoText) sendTo(c, { t: 'toast', text: infoText, level: 'info' });
           done(err, target?.wid ?? w?.wid);

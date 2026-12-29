@@ -161,7 +161,7 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
     const after = ctx.received() || !screen ? queuePanel.sequence() : Number.MAX_SAFE_INTEGER;
     // Pictures belong to this send until it fails, even if the pane closes meanwhile.
     const pictures = images.take();
-    const result = await ctx.opts.send({ t: 'worker.prompt', workerId: current.id, prompt: text, images: pictures, queue: queueSend });
+    const result = await ctx.opts.send({ t: 'worker.prompt', workerId: current.id, prompt: text, images: pictures, keepImagesOnError: true, queue: queueSend });
     sending = false;
     if (result) {
       const destination = draftPictures.get(pictureKey);

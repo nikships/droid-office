@@ -36,7 +36,7 @@ export class Net {
   // Project worker views can use another floor's roster without moving the socket.
   projectFloor?: string;
   worker(id: string) {
-    return this.projectFloor ? store.building.get(this.projectFloor)?.workers.find((w) => w.id === id) : store.worker(id);
+    return (this.projectFloor ? store.building.get(this.projectFloor)?.workers.find((w) => w.id === id) : undefined) ?? store.worker(id);
   }
   onMessage(h: Handler) {
     return this.handlers.push(h), () => void (this.handlers = this.handlers.filter((fn) => fn !== h));

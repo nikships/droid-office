@@ -116,11 +116,12 @@ export function promptImages(textarea: HTMLTextAreaElement, worker?: string, flo
   };
   const key = worker && `${floor}:${worker}`;
   if (key) {
-    for (const picture of parted.get(key) ?? []) {
+    const pending = parted.get(key) ?? [];
+    for (const picture of pending.splice(0, PROMPT_IMAGES_MAX)) {
       if (typeof picture === 'string') attach([picture]);
       else add([picture]);
     }
-    parted.delete(key);
+    if (!pending.length) parted.delete(key);
   }
   return {
     element,
@@ -142,11 +143,7 @@ export function promptImages(textarea: HTMLTextAreaElement, worker?: string, flo
     },
     part() {
       if (!key) return this.discard();
-      if (items.length)
-        parted.set(
-          key,
-          items.map((item) => item.id ?? item.file!),
-        );
+      if (items.length) parted.set(key, [...(parted.get(key) ?? []), ...items.map((item) => item.id ?? item.file!)]);
       // A pending upload may finish after another pane starts staging the file.
       for (const item of items) item.removed = true;
       release();

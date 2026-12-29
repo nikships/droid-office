@@ -320,7 +320,7 @@ type ClientMessage =
   | { t: 'worker.rebuild'; workerId: string; all?: boolean }
   | { t: 'worker.attach'; workerId: string; stream?: boolean; additional?: boolean }
   | { t: 'worker.detach'; workerId: string }
-  | { t: 'worker.prompt'; workerId: string; prompt: string; issue?: number; images?: string[]; queue?: boolean; urgent?: boolean }
+  | { t: 'worker.prompt'; workerId: string; prompt: string; issue?: number; images?: string[]; keepImagesOnError?: boolean; queue?: boolean; urgent?: boolean }
   | { t: 'worker.answer'; workerId: string; menu: Menu; choice?: number; choices?: number[]; text?: string }
   | { t: 'worker.pr'; workerId: string }
   | { t: 'term.input'; workerId: string; data: string }
