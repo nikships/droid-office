@@ -420,18 +420,14 @@ private val PlaceSaver = Saver<Place, ArrayList<String?>>(
     }
 }
 /** What Droid itself holds back, as its terminal shows it: the same object for as long as it says the same, though the terminal is drawn anew many times a second. */
-@Composable internal fun rememberDroidQueue(screen: ScreenState?): DroidQueue.PendingSnapshot? {
-    val read = remember(screen) { screen?.let(DroidQueue::readPending) }
-    val held = remember { arrayOf(read) }
-    if (held[0] != read) held[0] = read
-    return held[0]
-}
+@Composable internal fun rememberDroidQueue(screen: State<ScreenState?>): DroidQueue.PendingSnapshot? =
+    remember(screen) { derivedStateOf(structuralEqualityPolicy()) { screen.value?.let(DroidQueue::readPending) } }.value
 /** The question a worker waits on, once the phone can show it: [menu] is null when it can't be answered from here. */
 internal class ThreadAsk(val menu: Menu?)
 /** The status arrives before the terminal shows its choices, so an unreadable question is only called that after a while. */
-@Composable internal fun rememberThreadAsk(w: WorkerInfo, screen: ScreenState?): ThreadAsk? {
+@Composable internal fun rememberThreadAsk(w: WorkerInfo, screen: State<ScreenState?>): ThreadAsk? {
     val asking = w.state == WorkerStatus.NeedsInput
-    val menu = remember(w.isShell, w.cloud?.menu, screen) { Asks.menu(w, screen) }
+    val menu by remember(w.isShell, w.isCloud, w.cloud?.menu, screen) { derivedStateOf(structuralEqualityPolicy()) { Asks.menu(w, screen.value) } }
     var unreadable by remember(w.id) { mutableStateOf(false) }
     LaunchedEffect(asking, menu == null) { unreadable = false; if (asking && menu == null) { delay(UNREADABLE_MS); unreadable = true } }
     val held = remember(w.id) { arrayOf<Menu?>(null) }

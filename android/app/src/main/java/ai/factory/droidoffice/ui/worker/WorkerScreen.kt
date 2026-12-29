@@ -35,9 +35,10 @@ import androidx.compose.ui.unit.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.time.Clock
 import kotlinx.coroutines.*
-@Composable internal fun OfficeConnection.workerScreenState(workerId: String): ScreenState? {
+/** The worker's terminal, which is drawn anew many times a second: read it where it is shown, or derive from it what a page needs. */
+@Composable internal fun OfficeConnection.workerScreenState(workerId: String): State<ScreenState?> {
     val all = screens.collectAsStateWithLifecycle()
-    return remember(all, workerId) { derivedStateOf { all.value[workerId] } }.value
+    return remember(all, workerId) { derivedStateOf { all.value[workerId] } }
 }
 internal fun workerNowMillis(): Long = Clock.System.now().toEpochMilliseconds()
 internal fun initialWorkerTtyChoice(isShell: Boolean, isSsh: Boolean, draft: String?, initialView: WorkerLinkView?): Boolean? = when {
@@ -186,11 +187,12 @@ internal val themedPhoneWorker: Boolean
         var questionHandled by rememberSaveable(questionScopeKey) { mutableStateOf(false) }
         var openedQuestionMenu by remember(questionScopeKey) { mutableStateOf<Menu?>(null) }
         LaunchedEffect(worker.state) { if (openedQuestionMenu != null && worker.state != WorkerStatus.NeedsInput) openedQuestionMenu = null }
-        LaunchedEffect(openQuestion, questionScopeKey, link.phase, officeSynced, worker.state, worker.ask, screen) {
+        val questionScreen = if (openQuestion) screen.value else null
+        LaunchedEffect(openQuestion, questionScopeKey, link.phase, officeSynced, worker.state, worker.ask, questionScreen) {
             if (!openQuestion || questionHandled || link.phase != Phase.Connected || !officeSynced) return@LaunchedEffect
             if (worker.state != WorkerStatus.NeedsInput) { questionHandled = true; if (questionId?.startsWith("team:") == true) { if (threadable && !worker.isCloud) ttyChoice = false } else { snackbarHost.showSnackbar("${worker.name.ifBlank { worker.id }} isn’t waiting on a question anymore.") }; return@LaunchedEffect }
             if (questionId?.endsWith(":permission") == true && worker.ask?.kind != "permission") { questionHandled = true; snackbarHost.showSnackbar("That permission prompt was already handled."); return@LaunchedEffect }
-            val menu = if (!worker.isShell) Asks.menu(worker, screen) else null
+            val menu = if (!worker.isShell) Asks.menu(worker, questionScreen) else null
             if (menu != null) { questionHandled = true; openedQuestionMenu = menu; return@LaunchedEffect }
             if (worker.ask?.kind == "permission" || worker.isShell || worker.isCloud) {
                 questionHandled = true
@@ -198,7 +200,7 @@ internal val themedPhoneWorker: Boolean
                 if (worker.ask?.kind == "permission") { snackbarHost.showSnackbar("Approve or decline ${worker.name.ifBlank { "this worker" }}’s permission prompt in Raw TTY.") }
                 return@LaunchedEffect
             }
-            if (screen == null) return@LaunchedEffect
+            if (questionScreen == null) return@LaunchedEffect
             delay(1_500)
             questionHandled = true
             if (!worker.isCloud) ttyChoice = true
@@ -235,7 +237,8 @@ internal val themedPhoneWorker: Boolean
         val phoneSize = measuredFit?.forPane(pane.width, pane.height, LocalDensity.current.density)
         var kittyFlags by remember(workerId, tty) { mutableIntStateOf(0) }
         val currentSize = TermSize(worker.cols, worker.rows)
-        val canResize = live && link.phase == Phase.Connected && screen != null
+        val drawn by remember(screen) { derivedStateOf { screen.value != null } }
+        val canResize = live && link.phase == Phase.Connected && drawn
         LaunchedEffect(phone, phoneSize, canResize, currentSize, tty, terminalNav.finding) {
             if (!canResize) { sizing.disconnected(); return@LaunchedEffect }
             if (!tty) return@LaunchedEffect
@@ -463,8 +466,8 @@ internal val themedPhoneWorker: Boolean
         }
     }
 }
-@Composable private fun NeedsYou(w: WorkerInfo, screen: ScreenState?, canAnswer: Boolean) {
-    val read = remember(screen) { screen?.let(Choices::read) }
+@Composable private fun NeedsYou(w: WorkerInfo, screen: State<ScreenState?>, canAnswer: Boolean) {
+    val read by remember(screen) { derivedStateOf(structuralEqualityPolicy()) { screen.value?.let(Choices::read) } }
     val asking = w.state == WorkerStatus.NeedsInput
     val menu = read?.takeIf { !w.isShell && (asking || it.pointer != null) }
     val text = menu?.question ?: if (asking) Workers.detail(w)?.takeUnless(Asks::generic) ?: "Waiting on an answer" else null
