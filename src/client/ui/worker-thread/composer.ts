@@ -226,6 +226,7 @@ export function mountThreadComposer(deps: ComposerDeps): ComposerController {
     void (setShown(form, !(ctx.readOnly || answering || blocked), ctx.active() && ctx.received()), (input.disabled = !allowed || answering), (input.readOnly = sending));
     if (input.disabled || sending) void (assist.paintSlash(), assist.closeMention());
     attach.disabled = input.disabled || sending;
+    images.setEnabled(!attach.disabled);
     const busy = ctx.running();
     const thinking = busy || sending;
     updateDraft();
