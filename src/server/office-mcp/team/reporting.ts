@@ -64,7 +64,7 @@ export function registerReporting(server: OfficeMcpServer, deps: OfficeMcpDeps):
   server.tool(
     {
       name: 'lead_notify',
-      description: 'Notify your Grok Bot lead without ending the turn. Routine updates may be deferred or filtered.',
+      description: 'Notify your Grok Bot lead without ending the turn.',
       inputSchema: z.strictObject({
         text: text.describe('Message, blocker details, question, or test note pushed directly to your Grok Bot lead.'),
         kind: z
@@ -91,38 +91,7 @@ export function registerReporting(server: OfficeMcpServer, deps: OfficeMcpDeps):
       const floor = ownFloor(caller);
       const ingested = notifyArgs.kind === 'test' ? { ok: true as const, images: [] as StoredImageMeta[], store: deps.remote.images } : resolveSubagentImages(caller, rawImages, notifyArgs.text);
       if (!ingested.ok) return officeError(ingested.error);
-      let quiet = false;
-      const leadId = caller.worker.lead;
-      if (notifyArgs.kind === 'update' && leadId && deps.wakeFilter?.active() && floor.team.wakeContext) {
-        const verdict = await deps.wakeFilter
-          .decide({
-            channel: 'lead_notify',
-            ...floor.team.wakeContext(leadId, caller.worker),
-            message: {
-              text: notifyArgs.text,
-              kind: 'update',
-              ...(notifyArgs.pushedSha ? { pushedSha: notifyArgs.pushedSha } : {}),
-              ...(notifyArgs.prUrl ? { prUrl: notifyArgs.prUrl } : {}),
-              ...(ingested.images.length ? { images: ingested.images.length } : {}),
-            },
-          })
-          .catch(() => undefined);
-        if (verdict?.traffic === 'block_and_coach') return officeResult(verdict.coach ?? 'Not delivered: the noise gate read this as chatter.', { kind: args.kind, pushed: false, blocked: true });
-        quiet = verdict?.traffic === 'record_silently' || verdict?.traffic === 'hold_for_batch';
-      }
-      const sent = await deps.remote.notifyLead(
-        { worker: caller.worker, floor: { id: floor.id, name: floor.name, dir: floor.dir } },
-        { ...notifyArgs, ...(ingested.images.length ? { images: ingested.images } : {}), ...(quiet ? { quiet } : {}) },
-      );
-      if (sent.deferred)
-        return officeResult(`Recorded in ${sent.lead}'s office_inbox (${sent.ackId}) without waking it: the noise gate read this as a routine update, so it rides along with the next webhook push.`, {
-          lead: sent.lead,
-          kind: args.kind,
-          pushed: false,
-          deferred: true,
-          ...(sent.ackId ? { ackId: sent.ackId } : {}),
-          ...(sent.images?.length ? { images: sent.images } : {}),
-        });
+      const sent = await deps.remote.notifyLead({ worker: caller.worker, floor: { id: floor.id, name: floor.name, dir: floor.dir } }, { ...notifyArgs, ...(ingested.images.length ? { images: ingested.images } : {}) });
       if (!sent.ok) {
         const saved = sent.ackId ? ` Saved in ${sent.lead}'s office_inbox (${sent.ackId}), so nothing was lost.` : '';
         return officeError(`Webhook push to ${sent.lead} failed (${sent.error ?? 'delivery failed'}).${saved}`, 'webhook_failed');

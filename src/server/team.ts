@@ -5,7 +5,7 @@ import { isBuildingAgent } from './building-agent.js';
 import { analyzeCheckoutSafety, type FloorTreeContext } from './floor-watch.js';
 import { modelList } from './model-policy.js';
 import { officePrompt } from './prompts.js';
-import { finishCheck, flushHolds, gateEvent, gateOn, handleNote, handleReport, handleSend, localTeammates, recheckHolds, releaseHolds, scheduleNudge, unnudged, wakeContext, wakeLead, wakePacket } from './team-runtime/delivery.js';
+import { finishCheck, flushHolds, gateEvent, gateOn, handleNote, handleReport, handleSend, localTeammates, recheckHolds, releaseHolds, scheduleNudge, unnudged, wakeLead, wakePacket } from './team-runtime/delivery.js';
 import { clip, formatBoardMember, formatSiblingSnapshot, formatStatusEvent, newsWords, no, ok, teamBoardText, teamDeliveryReply } from './team-runtime/formatting.js';
 import { buildFormerMember, buildLiveMember, formerMatches, handleStatus, inspectWorker, recheckIfRetrying, rememberSubagent, resolveWithFormer, resolveWorker } from './team-runtime/members.js';
 import { handleModels, handleSwitchModel, resolveSpawnModel } from './team-runtime/models.js';
@@ -36,7 +36,7 @@ import {
   type TeamWorkers,
   type WorkerResult,
 } from './team-runtime/types.js';
-import type { WakeLeadView, WakePacket, WakeTeammate } from './wake-filter.js';
+import type { WakeLeadView, WakeTeammate } from './wake-filter.js';
 import type { WorkerInspection } from './worker-status.js';
 export { settled, TEAM_EVENT_KINDS, teamBoardText, teamDeliveryReply };
 export type { ProviderQuotaSummary, ResultStatus, TeamBoardMember, TeamDelivery, TeamEvent, TeamEventKind, TeamMember, TeamModel, TeamNote, TeamOptions, TeamReply, TeamSignal, TeamState, TeamViews, TeamWorkers, WorkerResult };
@@ -215,7 +215,7 @@ export class Team {
     if (!kind) return;
     const text = kind === 'needs_input' ? w.activity : kind === 'done' ? (w.task?.summary ?? w.activity) : w.exitCode !== undefined ? `exit code ${w.exitCode}` : undefined;
     for (const leadId of recipients) {
-      const gating = kind === 'done' && leadId === w.lead && gateOn(this.runtimeCtx);
+      const gating = kind === 'done' && leadId === w.lead && gateOn(this.runtimeCtx, leadId);
       const packet = gating ? wakePacket(this.runtimeCtx, 'done', leadId, w, { text: text ?? 'Finished its turn without sending a report.' }) : undefined;
       const event = this.push({ lead: leadId, worker: w.id, name: w.name, kind, ...(text ? { text } : {}), ...(leadId !== w.lead ? { watched: true as const } : {}) }, gating);
       if (packet) void gateEvent(this.runtimeCtx, event, packet);
@@ -470,9 +470,6 @@ export class Team {
   }
   wakeLead(lead: string): WakeLeadView {
     return wakeLead(this.runtimeCtx, lead);
-  }
-  wakeContext(lead: string, sender: WorkerInfo): Pick<WakePacket, 'lead' | 'sender' | 'teammates'> {
-    return wakeContext(this.runtimeCtx, lead, sender);
   }
   recheckHolds(lead: string) {
     recheckHolds(this.runtimeCtx, lead);
