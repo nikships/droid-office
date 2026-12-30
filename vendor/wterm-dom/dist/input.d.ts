@@ -34,6 +34,7 @@ export declare class InputHandler {
     private lastMouseMotion;
     private wheelTravelX;
     private wheelTravelY;
+    private mouseSession;
     private focused;
     private accessibility;
     private suppressedKeyUps;
@@ -115,6 +116,14 @@ export declare class InputHandler {
      */
     private takeWheelSteps;
     private resetWheelTravel;
+    /**
+     * Ends the current mouse gesture when the tracking session changed since the
+     * last event. Hosts call this after core output, where a program can turn
+     * tracking off and on again without a pointer event arriving in between, so
+     * the wheel remainder of the first session cannot finish a step of the next.
+     */
+    syncMouseSession(): void;
+    private observeMouseSession;
     private stopMouseCapture;
     private keyToSequence;
 }
