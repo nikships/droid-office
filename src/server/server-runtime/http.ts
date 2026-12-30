@@ -26,7 +26,7 @@ import type { Floor } from '../floor.js';
 import type { Orchestrator } from '../orchestrator.js';
 import type { WorkerManager } from '../workers.js';
 import type { RemoteMcp } from '../remote-mcp-http.js';
-import type { RemoteMcpState } from '../../shared/remote-mcp.js';
+import type { DotsState, RemoteMcpState } from '../../shared/remote-mcp.js';
 import type { createDroidModelCatalogue } from '../droid-models.js';
 import type { createDroidCommandCatalogue } from '../droid-commands.js';
 import { resolveSoundCloudStation } from '../soundcloud.js';
@@ -282,6 +282,27 @@ export function createHttpHandler(ctx: HttpContext) {
           error:
             'Send {"action": "add", "name", "grokBot"?}, {"action": "set-grok-bot", "id", "grokBot"}, {"action": "test-webhook", "id"}, {"action": "rotate" | "revoke", "id"}, {"action": "add-key", "id", "name"} or {"action": "revoke-key", "id", "key"}',
         });
+      }
+      if (p === '/api/dots') {
+        const remoteMcp = ctx.remoteMcp();
+        if (gate.device || !ownPage(req)) return send(res, 403, { error: 'ChatGPT dots are set up from the office itself, on its own computer' });
+        if (!remoteMcp) return send(res, 200, { on: false, listening: false, officeMcp: true, locked: 'This office was started with DROID_OFFICE_REMOTE_MCP=off.', bots: [] } satisfies DotsState);
+        const dots = () => send(res, 200, remoteMcp.dots(officeCard().name));
+        if (req.method === 'GET') return dots();
+        if (req.method !== 'PUT' && req.method !== 'POST') return send(res, 405, { error: 'Use GET, PUT or POST' });
+        const body = await readJsonObj(req, 1024);
+        if (req.method === 'PUT') {
+          if (body?.on !== true) return send(res, 400, { error: 'Send JSON: {"on": true}' });
+          await remoteMcp.set(true);
+          return dots();
+        }
+        if (typeof body?.name !== 'string') return send(res, 400, { error: 'Send JSON: {"name": "Dot"}' });
+        try {
+          remoteMcp.add(body.name);
+        } catch (err) {
+          return send(res, 409, { error: (err as Error).message });
+        }
+        return dots();
       }
       if (p === '/api/status' && req.method === 'GET') {
         if (gate.device || !statusRequest(req)) return send(res, 403, { error: 'Forbidden' });

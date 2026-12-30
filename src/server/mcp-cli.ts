@@ -5,7 +5,7 @@ import path from 'node:path';
 import { text } from 'node:stream/consumers';
 import { parseArgs } from 'node:util';
 import { telemetryDataDir } from './config.js';
-import { coordinatorGuide, officeFunction } from './mcp-guide.js';
+import { coordinatorGuide, currentRun, officeFunction } from './mcp-guide.js';
 import { OFFICE_MCP_PATH } from './office-mcp/index.js';
 import { readSaved, REMOTE_MCP_FILE } from './remote-mcp-http.js';
 import { REMOTE_WORKERS_FILE } from './remote-workers.js';
@@ -154,7 +154,7 @@ export async function mcpCommand(args: string[]): Promise<number> {
     const asked = parse(args);
     if (asked.command === 'guide') {
       const { bot, home, project } = asked;
-      const setup = officeFunction({ bot, home: home && path.resolve(home), project: project && path.resolve(project) }, { exec: process.execPath, script: path.resolve(process.argv[1]), electron: Boolean(process.versions.electron) });
+      const setup = officeFunction({ bot, home: home && path.resolve(home), project: project && path.resolve(project) }, currentRun());
       return await write(process.stdout, coordinatorGuide(setup)), 0;
     }
     const { value, failed } = await run(asked);

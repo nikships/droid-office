@@ -15,6 +15,7 @@ import { bearerToken, isTailscaleIPv4, lanIPv4s, tailscaleIPv4s } from '../src/s
 import { loadConfig } from '../src/server/config.js';
 import { startServer } from '../src/server/server.js';
 import { DEVICES_MAX, DEVICE_NAME_MAX, pairingLink, type PairingState } from '../src/shared/devices.js';
+import type { DotsState } from '../src/shared/remote-mcp.js';
 import type { IncomingMessage } from 'node:http';
 import { tailnetProxy } from './tailnet-proxy.js';
 const tmp = (t: { after(fn: () => unknown): unknown }, prefix: string) => {
@@ -166,6 +167,44 @@ test('external workers are set up only from the office’s own page, and an offi
   void (assert.equal(state.on, false), assert.match(state.locked!, /DROID_OFFICE_REMOTE_MCP=off/));
   assert.equal((await fetch(url, { headers: { ...own, authorization: 'Bearer phone' } })).status, 401, 'a device token is never the office’s own page');
   assert.equal((await fetch(url, { headers: { origin: 'http://evil.test' } })).status, 403);
+  const dots = (await (await fetch(`http://127.0.0.1:${port}/api/dots`, { headers: own })).json()) as DotsState;
+  void (assert.equal(dots.on, false), assert.match(dots.locked!, /DROID_OFFICE_REMOTE_MCP=off/));
+});
+test('a dot is added from the office’s own page, and the answer never holds its key', { timeout: 60_000 }, async (t) => {
+  const rig = tempRig(t, 'dots-office-');
+  const cfg = loadConfig(['--home', rig.dir, '--projects', rig.dir, '--weather', 'clear', '--tailscale-bin', '/usr/bin/false']);
+  Object.assign(cfg, { port: 0, remoteMcp: true });
+  const office = await startServer(cfg);
+  rig.after(async () => {
+    const done = once(office.server, 'close');
+    void (office.shutdown(), office.server.closeAllConnections(), await done, await delay(100));
+  });
+  const url = `http://127.0.0.1:${(office.server.address() as AddressInfo).port}/api/dots`;
+  const send = async (method: string, body?: unknown, headers: Record<string, string> = { 'sec-fetch-site': 'same-origin' }) => {
+    const res = await fetch(url, { method, headers: { 'content-type': 'application/json', ...headers }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    return { status: res.status, body: (await res.json()) as DotsState & { error?: string } };
+  };
+  assert.deepEqual((await send('GET')).body.bots, []);
+  assert.equal((await send('POST', { name: 'Dot' }, { origin: 'http://evil.test' })).status, 403);
+  for (const [body, status] of [
+    [{}, 400],
+    [{ name: '  ' }, 409],
+    [{ name: 'x'.repeat(61) }, 409],
+  ] as const)
+    assert.equal((await send('POST', body)).status, status);
+  const added = await send('POST', { name: ' Dot ' });
+  assert.equal(added.status, 200);
+  assert.deepEqual(
+    added.body.bots.map((b) => b.name),
+    ['Dot'],
+  );
+  assert.ok(added.body.bots[0].prompt.includes(rig.dir));
+  const [{ token }] = JSON.parse(readFileSync(path.join(rig.dir, '.droid-office', 'remote-workers.json'), 'utf8')) as { token: string }[];
+  assert.ok(!JSON.stringify(added.body).includes(token));
+  assert.match((await send('POST', { name: 'dot' })).body.error!, /already has that name/);
+  assert.equal((await send('PUT', { on: false })).status, 400, 'turning bots off stays in Tailscale MCP');
+  assert.equal((await send('PUT', { on: true })).body.on, true);
+  assert.equal((await send('DELETE')).status, 405);
 });
 test('pairing through Serve: the token pairs, the bearer opens APIs and sockets, forgetting refuses it', { timeout: 60_000 }, async (t) => {
   const rig = tempRig(t, 'devices-office-');
@@ -203,6 +242,7 @@ test('pairing through Serve: the token pairs, the bearer opens APIs and sockets,
   assert.equal((await fetch(`${lan}/api/mobile/pairing?t=${t0}`, { headers: { origin: remote.origin, 'sec-fetch-site': 'same-origin' } })).status, 403);
   void (assert.equal((await fetch(`${local}/api/mobile/pairing`)).status, 403), assert.equal((await fetch(`${local}/api/mobile/pairing`, { headers: { origin: 'http://evil.test' } })).status, 403));
   assert.equal((await fetch(`${local}/api/mobile/pairing`, { headers: { ...bearer, 'sec-fetch-site': 'same-origin' } })).status, 403);
+  assert.equal((await fetch(`${local}/api/dots?d=${paired.token}`, { headers: { 'sec-fetch-site': 'same-origin' } })).status, 403);
   assert.equal((await fetch(`${local}/api/mobile/devices/${paired.deviceId}`, { method: 'DELETE', headers: { origin: 'http://evil.test' } })).status, 403);
   assert.equal((await fetch(`${lan}/api/mobile/devices/${paired.deviceId}?t=${t0}`, { method: 'DELETE', headers: { origin: remote.origin } })).status, 403);
   const own = await fetch(`${local}/api/mobile/pairing`, { headers: { 'sec-fetch-site': 'same-origin' } });

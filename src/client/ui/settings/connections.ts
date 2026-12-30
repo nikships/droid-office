@@ -2,11 +2,13 @@ import type { Net } from '../../net';
 import { store } from '../../state';
 import { benchmarksSettings } from '../benchmarks-settings';
 import { h } from '../dom';
+import { dotsSettings } from '../dots-settings';
 import { droidSettings } from '../droid-settings';
 import { factoryKeySettings } from '../factory-settings';
 import { geminiDecisionsSettings } from '../gemini-settings';
 import { field } from '../kit';
 import { subscriptionsSettings } from '../subscriptions-settings';
+import type { SettingsCardTitle } from '../../../shared/settings-nav';
 import { card, desc, group } from './helpers';
 function gitlabSection(net: Net) {
   const token = h('input.input', { type: 'password', placeholder: 'glpat-…', 'aria-label': 'GitLab personal access token', autocomplete: 'new-password', spellcheck: 'false' }) as HTMLInputElement;
@@ -128,7 +130,14 @@ function jiraSection(net: Net) {
   const offJira = store.on('jira', paintJira);
   return { element: group('Jira', card('Jira', { desc: jiraNote, below: [jiraForm, jiraFail, jiraActions] }), epicCard), dispose: () => void (offJira(), offSetup()) };
 }
-export function connectionsRows(net: Net) {
+function dotsSection(open: (title: SettingsCardTitle, part?: string) => void): { elements: Node[]; refresh?(): void; dispose(): void } {
+  if (!store.localOwner) return { elements: [h('p.note.info', {}, 'Connect a ChatGPT dot in Settings on the computer running the office.')], dispose() {} };
+  const dots = dotsSettings(open);
+  const list = group(null, card('Your dots', dots.list));
+  dots.hideWhenEmpty(list);
+  return { elements: [group(null, card('Connect a ChatGPT dot', dots.connect)), list], refresh: dots.refresh, dispose: dots.dispose };
+}
+export function connectionsRows(net: Net, open: (title: SettingsCardTitle, part?: string) => void) {
   const droid = droidSettings(net);
   const factoryKey = factoryKeySettings(net);
   const gemini = geminiDecisionsSettings(net);
@@ -140,12 +149,15 @@ export function connectionsRows(net: Net) {
   const benchmarksGroup = group('Model benchmarks', card('Artificial Analysis', benchmarks.card));
   const gitlab = gitlabSection(net);
   const jira = jiraSection(net);
+  const dots = dotsSection(open);
   return {
     groups: [group('Factory', card('Droid', droid.parts), card('Factory API key', factoryKey.key))],
     subscriptions: [subscriptions.unsupported, subscriptionGroup],
     services: [geminiGroup, benchmarksGroup],
     gitlab: [gitlab.element],
     jira: [jira.element],
-    dispose: () => void (factoryKey.dispose(), gemini.dispose(), benchmarks.dispose(), subscriptions.dispose(), droid.dispose(), jira.dispose(), gitlab.dispose()),
+    dots: dots.elements,
+    refreshDots: dots.refresh,
+    dispose: () => void (factoryKey.dispose(), gemini.dispose(), benchmarks.dispose(), subscriptions.dispose(), droid.dispose(), jira.dispose(), gitlab.dispose(), dots.dispose()),
   };
 }

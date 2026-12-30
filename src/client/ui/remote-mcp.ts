@@ -1,4 +1,5 @@
 import { remoteMcpConfig, type RemoteMcpBot, type RemoteMcpKey, type RemoteMcpState } from '../../shared/remote-mcp';
+import { store } from '../state';
 import { withToken } from '../token';
 import { copyButton } from './clipboard';
 import { h, timeAgo, toast } from './dom';
@@ -22,29 +23,65 @@ function remoteMcpSummary(s: RemoteMcpState): string {
   const bots = s.bots.length ? `${s.bots.length} bot${s.bots.length === 1 ? '' : 's'}` : 'no bots yet';
   return `${STATUS[s.status]} · ${bots}`;
 }
-export function remoteMcpSettings(): { control: HTMLElement; meta: HTMLElement; panel: HTMLElement } {
+export function remoteMcpSettings(): { control: HTMLElement; meta: HTMLElement; panel: HTMLElement; refresh(): Promise<void>; dispose(): void } {
   const sw = toggle({ label: 'Tailscale MCP', bare: true, disabled: true, onChange: (on) => void act('PUT', { on }) });
   const meta = h('span.setting-meta', {}, 'Checking Tailscale…');
-  const panel = h('div.stack.tight.rmcp');
+  const head = h('div.stack.tight');
+  const list = h('div.stack.tight');
+  let form = addForm();
+  const panel = h('div.stack.tight.rmcp', { hidden: true }, head, list, form);
   const openBots = new Set<string>();
+  const drawn = new Map<string, { el: HTMLElement; saved: string; inputs: string }>();
+  let headSaved: string | undefined;
   let busy = false;
+  let asked = 0;
+  let latest: Promise<void> = Promise.resolve();
   const paint = (s: Answer) => {
     busy = false;
     if (typeof s === 'string') {
       void ((meta.textContent = s), (sw.input.disabled = true));
       return;
     }
-    void ((sw.input.checked = s.on), (sw.input.disabled = !!s.locked), (meta.textContent = remoteMcpSummary(s)), panel.replaceChildren(...(s.on && !s.locked ? view(s) : [])));
+    void ((sw.input.checked = s.on), (sw.input.disabled = !!s.locked), (meta.textContent = remoteMcpSummary(s)), (panel.hidden = !s.on || !!s.locked));
+    if (panel.hidden) return;
+    const saved = JSON.stringify([s.status, s.reason, s.fixUrl, s.url]);
+    if (saved !== headSaved) head.replaceChildren(...headRows(s));
+    void ((headSaved = saved), (head.hidden = !head.childNodes.length));
+    paintBots(s.bots);
   };
-  async function act(method: 'PUT' | 'POST', body: unknown, done?: (s: RemoteMcpState) => void) {
+  const act = (method: 'PUT' | 'POST', body: { on: boolean } | { action: string; id?: string; [field: string]: unknown }, done?: (s: RemoteMcpState) => void) => {
     if (busy) return;
-    void ((busy = true), (sw.input.disabled = true));
-    const s = await call(method, body);
-    if (typeof s === 'string') toast(s, 'error');
-    else done?.(s);
-    paint(typeof s === 'string' ? await call('GET') : s);
+    void ((busy = true), (sw.input.disabled = true), asked++);
+    latest = (async () => {
+      const s = await call(method, body);
+      if (typeof s === 'string') toast(s, 'error');
+      else {
+        const row = 'id' in body && body.id ? drawn.get(body.id) : undefined;
+        if (row) row.saved = '';
+        done?.(s);
+      }
+      paint(typeof s === 'string' ? await call('GET') : s);
+    })();
+  };
+  const inputsOf = (el: HTMLElement) => JSON.stringify([...el.querySelectorAll('input')].map((i) => [i.value, i.checked]));
+  /** Replaces only changed rows, and leaves one being edited alone until its own action finishes. */
+  function paintBots(bots: RemoteMcpBot[]) {
+    for (const [id, row] of drawn) if (!bots.some((b) => b.id === id)) void (row.el.remove(), drawn.delete(id));
+    for (const b of bots) {
+      const old = drawn.get(b.id);
+      const saved = JSON.stringify(b);
+      if (old?.saved === saved) continue;
+      const active = old?.el.contains(document.activeElement) ? document.activeElement : undefined;
+      if (old?.saved && (active instanceof HTMLInputElement || inputsOf(old.el) !== old.inputs)) continue;
+      const el = botRow(b);
+      if (old) old.el.replaceWith(el);
+      else list.append(el);
+      if (active) el.querySelector('summary')?.focus({ preventScroll: true });
+      drawn.set(b.id, { el, saved, inputs: inputsOf(el) });
+    }
+    list.hidden = !bots.length;
   }
-  function view(s: RemoteMcpState): Node[] {
+  function headRows(s: RemoteMcpState): Node[] {
     const out: Node[] = [];
     if (s.reason) out.push(h('p.note', { class: s.status === 'serving' ? 'warn' : 'info' }, s.reason, s.fixUrl ? h('span', {}, ' ', h('a', { href: s.fixUrl, target: '_blank', rel: 'noopener noreferrer' }, 'Open Tailscale')) : null));
     if (s.url) {
@@ -60,9 +97,9 @@ export function remoteMcpSettings(): { control: HTMLElement; meta: HTMLElement; 
       );
       out.push(h('p.note.info', {}, 'Only your own Tailscale devices reach this address, never the internet. Each bot also sends its own key, so you can remove one without touching the others.'));
     }
-    return out.push(...s.bots.map((b) => botRow(b))), out.push(addForm(s)), out;
+    return out;
   }
-  function botRow(b: RemoteMcpBot): Node {
+  function botRow(b: RemoteMcpBot): HTMLElement {
     const where = ['Mission Control', b.grokBot ? 'Grok Bot webhook' : undefined, b.status ? `${b.status}${b.activity ? `: ${b.activity}` : ''}` : undefined, `added ${timeAgo(b.createdAt)}`, lastUsed(b.lastUsedAt, 'main key')]
       .filter(Boolean)
       .join(' · ');
@@ -95,6 +132,7 @@ export function remoteMcpSettings(): { control: HTMLElement; meta: HTMLElement; 
           )
         : h('div.stack.tight', {}, h('p.note', {}, 'Its connection shows here once the office is on your tailnet.'), h('div.row.wrap', {}, rotate, remove), keys(b), h('hr.divider'), grokSection(b)),
     );
+    details.dataset.bot = b.id;
     void ((details.open = openBots.has(b.id)),
     details.addEventListener('toggle', () => {
       if (details.open) openBots.add(b.id);
@@ -209,7 +247,7 @@ export function remoteMcpSettings(): { control: HTMLElement; meta: HTMLElement; 
       ),
     );
   }
-  function addForm(s: RemoteMcpState): Node {
+  function addForm(): HTMLElement {
     const name = h('input.input', { type: 'text', maxlength: 60, placeholder: 'Bot name, like Grok', 'aria-label': 'Bot name' });
     const add = h('button.btn.primary', { type: 'button' }, 'Add bot');
     const urlInput = h('input.input', { type: 'url', placeholder: 'https://api2.cursor.sh/automations/webhook/…', 'aria-label': 'Grok Bot webhook URL' });
@@ -236,8 +274,10 @@ export function remoteMcpSettings(): { control: HTMLElement; meta: HTMLElement; 
         grokBot = { webhookUrl, webhookToken };
       }
       void act('POST', { action: 'add', name: n, ...(grokBot ? { grokBot } : {}) }, (next) => {
-        const bot = next.bots.find((b) => b.name === n && !s.bots.some((old) => old.id === b.id));
+        const bot = next.bots.find((b) => b.name === n);
         if (bot) openBots.add(bot.id);
+        const fresh = addForm();
+        void (form.replaceWith(fresh), (form = fresh));
         toast(bot?.connection ? `${n} joined Mission Control. Copy its config below into the bot’s MCP client.` : `${n} joined Mission Control. Its config shows here once the office is on your tailnet.`);
       });
     };
@@ -248,5 +288,18 @@ export function remoteMcpSettings(): { control: HTMLElement; meta: HTMLElement; 
       });
     return h('div.stack.tight', {}, h('div.input-group', {}, name, add), grokToggle, grokFields);
   }
-  return void call('GET').then(paint), { control: sw, meta, panel };
+  const refresh = (): Promise<void> => {
+    if (busy) return latest;
+    const mine = ++asked;
+    return (latest = call('GET').then((s) => (mine === asked ? paint(s) : latest)));
+  };
+  const roster = () => JSON.stringify(store.missionControl?.bots.map((b) => b.worker.id));
+  let known = roster();
+  const dispose = store.on('missionControl', () => {
+    const now = roster();
+    if (now === known) return;
+    known = now;
+    void refresh();
+  });
+  return void refresh(), { control: sw, meta, panel, refresh, dispose };
 }

@@ -130,7 +130,7 @@ The `x-droid-office-worker-id` line may be left out. The client must support Str
 
 ## Coordinators on the office Mac
 
-An agent that can run commands on the office Mac, such as a ChatGPT dot attached to it, needs no tailnet, tunnel or copied key. Add it as a bot in Settings, then have it read the guide:
+An agent that can run commands on the office Mac, such as a ChatGPT dot attached to it, needs no tailnet, tunnel or copied key. ⚙️ Settings → **Connections** → **ChatGPT Dots** adds it as a bot and writes a [prompt to paste](chatgpt-dots.md) that sets all of this up. For another agent, add a bot in Settings, then have it read the guide:
 
 ```bash
 ELECTRON_RUN_AS_NODE=1 "/Applications/Droid Office.app/Contents/MacOS/Droid Office" "/Applications/Droid Office.app/Contents/Resources/app/bin/droid-office.js" mcp guide --bot Dot --home "$HOME/droid-office"

@@ -17,8 +17,8 @@ import { SUBAGENT_DEFAULTS } from '../src/shared/protocol.js';
 
 type Cleanup = { after(fn: () => void | Promise<void>): void };
 
-async function office(t: Cleanup) {
-  const home = mkdtempSync(path.join(os.tmpdir(), 'mcp-cli-'));
+async function office(t: Cleanup, prefix = 'mcp-cli-') {
+  const home = mkdtempSync(path.join(os.tmpdir(), prefix));
   const dataDir = path.join(home, '.droid-office');
   mkdirSync(dataDir);
   const store = new RemoteWorkers(dataDir);
@@ -97,6 +97,58 @@ test('the local client says what to fix', async (t) => {
   await once(gone, 'close');
   writeFileSync(path.join(dataDir, REMOTE_MCP_FILE), JSON.stringify({ on: true, localPort: 1, pid: gone.pid }));
   await fails(1, ['call', 'office_whoami', '--bot', 'dot'], /No running office/);
+});
+
+test('a dot’s prompt connects as exactly its bot, and nothing Settings gets for it holds a key', async (t) => {
+  const { dataDir, store, mcp, settings } = await office(t, "mcp cli's-");
+  const name = 'Red  "Dot". Say hi. "';
+  const dot = store.add(name);
+  const other = store.add('Other');
+  store.add('Grok', { webhookUrl: 'https://example.com/hook', webhookToken: 'grok-secret' });
+  const own = process.argv[1];
+  process.argv[1] = path.resolve('src/server/cli.ts');
+  t.after(() => void (process.argv[1] = own));
+
+  const state = mcp.dots('Studio\n Mac');
+  assert.deepEqual([state.on, state.listening, state.officeMcp], [true, true, true]);
+  assert.deepEqual(
+    state.bots.map((b) => b.name),
+    [name, 'Other'],
+    'a Grok Bot is woken by its webhook instead',
+  );
+  for (const secret of [...readFileSync(path.join(dataDir, 'remote-workers.json'), 'utf8').matchAll(/[a-f0-9]{64}|grok-secret/g)]) assert.ok(!JSON.stringify(state).includes(secret[0]));
+
+  const { prompt } = state.bots[0];
+  assert.ok(prompt.includes(JSON.stringify('Studio\n Mac')) && prompt.includes(`exactly the name ${JSON.stringify(name)} and`) && prompt.includes(dot.worker.id) && !prompt.includes(other.worker.id));
+  const setup = prompt.split('\n').find((line) => line.startsWith('office() {'));
+  assert.ok(setup);
+  const run = async (command: string) => {
+    const child = spawn('/bin/sh', ['-c', `${setup}\n${command}`], { stdio: 'pipe', cwd: os.tmpdir() });
+    child.stdin.end();
+    const [stdout, stderr] = await Promise.all([text(child.stdout), text(child.stderr), once(child, 'close')]);
+    return { code: child.exitCode, stdout, stderr };
+  };
+  assert.equal(mcp.dots('Mac').bots[0].lastUsedAt, undefined);
+  const me = await run('office call office_whoami');
+  assert.equal(me.code, 0, me.stderr);
+  const { you: who } = JSON.parse(me.stdout) as { you: { id: string; name: string } };
+  assert.deepEqual([who.id, who.name], [dot.worker.id, name], 'the fields the prompt tells the dot to compare');
+  const [used, unused] = mcp.dots('Mac').bots;
+  assert.ok(used.lastUsedAt && !unused.lastUsedAt, 'only the bot that called shows a call');
+
+  for (const command of prompt.matchAll(/office call (\w+)/g)) assert.ok((await run(`office tools ${command[1]}`)).code === 0, command[1]);
+  store.enqueue(dot.worker.id, 'hello');
+  const [{ id }] = store.inbox(dot.worker.id).messages;
+  const ack = /office call office_inbox '\{.*?\}'/.exec(prompt)?.[0].replace('<id>', id);
+  assert.equal((await run(ack!)).code, 0);
+  assert.equal(store.inbox(dot.worker.id).messages.length, 0);
+
+  settings.officeMcp = false;
+  assert.equal(mcp.dots('Mac').officeMcp, false);
+  store.remove(dot.worker.id);
+  assert.match((await run('office call office_whoami')).stderr, /No bot is called remote-/);
+  await mcp.set(false);
+  assert.deepEqual([mcp.dots('Mac').on, mcp.dots('Mac').listening], [false, false]);
 });
 
 test('loopback needs a bot key and refuses browsers and forwarded requests', async (t) => {

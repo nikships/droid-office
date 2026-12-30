@@ -59,6 +59,7 @@ export function settingsSections(office: boolean): Section[] {
         { id: 'services', title: 'AI services' },
         { id: 'gitlab', title: 'GitLab' },
         { id: 'jira', title: 'Jira', scope: 'Office & floor' },
+        { id: 'dots', title: 'ChatGPT Dots', scope: 'Office host' },
       ],
     },
     { label: 'Voice calls', icon: 'mic', pages: [{ id: 'voice', title: 'Voice calls' }] },

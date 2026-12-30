@@ -9,7 +9,8 @@ import type { RemoteOffice } from './remote-office.js';
 import type { GrokBotInput } from './remote-workers.js';
 import type { GrokWebhookResult } from './grok-webhook.js';
 import { planServe, TailscaleCli, withServeLock } from './tailscale.js';
-import type { RemoteMcpBot, RemoteMcpConnection, RemoteMcpState, RemoteMcpStatus } from '../shared/remote-mcp.js';
+import { currentRun, dotPrompt, officeFunction } from './mcp-guide.js';
+import type { DotsState, RemoteMcpBot, RemoteMcpConnection, RemoteMcpState, RemoteMcpStatus } from '../shared/remote-mcp.js';
 export const REMOTE_MCP_FILE = 'remote-mcp.json';
 const BACKEND_PORT = 4611;
 const RETRY_MS = 30_000;
@@ -155,6 +156,14 @@ export class RemoteMcp {
       };
     });
     return { on: this.saved.on, status: this.status, ...(url ? { url } : {}), ...(this.reason ? { reason: this.reason } : {}), ...(this.fixUrl ? { fixUrl: this.fixUrl } : {}), bots };
+  }
+  dots(computer: string): DotsState {
+    const home = path.dirname(path.resolve(this.opts.dataDir));
+    const bots = this.opts.office.store
+      .list()
+      .filter((r) => !r.grokBot)
+      .map(({ id, name, lastUsedAt }) => ({ id, name, ...(lastUsedAt ? { lastUsedAt } : {}), prompt: dotPrompt({ id, name }, computer, officeFunction({ bot: id, home }, currentRun())) }));
+    return { on: this.saved.on, listening: !!this.server?.listening, officeMcp: this.opts.mcp.settings().officeMcp !== false, bots };
   }
   stop() {
     void ((this.closed = true), clearTimeout(this.retry), this.closeListener());

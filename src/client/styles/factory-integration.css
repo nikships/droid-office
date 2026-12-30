@@ -94,6 +94,10 @@
 .env-log { margin: 0; max-height: 320px; overflow: auto; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); font: 400 11px/1.55 var(--font-mono); color: var(--text-secondary); white-space: pre-wrap; overflow-wrap: anywhere; }
 .env-log-line.val { color: var(--info); }
 .rmcp-config { margin: 0; max-height: 240px; overflow: auto; padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); font: 400 11px/1.55 var(--font-mono); color: var(--text-secondary); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.dots-steps { margin: 0; padding: 0; list-style: none; counter-reset: dots; display: flex; flex-direction: column; gap: var(--space-4); }
+.dots-steps > li { counter-increment: dots; position: relative; display: flex; flex-direction: column; gap: var(--space-1); padding-left: var(--space-7); min-width: 0; }
+.dots-steps > li::before { content: counter(dots); position: absolute; left: 0; top: 0; font: 500 var(--text-small)/1.5 var(--font-mono); color: var(--accent); }
+.dots-steps > li > b { font: 500 var(--text-body)/1.5 var(--font-sans); } .dots-steps small { font-size: var(--text-small); color: var(--text-secondary); } .dots-steps > li > .input-group { margin-top: var(--space-2); max-width: 420px; }
 .env-log-line.ok { color: var(--success); } .env-log-line.bad { color: var(--danger); } .env-script { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-raised); }
 .env-script summary { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); cursor: pointer; font: 500 var(--text-small)/1.4 var(--font-sans); color: var(--text); }
 .env-script-size { margin-left: auto; font: 400 var(--text-label) var(--font-mono); color: var(--text-tertiary); }
