@@ -42,7 +42,13 @@ The stage maps the window back into the bundled painting's crop. A 512 × 286 li
 - **Abyssal:** two jellyfish pulse at different depths. The bells refract the light behind them, tentacles trail each stroke, and caustics move across rock ledges.
 - **Astral Cathedral:** faceted fragments orbit the suspended monoliths. The nearest surfaces catch amber light, mist drifts between arches, and the moving light reflects off the flagstones.
 - **Carbon’s Copy:** a highlight travels along the metal fold and throws off curling copper flakes. Reflected light follows the raised weave on the adjacent face.
-- **Engineering Studies:** reflections follow the Roadster canopy, GPU fans, Factory inlay, Jesko sill and wafer surface. A custom wallpaper gets only diffuse light. Phones use separate portrait compositions.
+- **Launch Control:** the Roadster's brake light sweeps across the rear bar, spilling red onto the track as the sunset rolls over the canopy.
+- **Local Inference:** the two exposed cooling fans turn at slightly different speeds inside stationary hubs and shrouds.
+- **Droid Foundry:** two opposing highlights chase each other around the orange inlay as its center warms and cools.
+- **Monocoque:** a lime highlight travels along the curved Jesko sill and reflects in the carbon below.
+- **First Silicon:** the inspection spot moves under the objective as a teal and violet band crosses the wafer.
+
+These five Engineering Studies use separate portrait compositions on phones. A custom picture gets only diffuse light.
 
 Live keeps the full device-pixel buffer and follows the display's refresh rate without a frame cap. The stage updates only the clock on steady frames, folds `plus-lighter` and `screen` overlays into premultiplied normal compositing, skips drawing when opaque `Solid` panels cover the full viewport, and stops on macOS whenever the companion window is occluded or on an inactive Space (`OcclusionWatcher` + `CompanionOcclusion`). When workspace panels cover the viewport (or on `Crystal`), glass blur and saturation are applied once to the static backdrop layer rather than via per-frame `backdrop-filter` passes, and the fragment shaders skip particle work outside exact silhouettes or where the light is far below one 8-bit color step. Compare matched frames at the same shader times and measure the running companion at the same resolution, glass level and actual drawn frame rate.
 
