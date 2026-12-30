@@ -61,7 +61,7 @@ class FakeLocalPty implements Pty {
   }
 }
 const fakeHost = (pty: Pty): PtyHost => ({ ready: async () => {}, spawn: () => pty, attach: async () => undefined, close: () => {} }) as unknown as PtyHost;
-test('PTY_PROTOCOL refreshes detached hosts for the graphics anchor handlers', () => void assert.equal(PTY_PROTOCOL, 9));
+test('PTY_PROTOCOL refreshes detached hosts for the 132-column scanner fix', () => void assert.equal(PTY_PROTOCOL, 10));
 test('WorkerManager orders hosted mirror resize and events.resize at the host resized boundary, while local PTYs stay synchronous', async (t) => {
   const hostedDir = tmpDir(t);
   const hostedPty = new FakeHostedPty();
