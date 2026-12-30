@@ -50,6 +50,7 @@ export function dotsSettings(open: (title: SettingsCardTitle, part?: string) => 
         ),
       ),
     );
+    row.dataset.bot = bot.id;
     const paint = (next: DotBot) => {
       row.meta.textContent = lastCall(next);
       status.className = `note ${next.lastUsedAt ? 'good' : 'info'}`;
@@ -157,6 +158,8 @@ export function dotsSettings(open: (title: SettingsCardTitle, part?: string) => 
     const row = added && drawn.get(added.id)?.el;
     if (!row) return;
     row.open = true;
+    // Search and Quick settings show only matching cards.
+    if (!row.getClientRects().length) open('Your dots', `details[data-bot="${added.id}"]`);
     row.scrollIntoView({ block: 'nearest' });
     row.querySelector<HTMLElement>('button')?.focus({ preventScroll: true });
   }
