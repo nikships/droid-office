@@ -26,10 +26,13 @@ internal fun artworkAnimates(systemScale: Float, composeScale: Float) = systemSc
     val focalX = portrait?.focalX ?: theme.x; val focalY = portrait?.focalY ?: theme.y
     val painter = if (picture) officePainter(image) else null
     Box(full.background(theme.bg)) {
-        if (painter != null) Image(painter, null, if (look.blur.radiusDp > 0) full.blur(look.blur.radiusDp.dp, BlurredEdgeTreatment.Rectangle) else full, BiasAbsoluteAlignment(focalX * 2 - 1, focalY * 2 - 1), ContentScale.Crop)
+        val wallpaper = if (painter != null && look.blur.radiusDp > 0) full.blur(look.blur.radiusDp.dp, BlurredEdgeTreatment.Rectangle) else full
+        if (painter != null) Image(painter, null, wallpaper, BiasAbsoluteAlignment(focalX * 2 - 1, focalY * 2 - 1), ContentScale.Crop)
         val showStage = chrome < 1f
         val time = if (showStage && isArtworkMotionLive()) key(theme.id) { rememberInfiniteTransition("artwork").animateFloat(0f, 600f, infiniteRepeatable(tween(600_000, easing = LinearEasing)), "seconds") } else null
-        Box(full.drawWithCache {
+        // The fan blades replace part of the photo, so they must match the wallpaper blur.
+        val overlay = if (theme === LocalInference) wallpaper else full
+        Box(overlay.drawWithCache {
             val center = Offset(size.width * .5f, size.height * .4f); val radius = size.width * 1.2f
             val veil = Brush.radialGradient(0f to Color.Transparent, .55f to Color.Transparent, 1f to Color.Black.copy(alpha = .55f), center = center, radius = radius)
             val ambient = if (theme.stageFollowsImage && painter == null) {

@@ -58,6 +58,7 @@ export const ENGINEERING = {
       float bevel = 0.18*stripe(blade-0.66,0.015);
       float mask = smoothstep(0.35,0.41,r) * (1.0-smoothstep(0.94,1.0,r));
       vec3 metal = tone(0) * (0.016 + face*(brushed+bevel));
+      // Coverage hides the photographed blades even in shadow; lightColor would leave them visible.
       outColor = vec4(metal * mask,mask);
       return;
     }`),

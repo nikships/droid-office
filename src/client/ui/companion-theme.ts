@@ -141,6 +141,8 @@ function paint(p: AppearancePrefs) {
   const occludedBySolid = p.glass === 'solid' && backdropCovered;
   const spec = b.stage && !occludedBySolid ? (theme.backdrop.stage ?? null) : null;
   b.canvas.hidden = !spec;
+  // Unlike ambient light, the blades replace part of the photograph and share its focus.
+  b.canvas.style.filter = spec?.shader === 'fans' && picture === theme.backdrop.image && blurred ? filter : '';
   if (spec) void ((b.canvas.style.opacity = String(spec.opacity)), (b.canvas.style.mixBlendMode = stageCssBlend(spec.blend)));
   b.stage?.show(spec, liveMotion, picture === theme.backdrop.image && b.art.complete && b.art.naturalWidth ? b.art : undefined);
 }
