@@ -1,7 +1,6 @@
 # Vendored `@wterm/dom`
 
-- **Source**: `https://github.com/vercel-labs/wterm` main at `ca7d75719ee4997240f6257f4cfed43e743ea08d`, directory `packages/@wterm/dom`, plus the GPU branch of `nikships/wterm` at `779ae852016035dea45276b6247f6760964fc6e1` and the two DOM fixes below. Office uses the published `@wterm/core@0.6.1` with its own Ghostty core, so #348's built-in Zig changes do not ship.
-- **Unreleased upstream fixes included**: #325 (macOS Ctrl+V, shrinking buffers and touch keyboards), #326 (`--term-block-bg`, quadrant and box-drawing seams), #327 (copying across unmounted history), #328 (Find and Firefox scroll jitter), #329 (scroll writes, focus and SGR wheel distance) and #342 (`hasSelection()` includes pending scans and native ranges).
+- **Source**: `https://github.com/vercel-labs/wterm` release `v0.6.2` (`7c498c1c557f3073f2c9d00079b9ede2038ecc10`), directory `packages/@wterm/dom`, plus the GPU branch of `nikships/wterm` at `779ae852016035dea45276b6247f6760964fc6e1` and the two DOM fixes below. Office uses the published `@wterm/core@0.6.2` with its own Ghostty core.
 - **Open upstream pull requests included**: #332 at `22053656d2708983942f35ec4b27ca9514df063b` (unscaled layout metrics), #347 at `067781576d29a559e61b79bf532589675256bb35` (clamp stale input before measuring scroll height) and, via the GPU branch, #346 (WebGL wide-cell UVs, glyph centering and weight, scrollback height kept in sync during GPU frames).
 - **WebGL renderer fixes on the fork, each proposed upstream separately**:
   - The default background stays unpainted in GPU frames, so translucent themes and Kitty images below the text show through, and the stale DOM grid under the canvas is hidden.
@@ -17,7 +16,7 @@
 The build is reproducible: upstream `v0.6.1` built this way matches the published npm `dist/` byte for byte.
 
 ```sh
-git clone https://github.com/vercel-labs/wterm /tmp/wterm && git -C /tmp/wterm checkout ca7d75719ee4997240f6257f4cfed43e743ea08d
+git clone https://github.com/vercel-labs/wterm /tmp/wterm && git -C /tmp/wterm checkout 7c498c1c557f3073f2c9d00079b9ede2038ecc10
 git -C /tmp/wterm fetch https://github.com/nikships/wterm 779ae852016035dea45276b6247f6760964fc6e1
 git -C /tmp/wterm fetch origin 22053656d2708983942f35ec4b27ca9514df063b 067781576d29a559e61b79bf532589675256bb35
 git -C /tmp/wterm cherry-pick -n HEAD..779ae852016035dea45276b6247f6760964fc6e1
@@ -57,6 +56,6 @@ node tools/vendor-wterm-dom.mjs --upstream=/tmp/wterm/packages/@wterm/dom
 
 To wire this vendored package into the root build (web, Electron, and Android `tools/android-terminal.mjs`):
 
-1. In root `package.json`, point `"@wterm/dom"` to `"file:vendor/wterm-dom"` (keeping `"@wterm/core": "0.6.1"` unchanged).
+1. In root `package.json`, point `"@wterm/dom"` to `"file:vendor/wterm-dom"` (keeping `"@wterm/core": "0.6.2"` aligned).
 2. Refresh `package-lock.json` with `npm install --package-lock-only` (or `npm install`).
 3. Verify fresh install and parity with `npm ci && node tools/vendor-wterm-dom.mjs --check && npm run build`.

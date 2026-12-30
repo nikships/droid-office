@@ -31,6 +31,12 @@ export declare class Renderer {
     private _scrollbackRowEls;
     private _scrollbackKeys;
     private _scrollbackRowHeight;
+    /** Viewport scrollTop of the last history sync, for the scroll step. */
+    private _scrollbackScrollTop;
+    /** Direction of the last scroll step: -1 toward history, 1 toward live. */
+    private _scrollbackScrollDirection;
+    /** History lead mounted for the last large scroll step. */
+    private _scrollbackLead;
     private _scrollbackHeight;
     private _scrollbackDirty;
     private _scrollbackGapSpacers;
@@ -75,6 +81,7 @@ export declare class Renderer {
     private cellEnabled;
     private cellSuspended;
     private cellRowHeight;
+    private cellRowEdges;
     private cellCharWidth;
     get hasImageFlow(): boolean;
     constructor(container: HTMLElement, options?: GraphicsLayerOptions & {
@@ -83,9 +90,13 @@ export declare class Renderer {
     });
     setup(cols: number, rows: number): void;
     /**
-     * Sizes the live-row color canvas to the grid and rounds column edges to
-     * whole CSS pixels. A row holding a block the canvas cannot paint is drawn
-     * in DOM cells instead, where the browser snaps every edge itself.
+     * Sizes the live-row color canvas to the grid and rounds every row and
+     * column edge to a whole CSS pixel. A fractional row height still has a
+     * canvas: each band covers the rows its edges round to, so a zoom that makes
+     * the row taller or shorter than whole pixels keeps backgrounds off the DOM
+     * cells, where they would paint over a wider glyph's overhang. A row holding
+     * a block the canvas cannot paint is drawn in DOM cells instead, where the
+     * browser snaps every edge itself.
      */
     private syncCellCanvas;
     /** Frees the canvas bitmap and pixel buffer until a row needs them again. */
@@ -101,6 +112,14 @@ export declare class Renderer {
     private _buildRowContent;
     private updateRowParts;
     private _updateScrollbackRow;
+    /** Largest history lead mounted past the viewport for one scroll step. */
+    private _scrollbackLeadCap;
+    /**
+     * History rows to mount ahead of the travel for the scroll step since the
+     * last sync. Steps within the overscan stay covered by scrolling normally;
+     * a larger step is the one that outruns the mounted window.
+     */
+    private _scrollbackLeadRows;
     private syncScrollback;
     /**
      * Keeps the DOM scrollback height matched to the core during WebGL frames so
