@@ -150,6 +150,7 @@ export function openSettings(net: Net, opts: SettingsOptions) {
   let match: HTMLElement | undefined;
   const refreshers: Partial<Record<SettingsPane, () => unknown>> = { voice: () => voicePane.load(), dots: connectionsPane.refreshDots, phone: phonePane?.refresh };
   const visible = new Set<SettingsPane>();
+  let refreshed: unknown;
   function render() {
     const query = search.value.trim();
     searching = !!query;
@@ -185,7 +186,7 @@ export function openSettings(net: Net, opts: SettingsOptions) {
       if (body.hidden) visible.delete(id);
       else if (!visible.has(id)) {
         visible.add(id);
-        refreshers[id]?.();
+        refreshed = refreshers[id]?.();
       }
     }
     if (!tabs.hidden) buttons.get(lastPane)!.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -195,6 +196,7 @@ export function openSettings(net: Net, opts: SettingsOptions) {
     if (!search.value.trim()) positions.set(lastPane, content.scrollTop);
     search.value = '';
     lastPane = id;
+    if (part) visible.delete(id);
     render();
     content.scrollTop = positions.get(id) ?? 0;
     if (!target) return;
@@ -207,10 +209,11 @@ export function openSettings(net: Net, opts: SettingsOptions) {
     flashTimer = setTimeout(() => row.classList.remove('flash'), 1500);
     aim(row, part);
     // The part may exist only once the page has refreshed.
+    const aimed = document.activeElement;
     if (part)
-      void Promise.resolve(refreshers[id]?.()).then(() => {
+      void Promise.resolve(refreshed).then(() => {
         const active = document.activeElement;
-        if (el.isConnected && lastPane === id && !search.value.trim() && (active === document.body || row.contains(active))) aim(row, part);
+        if (el.isConnected && lastPane === id && !search.value.trim() && (active === aimed || active === document.body)) aim(row, part);
       });
   }
   function aim(row: HTMLElement, part?: string) {
