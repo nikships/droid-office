@@ -31,14 +31,14 @@ export declare class Renderer {
     private _scrollbackRowEls;
     private _scrollbackKeys;
     private _scrollbackRowHeight;
+    private _scrollbackHeight;
+    private _scrollbackDirty;
     /** Viewport scrollTop of the last history sync, for the scroll step. */
     private _scrollbackScrollTop;
     /** Direction of the last scroll step: -1 toward history, 1 toward live. */
     private _scrollbackScrollDirection;
     /** History lead mounted for the last large scroll step. */
     private _scrollbackLead;
-    private _scrollbackHeight;
-    private _scrollbackDirty;
     private _scrollbackGapSpacers;
     private _renderedScrollbackCount;
     private _renderedDiscardedCount;

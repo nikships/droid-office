@@ -7,9 +7,11 @@ export const UPSTREAM_DIR = path.join(root, 'node_modules/@wterm/dom');
 export const VENDOR_DIR = path.join(root, 'vendor/wterm-dom');
 export const UPSTREAM_REPO = 'https://github.com/vercel-labs/wterm';
 export const UPSTREAM_COMMIT = '7c498c1c557f3073f2c9d00079b9ede2038ecc10';
+const WIDE_COMMIT = 'e6a5d7255d339e76c1145f42bd82a373bb9c6502';
+const GPU_BASE = '6f876da655f1a46b96e26de06530fd1e53648c1b';
 const GPU_COMMIT = '779ae852016035dea45276b6247f6760964fc6e1';
 const SCALE_COMMIT = '22053656d2708983942f35ec4b27ca9514df063b';
-const INPUT_COMMIT = '067781576d29a559e61b79bf532589675256bb35';
+const INPUT_COMMIT = 'e9a7ab593883946f507e39be489704e3fb05bb8a';
 const UPSTREAM_VERSION = '0.6.2';
 function replaceExact(source, label, find, replacement) {
   const first = source.indexOf(find);
@@ -21,51 +23,29 @@ export function patchRendererJs(source) {
   let out = source;
   out = replaceExact(
     out,
-    'renderer.js overscan options',
+    'renderer.js directional overscan',
     `        const head = overscan + (this._scrollbackScrollDirection < 0 ? lead : 0);
-        const tail = overscan + (this._scrollbackScrollDirection > 0 ? lead : 0);
-        const start = virtual
-            ? Math.max(0, Math.min(scrollbackCount, firstVisible - head))
-            : 0;
-        const end = virtual
-            ? Math.max(start, Math.min(scrollbackCount, firstVisible + visibleRows + tail))
-            : scrollbackCount;`,
-    `        const overscanBefore = viewport?.overscanBefore ?? (overscan + (this._scrollbackScrollDirection < 0 ? lead : 0));
-        const overscanAfter = viewport?.overscanAfter ?? (overscan + (this._scrollbackScrollDirection > 0 ? lead : 0));
-        const start = virtual
-            ? Math.max(0, Math.min(scrollbackCount, firstVisible - overscanBefore))
-            : 0;
-        const end = virtual
-            ? Math.max(start, Math.min(scrollbackCount, firstVisible + visibleRows + overscanAfter))
-            : scrollbackCount;`,
+        const tail = overscan + (this._scrollbackScrollDirection > 0 ? lead : 0);`,
+    `        const head = viewport?.overscanBefore ?? overscan + (this._scrollbackScrollDirection < 0 ? lead : 0);
+        const tail = viewport?.overscanAfter ?? overscan + (this._scrollbackScrollDirection > 0 ? lead : 0);`,
+  );
+  out = replaceExact(
+    out,
+    'renderer.js overscan margins',
+    `        const margin = Math.ceil(overscan / 2);`,
+    `        const marginBefore = viewport?.marginBefore ?? Math.ceil(overscan / 2);
+        const marginAfter = viewport?.marginAfter ?? Math.ceil(overscan / 2);`,
   );
   out = replaceExact(
     out,
     'renderer.js overscan margin guard',
-    `        const margin = Math.ceil(overscan / 2);
-        if (virtual &&
-            contentUnchanged &&
-            !selectionInContainer &&
-            !viewport?.selectedRows &&
-            rowHeight === this._scrollbackRowHeight &&
-            this._scrollbackKeys.length === last - first &&
-            this._scrollbackKeys.length <=
+    `            this._scrollbackKeys.length <=
                 visibleRows + 2 * overscan + this._scrollbackLeadCap(visibleRows) &&
             first <= Math.max(0, Math.min(scrollbackCount, firstVisible - margin)) &&
-            last >= Math.min(scrollbackCount, firstVisible + visibleRows + margin))
-            return;`,
-    `        const marginBefore = viewport?.marginBefore ?? Math.ceil(overscanBefore / 2);
-        const marginAfter = viewport?.marginAfter ?? Math.ceil(overscanAfter / 2);
-        if (virtual &&
-            contentUnchanged &&
-            !selectionInContainer &&
-            !viewport?.selectedRows &&
-            rowHeight === this._scrollbackRowHeight &&
-            this._scrollbackKeys.length === last - first &&
-            this._scrollbackKeys.length <= visibleRows + overscanBefore + overscanAfter &&
+            last >= Math.min(scrollbackCount, firstVisible + visibleRows + margin))`,
+    `            this._scrollbackKeys.length <= visibleRows + head + tail &&
             first <= Math.max(0, Math.min(scrollbackCount, firstVisible - marginBefore)) &&
-            last >= Math.min(scrollbackCount, firstVisible + visibleRows + marginAfter))
-            return;`,
+            last >= Math.min(scrollbackCount, firstVisible + visibleRows + marginAfter))`,
   );
   return patchRowContent(out);
 }
@@ -685,8 +665,9 @@ export function patchWtermJs(source) {
 }
 const PATCHES_MD = `# Vendored \`@wterm/dom\`
 
-- **Source**: \`${UPSTREAM_REPO}\` release \`v${UPSTREAM_VERSION}\` (\`${UPSTREAM_COMMIT}\`), directory \`packages/@wterm/dom\`, plus the GPU branch of \`nikships/wterm\` at \`${GPU_COMMIT}\` and the two DOM fixes below. Office uses the published \`@wterm/core@${UPSTREAM_VERSION}\` with its own Ghostty core.
-- **Open upstream pull requests included**: #332 at \`${SCALE_COMMIT}\` (unscaled layout metrics), #347 at \`${INPUT_COMMIT}\` (clamp stale input before measuring scroll height) and, via the GPU branch, #346 (WebGL wide-cell UVs, glyph centering and weight, scrollback height kept in sync during GPU frames).
+- **Source**: \`${UPSTREAM_REPO}\` main at \`${UPSTREAM_COMMIT}\` (v${UPSTREAM_VERSION}), directory \`packages/@wterm/dom\`, plus the open pull requests and the GPU branch of \`nikships/wterm\` below. Office pairs it with the published \`@wterm/core@${UPSTREAM_VERSION}\` and its own Ghostty core, so upstream's changes to the built-in Zig core and \`@wterm/ghostty\` do not ship.
+- **Open upstream pull requests included**: #332 at \`${SCALE_COMMIT}\` (unscaled layout metrics), #346 at \`${WIDE_COMMIT}\` (WebGL wide-cell UVs, glyph centering and weight, scrollback height kept in sync during GPU frames) and #347 at \`${INPUT_COMMIT}\` (clamp stale input before measuring scroll height, except while composing).
+- **GPU branch**: \`nikships/wterm\` at \`${GPU_COMMIT}\`, the five commits after \`${GPU_BASE.slice(0, 8)}\` (the first commit of #346).
 - **WebGL renderer fixes on the fork, each proposed upstream separately**:
   - The default background stays unpainted in GPU frames, so translucent themes and Kitty images below the text show through, and the stale DOM grid under the canvas is hidden.
   - Box-drawing lines (light, heavy and rounded, as DOM rows stroke them) are drawn by the shader instead of font glyphs.
@@ -698,13 +679,14 @@ const PATCHES_MD = `# Vendored \`@wterm/dom\`
 
 ## Rebuilding from source
 
-The build is reproducible: upstream \`v0.6.1\` built this way matches the published npm \`dist/\` byte for byte.
+The build is reproducible: upstream \`v${UPSTREAM_VERSION}\` built this way matches the published npm \`dist/\` byte for byte.
 
 \`\`\`sh
 git clone ${UPSTREAM_REPO} /tmp/wterm && git -C /tmp/wterm checkout ${UPSTREAM_COMMIT}
 git -C /tmp/wterm fetch https://github.com/nikships/wterm ${GPU_COMMIT}
-git -C /tmp/wterm fetch origin ${SCALE_COMMIT} ${INPUT_COMMIT}
-git -C /tmp/wterm cherry-pick -n HEAD..${GPU_COMMIT}
+git -C /tmp/wterm fetch origin ${WIDE_COMMIT} ${SCALE_COMMIT} ${INPUT_COMMIT}
+git -C /tmp/wterm merge --squash ${WIDE_COMMIT}
+git -C /tmp/wterm cherry-pick -n ${GPU_BASE}..${GPU_COMMIT}
 git -C /tmp/wterm cherry-pick -n HEAD..${SCALE_COMMIT}
 git -C /tmp/wterm cherry-pick -n HEAD..${INPUT_COMMIT}
 (cd /tmp/wterm && pnpm install --frozen-lockfile --filter "@wterm/dom..." && pnpm --filter "@wterm/dom..." run build)
@@ -714,7 +696,7 @@ node tools/vendor-wterm-dom.mjs --upstream=/tmp/wterm/packages/@wterm/dom
 ## Applied patches
 
 1. **Issue #310 — Velocity-adaptive directional scrollback overscan (\`dist/renderer.js\`, \`dist/renderer.d.ts\`, \`dist/wterm.js\`)**
-   - Adds directional overscan (\`overscanBefore\`, \`overscanAfter\`, \`marginBefore\`, \`marginAfter\`) to \`DOMRenderer.syncScrollback\`.
+   - Adds directional overscan (\`overscanBefore\`, \`overscanAfter\`, \`marginBefore\`, \`marginAfter\`) to \`DOMRenderer.syncScrollback\`. They take precedence over the 32-row lead upstream #340 mounts after a large scroll step. In \`tools/terminal-render-bench.mjs --suite=310\` #340 alone left 19–22 blank frames across the five gestures, and this patch leaves 4.
    - Tracks passive \`scroll\` velocity and direction in \`WTerm\`, expanding mounted scrollback ahead of travel (40-row base runway, up to 120 rows in the active scroll direction) and shrinking back to the bounded base window after 250 ms idle.
    - Keeps stock 10-row overscan during active live-tail streaming (\`followOutput\`), warming the 40-row bottom runway once output settles for 150 ms so streaming CPU cost is unchanged while initial fast wheel scrolls up from the bottom stay blank-free.
    - Keeps that quiet-tail runway repaint from moving a fractional reader position. The repaint is tagged only when a new render was actually scheduled, so a paused fit cannot suppress the settled tail follow.
@@ -741,7 +723,7 @@ node tools/vendor-wterm-dom.mjs --upstream=/tmp/wterm/packages/@wterm/dom
 
 To wire this vendored package into the root build (web, Electron, and Android \`tools/android-terminal.mjs\`):
 
-1. In root \`package.json\`, point \`"@wterm/dom"\` to \`"file:vendor/wterm-dom"\` (keeping \`"@wterm/core": "${UPSTREAM_VERSION}"\` aligned).
+1. In root \`package.json\`, point \`"@wterm/dom"\` to \`"file:vendor/wterm-dom"\` (keeping \`"@wterm/core"\` at \`"${UPSTREAM_VERSION}"\`).
 2. Refresh \`package-lock.json\` with \`npm install --package-lock-only\` (or \`npm install\`).
 3. Verify fresh install and parity with \`npm ci && node tools/vendor-wterm-dom.mjs --check && npm run build\`.
 `;
@@ -837,7 +819,7 @@ export function checkVendorPackage(targetDir = VENDOR_DIR, upstreamDir = UPSTREA
   if (!wtermJs.includes('clampInputPosition(')) diffs.push('dist/wterm.js predates wterm #347');
   if (!rendererJs.includes('_syncGpuScrollbackHeight(')) diffs.push('dist/renderer.js predates wterm #346');
   if (!readFileSync(path.join(targetDir, 'dist/gpu-renderer.js'), 'utf8').includes('lineMetrics(')) diffs.push('dist/gpu-renderer.js predates the fork GPU fixes');
-  if (!rendererJs.includes('--term-block-bg')) diffs.push(`dist/renderer.js predates upstream ${UPSTREAM_COMMIT.slice(0, 8)}`);
+  if (!rendererJs.includes('cellRowEdges')) diffs.push(`dist/renderer.js predates upstream ${UPSTREAM_COMMIT.slice(0, 8)}`);
   if (!readFileSync(path.join(targetDir, 'LICENSE'), 'utf8').includes('Apache License')) diffs.push('LICENSE missing Apache License text');
   return { ok: diffs.length === 0, diffs, mode: 'self-check' };
 }
