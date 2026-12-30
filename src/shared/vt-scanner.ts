@@ -9,6 +9,10 @@ const introducers: Record<string, State> = { '[': 'csi', P: 'dcs', ']': 'osc', _
 const c1: Record<string, State> = { '\x90': 'dcs', '\x98': 'opaque', '\x9b': 'csi', '\x9d': 'osc', '\x9e': 'opaque', '\x9f': 'apc' };
 const idKey = (id: Id) => (id.prefix ?? '') + (id.intermediates ?? '') + id.final;
 const header = /^([<=>?]?)([\d;:]*)([ -/]*)([@-~])/;
+// The PTY owns the grid. DEC mode 40 lets a program switch it to 132 columns with mode 3, which leaves every snapshot at a size no viewer expects.
+// Mode 0 is unassigned, so the other modes set by the same sequence keep their positions. Ghostty prints the 8-bit CSI (U+009B) as text, so that form stays untouched.
+const allowsColumnSwitch = /^\x1b\[\?[\d;]*h$/;
+const withoutColumnSwitch = (sequence: string) => (allowsColumnSwitch.test(sequence) ? sequence.replace(/(?<=[?;])0*40(?=[;h])/g, '0') : sequence);
 export type VtContinuation = { state: Exclude<State, 'text'>; sequence: string; oversized: boolean; stPending: boolean; kittyLimit: number };
 export class VtScanner {
   private handlers = new Map<string, Handler[]>();
@@ -153,6 +157,7 @@ export class VtScanner {
         const end = string ? st || ch === '\x9c' || (acceptsBell && ch === '\x07') : ch >= (this.state === 'esc' ? '0' : '@') && ch <= '~';
         if (end) {
           if (!this.oversized) {
+            if (this.state === 'csi') this.sequence = withoutColumnSwitch(this.sequence);
             const handled = this.dispatch(string ? (st ? 2 : 1) : 0, flush);
             if (!handled) output += this.sequence;
             if (handled === false) flush();

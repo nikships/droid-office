@@ -19,11 +19,13 @@ export default async (helpers) => {
   const terminal = '.office-wterm .term-grid';
   const printed = (p, text) => p.waitForFunction(({ terminal, text }) => [...document.querySelectorAll(terminal)].some((grid) => grid.checkVisibility() && grid.textContent.includes(text)), { terminal, text }, { timeout: 15_000 });
   const companion = await page.context().newPage();
-  await companion.setViewportSize({ width: 1024, height: 700 });
+  await companion.setViewportSize({ width: 1440, height: 900 });
   try {
     const run = await openShellRun(helpers, worker);
     const command = [
       'stty -echo',
+      // A program asking for 132 columns must not leave a checkpoint the clients refuse.
+      `printf '\\033[?40h\\033[?3h'`,
       `printf '\\r\\n%s%s\\r\\n' ${args('NORMAL')}`,
       `printf '\\033[?1049h\\033[2J\\033[H%s%s\\r\\n\\033[38;2;' ${args('ALTERNATE')}`,
       'IFS= read -r _',
