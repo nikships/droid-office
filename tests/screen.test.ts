@@ -126,3 +126,21 @@ test('resize drains mode 2048 in-band resize reports immediately without waiting
   void (setTerminalResponder(term, (d) => replies.push(d)), write('\x1b[?2048h'), (replies.length = 0), term.resize(80, 10), assert.deepEqual(replies, []), term.resize(90, 12), assert.equal(replies.length, 1));
   assert.match(replies[0], /^\x1b\[48;12;90;\d+;\d+t$/);
 });
+test('programs asking for 132 columns leave the grid at the PTY size, so the terminal still reattaches', (t) => {
+  const stream = 'before\x1b[?40h\x1b[?3h\x1b[?040;3;2004hafter\x1b[?40;3h!';
+  const printedC1 = '\x9b?40;3h';
+  for (let split = 0; split <= stream.length; split++) {
+    const host = terminal(80, 24);
+    host.write(stream.slice(0, split));
+    const client = restored(host.checkpoint());
+    t.after(() => (host.term.dispose(), client.term.dispose()));
+    for (const { term, write, checkpoint } of [host, client]) {
+      void (write(stream.slice(split)), write(printedC1), term.resize(80, 24));
+      const again = restored(checkpoint());
+      t.after(() => again.term.dispose());
+      const { core, cols, rows } = again.term;
+      const line = Array.from({ length: core.getCursor().col }, (_, col) => String.fromCodePoint(core.getCell(0, col).char)).join('');
+      assert.deepEqual([cols, rows, line, core.getMode(2004), core.getMode(40)], [80, 24, 'beforeafter!?40;3h', true, false], `split at ${split}`);
+    }
+  }
+});

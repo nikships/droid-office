@@ -7,4 +7,4 @@
 
 ## PTY host
 
-`ptyhost.ts` runs detached so worker terminals survive server restarts, and a newer server replaces a running host only when `PTY_PROTOCOL` (`ptys.ts`) changes. Bump `PTY_PROTOCOL` in the same change whenever editing code the host executes: `ptyhost.ts`, `screen.ts`, or `ptyhost.ts`'s imports from `ptys.ts` (`SCROLLBACK`, `readMessages`, `SpawnOpts`, `ToHost`, `FromHost`); server-only edits in `ptys.ts` need no bump.
+`ptyhost.ts` runs detached so worker terminals survive server restarts, and a newer server replaces a running host only when `PTY_PROTOCOL` (`ptys.ts`) changes. Bump `PTY_PROTOCOL` in the same change whenever editing code the host executes: `ptyhost.ts`, `screen.ts`, the `src/shared/` terminal code they run (`vt-scanner.ts`, `office-ghostty/`, `kitty.ts`), or `ptyhost.ts`'s imports from `ptys.ts` (`SCROLLBACK`, `readMessages`, `SpawnOpts`, `ToHost`, `FromHost`); server-only edits in `ptys.ts` need no bump.
