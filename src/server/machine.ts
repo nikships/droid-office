@@ -1,6 +1,5 @@
 import { execFile } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import type { MachineState } from '../shared/protocol.js';
@@ -24,28 +23,13 @@ function cpuTimes(): { idle: number; total: number } {
   for (const c of os.cpus()) void ((idle += c.times.idle), (total += c.times.user + c.times.nice + c.times.sys + c.times.irq + c.times.idle));
   return { idle, total };
 }
-const PRESENTER = '../../../native/presenter/build/Release/presenter.node';
-let memoryLevel: (() => number | undefined) | null | undefined;
-// Only the Mac app's runtime loads the presenter: it already links AppKit, which plain Node would load just for this.
-function nativeMemoryLevel(): number | undefined {
-  if (!process.versions.electron) return undefined;
-  if (memoryLevel === undefined) {
-    try {
-      const native = createRequire(import.meta.url)(PRESENTER) as { memoryLevel?: () => number | undefined };
-      memoryLevel = native.memoryLevel ?? null;
-    } catch {
-      memoryLevel = null;
-    }
-  }
-  return memoryLevel?.();
-}
-const levelBytes = (level: number) => (Number.isFinite(level) && level >= 0 && level <= 100 ? (os.totalmem() * level) / 100 : os.freemem());
 function availableMemory(): Promise<number> {
   if (process.platform !== 'darwin') return Promise.resolve(os.freemem());
-  const native = nativeMemoryLevel();
-  if (native !== undefined) return Promise.resolve(levelBytes(native));
   return new Promise((resolve) => {
-    execFile('sysctl', ['-n', 'kern.memorystatus_level'], { timeout: 2000 }, (err, out) => resolve(err ? os.freemem() : levelBytes(Number(String(out).trim()))));
+    execFile('sysctl', ['-n', 'kern.memorystatus_level'], { timeout: 2000 }, (err, out) => {
+      const level = Number(String(out).trim());
+      resolve(!err && Number.isFinite(level) && level >= 0 && level <= 100 ? (os.totalmem() * level) / 100 : os.freemem());
+    });
   });
 }
 export class Machine implements Capacity {
