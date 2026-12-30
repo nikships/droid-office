@@ -118,6 +118,7 @@ test('the guest backend serves only its allowlist, and refuses office credential
     '/api/guest-links',
     '/api/status',
     '/api/remote-mcp',
+    '/api/dots',
     '/api/automation',
     '/api/factory/state',
     '/api/docs',

@@ -49,13 +49,15 @@ export function openSettings(net: Net, opts: SettingsOptions) {
   const terminalPane = terminalRows(net);
   const workersPane = workersRows(net, save);
   const worktrees = worktreePanel(net, () => dismiss(hireForSetup));
-  const modelsPane = modelsRows(save, (title) => {
+  const reveal = (title: SettingsCardTitle, part?: string) => {
     const hit = collection.find(title);
-    if (hit) show(hit.page, hit.row);
-  });
+    if (hit) show(hit.page, hit.row, part);
+  };
+  const modelsPane = modelsRows(save, reveal);
   const subagentsPane = subagentsRows(save);
   const orchestratorPane = orchestratorRows(net, save);
-  const connectionsPane = connectionsRows(net);
+  const connectionsPane = connectionsRows(net, reveal);
+  const phonePane = store.localOwner ? phoneRows() : undefined;
   const voicePane = voiceRows();
   const officePane = officeFloorsRows(net, save);
   const panes: Record<SettingsPane, Node[]> = {
@@ -67,6 +69,7 @@ export function openSettings(net: Net, opts: SettingsOptions) {
     services: connectionsPane.services,
     gitlab: connectionsPane.gitlab,
     jira: connectionsPane.jira,
+    dots: connectionsPane.dots,
     you: display?.you ?? viewPreferences('you'),
     sound: display?.sound ?? viewPreferences('sound'),
     graphics: display?.graphics ?? viewPreferences('graphics'),
@@ -86,7 +89,7 @@ export function openSettings(net: Net, opts: SettingsOptions) {
     connections: connectionsPane.groups,
     voice: voicePane.groups,
     office: [group('Worktrees', card('Worktree setup', { below: [worktrees.element] })), ...officePane.groups],
-    phone: store.localOwner ? phoneRows() : [h('p.note.info', {}, 'Pair devices and manage remote access in Settings on the computer running the office.')],
+    phone: phonePane?.groups ?? [h('p.note.info', {}, 'Pair devices and manage remote access in Settings on the computer running the office.')],
     sharing: sharingRows(net),
   };
   const sections = settingsSections(!!office);
@@ -145,7 +148,8 @@ export function openSettings(net: Net, opts: SettingsOptions) {
   content.append(notice);
   let flashTimer: ReturnType<typeof setTimeout> | undefined;
   let match: HTMLElement | undefined;
-  let loadingVoice = false;
+  const refreshers: Partial<Record<SettingsPane, () => void>> = { voice: () => void voicePane.load(), dots: connectionsPane.refreshDots, phone: phonePane?.refresh };
+  const visible = new Set<SettingsPane>();
   function render() {
     const query = search.value.trim();
     searching = !!query;
@@ -177,12 +181,17 @@ export function openSettings(net: Net, opts: SettingsOptions) {
       if (!match && !hits.unavailable.size) notice.append(quick ? 'No pinned settings. Star a control in any section or reset your pins.' : 'No matching settings. Try “models”, “font” or “alerts”.');
     }
     notice.hidden = !notice.childNodes.length;
-    const voiceVisible = !pagesById.get('voice')!.hidden;
-    if (voiceVisible && !loadingVoice) void voicePane.load();
-    loadingVoice = voiceVisible;
+    for (const [id, body] of pagesById) {
+      if (body.hidden) visible.delete(id);
+      else if (!visible.has(id)) {
+        visible.add(id);
+        refreshers[id]?.();
+      }
+    }
     if (!tabs.hidden) buttons.get(lastPane)!.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
-  function show(id: SettingsPane, target?: HTMLElement) {
+  /** `part` selects the one disclosure in the target to open and focus; without it the first opens. */
+  function show(id: SettingsPane, target?: HTMLElement, part?: string) {
     if (!search.value.trim()) positions.set(lastPane, content.scrollTop);
     search.value = '';
     lastPane = id;
@@ -192,14 +201,16 @@ export function openSettings(net: Net, opts: SettingsOptions) {
     const parent = target.closest('.group-nest')?.previousElementSibling;
     const row = target.getClientRects().length ? target : parent instanceof HTMLElement ? parent : target.closest('.group')?.querySelector<HTMLElement>('.group-row');
     if (!row) return;
-    const details = row.querySelector('details');
+    const details = row.querySelector<HTMLDetailsElement>(part ?? 'details');
     if (details) details.open = true;
     content.querySelector('.flash')?.classList.remove('flash');
     clearTimeout(flashTimer);
     row.classList.add('flash');
     flashTimer = setTimeout(() => row.classList.remove('flash'), 1500);
-    row.scrollIntoView({ block: row.offsetHeight > content.clientHeight ? 'start' : 'center' });
-    focusControl(row);
+    const aim = (part && details) || row;
+    aim.scrollIntoView({ block: aim.offsetHeight > content.clientHeight ? 'start' : 'center' });
+    if (aim === details) details.querySelector('summary')?.focus({ preventScroll: true });
+    else focusControl(row);
   }
   function focusControl(row: HTMLElement) {
     const control = [...row.querySelectorAll<HTMLElement>('input, select, textarea, button, a[href], summary')].find((control) => !control.matches('.settings-pin, .settings-hit, :disabled') && control.getClientRects().length);
@@ -289,7 +300,7 @@ export function openSettings(net: Net, opts: SettingsOptions) {
     escCloses: false,
     onClose: () => {
       void (observer.disconnect(), clearTimeout(statusTimer), offStatus(), offSearchEscape(), clearTimeout(flashTimer), display?.dispose(), appearance?.dispose(), threadPane.dispose(), terminalPane.dispose(), workersPane.dispose());
-      void (modelsPane.dispose(), subagentsPane.dispose(), orchestratorPane.dispose(), connectionsPane.dispose(), voicePane.dispose(), officePane.dispose(), worktrees.dispose());
+      void (modelsPane.dispose(), subagentsPane.dispose(), orchestratorPane.dispose(), connectionsPane.dispose(), phonePane?.dispose(), voicePane.dispose(), officePane.dispose(), worktrees.dispose());
     },
   });
   modal.backdrop.addEventListener('mousedown', (e) => {

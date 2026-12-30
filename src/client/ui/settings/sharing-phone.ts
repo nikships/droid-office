@@ -19,7 +19,7 @@ export function sharingRows(net: Net): Node[] {
   });
   return [group(null, share, card('Chat profile', { desc: desc('Your display name and picture in floor chat. Guests in the chat can see both.'), below: [chatProfileForm()] }))];
 }
-export function phoneRows(): Node[] {
+export function phoneRows(): { groups: Node[]; refresh(): void; dispose(): void } {
   const phoneOpen = h('button.btn.primary', { type: 'button' }, 'Pair a phone…');
   const phoneStatus = h('span.setting-meta', {}, 'Checking for paired phones…');
   const paintPhones = (list: PairedDevice[] | string) => {
@@ -39,7 +39,7 @@ export function phoneRows(): Node[] {
   };
   void (void companionState().then(paintWeb), webOpen.addEventListener('click', () => openCompanion(paintWeb)));
   const remoteMcp = remoteMcpSettings();
-  return [
+  const groups = [
     group(
       null,
       card('Droid Office for Android', { desc: h('span.stack.tight', {}, desc('Hire, watch and prompt workers from your phone. A paired phone keeps working after restarts.'), phoneStatus), control: phoneOpen }),
@@ -51,4 +51,5 @@ export function phoneRows(): Node[] {
       }),
     ),
   ];
+  return { groups, refresh: remoteMcp.refresh, dispose: remoteMcp.dispose };
 }

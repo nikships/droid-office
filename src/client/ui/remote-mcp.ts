@@ -1,4 +1,5 @@
 import { remoteMcpConfig, type RemoteMcpBot, type RemoteMcpKey, type RemoteMcpState } from '../../shared/remote-mcp';
+import { store } from '../state';
 import { withToken } from '../token';
 import { copyButton } from './clipboard';
 import { h, timeAgo, toast } from './dom';
@@ -22,14 +23,16 @@ function remoteMcpSummary(s: RemoteMcpState): string {
   const bots = s.bots.length ? `${s.bots.length} bot${s.bots.length === 1 ? '' : 's'}` : 'no bots yet';
   return `${STATUS[s.status]} · ${bots}`;
 }
-export function remoteMcpSettings(): { control: HTMLElement; meta: HTMLElement; panel: HTMLElement } {
+export function remoteMcpSettings(): { control: HTMLElement; meta: HTMLElement; panel: HTMLElement; refresh(): void; dispose(): void } {
   const sw = toggle({ label: 'Tailscale MCP', bare: true, disabled: true, onChange: (on) => void act('PUT', { on }) });
   const meta = h('span.setting-meta', {}, 'Checking Tailscale…');
   const panel = h('div.stack.tight.rmcp');
   const openBots = new Set<string>();
   let busy = false;
+  let painted: string | undefined;
   const paint = (s: Answer) => {
     busy = false;
+    painted = JSON.stringify(s);
     if (typeof s === 'string') {
       void ((meta.textContent = s), (sw.input.disabled = true));
       return;
@@ -95,6 +98,7 @@ export function remoteMcpSettings(): { control: HTMLElement; meta: HTMLElement; 
           )
         : h('div.stack.tight', {}, h('p.note', {}, 'Its connection shows here once the office is on your tailnet.'), h('div.row.wrap', {}, rotate, remove), keys(b), h('hr.divider'), grokSection(b)),
     );
+    details.dataset.bot = b.id;
     void ((details.open = openBots.has(b.id)),
     details.addEventListener('toggle', () => {
       if (details.open) openBots.add(b.id);
@@ -248,5 +252,17 @@ export function remoteMcpSettings(): { control: HTMLElement; meta: HTMLElement; 
       });
     return h('div.stack.tight', {}, h('div.input-group', {}, name, add), grokToggle, grokFields);
   }
-  return void call('GET').then(paint), { control: sw, meta, panel };
+  // Repainting replaces every row, so an unchanged answer keeps the focus and any half-typed name.
+  const refresh = () => {
+    if (!busy) void call('GET').then((s) => busy || JSON.stringify(s) === painted || paint(s));
+  };
+  const roster = () => JSON.stringify(store.missionControl?.bots.map((b) => b.worker.id));
+  let known = roster();
+  const dispose = store.on('missionControl', () => {
+    const now = roster();
+    if (now === known) return;
+    known = now;
+    refresh();
+  });
+  return refresh(), { control: sw, meta, panel, refresh, dispose };
 }

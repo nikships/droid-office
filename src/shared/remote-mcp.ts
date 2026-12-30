@@ -5,6 +5,9 @@ export type RemoteMcpWebhookDelivery = { at: number; ok: boolean; status?: numbe
 export type RemoteMcpGrokBot = { webhookUrl: string; hasToken: boolean; lastDelivery?: RemoteMcpWebhookDelivery };
 export type RemoteMcpBot = { id: string; name: string; createdAt: number; status?: string; activity?: string; unread: number; lastUsedAt?: number; connection?: RemoteMcpConnection; keys?: RemoteMcpKey[]; grokBot?: RemoteMcpGrokBot };
 export type RemoteMcpState = { on: boolean; status: RemoteMcpStatus; url?: string; reason?: string; fixUrl?: string; locked?: string; bots: RemoteMcpBot[] };
+/** A polling bot as Settings → ChatGPT Dots shows it. `prompt` carries no key, and `lastUsedAt` is its main key's last call. */
+export type DotBot = { id: string; name: string; lastUsedAt?: number; prompt: string };
+export type DotsState = { on: boolean; listening: boolean; officeMcp: boolean; locked?: string; bots: DotBot[] };
 export const remoteMcpConfig = (connection: RemoteMcpConnection): string => JSON.stringify({ mcpServers: { 'droid-office': { type: 'http', url: connection.url, headers: connection.headers } } }, null, 2);
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
 export function validateGrokWebhookUrl(raw: unknown): { url: string } | { error: string } {

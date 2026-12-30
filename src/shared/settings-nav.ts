@@ -5,6 +5,7 @@ export type SettingsPane =
   | 'services'
   | 'gitlab'
   | 'jira'
+  | 'dots'
   | 'visibility'
   | 'app'
   | 'you'
@@ -32,6 +33,7 @@ export const SETTINGS_PANES: PaneDef[] = [
   { id: 'services', label: 'AI services', section: 'Office' },
   { id: 'gitlab', label: 'GitLab', section: 'Office' },
   { id: 'jira', label: 'Jira', section: 'Office' },
+  { id: 'dots', label: 'ChatGPT Dots', section: 'Office' },
   { id: 'app', label: 'Updates & diagnostics', section: 'Office' },
   { id: 'you', label: 'Character & controls', section: 'Personal' },
   { id: 'sound', label: 'Sound & alerts', section: 'Personal' },
@@ -133,6 +135,8 @@ export const SETTINGS_CARDS = [
   { pane: 'gitlab', title: 'GitLab.com', keywords: 'gitlab glab personal access token api merge requests issues pipelines' },
   { pane: 'jira', title: 'Jira', keywords: 'jira connect atlassian account tickets issue board' },
   { pane: 'jira', title: "This floor's Jira epic", keywords: 'jira epic floor issue board tickets' },
+  { pane: 'dots', title: 'Connect a ChatGPT dot', keywords: 'chatgpt dots openai dot bot agent connect setup prompt onboarding polling remote coordinator' },
+  { pane: 'dots', title: 'Your dots', keywords: 'chatgpt dots openai dot bot prompt copy last call status schedule inbox' },
   { pane: 'voice', title: 'Voice profile', keywords: 'voice call narration preset personality custom shinobu logic inosuke plain' },
   { pane: 'voice', title: 'Providers', keywords: 'voice audio tts fish add setup test phrase local model download kokoro drama' },
   { pane: 'voice', title: 'Test phrase', keywords: 'voice listen play speech preview sample audio' },
