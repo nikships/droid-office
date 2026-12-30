@@ -45,8 +45,9 @@ internal abstract class TerminalPage(private val onMessage: (TerminalPage, PageM
     abstract fun setCsiEnter(enabled: Boolean)
     @Composable abstract fun Surface(modifier: Modifier, unframed: Boolean, drawn: Boolean)
 }
-@Composable internal fun Terminal(workerId: String, screen: ScreenState?, view: TermView, live: Boolean, modifier: Modifier = Modifier, navigation: TerminalNavigation, onFit: (PageMsg.Fit) -> Unit = {}, directInput: Boolean = false, csiEnter: Boolean = false, onKittyFlags: (Int) -> Unit = {}) {
+@Composable internal fun Terminal(workerId: String, screenState: State<ScreenState?>, view: TermView, live: Boolean, modifier: Modifier = Modifier, navigation: TerminalNavigation, onFit: (PageMsg.Fit) -> Unit = {}, directInput: Boolean = false, csiEnter: Boolean = false, onKittyFlags: (Int) -> Unit = {}) {
     val connection = LocalGraph.current.connection
+    val screen = screenState.value
     val data by connection.data.collectAsStateWithLifecycle()
     val fontScale = LocalDensity.current.fontScale
     var generation by remember(workerId) { mutableIntStateOf(0) }

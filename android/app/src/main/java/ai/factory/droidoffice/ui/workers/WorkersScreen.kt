@@ -94,13 +94,14 @@ fun WorkersScreen(onOpenWorker: (String) -> Unit, onOpenRawTty: (String) -> Unit
 }
 @OptIn(ExperimentalMaterial3Api::class) @Composable
 private fun WorkersRosterPane(officeName: String, legacy: Boolean, link: Link, data: OfficeData, catalogue: ModelCatalogue?, view: BuildingRosterView, selected: String?, onOpen: (String) -> Unit, onOpenRawTty: (String) -> Unit, onAction: (RosterAction) -> Unit, onHire: () -> Unit, onRetry: () -> Unit, onScan: () -> Unit) {
-    val now = rememberNow()
+    val clock = rememberClock()
     val sent = remember { mutableStateListOf<AnsweredAsk>() }
     var focusedAsk by rememberSaveable(data.officeId) { mutableStateOf<String?>(null) }
     var refreshing by remember { mutableStateOf(false) }
     LaunchedEffect(refreshing, link.phase) { if (refreshing && link.phase == Phase.Connected) { delay(400); refreshing = false } else if (refreshing) { delay(8_000); refreshing = false } }
-    LaunchedEffect(sent.size, now / 10_000) { sent.removeAll { now - it.at > 45_000 } }
-    val waitingAsks = view.asks.filter { ask -> sent.none { it.workerId == ask.worker.id && now - it.at < 15_000 && Choices.same(it.menu, ask.menu) } }
+    val tens by remember(clock) { derivedStateOf { if (sent.isEmpty()) 0L else clock.value / 10_000 } }
+    LaunchedEffect(sent.size, tens) { sent.removeAll { clock.value - it.at > 45_000 } }
+    val waitingAsks by remember(view.asks, clock) { derivedStateOf(structuralEqualityPolicy()) { view.asks.filter { ask -> sent.none { it.workerId == ask.worker.id && clock.value - it.at < 15_000 && Choices.same(it.menu, ask.menu) } } } }
     val primaryAsk = waitingAsks.firstOrNull { it.worker.id == focusedAsk } ?: waitingAsks.firstOrNull()
     val queuedAsks = waitingAsks.filter { it !== primaryAsk }
     val connected = link.phase == Phase.Connected
@@ -131,18 +132,18 @@ private fun WorkersRosterPane(officeName: String, legacy: Boolean, link: Link, d
                                     floor = floor,
                                     floorNumber = floorNum,
                                     multiFloor = data.floors.size > 1,
-                                    now = now,
+                                    clock = clock,
                                     connected = connected,
                                     onOpenRawTty = { onOpenRawTty(w.id) },
                                     onAnswered = { label -> if (menu != null) { sent.add(0, AnsweredAsk(w.id, w.name, floor?.name, label, kotlin.time.Clock.System.now().toEpochMilliseconds(), menu)); while (sent.size > 3) sent.removeAt(sent.lastIndex) } },
                                     modifier = Modifier.animateItem(),
                                 )
                             }
-                            items(queuedAsks, key = { "ask-next/${it.worker.id}" }) { ask -> val floor = data.floorOfWorker(ask.worker.id); QueuedAskRow(ask = ask, floor = floor, floorNumber = floor?.let { floorOrder[it.id] }, multiFloor = data.floors.size > 1, now = now, onClick = { focusedAsk = ask.worker.id }, modifier = Modifier.animateItem()) }
+                            items(queuedAsks, key = { "ask-next/${it.worker.id}" }) { ask -> val floor = data.floorOfWorker(ask.worker.id); QueuedAskRow(ask = ask, floor = floor, floorNumber = floor?.let { floorOrder[it.id] }, multiFloor = data.floors.size > 1, clock = clock, onClick = { focusedAsk = ask.worker.id }, modifier = Modifier.animateItem()) }
                         }
                         if (sent.isNotEmpty()) {
                             item(key = "sent-header") { Eyebrow("Recently answered", Modifier.padding(start = 4.dp, top = 4.dp), color = Palette.Success) }
-                            items(sent, key = { "sent/${it.workerId}/${it.at}" }) { answer -> AnsweredReceiptRow(answer, now, onOpen = { onOpen(answer.workerId) }, Modifier.animateItem()) }
+                            items(sent, key = { "sent/${it.workerId}/${it.at}" }) { answer -> AnsweredReceiptRow(answer, clock, onOpen = { onOpen(answer.workerId) }, Modifier.animateItem()) }
                         }
                         if (view.rows.isNotEmpty() && (primaryAsk != null || sent.isNotEmpty())) { item(key = "roster-header") { val heading = if (data.floors.size > 1) "All floors · ${view.rows.size}" else "Roster · ${view.rows.size}"; Eyebrow(heading, Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 2.dp)) } }
                         items(view.rows, key = { "${it.kind.name}:${it.worker.id}" }) { row -> BuildingWorkerCard(
@@ -152,7 +153,7 @@ private fun WorkersRosterPane(officeName: String, legacy: Boolean, link: Link, d
                                 multiFloor = data.floors.size > 1,
                                 activeFloorId = data.floorId,
                                 catalogue = catalogue,
-                                now = now,
+                                clock = clock,
                                 selected = row.worker.id == selected,
                                 onOpen = onOpen,
                                 connected = connected,
@@ -194,7 +195,7 @@ private fun WorkersRosterPane(officeName: String, legacy: Boolean, link: Link, d
     }
 }
 @OptIn(ExperimentalLayoutApi::class) @Composable
-private fun PinnedAskCard(ask: PendingAsk, floor: FloorInfo?, floorNumber: Int?, multiFloor: Boolean, now: Long, connected: Boolean, onOpenRawTty: () -> Unit, onAnswered: (String) -> Unit, modifier: Modifier = Modifier) {
+private fun PinnedAskCard(ask: PendingAsk, floor: FloorInfo?, floorNumber: Int?, multiFloor: Boolean, clock: State<Long>, connected: Boolean, onOpenRawTty: () -> Unit, onAnswered: (String) -> Unit, modifier: Modifier = Modifier) {
     val w = ask.worker
     val isMission = w.id == ORCHESTRATOR_ID || w.remote
     val floorLabel = when {
@@ -206,36 +207,36 @@ private fun PinnedAskCard(ask: PendingAsk, floor: FloorInfo?, floorNumber: Int?,
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (floorLabel != null) { ContextPill(icon = if (isMission) OfficeIcons.Orchestrator else OfficeIcons.Layers, text = floorLabel, tint = Palette.Text, border = Palette.BorderStrong) }
             if (repoLabel != null) { ContextPill(icon = OfficeIcons.Repo, text = repoLabel, tint = Palette.TextSecondary) }
-            w.waitingSince?.let { ContextPill(icon = OfficeIcons.Bell, text = Workers.ago(it, now), tint = Palette.Danger, border = Palette.Danger.copy(alpha = 0.35f)) }
+            w.waitingSince?.let { ContextPill(icon = OfficeIcons.Bell, text = rememberAgo(it, clock), tint = Palette.Danger, border = Palette.Danger.copy(alpha = 0.35f)) }
         }
         AskCard(worker = w, menu = ask.menu, question = Asks.question(ask), where = w.worktree?.branch?.takeIf { it.isNotBlank() }?.let { "🌿 $it" }, context = Asks.context(w), enabled = connected, connected = connected, openLabel = "Raw TTY", onOpenThread = onOpenRawTty, onAnswered = onAnswered)
     }
 }
-@Composable private fun QueuedAskRow(ask: PendingAsk, floor: FloorInfo?, floorNumber: Int?, multiFloor: Boolean, now: Long, onClick: () -> Unit, modifier: Modifier = Modifier) {
+@Composable private fun QueuedAskRow(ask: PendingAsk, floor: FloorInfo?, floorNumber: Int?, multiFloor: Boolean, clock: State<Long>, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val w = ask.worker
     val isMission = w.id == ORCHESTRATOR_ID || w.remote
     val where = if (multiFloor && floorNumber != null && floor != null && !isMission) { listOfNotNull("$floorNumber · ${floor.name.ifBlank { floor.id }}", BuildingRoster.repoLabel(floor)).joinToString(" · ") } else { BuildingRoster.whereLabel(w, floor) }
     Row(modifier.fillMaxWidth().panel(RoundedCornerShape(10.dp), Palette.Surface, Palette.Danger.copy(alpha = 0.32f)).clickable(onClickLabel = "Focus ${w.name}'s question", onClick = onClick).tagged(Tags.Workers.ask(w.id)).padding(start = 8.dp, end = 12.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         WorkerDot(parseColor(w.color), WorkerStatus.NeedsInput, size = 10.dp)
         Column(Modifier.weight(1f).padding(start = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) { Text(w.name.ifBlank { w.id }, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)); w.waitingSince?.let { Eyebrow(Workers.ago(it, now), color = Palette.Danger) } }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) { Text(w.name.ifBlank { w.id }, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)); w.waitingSince?.let { Eyebrow(rememberAgo(it, clock), color = Palette.Danger) } }
             if (!where.isNullOrBlank()) { Text(where, style = LocalOfficeType.current.eyebrow.copy(fontSize = 9.5.sp, letterSpacing = 0.sp), color = Palette.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             Text(Asks.question(ask), style = MaterialTheme.typography.bodySmall, color = Palette.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(18.dp), tint = Palette.Danger)
     }
 }
-@Composable private fun AnsweredReceiptRow(answer: AnsweredAsk, now: Long, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+@Composable private fun AnsweredReceiptRow(answer: AnsweredAsk, clock: State<Long>, onOpen: () -> Unit, modifier: Modifier = Modifier) {
     Row(modifier.fillMaxWidth().panel(RoundedCornerShape(8.dp), Palette.Success.copy(alpha = 0.06f), Palette.Success.copy(alpha = 0.28f)).clickable(onClick = onOpen).tagged(Tags.Workers.ANSWERED).padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(Modifier.size(6.dp).clip(CircleShape).background(Palette.Success))
         Text(answer.name, style = MaterialTheme.typography.labelLarge, color = Palette.Success, maxLines = 1)
         answer.floorName?.takeIf { it.isNotBlank() }?.let { Text("($it)", style = MaterialTheme.typography.bodySmall, color = Palette.TextSecondary, maxLines = 1) }
         Text("· ${answer.label}", style = MaterialTheme.typography.bodySmall, color = Palette.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        Text(Workers.ago(answer.at, now), style = LocalOfficeType.current.eyebrow.copy(fontSize = 9.5.sp), color = Palette.TextSecondary)
+        Text(Workers.ago(answer.at, clock.value), style = LocalOfficeType.current.eyebrow.copy(fontSize = 9.5.sp), color = Palette.TextSecondary)
     }
 }
 @OptIn(ExperimentalLayoutApi::class) @Composable
-private fun BuildingWorkerCard(row: BuildingWorkerRow, labelsOn: Boolean, floorNumber: Int?, multiFloor: Boolean, activeFloorId: String?, catalogue: ModelCatalogue?, now: Long, selected: Boolean, onOpen: (String) -> Unit, connected: Boolean, onAction: ((RosterAction) -> Unit)?, modifier: Modifier = Modifier) {
+private fun BuildingWorkerCard(row: BuildingWorkerRow, labelsOn: Boolean, floorNumber: Int?, multiFloor: Boolean, activeFloorId: String?, catalogue: ModelCatalogue?, clock: State<Long>, selected: Boolean, onOpen: (String) -> Unit, connected: Boolean, onAction: ((RosterAction) -> Unit)?, modifier: Modifier = Modifier) {
     val w = row.worker
     val state = w.state
     val loud = state == WorkerStatus.NeedsInput && row.kind != RosterKind.Bot && !w.remote
@@ -348,7 +349,7 @@ private fun BuildingWorkerCard(row: BuildingWorkerRow, labelsOn: Boolean, floorN
             }
             val model = if (isBot) null else Workers.modelId(w)?.let(catalogue::nameOf)
             val effort = Workers.effort(w)?.takeIf { !w.isShell && !isBot && (model != null || isOrchestrator) }
-            val rest = cardMeta(row, now)
+            val rest by remember(row, clock) { derivedStateOf { cardMeta(row, clock.value) } }
             val shownModel = when {
                 w.isShell || isBot -> null
                 model != null -> Models.plainName(model)
@@ -368,6 +369,7 @@ private fun BuildingWorkerCard(row: BuildingWorkerRow, labelsOn: Boolean, floorN
         }
     }
 }
+@Composable private fun rememberAgo(at: Long, clock: State<Long>): String = remember(at, clock) { derivedStateOf { Workers.ago(at, clock.value) } }.value
 private fun cardMeta(row: BuildingWorkerRow, now: Long): String {
     val w = row.worker
     val parts = ArrayList<String>(4)

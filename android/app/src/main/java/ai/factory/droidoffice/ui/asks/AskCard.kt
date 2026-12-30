@@ -68,7 +68,7 @@ private fun OfficeData.askIdentity(workerId: String, sessionId: String?): String
     val graph = LocalGraph.current
     val connection = graph.connection
     val data by connection.data.collectAsStateWithLifecycle()
-    val screen = connection.workerScreenState(worker.id)
+    val screen by connection.workerScreenState(worker.id)
     val link by connection.link.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()

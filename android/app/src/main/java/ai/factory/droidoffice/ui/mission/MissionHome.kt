@@ -26,7 +26,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-@Composable fun MissionControlSection(mission: MissionControlState?, now: Long, selected: String?, onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
+@Composable fun MissionControlSection(mission: MissionControlState?, clock: State<Long>, selected: String?, onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
     if (mission == null || !MissionControl.shown(mission)) return
     var expanded by rememberSaveable { mutableStateOf(true) }
     val rotation by animateFloatAsState(if (expanded) 90f else 0f, label = "Mission Control arrow")
@@ -36,7 +36,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val o = mission.orchestrator
                 val openOrchestrator = { onOpen(ORCHESTRATOR_ID) }
-                if (o.settings.on) OrchestratorCard(o.agent, MissionControl.team(o), MissionControl.orchestratorBlocked(o), now, selected == ORCHESTRATOR_ID, openOrchestrator) else OrchestratorOffRow(openOrchestrator)
+                if (o.settings.on) OrchestratorCard(o.agent, MissionControl.team(o), MissionControl.orchestratorBlocked(o), clock, selected == ORCHESTRATOR_ID, openOrchestrator) else OrchestratorOffRow(openOrchestrator)
                 if (mission.bots.isNotEmpty()) { Column(Modifier.fillMaxWidth().panel(RoundedCornerShape(12.dp))) { mission.bots.forEachIndexed { i, bot -> key(bot.worker.id) { if (i > 0) HorizontalDivider(color = Palette.Border); BotRow(bot, selected == bot.worker.id) { onOpen(bot.worker.id) } } } } }
                 Spacer(Modifier.height(2.dp))
             }
@@ -50,7 +50,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(18.dp), tint = Palette.TextTertiary)
     }
 }
-@Composable private fun OrchestratorCard(agent: MissionAgent?, team: List<MissionTeamMember>, blocked: String?, now: Long, selected: Boolean, onOpen: () -> Unit) {
+@Composable private fun OrchestratorCard(agent: MissionAgent?, team: List<MissionTeamMember>, blocked: String?, clock: State<Long>, selected: Boolean, onOpen: () -> Unit) {
     val catalogue by LocalGraph.current.connection.catalogue.collectAsStateWithLifecycle()
     val link by LocalGraph.current.connection.link.collectAsStateWithLifecycle()
     val connected = link.phase == ai.factory.droidoffice.session.Phase.Connected
@@ -69,12 +69,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
                 Row(verticalAlignment = Alignment.CenterVertically) { Text(ORCHESTRATOR_NAME, style = MaterialTheme.typography.titleMedium, maxLines = 1, modifier = Modifier.weight(1f)); Spacer(Modifier.width(6.dp)); if (blocked == null) { StatusIcon(state, acked = w?.acked ?: true, tag = Tags.Mission.ORCHESTRATOR_STATUS); Spacer(Modifier.width(8.dp)); ai.factory.droidoffice.ui.voice.CallIconButton(Tags.Mission.ORCHESTRATOR_CALL, enabled = connected, small = true) } }
                 val model = w?.let(Workers::modelId)?.let(catalogue::nameOf)?.let(Models::plainName)
                 val effort = w?.let(Workers::effort)?.takeIf { model != null }
-                val rest = buildList {
+                val rest by remember(w, team, clock) { derivedStateOf { buildList {
                     MissionControl.teamLine(team)?.let(::add)
-                    w?.let { Workers.workedMs(it, now) }?.takeIf { it >= 1_000 }?.let { add(Workers.duration(it)) }
+                    w?.let { Workers.workedMs(it, clock.value) }?.takeIf { it >= 1_000 }?.let { add(Workers.duration(it)) }
                     val waitingSince = w?.waitingSince
-                    if ((state == WorkerStatus.NeedsInput || (state == WorkerStatus.Done && w?.acked == false)) && waitingSince != null) add(Workers.ago(waitingSince, now))
-                }.joinToString(" · ").uppercase()
+                    if ((state == WorkerStatus.NeedsInput || (state == WorkerStatus.Done && w?.acked == false)) && waitingSince != null) add(Workers.ago(waitingSince, clock.value))
+                }.joinToString(" · ").uppercase() } }
                 val style = LocalOfficeType.current.eyebrow.copy(fontSize = 10.sp)
                 Row(Modifier.tagged(Tags.Mission.ORCHESTRATOR_META), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text((model ?: MissionControl.OFFICE_DEFAULT).uppercase(), style = style, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))

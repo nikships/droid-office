@@ -87,9 +87,12 @@ private enum class Mark(val period: Int) { Working(900), Starting(900), Ready(11
     Row(modifier.padding(start = 6.dp).clip(RoundedCornerShape(4.dp)).background(Palette.SurfaceHigh).clearAndSetSemantics { contentDescription = spoken }.padding(horizontal = 5.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) { Icon(icon, null, Modifier.size(12.dp), tint = Palette.TextSecondary); if (count != null) Text("$count", style = LocalOfficeType.current.eyebrow.copy(fontSize = 10.sp, color = Palette.TextSecondary, letterSpacing = 0.sp)) }
 }
 @Composable fun WorkerDot(color: Color, status: WorkerStatus, size: Dp = 12.dp) {
-    val ring by rememberInfiniteTransition("dot").animateFloat(0f, 1f, infiniteRepeatable(tween(1400, easing = LinearEasing)), "ring")
     Box(Modifier.size(size * 2.2f), contentAlignment = Alignment.Center) {
-        if (status == WorkerStatus.NeedsInput) { Canvas(Modifier.size(size * 2.2f)) { drawCircle(Palette.Danger.copy(alpha = (1f - ring) * 0.6f), this.size.minDimension / 2 * (0.45f + ring * 0.55f), style = Stroke(2.dp.toPx())) } }
+        if (status == WorkerStatus.NeedsInput) {
+            // Only while the ring shows: an endless animation asks for every display frame, even when nothing draws it.
+            val ring by rememberInfiniteTransition("dot").animateFloat(0f, 1f, infiniteRepeatable(tween(1400, easing = LinearEasing)), "ring")
+            Canvas(Modifier.size(size * 2.2f)) { drawCircle(Palette.Danger.copy(alpha = (1f - ring) * 0.6f), this.size.minDimension / 2 * (0.45f + ring * 0.55f), style = Stroke(2.dp.toPx())) }
+        }
         Box(Modifier.size(size).clip(CircleShape).background(if (status.asleep) color.copy(alpha = 0.35f) else color).border(1.dp, Palette.BorderStrong, CircleShape))
     }
 }
