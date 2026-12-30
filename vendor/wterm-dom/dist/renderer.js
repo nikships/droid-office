@@ -380,14 +380,14 @@ export class Renderer {
         this._scrollbackRowEls = [];
         this._scrollbackKeys = [];
         this._scrollbackRowHeight = 0;
+        this._scrollbackHeight = 0;
+        this._scrollbackDirty = false;
         /** Viewport scrollTop of the last history sync, for the scroll step. */
         this._scrollbackScrollTop = null;
         /** Direction of the last scroll step: -1 toward history, 1 toward live. */
         this._scrollbackScrollDirection = 0;
         /** History lead mounted for the last large scroll step. */
         this._scrollbackLead = 0;
-        this._scrollbackHeight = 0;
-        this._scrollbackDirty = false;
         this._scrollbackGapSpacers = [];
         this._renderedScrollbackCount = -1;
         this._renderedDiscardedCount = -1;
@@ -454,12 +454,12 @@ export class Renderer {
         this._scrollbackRowEls = [];
         this._scrollbackKeys = [];
         this._scrollbackGapSpacers = [];
-        this._scrollbackScrollTop = null;
-        this._scrollbackScrollDirection = 0;
-        this._scrollbackLead = 0;
         this._scrollbackRowHeight = 0;
         this._scrollbackHeight = 0;
         this._scrollbackDirty = false;
+        this._scrollbackScrollTop = null;
+        this._scrollbackScrollDirection = 0;
+        this._scrollbackLead = 0;
         this._renderedScrollbackCount = -1;
         this._renderedDiscardedCount = -1;
         this.cellEnabled = false;
@@ -1028,13 +1028,13 @@ export class Renderer {
         const lead = virtual
             ? this._scrollbackLeadRows(viewport.scrollTop, rowHeight, visibleRows, overscan)
             : 0;
-        const overscanBefore = viewport?.overscanBefore ?? (overscan + (this._scrollbackScrollDirection < 0 ? lead : 0));
-        const overscanAfter = viewport?.overscanAfter ?? (overscan + (this._scrollbackScrollDirection > 0 ? lead : 0));
+        const head = viewport?.overscanBefore ?? overscan + (this._scrollbackScrollDirection < 0 ? lead : 0);
+        const tail = viewport?.overscanAfter ?? overscan + (this._scrollbackScrollDirection > 0 ? lead : 0);
         const start = virtual
-            ? Math.max(0, Math.min(scrollbackCount, firstVisible - overscanBefore))
+            ? Math.max(0, Math.min(scrollbackCount, firstVisible - head))
             : 0;
         const end = virtual
-            ? Math.max(start, Math.min(scrollbackCount, firstVisible + visibleRows + overscanAfter))
+            ? Math.max(start, Math.min(scrollbackCount, firstVisible + visibleRows + tail))
             : scrollbackCount;
         const selection = selectionMayExist(this.container.ownerDocument)
             ? this.container.ownerDocument.getSelection()
@@ -1056,15 +1056,15 @@ export class Renderer {
         const last = (this._scrollbackKeys[this._scrollbackKeys.length - 1] ?? -Infinity) -
             discardedCount +
             1;
-        const marginBefore = viewport?.marginBefore ?? Math.ceil(overscanBefore / 2);
-        const marginAfter = viewport?.marginAfter ?? Math.ceil(overscanAfter / 2);
+        const marginBefore = viewport?.marginBefore ?? Math.ceil(overscan / 2);
+        const marginAfter = viewport?.marginAfter ?? Math.ceil(overscan / 2);
         if (virtual &&
             contentUnchanged &&
             !selectionInContainer &&
             !viewport?.selectedRows &&
             rowHeight === this._scrollbackRowHeight &&
             this._scrollbackKeys.length === last - first &&
-            this._scrollbackKeys.length <= visibleRows + overscanBefore + overscanAfter &&
+            this._scrollbackKeys.length <= visibleRows + head + tail &&
             first <= Math.max(0, Math.min(scrollbackCount, firstVisible - marginBefore)) &&
             last >= Math.min(scrollbackCount, firstVisible + visibleRows + marginAfter))
             return;
@@ -1163,7 +1163,9 @@ export class Renderer {
                 discardedCount !== this._renderedDiscardedCount);
         if (scrollbackChanged)
             this.staleScrollback = true;
-        if (height === this._scrollbackHeight)
+        if (height === this._scrollbackHeight &&
+            (this._scrollbackRowEls.length === 0 ||
+                rowHeight === this._scrollbackRowHeight))
             return;
         for (const rowEl of this._scrollbackRowEls)
             rowEl.remove();
@@ -1178,6 +1180,9 @@ export class Renderer {
             this._scrollbackBottomSpacer.style.height = "0px";
         this._scrollbackHeight = height;
         this._scrollbackRowHeight = rowHeight;
+        this._scrollbackScrollTop = null;
+        this._scrollbackScrollDirection = 0;
+        this._scrollbackLead = 0;
         this._renderedScrollbackCount = -1;
         this._renderedDiscardedCount = -1;
         this.staleScrollback = true;

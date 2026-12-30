@@ -288,7 +288,7 @@ export class InputHandler {
      * past a shrunk grid. Reads no layout.
      */
     clampInputPosition(contentBottom) {
-        if (!this.placedPastEnd(contentBottom))
+        if (this.composing || !this.placedPastEnd(contentBottom))
             return;
         this.textarea.style.top = "0px";
         this.textarea.style.left = "0px";
@@ -324,7 +324,9 @@ export class InputHandler {
             return true;
         if (contentBottom !== undefined &&
             this.placedTop > 0 &&
-            this.placedTop >= contentBottom)
+            (this.placedRowHeight > 0
+                ? this.placedTop + this.placedRowHeight > contentBottom + 1e-6
+                : this.placedTop >= contentBottom))
             return true;
         const rowHeight = this.getCellSize()?.rowHeight ?? 0;
         if (this.placedRowHeight > 0 &&
