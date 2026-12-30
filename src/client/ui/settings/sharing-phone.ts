@@ -19,7 +19,7 @@ export function sharingRows(net: Net): Node[] {
   });
   return [group(null, share, card('Chat profile', { desc: desc('Your display name and picture in floor chat. Guests in the chat can see both.'), below: [chatProfileForm()] }))];
 }
-export function phoneRows(): { groups: Node[]; refresh(): void; dispose(): void } {
+export function phoneRows(): { groups: Node[]; refresh(): Promise<void>; dispose(): void } {
   const phoneOpen = h('button.btn.primary', { type: 'button' }, 'Pair a phone…');
   const phoneStatus = h('span.setting-meta', {}, 'Checking for paired phones…');
   const paintPhones = (list: PairedDevice[] | string) => {

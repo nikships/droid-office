@@ -151,10 +151,9 @@ export function dotsSettings(open: (title: SettingsCardTitle, part?: string) => 
   async function submit() {
     const wanted = name.value.trim();
     if (!wanted) return name.focus();
-    const before = new Set(state?.bots.map((b) => b.id));
     if (!(await act({ method: 'POST', json: { name: wanted } })) || closed) return;
     name.value = '';
-    const added = state?.bots.find((b) => !before.has(b.id));
+    const added = state?.bots.find((b) => b.name === wanted);
     const row = added && drawn.get(added.id)?.el;
     if (!row) return;
     row.open = true;

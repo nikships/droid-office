@@ -148,7 +148,7 @@ export function openSettings(net: Net, opts: SettingsOptions) {
   content.append(notice);
   let flashTimer: ReturnType<typeof setTimeout> | undefined;
   let match: HTMLElement | undefined;
-  const refreshers: Partial<Record<SettingsPane, () => void>> = { voice: () => void voicePane.load(), dots: connectionsPane.refreshDots, phone: phonePane?.refresh };
+  const refreshers: Partial<Record<SettingsPane, () => unknown>> = { voice: () => voicePane.load(), dots: connectionsPane.refreshDots, phone: phonePane?.refresh };
   const visible = new Set<SettingsPane>();
   function render() {
     const query = search.value.trim();
@@ -201,15 +201,24 @@ export function openSettings(net: Net, opts: SettingsOptions) {
     const parent = target.closest('.group-nest')?.previousElementSibling;
     const row = target.getClientRects().length ? target : parent instanceof HTMLElement ? parent : target.closest('.group')?.querySelector<HTMLElement>('.group-row');
     if (!row) return;
-    const details = row.querySelector<HTMLDetailsElement>(part ?? 'details');
-    if (details) details.open = true;
     content.querySelector('.flash')?.classList.remove('flash');
     clearTimeout(flashTimer);
     row.classList.add('flash');
     flashTimer = setTimeout(() => row.classList.remove('flash'), 1500);
-    const aim = (part && details) || row;
-    aim.scrollIntoView({ block: aim.offsetHeight > content.clientHeight ? 'start' : 'center' });
-    if (aim === details) details.querySelector('summary')?.focus({ preventScroll: true });
+    aim(row, part);
+    // The part may exist only once the page has refreshed.
+    if (part)
+      void Promise.resolve(refreshers[id]?.()).then(() => {
+        const active = document.activeElement;
+        if (el.isConnected && lastPane === id && !search.value.trim() && (active === document.body || row.contains(active))) aim(row, part);
+      });
+  }
+  function aim(row: HTMLElement, part?: string) {
+    const details = row.querySelector<HTMLDetailsElement>(part ?? 'details');
+    if (details) details.open = true;
+    const target = (part && details) || row;
+    target.scrollIntoView({ block: target.offsetHeight > content.clientHeight ? 'start' : 'center' });
+    if (target === details) details.querySelector('summary')?.focus({ preventScroll: true });
     else focusControl(row);
   }
   function focusControl(row: HTMLElement) {

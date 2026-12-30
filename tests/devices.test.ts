@@ -186,7 +186,6 @@ test('a dot is added from the office’s own page, and the answer never holds it
   };
   assert.deepEqual((await send('GET')).body.bots, []);
   assert.equal((await send('POST', { name: 'Dot' }, { origin: 'http://evil.test' })).status, 403);
-  assert.equal((await send('POST', { name: 'Dot' }, { 'sec-fetch-site': 'same-origin', authorization: 'Bearer phone' })).status, 401);
   for (const [body, status] of [
     [{}, 400],
     [{ name: '  ' }, 409],
@@ -243,6 +242,7 @@ test('pairing through Serve: the token pairs, the bearer opens APIs and sockets,
   assert.equal((await fetch(`${lan}/api/mobile/pairing?t=${t0}`, { headers: { origin: remote.origin, 'sec-fetch-site': 'same-origin' } })).status, 403);
   void (assert.equal((await fetch(`${local}/api/mobile/pairing`)).status, 403), assert.equal((await fetch(`${local}/api/mobile/pairing`, { headers: { origin: 'http://evil.test' } })).status, 403));
   assert.equal((await fetch(`${local}/api/mobile/pairing`, { headers: { ...bearer, 'sec-fetch-site': 'same-origin' } })).status, 403);
+  assert.equal((await fetch(`${local}/api/dots?d=${paired.token}`, { headers: { 'sec-fetch-site': 'same-origin' } })).status, 403);
   assert.equal((await fetch(`${local}/api/mobile/devices/${paired.deviceId}`, { method: 'DELETE', headers: { origin: 'http://evil.test' } })).status, 403);
   assert.equal((await fetch(`${lan}/api/mobile/devices/${paired.deviceId}?t=${t0}`, { method: 'DELETE', headers: { origin: remote.origin } })).status, 403);
   const own = await fetch(`${local}/api/mobile/pairing`, { headers: { 'sec-fetch-site': 'same-origin' } });
