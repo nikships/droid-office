@@ -24,7 +24,6 @@ export default defineConfig({
       input: {
         main: resolve(import.meta.dirname, 'src/client/index.html'),
         dashboard: resolve(import.meta.dirname, 'src/client/dashboard.html'),
-        quickCall: resolve(import.meta.dirname, 'src/client/quick-call.html'),
       },
     },
   },

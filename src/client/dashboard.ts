@@ -35,8 +35,6 @@ import { worktreeWarning } from './ui/worktree-setup';
 import { createWorkspaceFrame, place } from './dashboard/splitter';
 import { read, remember } from './dashboard/storage';
 import { createWorkspace } from './dashboard/workspace';
-import { createVoiceCall } from './voice/call';
-import { ORCHESTRATOR_ID } from '../shared/mission-control';
 store.decodeBitmaps = false;
 const nativeCompanion = /Macintosh/.test(navigator.userAgent) && /Electron\//.test(navigator.userAgent);
 const entry = new URLSearchParams(location.search);
@@ -93,8 +91,6 @@ const sidebar = createDashboardSidebar({
   hire: () => hire(),
   sendHome,
   showOrchestratorSettings: () => void showSettings('orchestrator'),
-  call: () => voiceCall.toggle(),
-  calling: () => voiceCall.active,
   action,
   paint,
 });
@@ -239,20 +235,6 @@ function openAcross(id: string, to: string) {
   if (to === status.floor) return openHere(id, true);
   void (navigation.set({ worker: id, floor: to }), void followLink());
 }
-function answerOrchestrator() {
-  openHere(ORCHESTRATOR_ID, true);
-  // The pane reads the question from its screen once it shows: try for a moment, else the pane's own card leads.
-  let tries = 0;
-  const tryOpen = () => void (panes[paneOf(workspace.ws, ORCHESTRATOR_ID)]?.answerQuestion() || (++tries < 10 && setTimeout(tryOpen, 100)));
-  requestAnimationFrame(tryOpen);
-}
-const voiceCall = createVoiceCall({
-  mission: () => store.missionControl,
-  live: () => live(),
-  openOrchestrator: () => openHere(ORCHESTRATOR_ID, true),
-  answerOrchestrator,
-});
-void (store.on('missionControl', () => voiceCall.missionChanged()), voiceCall.onChange(() => paint()));
 const paneHost: PaneHost = {
   net,
   live,
@@ -277,8 +259,6 @@ const paneHost: PaneHost = {
   mission: () => store.missionControl,
   openAcross: (id, to) => openAcross(id, to),
   resetOrchestrator: () => void import('./ui/orchestrator').then(({ restartOrchestrator }) => restartOrchestrator(net)),
-  call: () => voiceCall.toggle(),
-  calling: () => voiceCall.active,
   settings: (pane) => void showSettings(pane),
   changes: (id) => void showChanges(id),
   toWhiteboard: (id, path, intended) => void toBoard(id, path, intended),
@@ -320,9 +300,7 @@ async function followLink() {
     return;
   }
   if (result.step === 'gone') return toast('card' in result.link ? 'That Whiteboard card or floor is no longer available.' : 'That worker or floor is no longer available.', 'warn');
-  if ('quick' in result.link && !connection.abilities.owner) return toast('Only the office owner can open this Quick Send link.', 'warn');
   void (closeAllModals(), showQuiet(false), showLayouts(false), workerMenu.close());
-  if ('quick' in result.link) return answerOrchestrator();
   if ('card' in result.link) return openBoard(result.link.card);
   if (result.link.view === 'thread') workspace.ws.views[result.link.worker] = 'thread';
   openHere(result.link.worker, true);
@@ -411,7 +389,7 @@ function paintNow() {
   }
   const mission = abilities.missionControl ? store.missionControl : undefined;
   const buildingRows = buildingRoster({ floors: store.floors, building: store.building, currentFloor: store.floor, workers: store.workers.values(), mission });
-  void ((document.title = `${voiceCall.active ? '📞 ' : ''}${companionDocumentTitle(officeName, buildingWaitingCount({ buildingRows, mission }), nativeCompanion)}`), floorNav.paintConsole(up, buildingRows));
+  void ((document.title = companionDocumentTitle(officeName, buildingWaitingCount({ buildingRows, mission }), nativeCompanion)), floorNav.paintConsole(up, buildingRows));
   if (!abilities.building) pulse.hidden = true;
   if (!abilities.roster || projects.active) gitPill.hidden = true;
   void ((allWorkersCount.textContent = String(buildingRows.length)), allWorkersBtn.setAttribute('aria-label', `All workers, ${buildingRows.length}`));
@@ -542,7 +520,6 @@ bindDashboardKeys({
   goFloor,
   openHere,
   hire: (...args) => (projects.active ? projects.start() : hire(...args)),
-  call: () => voiceCall.toggle(),
 });
 document.addEventListener('visibilitychange', () => {
   document.body.classList.toggle('companion-background', document.hidden);

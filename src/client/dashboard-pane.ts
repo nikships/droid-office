@@ -181,7 +181,6 @@ export function createPane(host: PaneHost, index: number): Pane {
       void (content.update(s), paintHead(s), paintTeam(w), paneActions.paint(w, content.mode()), content.paint(s));
     },
     paintQuestion: questions.paint,
-    answerQuestion: questions.answer,
     paintPreview: content.paintPreview,
     focusContent: content.focusContent,
     showBoardGrid: content.showBoardGrid,

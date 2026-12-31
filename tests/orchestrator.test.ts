@@ -71,13 +71,13 @@ test('the Orchestrator starts on its first prompt, takes the next one in the sam
   void (r.block('Sign in first', 'connections'), assert.equal(r.orchestrator.prompt('Plan the release'), 'Sign in first'), assert.equal(r.orchestrator.identity()?.activity, 'Sign in first'));
   void (assert.deepEqual([r.orchestrator.state().blocked, r.orchestrator.state().blockedPane], ['Sign in first', 'connections'], 'it says why, and where to fix it'), r.block(undefined));
   void (assert.deepEqual([r.orchestrator.state().blocked, r.orchestrator.state().blockedPane], [undefined, undefined]), assert.equal(r.orchestrator.identity()?.activity, 'Ready for its first prompt'));
-  void (assert.equal(r.orchestrator.state().agent, undefined), assert.equal(r.orchestrator.interrupt(), false, 'no session, so no turn to stop'));
+  assert.equal(r.orchestrator.state().agent, undefined);
   void (assert.deepEqual(r.launches(), [], 'being asked who it is starts nothing'), assert.equal(r.orchestrator.prompt('Plan the release'), undefined));
   assert.equal(r.orchestrator.prompt('And list the risks'), undefined, 'a prompt sent before Droid is ready');
   const first = await r.launched(1);
   void (assert.deepEqual(r.orchestrator.authenticate(ORCHESTRATOR_ID, first.token)?.id, ORCHESTRATOR_ID), assert.equal(r.orchestrator.authenticate(ORCHESTRATOR_ID, 'another-worker-token'), undefined));
   void (r.hook(first, 'SessionStart', { source: 'startup' }), await until(() => r.typed(first).length === 2, 'both prompts'), assert.deepEqual([...r.typed(first)].sort(), ['And list the risks', 'Plan the release']));
-  void (assert.equal(r.launches().length, 1, 'one session, however fast the prompts came'), assert.equal(r.orchestrator.interrupt(), false, 'at rest, so nothing to stop'));
+  assert.equal(r.launches().length, 1, 'one session, however fast the prompts came');
 });
 test('the state names the model and effort its next session starts on: its own pick, else the office default worker’s', async (t) => {
   const bare = rig(t);
@@ -333,49 +333,4 @@ test('its team’s news is typed into an Orchestrator at rest, and handed over a
   assert.equal(r.hook(session, 'Stop', { stop_hook_active: true }), '', 'a Stop the office already held is not held again');
   assert.match(await until(() => r.typed(session)[2], 'the wake note once its turn ended'), /Byte finished its turn without reporting/);
   assert.equal(r.typed(session).length, 3, 'nothing was typed into the turn in progress');
-});
-const contextOf = (reply: string | undefined): string | undefined => {
-  if (!reply) return undefined;
-  return (JSON.parse(reply) as { hookSpecificOutput?: { additionalContext?: string } }).hookSpecificOutput?.additionalContext;
-};
-
-test('a call prompt is exact text, and only its matching submission carries the interruption', async (t) => {
-  const { orchestrator: o, launched, typed, hook } = rig(t);
-  const firstPrompt = 'Plan the release';
-  const note = 'The owner interrupted. Heard up to "two checks".';
-  assert.equal(o.prompt(firstPrompt, undefined, false, undefined, {}), undefined);
-  const first = await launched(1);
-  hook(first, 'SessionStart', { source: 'startup' });
-  assert.equal(await until(() => typed(first)[0], 'first prompt'), firstPrompt);
-  assert.equal(contextOf(hook(first, 'UserPromptSubmit', { prompt: firstPrompt })), undefined);
-  assert.equal(o.prompt('Check one thing', undefined, false, undefined, { interruption: note }), undefined);
-  assert.equal(await until(() => typed(first)[1], 'unmodified follow-up'), 'Check one thing');
-  assert.equal(contextOf(hook(first, 'UserPromptSubmit', { prompt: 'Unrelated terminal prompt' })), undefined);
-  assert.match(contextOf(hook(first, 'UserPromptSubmit', { prompt: 'Check one thing' })) ?? '', /Heard up to "two checks"/);
-  assert.equal(contextOf(hook(first, 'UserPromptSubmit', { prompt: 'Check one thing' })), undefined);
-});
-
-test('calls do not change AskUser, but refuse text that would answer its open menu', async (t) => {
-  const { orchestrator: o, launched, hook } = rig(t);
-  assert.equal(o.prompt('What branch?', undefined, false, undefined, {}), undefined);
-  const first = await launched(1);
-  hook(first, 'SessionStart', { source: 'startup' });
-  hook(first, 'UserPromptSubmit', { prompt: 'What branch?' });
-  assert.equal(hook(first, 'PreToolUse', { tool_name: 'AskUser', tool_input: { questions: [{ question: 'Which branch?', options: ['main', 'dev'] }] } }), '');
-  assert.equal(o.callTurn().waiting, true);
-  assert.match(o.prompt('Use main', undefined, false, undefined, { interruption: 'Never sent' }) ?? '', /Nothing was sent/);
-  hook(first, 'PostToolUse', { tool_name: 'AskUser' });
-  assert.equal(contextOf(hook(first, 'UserPromptSubmit', { prompt: 'Use main' })), undefined);
-});
-test('clearing the Orchestrator’s queue lets go of the messages it held', async (t) => {
-  const r = rig(t);
-  const o = r.orchestrator;
-  assert.equal(o.prompt('Plan the release'), undefined);
-  const first = await r.launched(1);
-  r.hook(first, 'SessionStart', { source: 'startup' });
-  r.hook(first, 'UserPromptSubmit', { prompt: await until(() => r.typed(first)[0], 'first') });
-  assert.equal(o.prompt('Deploy staging', undefined, false, undefined, { interruption: 'Only the accepted steer gets this.' }), undefined);
-  await until(() => r.typed(first)[1], 'the steer');
-  assert.equal((await o.workers.clearQueue(ORCHESTRATOR_ID)).error, undefined);
-  assert.equal(contextOf(r.hook(first, 'UserPromptSubmit', { prompt: 'Deploy staging' })), undefined, 'the same words typed later don’t inherit an interruption');
 });

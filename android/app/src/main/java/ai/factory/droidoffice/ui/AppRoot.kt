@@ -22,7 +22,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.hapticfeedback.*
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
@@ -170,14 +169,7 @@ class Nav(private val stack: NavBackStack<NavKey>) {
     CompositionLocalProvider(LocalGraph provides graph, LocalSnackbar provides snackbar, LocalSnackbarLift provides snackbarLift, LocalHapticFeedback provides haptics, LocalOpenUpdates provides { showUpdate = true }) {
         Box(Modifier.fillMaxSize().background(Palette.Bg)) {
             Palette.artwork?.let { ArtworkBackdrop(it) }
-            // A folded call keeps its pill's height free at the top, so it never covers a screen's header.
-            val call by graph.voice.state.collectAsStateWithLifecycle()
-            var dockHeight by remember { mutableIntStateOf(0) }
-            val density = androidx.compose.ui.platform.LocalDensity.current
-            val reserve by androidx.compose.animation.core.animateDpAsState(if (call.active && !call.expanded) with(density) { dockHeight.toDp() } else 0.dp, tween(240), label = "call reserve")
-            val callTop = WindowInsets.statusBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
             NavDisplay(
-                modifier = if (reserve > 0.dp) Modifier.windowInsetsPadding(callTop.only(WindowInsetsSides.Top)).padding(top = reserve) else Modifier,
                 backStack = stack,
                 onBack = { nav.pop() },
                 transitionSpec = { forward() },
@@ -193,18 +185,7 @@ class Nav(private val stack: NavBackStack<NavKey>) {
                     entry<OfficesKey> { OfficesScreen(onBack = { nav.pop() }, onPairNew = { nav.push(ScanKey) }, onSwitched = { nav.home() }) }
                 },
             )
-            // A heads-up stacks above the call's dock instead of covering it; the column takes the status bar once.
-            Column(Modifier.align(Alignment.TopCenter).windowInsetsPadding(callTop), horizontalAlignment = Alignment.CenterHorizontally) {
-                AlertBanner(banner = banner, onOpen = { b -> banner = null; if ((nav.top as? WorkerKey)?.id != b.workerId) nav.push(WorkerKey(b.workerId)) }, onDismiss = { banner = null })
-                ai.factory.droidoffice.ui.voice.CallDock(
-                    onOpenOrchestrator = { if ((nav.top as? WorkerKey)?.id != ORCHESTRATOR_ID) nav.push(WorkerKey(ORCHESTRATOR_ID)) },
-                    // Answer it goes straight to the answer sheet, like a question notification.
-                    onAnswerOrchestrator = {
-                        val key = WorkerKey(ORCHESTRATOR_ID, openQuestion = true, launchId = ++deepLaunchId)
-                        if ((nav.top as? WorkerKey)?.id == ORCHESTRATOR_ID) nav.replaceTop(key) else nav.push(key)
-                    },
-                    modifier = Modifier.onSizeChanged { dockHeight = it.height })
-            }
+            AlertBanner(banner = banner, onOpen = { b -> banner = null; if ((nav.top as? WorkerKey)?.id != b.workerId) nav.push(WorkerKey(b.workerId)) }, onDismiss = { banner = null }, modifier = Modifier.align(Alignment.TopCenter))
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)).padding(bottom = snackbarLift.height ?: 84.dp)) { data ->
                 if (data.visuals.actionLabel == "Update") UpdateSnackbar(data) else Snackbar(data, shape = RoundedCornerShape(10.dp), containerColor = Palette.SurfaceHover, contentColor = Palette.Text, actionColor = Palette.Accent, dismissActionContentColor = Palette.TextSecondary, modifier = Modifier.widthIn(max = 560.dp).tagged(Tags.App.SNACKBAR))
             }
@@ -219,7 +200,8 @@ private fun backward(): ContentTransform = (slideInHorizontally(tween(300)) { -i
     LaunchedEffect(banner) { if (banner != null) haptics.performHapticFeedback(HapticFeedbackType.Reject) }
     var last by remember { mutableStateOf(banner) }
     if (banner != null) last = banner
-    AnimatedVisibility(visible = banner != null, modifier = modifier.windowInsetsPadding(WindowInsets.statusBars).padding(12.dp), enter = slideInVertically { -it } + fadeIn() + scaleIn(initialScale = 0.96f), exit = slideOutVertically { -it } + fadeOut() + scaleOut(targetScale = 0.96f)) {
+    val insets = WindowInsets.statusBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+    AnimatedVisibility(visible = banner != null, modifier = modifier.windowInsetsPadding(insets).padding(12.dp), enter = slideInVertically { -it } + fadeIn() + scaleIn(initialScale = 0.96f), exit = slideOutVertically { -it } + fadeOut() + scaleOut(targetScale = 0.96f)) {
         val b = last ?: return@AnimatedVisibility
         val color = if (b.needsInput) Palette.Danger else Palette.Success
         Row(

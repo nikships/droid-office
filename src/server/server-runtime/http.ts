@@ -17,7 +17,6 @@ import { officeStatus } from '../office-status.js';
 import { orchestratorNeedsOwner, ORCHESTRATOR_ID, type MissionControlState } from '../../shared/mission-control.js';
 import { readGpuStats } from '../gpu-stats.js';
 import { createDroidUsage } from '../droid-usage.js';
-import { VOICE_API, VOICE_LOCAL_MODELS, type VoiceAddProviderResponse, type VoiceApiError, type VoiceLocalModel, type VoiceProvidersResponse, type VoiceSettingsResponse, type VoiceTestPhraseResponse } from '../../shared/voice-settings.js';
 import { hireSessions } from '../hire-sessions.js';
 import type { WorkerInfo } from '../../shared/protocol.js';
 import { SEARCH_MAX } from '../../shared/search.js';
@@ -76,13 +75,6 @@ type HttpContext = {
   floorRequest: ReturnType<typeof createFloorHttp>;
   guestOwnerRequest: ReturnType<typeof createGuestHttp>['ownerRequest'];
   chatProfile: ChatProfile;
-  voice: {
-    settings(): VoiceSettingsResponse;
-    change(value: unknown): VoiceSettingsResponse | VoiceApiError;
-    providers(): Promise<VoiceProvidersResponse>;
-    setup(description: string, device?: string, local?: VoiceLocalModel): Promise<VoiceAddProviderResponse | VoiceApiError>;
-    test(value: unknown, signal: AbortSignal): Promise<VoiceTestPhraseResponse | VoiceApiError>;
-  };
 };
 const PUBLIC_NO_CACHE = new Set(['/favicon.svg', '/factory-glyph.svg', '/manifest.webmanifest', '/dashboard.webmanifest']);
 export function createHttpHandler(ctx: HttpContext) {
@@ -121,7 +113,6 @@ export function createHttpHandler(ctx: HttpContext) {
     serveFile,
     publicFile,
     serveIndex,
-    voice,
   } = ctx;
   const servePublic = (res: http.ServerResponse, req: http.IncomingMessage, p: string, cache: boolean | 'revalidate') => {
     const file = publicFile(p);
@@ -316,38 +307,6 @@ export function createHttpHandler(ctx: HttpContext) {
             orchestratorNeedsOwner(missionState()) ? [orchestrator.info!] : [],
           ),
         );
-      }
-      if (p === VOICE_API.settings && req.method === 'GET') return send(res, 200, voice.settings());
-      if (p === VOICE_API.providers) {
-        if (req.method !== 'GET') return send(res, 405, { error: 'Use GET' }, { allow: 'GET' });
-        return send(res, 200, await voice.providers());
-      }
-      if (p === VOICE_API.settings || p === VOICE_API.addProvider || p === VOICE_API.testPhrase || p === VOICE_API.downloadModel) {
-        if (req.method !== 'POST') return send(res, 405, { error: 'Use POST' }, { allow: p === VOICE_API.settings ? 'GET, POST' : 'POST' });
-        if (!ownRequest()) return send(res, 403, { error: 'Change voice settings from the companion or the office itself.' });
-        const body = await readJsonObj(req, p === VOICE_API.settings ? 768 * 1024 : 32 * 1024);
-        if (!body) return send(res, 400, { error: 'Send a JSON object.' });
-        if (p === VOICE_API.settings) {
-          const result = voice.change(body);
-          return send(res, 'error' in result ? 400 : 200, result);
-        }
-        if (p === VOICE_API.testPhrase) {
-          const cancel = new AbortController();
-          res.once('close', () => cancel.abort());
-          const result = await voice.test(body, cancel.signal);
-          return cancel.signal.aborted ? undefined : send(res, 'error' in result ? 400 : 200, result);
-        }
-        let result: VoiceAddProviderResponse | VoiceApiError;
-        if (p === VOICE_API.addProvider) {
-          const description = typeof body.description === 'string' ? body.description.trim() : '';
-          if (!description || description.length > 1_500) return send(res, 400, { error: 'Describe the provider in up to 1,500 characters. Do not include credentials.' });
-          result = await voice.setup(description, gate.device?.id);
-        } else {
-          const model = VOICE_LOCAL_MODELS.find((m) => m.id === body.model);
-          if (!model) return send(res, 400, { error: 'Choose a supported local model.' });
-          result = await voice.setup('', gate.device?.id, model.id);
-        }
-        return send(res, 'error' in result ? 400 : 200, result);
       }
       if (p === '/api/droid-usage' && req.method === 'GET') {
         try {

@@ -8,7 +8,7 @@ test('search prioritizes actual settings over categories and tolerates punctuati
   assert.equal(searchSettings('  auto   continue  ')[0]?.title, 'Auto-continue on usage limits');
   assert.equal(searchSettings('worker limit')[0]?.title, 'Worker limit');
   assert.equal(searchSettings('FPS')[0]?.title, 'Frame rate limit');
-  assert.equal(searchSettings('model rewrite key')[0]?.title, 'Rewrite model key');
+  assert.equal(searchSettings('model orchestrator')[0]?.title, 'Orchestrator model');
   assert.deepEqual(searchSettings('  '), []);
   assert.deepEqual(searchSettings('?!'), []);
 });

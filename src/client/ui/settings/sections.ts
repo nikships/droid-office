@@ -62,7 +62,6 @@ export function settingsSections(office: boolean): Section[] {
         { id: 'dots', title: 'ChatGPT Dots', scope: 'Office host' },
       ],
     },
-    { label: 'Voice calls', icon: 'mic', pages: [{ id: 'voice', title: 'Voice calls' }] },
     {
       label: 'Devices & sharing',
       icon: 'globe',

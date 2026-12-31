@@ -1,5 +1,4 @@
 import { droidBox, readDroidPending, showsAs, type DroidPendingGroup, type DroidPendingItem } from '../../shared/droid-queue.js';
-import { promptLines } from '../orchestrator-sources.js';
 
 /** One message as its sender wrote it, with the names of its pictures in the worker's drops folder. */
 export type Said = { text: string; files?: string[] };
@@ -18,6 +17,17 @@ export type Account = {
 };
 
 const solid = (text: string) => text.replace(/\s+/g, '');
+
+/** Text as Droid submits it, so a match survives paste and trim. */
+function promptLines(text: string): string {
+  return text
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((line) => line.replace(/[ \t]+/g, ' ').trim())
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
 
 function inQueue(rows: readonly DroidPendingItem[], more: number, given: readonly GivenMessage[]): GivenMessage[] | undefined {
   if (!rows.length && !more) return [];

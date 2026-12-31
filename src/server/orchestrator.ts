@@ -8,9 +8,6 @@ import { missionTeam } from './building-agent.js';
 import { BUILDING_TOOLS, ORCHESTRATOR_WHITEBOARD_TOOLS } from './office-mcp/index.js';
 import { officePrompt, type PromptSource } from './prompts.js';
 import { floorHint } from '../shared/prompts.js';
-import { SubmissionLog } from './orchestrator-sources.js';
-/** A message accepted this close to a turn's end may still be on its way into Droid's next submission. */
-const REST_GRACE_MS = 15_000;
 import type { Team } from './team.js';
 import { WorkerManager, type HookEnv } from './workers.js';
 import type { StoppedTurn } from './worker-runtime/state.js';
@@ -29,7 +26,6 @@ export type OrchestratorOptions = {
   unready(): OrchestratorBlock | undefined;
   modelGate?(model: string | undefined): string | undefined;
   changed(): void;
-  narrationWake?(): void;
   data(workerId: string, data: string, connectionIds: string[]): void;
   resize?(workerId: string, cols: number, rows: number, connectionIds: string[]): void;
   screen(workerId: string, frame: ScreenFrame): unknown;
@@ -56,8 +52,6 @@ export class Orchestrator {
   private restartAtRest = false;
   private hint?: string;
   private pendingHint?: string;
-  private readonly submissions = new SubmissionLog();
-  private turnSerial = 0;
   constructor(private readonly opts: OrchestratorOptions) {
     void ((this.file = path.join(opts.dataDir, ORCHESTRATOR_FILE)), (this.settings = readSettings(this.file)), (this.cwd = path.join(opts.dataDir, ORCHESTRATOR_DIR)));
     const stateDir = path.join(this.cwd, '.droid-office');
@@ -85,20 +79,12 @@ export class Orchestrator {
     );
     void ((this.workers.systemPrompt = (info) => officePrompt(opts.prompts, 'orchestrator.system', { name: info.name, folder: this.cwd })), (this.workers.allowTools = { matcher: ORCHESTRATOR_ALLOWED_TOOLS, reason: ALLOWED }));
     void ((this.workers.asleep = () => !this.settings.on), (this.workers.modelGate = (model) => opts.modelGate?.(model)));
-    this.workers.beforePrompt = (info, prompt) => {
+    this.workers.beforePrompt = (info) => {
       const hint = this.pendingHint;
       this.pendingHint = undefined;
       if (hint) this.hint = hint;
-      const notes = [hint, ...(prompt === undefined ? [] : this.submissions.match(prompt))];
-      return [...notes, ...opts.floors().map((f) => f.team.beforePrompt(info))].filter(Boolean).join('\n\n') || undefined;
+      return [hint, ...opts.floors().map((f) => f.team.beforePrompt(info))].filter(Boolean).join('\n\n') || undefined;
     };
-    this.workers.queueCleared = (_id, cleared) => {
-      if (cleared) cleared.forEach((m) => this.submissions.drop(m));
-      else this.submissions.forget();
-    };
-    this.workers.onTurnStart = () => void (this.turnSerial++, opts.narrationWake?.());
-    this.workers.nextTurn = () => void (this.turnSerial++, opts.narrationWake?.());
-    this.workers.onStop = () => opts.narrationWake?.();
     this.workers.beforeStop = (info) => {
       const notes = opts.floors().flatMap((f) => f.team.beforeStop(info) ?? []);
       return notes.length ? notes.join('\n\n') : undefined;
@@ -152,26 +138,24 @@ export class Orchestrator {
     const why = this.opts.modelGate?.(this.choice().model);
     return why ? { why } : undefined;
   }
-  prompt(text: string, images?: readonly string[], queue = false, floor?: { name: string; dir: string }, viaCall?: { interruption?: string }): string | undefined {
+  prompt(text: string, images?: readonly string[], queue = false, floor?: { name: string; dir: string }): string | undefined {
     if (!this.settings.on) return 'The Orchestrator is off. Turn it on in ⚙️ Settings → Orchestrator.';
     const blocked = this.blocked();
     if (blocked) return blocked.why;
-    if (viaCall && this.callTurn().waiting) return 'The Orchestrator is waiting for an answer in the office. Nothing was sent.';
     const hint = floor ? floorHint(floor) : undefined;
     const give = hint !== undefined && hint !== (this.pendingHint ?? this.hint);
     const inline = give && ((queue && this.running() && this.info?.status === 'working') || this.workers.legacyHooks(ORCHESTRATOR_ID));
-    const error = this.send(text, images, queue, !!viaCall, inline ? hint : undefined);
+    const error = this.send(text, images, queue, inline ? hint : undefined);
     if (error) return error;
     if (give)
       if (inline) void ((this.hint = hint), (this.pendingHint = undefined));
       else this.pendingHint = hint;
-    this.submissions.accept(text, { queued: queue, images: !!images?.length, interruption: viaCall?.interruption });
     return undefined;
   }
-  private send(text: string, images: readonly string[] | undefined, queue: boolean, avoidMenu: boolean, hint: string | undefined): string | undefined {
+  private send(text: string, images: readonly string[] | undefined, queue: boolean, hint: string | undefined): string | undefined {
     const typed = hint ? `${text}\n\n${hint}` : text;
     if (!this.info) return this.spawn(typed, images);
-    return !this.running() ? this.workers.resume(ORCHESTRATOR_ID, typed, images) : this.workers.prompt(ORCHESTRATOR_ID, text, images, queue, { avoidMenu, hint });
+    return !this.running() ? this.workers.resume(ORCHESTRATOR_ID, typed, images) : this.workers.prompt(ORCHESTRATOR_ID, text, images, queue, { hint });
   }
   private spawn(text: string | undefined, images?: readonly string[]): string | undefined {
     const { model, effort } = this.choice();
@@ -184,32 +168,19 @@ export class Orchestrator {
   tell(text: string): string | undefined {
     return !this.settings.on ? 'The Orchestrator is off' : !this.running() ? 'The Orchestrator has no session running' : this.workers.tell(ORCHESTRATOR_ID, text);
   }
-  callTurn() {
-    const info = this.info;
-    const working = info?.status === 'working' || info?.status === 'starting';
-    const waiting = info?.status === 'needs_input' || this.workers.turnScreen(ORCHESTRATOR_ID) === 'asking';
-    return { id: info ? (info.sessionId ?? info.createdAt) + ':' + this.turnSerial : undefined, working, waiting };
-  }
-  interrupt(): boolean {
-    const stopped = this.workers.cancelTurn(ORCHESTRATOR_ID);
-    // Escape drops the steers still waiting in the stopped turn.
-    if (stopped) this.submissions.forget(true);
-    return stopped;
-  }
   /** Stops the turn. Messages Droid had not taken yet wait for a client. */
   async stop(): Promise<StoppedTurn> {
     const joined = this.workers.turnStopping(ORCHESTRATOR_ID);
     if (!joined && (this.info?.status !== 'working' || this.workers.turnScreen(ORCHESTRATOR_ID) !== 'busy')) return { error: 'The Orchestrator isn’t in the middle of a turn. Nothing was stopped.', returned: [], kept: 0 };
     const stopped = await this.workers.stopTurn(ORCHESTRATOR_ID);
     if (joined || stopped.error) return stopped;
-    this.submissions.forget(stopped.kept > 0);
     // The floor note may have gone back with them, so the next message carries it again.
     if (stopped.returned.length) this.hint = undefined;
     return stopped;
   }
   /** Kills its session and, when it can run, starts a fresh one at once. True when a fresh session started. */
   reset(): boolean {
-    void ((this.restartAtRest = false), (this.hint = undefined), (this.pendingHint = undefined), this.submissions.forget(), this.workers.forget(ORCHESTRATOR_ID));
+    void ((this.restartAtRest = false), (this.hint = undefined), (this.pendingHint = undefined), this.workers.forget(ORCHESTRATOR_ID));
     const fresh = this.settings.on && !this.blocked() && this.spawn(undefined) === undefined;
     return this.opts.changed(), fresh;
   }
@@ -228,7 +199,7 @@ export class Orchestrator {
     } catch {
       // it still applies until the office restarts
     }
-    if (!saved.on) void ((this.restartAtRest = false), this.submissions.forget(), this.workers.halt(ORCHESTRATOR_ID));
+    if (!saved.on) void ((this.restartAtRest = false), this.workers.halt(ORCHESTRATOR_ID));
     else if (!before.on && this.info && !this.running()) this.workers.resume(ORCHESTRATOR_ID);
     else if (chosen && this.running()) void ((this.restartAtRest = true), this.restartIfRested());
     return this.opts.changed(), undefined;
@@ -249,12 +220,9 @@ export class Orchestrator {
   private updated(w: WorkerInfo) {
     const was = this.lastStatus;
     this.lastStatus = w.status;
-    if (w.status === 'working' && was !== 'working' && was !== 'needs_input') this.turnSerial++;
     if (isAsleep(w.status)) this.restartAtRest = false;
     const rested = (w.status === 'done' || w.status === 'idle') && was !== w.status && was !== 'done' && was !== 'idle';
     if (rested) {
-      // A session that just started rests before its launch prompt arrives; only a turn's end has submitted everything.
-      if (was === 'working' || was === 'needs_input') this.submissions.expire(Date.now() - REST_GRACE_MS);
       for (const f of this.opts.floors()) f.team.leadRested(ORCHESTRATOR_ID);
       this.restartIfRested();
     }

@@ -24,9 +24,8 @@ type KeyOptions = {
   goFloor(id: string): void;
   openHere(id: string, focus?: boolean): void;
   hire(deskId?: string, targetPane?: number): void;
-  call(): void;
 };
-export function bindDashboardKeys({ nativeCompanion, connection, workspace, floorNav, layoutMenu, sidebar, dialogs, busy, showingWorkers, showingProjects, showWorkers, goFloor, openHere, hire, call }: KeyOptions) {
+export function bindDashboardKeys({ nativeCompanion, connection, workspace, floorNav, layoutMenu, sidebar, dialogs, busy, showingWorkers, showingProjects, showWorkers, goFloor, openHere, hire }: KeyOptions) {
   const { live } = connection;
   const { panes, inMission, workerOf, changeLayout, toggleMaxPane, changed, ordered } = workspace;
   const { roster, missionRoster, agentBtn, toggleSide, workerMenu } = sidebar;
@@ -124,10 +123,6 @@ export function bindDashboardKeys({ nativeCompanion, connection, workspace, floo
               showQuiet(false);
               if (workerOf(ORCHESTRATOR_ID) || inMission(ORCHESTRATOR_ID)) openHere(ORCHESTRATOR_ID, true);
               else void showSettings('orchestrator');
-              break;
-            case 'call':
-              showQuiet(false);
-              call();
               break;
             case 'sidebar':
               toggleSide();

@@ -1,7 +1,7 @@
 import { LAYOUT_ORDER, type LayoutMode } from './dashboard-workspace';
 export type WorkspaceCommand =
   | { action: 'layout'; mode: LayoutMode }
-  | { action: 'auto' | 'maximize' | 'hire' | 'board' | 'sidebar' | 'settings' | 'orchestrator' | 'call' | 'floors' }
+  | { action: 'auto' | 'maximize' | 'hire' | 'board' | 'sidebar' | 'settings' | 'orchestrator' | 'floors' }
   | { action: 'pane' | 'worker' | 'floor'; direction: -1 | 1 }
   | { action: 'floorIndex'; index: number };
 type ShortcutEvent = Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'isComposing' | 'defaultPrevented' | 'repeat' | 'preventDefault' | 'stopImmediatePropagation'> & { code?: string };
@@ -23,7 +23,6 @@ export const workspaceKeyHints = (nativeCompanion: boolean, projects = false, ar
   ['⌘ \\', 'sidebar'],
   ['⌘ ,', 'settings'],
   ['⌘ O', 'Orchestrator'],
-  ['⇧ ⌘ O', 'call the Orchestrator'],
   ...(nativeCompanion ? ([['⌘ − +', 'step floor'], ['⌘ W', artifact ? 'leave Projects' : 'close pane'], ...(artifact ? [] : [['⇧ ⌘ W', 'send home']])] as [string, string][]) : []),
 ];
 function shiftedFloorIndex(e: ShortcutEvent): number | undefined {
@@ -45,7 +44,6 @@ export function workspaceCommand(e: ShortcutEvent, nativeCompanion = false): Wor
     if (e.key === '-' && !e.shiftKey) return { action: 'floor', direction: -1 };
   }
   if (e.shiftKey) {
-    if (e.code === 'KeyO' || e.key.toLowerCase() === 'o') return { action: 'call' };
     const index = shiftedFloorIndex(e);
     return index === undefined ? undefined : { action: 'floorIndex', index };
   }

@@ -29,11 +29,8 @@ internal class OfficeRequest(val base: String, private val path: String, private
 interface OfficeSocket {
     fun send(text: String): Boolean
     fun cancel()
-    /** Closes cleanly, so the office sees a normal hang-up rather than a dropped connection. */
-    fun close() = cancel()
 }
 interface OfficeSocketListener {
-    fun opened() {}
     fun text(text: String)
     fun closed(code: Int, reason: String)
     fun failed(code: Int?)

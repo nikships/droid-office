@@ -107,7 +107,5 @@ class OfficeApi internal constructor(private val transport: OfficeTransport) {
     private fun fetch(req: OfficeRequest) = runCatching { transport.fetch(req) }.getOrNull()
     suspend fun boardBlob(base: String, auth: OfficeAuth, floor: String, mime: String, bytes: ByteArray): Result<WbFileRef> =
         call(OfficeRequest(base, "api/whiteboard/blob", auth, params("floor" to floor, "mime" to mime), "POST", bytes, mime)).mapCatching { res -> res.requireOk().decode<WbFileRef>()?.takeIf { it.hash.isNotEmpty() } ?: error("The office didn't return a file reference") }
-    /** A voice call the office hosts: the microphone goes up and Gemini's speech comes back as binary frames. */
-    fun voiceSocket(base: String, auth: OfficeAuth, listener: OfficeSocketListener): OfficeSocket = transport.socket(OfficeRequest(base, VoiceWire.PATH, auth), listener)
     fun socket(base: String, auth: OfficeAuth, floor: String?, name: String, listener: OfficeSocketListener): OfficeSocket = transport.socket(OfficeRequest(base, "ws", auth, params("floor" to floor?.ifBlank { null }, "name" to name.take(24))), listener)
 }

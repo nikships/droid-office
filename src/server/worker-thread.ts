@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { open, readFile, readdir, realpath, stat, type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
@@ -21,8 +20,6 @@ const SESSION_ID = /^[a-zA-Z0-9-]{1,160}$/;
 const OFFICE_MESSAGE = /^Droid Office (?:notice|delivery)\b/;
 export type ThreadSession = { sessionId: string; cwd: string; since?: number; drops?: string; transcript?: string };
 export type ThreadPage = { sessionId?: string; entries: ThreadEntry[]; hasMore: boolean; presentation?: ThreadPresentation; error?: string };
-export type ThreadNarrationRecord = { id: string; role: 'user' | 'assistant'; text: string; at?: number };
-export type ThreadNarrationRead = { file?: string; rebuilt: boolean; records: ThreadNarrationRecord[] };
 type Projection = {
   text: string;
   since: number;
@@ -165,62 +162,6 @@ export class WorkerThreadReader {
     const cached = this.sessions.get(JSON.stringify([source.cwd, source.sessionId, source.since ?? 0]));
     return !cached?.projection.text ? undefined : { text: cached.projection.text, stamp: cached.stamp };
   }
-  narrationCursor(source: ThreadSession) {
-    const state = this.empty(source.since);
-    const occurrences = new Map<string, number>();
-    return async (): Promise<ThreadNarrationRead> => {
-      const records: (ThreadNarrationRecord & { synthetic?: true })[] = [];
-      const collect = (line: string) => {
-        let row: Record<string, unknown>;
-        try {
-          row = object(JSON.parse(line));
-        } catch {
-          return;
-        }
-        const visible = visibleMessage(row);
-        if (!visible) return;
-        const { message, role } = visible;
-        const when = stamp(row);
-        const { at } = when;
-        if (source.since && (at ?? 0) < source.since) return;
-        const parts =
-          typeof message.content === 'string'
-            ? [message.content]
-            : Array.isArray(message.content)
-              ? message.content
-                  .slice(0, 1024)
-                  .map(object)
-                  .filter((part) => part.type === 'text')
-                  .map((part) => part.text)
-              : [];
-        const text = clean(
-          parts
-            .map((part) => clean(part, FIELD_CHARS, role === 'user'))
-            .filter(Boolean)
-            .join('\n'),
-        );
-        if (!text || (role === 'user' && OFFICE_MESSAGE.test(text))) return;
-        const id = clean(row.id, 160);
-        const hash = () =>
-          createHash('sha256')
-            .update(JSON.stringify([row.seq, row.parentId, at, role, text]))
-            .digest('base64url');
-        records.push({ id: id || hash(), role, text, ...when, ...(!id ? { synthetic: true } : {}) });
-      };
-      const rebuilt = await this.refresh(state, source, collect);
-      if (rebuilt) occurrences.clear();
-      return {
-        file: state.file,
-        rebuilt,
-        records: records.map(({ synthetic, ...record }) => {
-          if (!synthetic) return record;
-          const n = (occurrences.get(record.id) ?? 0) + 1;
-          occurrences.set(record.id, n);
-          return { ...record, id: `record:${record.id}:${n}` };
-        }),
-      };
-    };
-  }
   async read(source: ThreadSession, before?: number, busy = false, deferWorkspace?: (delayMs: number) => void): Promise<ThreadPage> {
     const { sessionId, cwd } = source;
     if (!SESSION_ID.test(sessionId) || !path.isAbsolute(cwd)) return this.unavailable();
@@ -238,10 +179,7 @@ export class WorkerThreadReader {
     void (this.sessions.delete(key), this.sessions.set(key, cached));
     const state = cached;
     try {
-      if (!state.refresh)
-        state.refresh = this.refresh(state, source)
-          .then(() => undefined)
-          .finally(() => (state.refresh = undefined));
+      if (!state.refresh) state.refresh = this.refresh(state, source).finally(() => (state.refresh = undefined));
       await state.refresh;
       if (!state.file) return this.unavailable('The local conversation file is not available yet.');
       const oldest = state.projection.entries[0]?.seq ?? Infinity;
@@ -472,9 +410,9 @@ export class WorkerThreadReader {
     }
     return undefined;
   }
-  private async refresh(state: CachedSession, source: ThreadSession, record?: (line: string, offset: number) => void): Promise<boolean> {
+  private async refresh(state: CachedSession, source: ThreadSession): Promise<void> {
     state.file ??= await this.find(source);
-    if (!state.file) return false;
+    if (!state.file) return;
     const handle = await open(state.file, 'r');
     try {
       const info = await handle.stat({ bigint: true });
@@ -486,7 +424,7 @@ export class WorkerThreadReader {
       if (!reset) {
         const [head, tail] = await Promise.all([this.bytes(handle, 0, state.head.length), this.bytes(handle, state.position - state.tail.length, state.tail.length)]);
         reset = !head.equals(state.head) || !tail.equals(state.tail);
-        if (!reset && stamp === state.fileStamp) return false;
+        if (!reset && stamp === state.fileStamp) return;
       }
       if (reset) {
         state.position = state.pendingBytes = 0;
@@ -495,13 +433,12 @@ export class WorkerThreadReader {
         state.linked = undefined;
         state.projection = projection(Infinity, state.projection.since, state.projection.drops);
       }
-      void (await this.consume(handle, state, size, record), (state.head = await this.bytes(handle, 0, Math.min(256, state.position))));
+      void (await this.consume(handle, state, size), (state.head = await this.bytes(handle, 0, Math.min(256, state.position))));
       state.tail = await this.bytes(handle, Math.max(0, state.position - 256), Math.min(256, state.position));
       state.inode = inode;
       state.size = size;
       state.fileStamp = stamp;
       state.stamp = `${stamp}:${++this.revision}`;
-      return reset;
     } finally {
       await handle.close();
     }
@@ -511,7 +448,7 @@ export class WorkerThreadReader {
     const { bytesRead } = await handle.read(buffer, 0, size, position);
     return buffer.subarray(0, bytesRead);
   }
-  private async consume(handle: FileHandle, state: CachedSession, end: number, record?: (line: string, offset: number) => void): Promise<void> {
+  private async consume(handle: FileHandle, state: CachedSession, end: number): Promise<void> {
     while (state.position < end) {
       const chunk = await this.bytes(handle, state.position, Math.min(CHUNK_BYTES, end - state.position));
       if (!chunk.length) break;
@@ -523,9 +460,8 @@ export class WorkerThreadReader {
         if (!state.oversized && state.pendingBytes + part.length <= LINE_BYTES) {
           const line = state.pendingBytes ? Buffer.concat([state.pending.subarray(0, state.pendingBytes), part]).toString('utf8') : part.toString('utf8');
           const offset = chunkStart + start - state.pendingBytes;
-          if (record) record(line, offset);
-          else await this.record(state.projection, line, offset);
-        } else if (!record) this.add(state.projection, { id: `oversized:${state.projection.seq}`, role: 'system', kind: 'notice', text: 'A conversation record was too large to display.' });
+          await this.record(state.projection, line, offset);
+        } else this.add(state.projection, { id: `oversized:${state.projection.seq}`, role: 'system', kind: 'notice', text: 'A conversation record was too large to display.' });
         if (state.pendingBytes) state.pending = Buffer.alloc(0);
         void ((state.pendingBytes = 0), (state.oversized = false), (start = at + 1));
       }
@@ -733,7 +669,7 @@ export class WorkerThreadReader {
   private async text(state: Projection, id: string, role: 'user' | 'assistant', text: string, at?: number): Promise<void> {
     const when = at !== undefined ? { at } : {};
     // What the office typed in (or held a Stop for) stays out of the Thread, but leaves a blank mark where it
-    // steered the turn: what the worker wrote before it answered something else (voice calls read it as a boundary).
+    // steered the turn: what the worker wrote before it answered something else.
     const office = role === 'user' && ((state.blocked !== undefined && text === state.blocked) || OFFICE_MESSAGE.test(text));
     if (office && text === state.blocked) state.blocked = undefined;
     // A session opened again left whatever turn it was in, even one with no outcome.

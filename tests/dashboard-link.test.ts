@@ -7,6 +7,7 @@ import { applyOps, emptyBoard, OWNER_AUTHOR } from '../src/shared/whiteboard.js'
 test('dashboard accepts card and worker fragments, never silently dropping a malformed card floor', () => {
   void (assert.deepEqual(parseDashboardLink('#card=c%3A1&floor=alpha'), { card: 'c:1', floor: 'alpha' }), assert.deepEqual(parseDashboardLink('#card=c1'), { card: 'c1' }));
   assert.deepEqual(parseDashboardLink('#worker=lead&floor=alpha&view=thread'), { worker: 'lead', floor: 'alpha', view: 'thread' });
+  for (const hash of ['#worker=lead&floor=alpha', '#card=c1']) assert.equal(parseDashboardLink(hash, true), undefined, hash);
   for (const bad of ['#card=', '#card=c1&floor=', '#card=c1&floor=a&floor=b', '#card=c1&card=c2', '#card=c1&worker=lead', '#card=bad%2Fid', '#card=c1&floor=a%26b', '#floor=a']) assert.equal(parseDashboardLink(bad), undefined, bad);
 });
 function setup() {
@@ -43,21 +44,4 @@ test('a newer same-tab worker link supersedes a card waiting on reconnect', () =
   void (snapshot('alpha', 'c1'), whiteboard.status(false), navigation.set({ card: 'c1' }), whiteboard.status(true), assert.equal(follow().step, 'wait'));
   const link = { worker: 'lead', view: 'thread' as const };
   void (navigation.set(link), assert.deepEqual(follow(), { step: 'open', link }), snapshot('alpha', 'c1'), assert.equal(follow().step, 'wait'));
-});
-test('Quick Send opens a fixed companion destination once, without changing floors', () => {
-  const { navigation, sent, follow } = setup();
-  const link = parseDashboardLink('#quick=answer');
-  assert.deepEqual(link, { quick: 'answer' });
-  navigation.set(link!);
-  assert.deepEqual(follow(), { step: 'open', link });
-  assert.equal(follow().step, 'wait');
-  assert.deepEqual(sent, []);
-  assert.equal(parseDashboardLink('#quick=gemini'), undefined);
-  assert.equal(parseDashboardLink('#quick=other'), undefined);
-  assert.equal(parseDashboardLink('#quick=answer&quick=gemini'), undefined);
-});
-test('shared views recognize only exact Quick Send links for the owner-only warning', () => {
-  assert.equal(parseDashboardLink('#quick=gemini', true), undefined);
-  assert.deepEqual(parseDashboardLink('#quick=answer', true), { quick: 'answer' });
-  for (const hash of ['#worker=lead&floor=alpha', '#card=c1', '#quick=answer&worker=lead', '#quick=other', '#quick=answer&quick=gemini']) assert.equal(parseDashboardLink(hash, true), undefined, hash);
 });

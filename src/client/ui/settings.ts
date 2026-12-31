@@ -13,7 +13,6 @@ import { card, desc, group, setting, type OfficeSettings, type SettingsOptions }
 import { officeDisplayRows, officeFloorsRows } from './settings/office-display';
 import { phoneRows, sharingRows } from './settings/sharing-phone';
 import { terminalRows, threadRows } from './settings/thread-terminal';
-import { voiceRows } from './settings/voice';
 import { modelsRows, orchestratorRows, subagentsRows, workersRows } from './settings/workers-models';
 import { worktreePanel } from './worktree-setup';
 export type { OfficeSettings, SettingsOptions, SettingsPane };
@@ -58,7 +57,6 @@ export function openSettings(net: Net, opts: SettingsOptions) {
   const orchestratorPane = orchestratorRows(net, save);
   const connectionsPane = connectionsRows(net, reveal);
   const phonePane = store.localOwner ? phoneRows() : undefined;
-  const voicePane = voiceRows();
   const officePane = officeFloorsRows(net, save);
   const panes: Record<SettingsPane, Node[]> = {
     quick: [],
@@ -87,7 +85,6 @@ export function openSettings(net: Net, opts: SettingsOptions) {
     subagents: subagentsPane.groups,
     orchestrator: orchestratorPane.groups,
     connections: connectionsPane.groups,
-    voice: voicePane.groups,
     office: [group('Worktrees', card('Worktree setup', { below: [worktrees.element] })), ...officePane.groups],
     phone: phonePane?.groups ?? [h('p.note.info', {}, 'Pair devices and manage remote access in Settings on the computer running the office.')],
     sharing: sharingRows(net),
@@ -148,7 +145,7 @@ export function openSettings(net: Net, opts: SettingsOptions) {
   content.append(notice);
   let flashTimer: ReturnType<typeof setTimeout> | undefined;
   let match: HTMLElement | undefined;
-  const refreshers: Partial<Record<SettingsPane, () => unknown>> = { voice: () => voicePane.load(), dots: connectionsPane.refreshDots, phone: phonePane?.refresh };
+  const refreshers: Partial<Record<SettingsPane, () => unknown>> = { dots: connectionsPane.refreshDots, phone: phonePane?.refresh };
   const visible = new Set<SettingsPane>();
   let refreshed: unknown;
   function render() {
@@ -312,7 +309,7 @@ export function openSettings(net: Net, opts: SettingsOptions) {
     escCloses: false,
     onClose: () => {
       void (observer.disconnect(), clearTimeout(statusTimer), offStatus(), offSearchEscape(), clearTimeout(flashTimer), display?.dispose(), appearance?.dispose(), threadPane.dispose(), terminalPane.dispose(), workersPane.dispose());
-      void (modelsPane.dispose(), subagentsPane.dispose(), orchestratorPane.dispose(), connectionsPane.dispose(), phonePane?.dispose(), voicePane.dispose(), officePane.dispose(), worktrees.dispose());
+      void (modelsPane.dispose(), subagentsPane.dispose(), orchestratorPane.dispose(), connectionsPane.dispose(), phonePane?.dispose(), officePane.dispose(), worktrees.dispose());
     },
   });
   modal.backdrop.addEventListener('mousedown', (e) => {

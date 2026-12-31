@@ -25,7 +25,7 @@ const sdk = path.join(developer, 'SDKs', 'MacOSX26.sdk');
 const plugin = path.join(developer, 'usr', 'lib', 'swift', 'host', 'plugins', 'libSwiftUIMacros.dylib');
 const env = !process.env.SDKROOT && existsSync(sdk) && !existsSync(plugin) ? { ...process.env, SDKROOT: sdk } : process.env;
 const build = (tool, args) => execFileSync(tool, args, { cwd: quick, stdio: 'inherit', env });
-build('swiftc', ['-O', '-target', 'arm64-apple-macos14', 'main.swift', 'Office.swift', 'QuickCall.swift', '-o', `${contents}/MacOS/Droid Quick Send`]);
+build('swiftc', ['-O', '-target', 'arm64-apple-macos14', 'main.swift', 'Office.swift', '-o', `${contents}/MacOS/Droid Quick Send`]);
 build('swift', ['icon.swift', `${contents}/Resources`, iconset]);
 build('iconutil', ['-c', 'icns', iconset, '-o', `${contents}/Resources/QuickSend.icns`]);
 // The checkout launches this bundle directly. The release packager signs it again with Developer ID.

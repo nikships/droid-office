@@ -29,7 +29,6 @@ private class AndroidTransport(base: OkHttpClient) : OfficeTransport {
     override fun fetch(request: OfficeRequest) = client.newCall(request(request)).execute().read()
     override fun socket(request: OfficeRequest, listener: OfficeSocketListener): OfficeSocket {
         val ws = client.newWebSocket(request(request), object : WebSocketListener() {
-            override fun onOpen(webSocket: WebSocket, response: Response) = listener.opened()
             override fun onMessage(webSocket: WebSocket, text: String) = listener.text(text)
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(1000, null); listener.closed(code, reason) }
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = listener.closed(code, reason)
@@ -38,7 +37,6 @@ private class AndroidTransport(base: OkHttpClient) : OfficeTransport {
         return object : OfficeSocket {
             override fun send(text: String) = ws.send(text)
             override fun cancel() = ws.cancel()
-            override fun close() { if (!ws.close(1000, null)) ws.cancel() }
         }
     }
 }
