@@ -47,7 +47,8 @@ test('Projects keeps the floor sidebar shortcut without changing panes behind th
   for (const key of ['\\', '9', 'ArrowDown', 'Enter']) workspaceShortcut(press(key), (command) => ran.push(command), false, 'projects');
   assert.deepEqual(ran, [{ action: 'sidebar' }]);
 });
-test('⇧⌘O calls the Orchestrator while ⌘O opens it', () => {
-  void (assert.deepEqual(workspaceCommand(press('O', { metaKey: true, shiftKey: true })), { action: 'call' }), assert.deepEqual(workspaceCommand(press('o')), { action: 'orchestrator' }));
+test('⌘O opens the Orchestrator and ⇧⌘O passes through', () => {
+  assert.deepEqual(workspaceCommand(press('o')), { action: 'orchestrator' });
+  assert.equal(workspaceCommand(press('O', { metaKey: true, shiftKey: true })), undefined);
   assert.equal(workspaceCommand(press('O', { shiftKey: true })), undefined);
 });

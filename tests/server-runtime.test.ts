@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { Readable } from 'node:stream';
 import { WebSocket } from 'ws';
 import type { Floor } from '../src/server/floor.js';
 import type { DevicesStore } from '../src/server/devices.js';
@@ -10,7 +9,6 @@ import type { ServerMsg } from '../src/shared/protocol.js';
 import { createClientTransport } from '../src/server/server-runtime/transport.js';
 import { createHttpHandler } from '../src/server/server-runtime/http.js';
 import { isFloorHttpPath } from '../src/server/server-runtime/floor-http.js';
-import { VOICE_API, defaultVoiceNarrationSettings } from '../src/shared/voice-settings.js';
 function connection(id: string, floor = 'a') {
   const sent: unknown[] = [];
   let pings = 0;
@@ -163,34 +161,6 @@ test('HTTP rejects foreign origins before floor resource dispatch', async () => 
   const { calls, handler } = httpContext();
   const { res, output } = response();
   void (await handler(request('/api/docs', 'GET', 'https://foreign.example'), res), assert.equal(output.status, 403), assert.deepEqual(calls, ['access']));
-});
-test('voice settings and provider lists are read-only for owner links; only same-origin or paired-header writes run', async () => {
-  const settings = defaultVoiceNarrationSettings();
-  const got: unknown[] = [];
-  const { calls, handler } = httpContext({
-    access: (req) => ({ ok: req.url?.includes('t=') === true }),
-    voice: {
-      settings: () => ({ settings, rewriteConfigured: false, hasRewriteKey: false }),
-      change: (body) => (got.push(body), { settings, rewriteConfigured: true, hasRewriteKey: true }),
-      providers: async () => ({ providers: [], localModels: [] }),
-      setup: async () => ({ workerId: 'worker', floorId: 'floor' }),
-      test: async () => ({ format: 'wav', sampleRate: 24000, data: 'AA==' }),
-    },
-  });
-  const hit = async (url: string, method = 'GET', origin?: string, body = '') => {
-    const r = response();
-    const req = Object.assign(Readable.from([Buffer.from(body)]), request(url, method, origin));
-    await handler(req, r.res);
-    return { ...r.output, body: r.output.body ? JSON.parse(r.output.body) : undefined };
-  };
-  await hit(VOICE_API.settings);
-  assert.deepEqual(calls, ['refused']);
-  assert.deepEqual((await hit(`${VOICE_API.settings}?t=owner`)).body, { settings, rewriteConfigured: false, hasRewriteKey: false });
-  assert.deepEqual((await hit(`${VOICE_API.providers}?t=owner`)).body, { providers: [], localModels: [] });
-  assert.equal((await hit(`${VOICE_API.settings}?t=owner`, 'POST', undefined, '{"profileId":"plain"}')).status, 403);
-  assert.deepEqual(got, []);
-  assert.equal((await hit(`${VOICE_API.settings}?t=owner`, 'POST', 'http://localhost:1234', '{"profileId":"plain"}')).status, 200);
-  assert.deepEqual(got, [{ profileId: 'plain' }]);
 });
 test('asynchronous extracted floor failures retain the HTTP handler error response', async (t) => {
   const errors = t.mock.method(console, 'error', () => {});

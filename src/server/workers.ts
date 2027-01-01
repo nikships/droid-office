@@ -7,7 +7,7 @@ import type { TerminalSnapshot } from '../shared/terminal-snapshot.js';
 import type { SshWorker } from '../shared/factory-cloud.js';
 import { dropOnSshWorker } from './worker-runtime/remote-ssh.js';
 import { OFFICE_SHELL_ID } from '../shared/office-shell.js';
-import { detectBlockingTool, type BlockingToolState, type QueuedMessageItem, type WorkerQueueState } from './worker-queue.js';
+import { detectBlockingTool, type BlockingToolState, type WorkerQueueState } from './worker-queue.js';
 import type { ThreadLiveInputs } from './thread-live.js';
 import type { RewindDriveResult, RewindDriveTarget, RewindRestore } from './worker-rewind.js';
 import type { DroidSetting } from './worker-settings.js';
@@ -75,11 +75,10 @@ export class WorkerManager {
   officeMcpOn?: () => boolean;
   sshApiKey?: () => string | undefined;
   droidSettingsFile?: string;
-  beforePrompt?: (info: WorkerInfo, prompt: string | undefined) => string | undefined;
+  beforePrompt?: (info: WorkerInfo) => string | undefined;
   beforeStop?: (info: WorkerInfo) => string | undefined;
   beforeTool?: (info: WorkerInfo, tool: string) => string | undefined;
   onTurnStart?: (info: WorkerInfo) => void;
-  onStop?: (info: WorkerInfo) => void;
   onTurnProgress?: (info: WorkerInfo) => void;
   onManualInput?: (info: WorkerInfo) => void;
   onManualModelSwitch?: (info: WorkerInfo, modelId: string, effort: AgentEffort | undefined) => void;
@@ -88,8 +87,6 @@ export class WorkerManager {
   canDeliver?: (id: string, text: string) => boolean;
   onDirection?: (id: string, text: string) => void;
   onWorkerRemoved?: (id: string) => void;
-  /** The owner deleted these pending messages (`undefined`: cleared all of them). */
-  queueCleared?: (id: string, cleared: readonly QueuedMessageItem[] | undefined) => void;
   /** Messages Droid never took wait for a client in `returnedMessages`. */
   onReturned?: (id: string) => void;
   subagentContext?: (info: WorkerInfo) => string | undefined;
@@ -194,9 +191,8 @@ export class WorkerManager {
       syncBranch: (w) => this.workspace.syncBranch(w),
       tool: (id, refresh) => this.events.tool?.(id, refresh),
       notePrompt: (w, text) => this.turns.notePrompt(w, text),
-      beforePrompt: (info, prompt) => this.beforePrompt?.(info, prompt),
+      beforePrompt: (info) => this.beforePrompt?.(info),
       onTurnStart: (info) => this.onTurnStart?.(info),
-      onStop: (info) => this.onStop?.(info),
       onTurnProgress: (info) => this.onTurnProgress?.(info),
       sessionStart: (info) => (plain || info.ssh || this.systemPrompt ? undefined : floorBranchNotice(!!info.worktree, this.trees.selectedBranch())),
       beforeStop: (info) => this.beforeStop?.(info),
@@ -737,10 +733,8 @@ export class WorkerManager {
   closeSideChat(id: string): string | undefined {
     return this.sessionSettings.closeSideChat(id);
   }
-  async clearQueue(id: string, index?: number) {
-    const r = await this.delivery.clearQueue(id, index);
-    if (!r.error) this.queueCleared?.(id, index === undefined ? undefined : r.cleared);
-    return r;
+  clearQueue(id: string, index?: number) {
+    return this.delivery.clearQueue(id, index);
   }
   promoteQueue(id: string, opts: { index?: number; all?: boolean; urgent?: boolean } = {}) {
     return this.delivery.promoteQueue(id, opts);

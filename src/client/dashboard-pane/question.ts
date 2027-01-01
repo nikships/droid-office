@@ -27,14 +27,8 @@ export function createPaneQuestion(host: PaneHost, question: HTMLElement, stage:
   /** Since when the worker waits on something whose menu could not be read. */
   let unreadSince: number | undefined;
   let unreadTimer: number | undefined;
-  /** Opens the answer sheet for the question on screen; set while one can be answered here. */
-  let openSheet: (() => void) | undefined;
   function reset(next: string) {
-    void ((shownMenu = undefined),
-    (openSheet = undefined),
-    (questionKey = ''),
-    (questionDraft = { text: next && next !== WHITEBOARD_PANE_ID ? host.read(draftKey(host.floor(), `${next}:answer`)) : '' }),
-    (series = { key: '', answers: {} }));
+    void ((shownMenu = undefined), (questionKey = ''), (questionDraft = { text: next && next !== WHITEBOARD_PANE_ID ? host.read(draftKey(host.floor(), `${next}:answer`)) : '' }), (series = { key: '', answers: {} }));
     void ((finished = false), (unreadSince = undefined), clearTimeout(unreadTimer));
     void ((answered = false), (questionReplying = false), clearTimeout(answerSettleTimer), (answerSettleTimer = undefined), (watched = false), setShown(question, false), question.replaceChildren());
   }
@@ -67,7 +61,6 @@ export function createPaneQuestion(host: PaneHost, question: HTMLElement, stage:
     else if (questionWorkspace && !settling) questionWorkspace.close();
     const key = JSON.stringify([shownMenu, display, current, supported, live, host.busy(w.id), answered, questionReplying, unreadable, finished, w.status, mode]);
     if (key === questionKey) return;
-    openSheet = undefined;
     const shown = !finished && (!!shownMenu || (w.status === 'needs_input' && unreadable));
     questionKey = key;
     // Called with the card in place, since it opens to the height it has by then.
@@ -105,7 +98,6 @@ export function createPaneQuestion(host: PaneHost, question: HTMLElement, stage:
     }
     const menu = shownMenu;
     const intended = host.floor();
-    openSheet = undefined;
     const reply = async (value: QuestionReply, answerMenu: Menu) => {
       if (!host.live() || questionReplying || answered || !host.usable(w.id, intended)) return;
       void ((questionReplying = true), (questionKey = ''), paintQuestion());
@@ -148,7 +140,7 @@ export function createPaneQuestion(host: PaneHost, question: HTMLElement, stage:
               {
                 type: 'button',
                 disabled: !live,
-                onclick: (openSheet = () => {
+                onclick: () => {
                   if (questionWorkspace || !qs || !host.live() || questionReplying) return;
                   void import('../ui/question-workspace').then(({ openQuestionWorkspace }) => {
                     if (questionWorkspace || !qs) return;
@@ -166,7 +158,7 @@ export function createPaneQuestion(host: PaneHost, question: HTMLElement, stage:
                       },
                     });
                   });
-                }),
+                },
               },
               answered ? 'View answer status' : menu.review ? 'Review answers' : 'Answer questions',
             ),
@@ -180,10 +172,5 @@ export function createPaneQuestion(host: PaneHost, question: HTMLElement, stage:
     );
     show();
   }
-  /** Opens the answer sheet at once when the question on screen can be answered here. */
-  function answer() {
-    paintQuestion();
-    return openSheet ? (openSheet(), true) : false;
-  }
-  return { reset, paint: paintQuestion, answer, close: () => questionWorkspace?.close() };
+  return { reset, paint: paintQuestion, close: () => questionWorkspace?.close() };
 }

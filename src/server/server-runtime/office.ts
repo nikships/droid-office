@@ -66,11 +66,6 @@ import { Telemetry } from '../telemetry.js';
 import { ThreadLiveTracker } from '../thread-live.js';
 import { ThreadWatchHub } from '../thread-watch.js';
 import { officeVersion } from '../version.js';
-import { VoiceProviders, synthVoice } from '../voice-providers.js';
-import { voiceRewriter } from '../voice-rewrite.js';
-import { VoiceCalls } from '../voice-session.js';
-import { VoiceSettingsStore, readRewriteEndpoint, selectedVoiceProfile, testVoicePhrase, voiceProviderSetupTask } from '../voice-settings.js';
-import { VoiceTranscript } from '../voice-transcript.js';
 import { WakeFilter } from '../wake-filter.js';
 import { WebCompanion } from '../web-companion.js';
 import { RenderEngine } from '../whiteboard-render.js';
@@ -97,8 +92,6 @@ import { OFFICE_SHELL_ID } from '../../shared/office-shell.js';
 import { NO_PIPELINES } from '../../shared/pipelines.js';
 import { PROMPTS, PROMPT_MAX, isPromptId } from '../../shared/prompts.js';
 import { AUTO_DESK, isAgentEffort, type Arrival, type ClientMsg, type FloorInfo, type FloorView, type WorkerInfo } from '../../shared/protocol.js';
-import { VOICE_CALL_PATH } from '../../shared/voice-wire.js';
-import { VOICE_LOCAL_MODELS, type VoiceLocalModel } from '../../shared/voice-settings.js';
 import { ROOF } from '../../shared/rooftop.js';
 import { droidReady } from '../../shared/setup.js';
 import { isAsleep } from '../../shared/status.js';
@@ -380,9 +373,7 @@ export async function startServer(cfg: Config) {
         : subagents.settings.officeMcp === false
           ? { why: 'Office tools (the Office MCP) are off. Turn them on in ⚙️ Settings → Subagents & visits → Office MCP.', pane: 'subagents' }
           : undefined,
-    narrationWake: () => voiceSessions.wake(),
     changed: () => {
-      voiceSessions.wake();
       telemetry.worker(undefined, orchestrator.info ?? ORCHESTRATOR_ID);
       answers.changed(ORCHESTRATOR_ID, orchestrator.info?.status);
       if (orchestrator.info) threadWatches?.notifyWorker(ORCHESTRATOR_ID);
@@ -422,7 +413,7 @@ export async function startServer(cfg: Config) {
       missionTimer = undefined;
       const state = missionState();
       const json = JSON.stringify(state);
-      if (json !== missionSent) void ((missionSent = json), broadcast({ t: 'missionControl', state }), voiceSessions.missionChanged());
+      if (json !== missionSent) void ((missionSent = json), broadcast({ t: 'missionControl', state }));
     }, 150);
   };
   const officeMcpFloor = (id: string) => {
@@ -438,72 +429,6 @@ export async function startServer(cfg: Config) {
     workerMeta: (id) => ownerOffice.workerMeta?.(id),
     threadImages: (...a) => ownerOffice.threadImages?.(...a) ?? Promise.resolve([]),
     act: (...a) => ownerOffice.act(...a),
-  };
-  const voiceSettings = new VoiceSettingsStore(cfg.dataDir);
-  const voiceProviders = new VoiceProviders(cfg.dataDir);
-  const rewriteEndpoint = (model: string) => readRewriteEndpoint(voiceProviders.root, model, voiceSettings.rewriteKey());
-  const voiceRewrite = voiceRewriter(rewriteEndpoint);
-  const voiceState = () => {
-    const settings = voiceSettings.get();
-    const { key, url } = rewriteEndpoint(settings.rewriteModel);
-    return { settings, rewriteConfigured: !!(key || url), hasRewriteKey: Boolean(voiceSettings.rewriteKey()) };
-  };
-  const voiceFloor = (device?: string) => {
-    let at: Floor | undefined;
-    for (const c of clients.values()) if (device && c.device === device && c.floor) at = floorOf(c) ?? at;
-    return at;
-  };
-  const voiceSessions = new VoiceCalls({
-    config: async () => {
-      const saved = voiceSettings.get();
-      const selected = selectedVoiceProfile(saved);
-      if (!selected) return { error: 'Choose a voice profile in Settings → Voice.' };
-      const provider = await voiceProviders.get(selected.provider);
-      if (!provider?.ready) return { error: 'Set up the selected voice provider in Settings → Voice to make a call.' };
-      const profile = { ...selected, providerNotes: [provider.notes, selected.providerNotes].filter(Boolean).join('\n\n') };
-      return {
-        rewrite: (message, cancel) => voiceRewrite(message, profile, saved.rewriteModel, cancel),
-        synth: async (text, cancel) => ({ ...(await synthVoice(provider, profile.voice, text, cancel)), format: provider.format, sampleRate: provider.sampleRate }),
-      };
-    },
-    mission: missionState,
-    turn: () => orchestrator.callTurn(),
-    interrupt: () => orchestrator.interrupt(),
-    prompt: (text, device, interruption) => {
-      const at = voiceFloor(device);
-      return orchestrator.prompt(text, undefined, false, at && { name: at.def.name, dir: at.dir }, { interruption });
-    },
-    watch: (startedAt, message, rewound) =>
-      new VoiceTranscript(
-        {
-          source: () => orchestrator.workers.threadSession(ORCHESTRATOR_ID),
-          reader: workerThreads,
-          message,
-          rewound,
-        },
-        startedAt,
-      ),
-  });
-  const voiceSetup = async (description: string, device?: string, local?: VoiceLocalModel) => {
-    if (!droidReady(setup.state())) return { error: 'Install and sign in to Droid from Settings → Connections before hiring a setup worker.' };
-    if (local && (process.platform !== 'darwin' || process.arch !== 'arm64')) return { error: 'Local voice models need a Mac with Apple silicon.' };
-    const current = voiceFloor(device);
-    const floor = current && !current.plain ? current : [...floors.values()].find((floor) => !floor.plain);
-    if (!floor) return { error: 'Open a git project floor where the setup worker can use its own worktree.' };
-    if (!floor.workers.pickSeat(nextFreeSeat)) return { error: 'Every desk and bean bag on this floor is taken.' };
-    await voiceProviders.initialize();
-    try {
-      await floor.workers.fetchBase();
-    } catch {
-      return { error: 'Could not refresh the setup worker’s starting branch.' };
-    }
-    if (floors.get(floor.id) !== floor) return { error: 'The project floor was closed before hiring.' };
-    const desk = floor.workers.pickSeat(nextFreeSeat)?.id;
-    if (!desk) return { error: 'Every desk and bean bag on this floor is taken.' };
-    const worker = floor.workers.spawn(desk, 'owner', voiceProviderSetupTask(voiceProviders.root, description, local), true, 'agent');
-    if (typeof worker === 'string') return { error: worker };
-    toastFloor(floor, `You hired ${worker.name} to set up a voice provider`, 'info', worker.id);
-    return { workerId: worker.id, floorId: floor.id };
   };
   let wakeTelemetryTimer: NodeJS.Timeout | undefined;
   const flushWakeHolds = () => {
@@ -1056,14 +981,12 @@ export async function startServer(cfg: Config) {
     if (companion.on === on) return;
     void (companion.set(on, 'owner'), console.log(`  🌐  The web companion is ${on ? 'on' : 'off'}`));
     if (!on) {
-      voiceSessions.closeWhere((c) => c.dashboard, 'The web companion was turned off.');
       for (const c of clients.values()) if (c.dashboard && !c.guest) c.ws.close(4403, 'The web companion was turned off');
     }
   };
   const forgetDevice = (id: string) => {
     const name = devices.list().find((d) => d.id === id)?.name;
     if (!devices.forget(id)) return false;
-    voiceSessions.closeWhere((c) => c.device === id, 'This device was unpaired.');
     for (const c of clients.values()) if (c.device === id) c.ws.close(4401, 'This device was unpaired');
     return console.log(`  📱 ${name} is no longer paired with the office`), true;
   };
@@ -1092,7 +1015,7 @@ export async function startServer(cfg: Config) {
       const args = Array.isArray(body.args) ? body.args : body.args === undefined ? [] : [body.args];
       const timeout = Math.min(Math.max(num(body.timeout) || 90_000, 1000), 5 * 60_000);
       let tab: Client | undefined;
-      for (const c of clients.values()) if (!c.device && !c.dashboard && !c.quickCall && c.ws.readyState === WebSocket.OPEN) tab = c;
+      for (const c of clients.values()) if (!c.device && !c.dashboard && c.ws.readyState === WebSocket.OPEN) tab = c;
       if (!tab) return send(res, 409, { ok: false, error: 'No office tab is open: open the office in a browser first' });
       const id = randomBytes(6).toString('hex');
       const answer = await new Promise<AutoAnswer>((resolve) => {
@@ -1141,20 +1064,6 @@ export async function startServer(cfg: Config) {
     floorRequest,
     guestOwnerRequest: guestHttp.ownerRequest,
     chatProfile,
-    voice: {
-      settings: voiceState,
-      change: (value) => {
-        const error = voiceSettings.change(value);
-        return error ? { error } : voiceState();
-      },
-      providers: async () => {
-        const providers = await voiceProviders.list();
-        const localModels = process.platform === 'darwin' && process.arch === 'arm64' ? VOICE_LOCAL_MODELS.map((model) => model.id).filter((id) => !providers.some((provider) => provider.id === id && provider.ready)) : [];
-        return { providers, localModels };
-      },
-      setup: voiceSetup,
-      test: (value, signal) => testVoicePhrase(voiceSettings, voiceProviders, value, signal),
-    },
     remoteMcp: () => remoteMcp,
     tailnetHttps: () => httpsGateway,
     access,
@@ -1286,7 +1195,6 @@ export async function startServer(cfg: Config) {
       peer: { name: guest ? guestName(guest) : str(url.searchParams.get('name'), 24).trim() || `Guest ${id.slice(0, 3)}`, color: COLOR_RE.test(colorParam) ? colorParam : '#4f86f7' },
       ...(device ? { device: device.id, ...(device.kind !== 'browser' ? { phoneSizes: new PhoneSizes() } : {}) } : {}),
       dashboard,
-      ...(url.searchParams.get('client') === 'quick-call' ? { quickCall: true } : {}),
       requests: new Set(),
       boards: new Map(),
       ...(guest ? { guest } : {}),
@@ -1335,8 +1243,6 @@ export async function startServer(cfg: Config) {
     perMessageDeflate: { zlibDeflateOptions: { level: 3, memLevel: 7 }, zlibInflateOptions: { chunkSize: 16 * 1024 } },
     handleProtocols: (protocols, req) => (isGuestRequest(req) ? (protocols.has(GUEST_WS_PROTOCOL) ? GUEST_WS_PROTOCOL : false) : (protocols.values().next().value ?? false)),
   });
-  // Call audio doesn't compress: no deflate, and frames stay small.
-  const voiceWss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024, perMessageDeflate: false });
   server.on('upgrade', (req, socket, head) => {
     socket.on('error', () => socket.destroy());
     let url: URL;
@@ -1345,10 +1251,8 @@ export async function startServer(cfg: Config) {
     } catch {
       return socket.destroy();
     }
-    const voice = url.pathname === VOICE_CALL_PATH;
-    if (url.pathname !== '/ws' && !voice) return refuseUpgrade(socket);
+    if (url.pathname !== '/ws') return refuseUpgrade(socket);
     if (isGuestRequest(req)) {
-      if (voice) return refuseUpgrade(socket);
       const verdict = guestLinks.authenticate(req, url);
       return verdict.ok ? wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, url, false, undefined, verdict.grant)) : refuseUpgrade(socket);
     }
@@ -1364,7 +1268,6 @@ export async function startServer(cfg: Config) {
     const dashboard = gate.device?.kind === 'browser' || url.searchParams.get('client') === 'dashboard';
     if (!companion.on && dashboard) return refuseUpgrade(socket);
     if (gate.device) devices.seen(gate.device.id);
-    if (voice) return voiceWss.handleUpgrade(req, socket, head, (ws) => voiceSessions.accept(ws, { device: gate.device?.id, dashboard }));
     wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, url, ownPage(req), gate.device));
   });
   const handleMessage = (c: Client, msg: ClientMsg, finish?: (error?: string, worker?: string) => void) => {
@@ -2698,7 +2601,7 @@ export async function startServer(cfg: Config) {
   void guestFunnel.start(guestLinks.on);
   const shutdown = (keep = false) => {
     if (pendingHires.size && process.connected) process.send?.({ t: 'office.drainingHires' }, () => {});
-    void ((closed = true), threadWatches.close(), voiceSessions.closeAll('The office is shutting down.'));
+    void ((closed = true), threadWatches.close());
     const labelsStopped = workerLabels.stop();
     void (hostUpdates.dispose(), stopClientTimers(), clearTimeout(floorsTimer), transport.clearOffFloorScreens());
     void (void hotReload.stop().catch((err) => console.error('droid-office: source reload cleanup:', err)),

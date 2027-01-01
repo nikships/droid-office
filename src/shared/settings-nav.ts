@@ -19,7 +19,6 @@ export type SettingsPane =
   | 'subagents'
   | 'orchestrator'
   | 'connections'
-  | 'voice'
   | 'office'
   | 'phone'
   | 'sharing';
@@ -46,12 +45,11 @@ export const SETTINGS_PANES: PaneDef[] = [
   { id: 'subagents', label: 'Subagents & visits', section: 'Workers' },
   { id: 'orchestrator', label: 'Orchestrator', section: 'Workers' },
   { id: 'connections', label: 'Connections', section: 'Office' },
-  { id: 'voice', label: 'Voice calls', section: 'Office' },
   { id: 'office', label: 'Office & floors', section: 'Office' },
   { id: 'phone', label: 'Phone & web', section: 'Office' },
   { id: 'sharing', label: 'Sharing & chat', section: 'Office' },
 ];
-const SETTINGS_PANE_ALIASES: Record<string, SettingsPane> = { calls: 'voice', factory: 'connections', building: 'office', notify: 'sound' };
+const SETTINGS_PANE_ALIASES: Record<string, SettingsPane> = { factory: 'connections', building: 'office', notify: 'sound' };
 export const resolveSettingsPane = (want: string | undefined): SettingsPane | undefined =>
   !want ? undefined : (SETTINGS_PANES.find((p) => p.id === want)?.id ?? (Object.hasOwn(SETTINGS_PANE_ALIASES, want) ? SETTINGS_PANE_ALIASES[want] : undefined));
 /** The pane a `#settings=<pane or alias>` link opens. */
@@ -137,11 +135,6 @@ export const SETTINGS_CARDS = [
   { pane: 'jira', title: "This floor's Jira epic", keywords: 'jira epic floor issue board tickets' },
   { pane: 'dots', title: 'Connect a ChatGPT dot', keywords: 'chatgpt dots openai dot bot agent connect setup prompt onboarding polling remote coordinator' },
   { pane: 'dots', title: 'Your dots', keywords: 'chatgpt dots openai dot bot prompt copy last call status schedule inbox' },
-  { pane: 'voice', title: 'Voice profile', keywords: 'voice call narration preset personality custom shinobu logic inosuke plain' },
-  { pane: 'voice', title: 'Providers', keywords: 'voice audio tts fish add setup test phrase local model download kokoro drama' },
-  { pane: 'voice', title: 'Test phrase', keywords: 'voice listen play speech preview sample audio' },
-  { pane: 'voice', title: 'Rewrite model key', keywords: 'narration api token credentials' },
-  { pane: 'voice', title: 'Rewrite model', keywords: 'voice call narration rewrite muse ember openrouter glm model key' },
   { pane: 'office', title: 'Workspace folder', keywords: 'workspace folder projects elevator floors git look for' },
   { pane: 'office', title: 'Outside', keywords: 'outside sky weather clock time city' },
   { pane: 'app', title: 'Host desktop app', keywords: 'host desktop mac app update version install restart' },

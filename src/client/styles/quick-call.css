@@ -1,8 +1,0 @@
-/* The native panel supplies the border, shadow and header drag target. */
-.quick-call { --bg: #1a1a1d; --surface: #252528; --surface-raised: var(--bg); --text-secondary: #b9b9be; --text-tertiary: #9c9ca3; --accent: #ff9f27; --danger: #fa3939; --font-sans: -apple-system, system-ui, sans-serif; }
-.quick-call .voice-dock { inset: 0; width: 100%; height: 100%; max-height: none; border: 0; border-radius: 0; box-shadow: none; }
-.quick-call .voice-head { height: 46px; }
-.quick-call .voice-orb { background: var(--surface) url('../../../skills/whiteboard-guide/assets/rotor-white.svg') center / 18px no-repeat; }
-.quick-call .voice-orb .icon { display: none; }
-.quick-call .voice-input { font-size: var(--text-body); }
-.quick-call .voice-caption { max-height: 4lh; }

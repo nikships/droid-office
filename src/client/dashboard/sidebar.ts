@@ -27,12 +27,10 @@ type SidebarOptions = {
   projects: ReturnType<typeof createProjects>;
   sendHome(worker: WorkerInfo, floor: string): void;
   showOrchestratorSettings(): void;
-  call(): void;
-  calling(): boolean;
   action: WorkerAction;
   paint(): void;
 };
-export function createDashboardSidebar({ connection, workspace, busy, nativeCompanion, shellBtn, openHere, openAcross, hire, projects, sendHome, showOrchestratorSettings, call, calling, action, paint }: SidebarOptions) {
+export function createDashboardSidebar({ connection, workspace, busy, nativeCompanion, shellBtn, openHere, openAcross, hire, projects, sendHome, showOrchestratorSettings, action, paint }: SidebarOptions) {
   const { status, live } = connection;
   const { openBesideHere, openBoardPane } = workspace;
   const sideTitle = h('h2.dash-side-title');
@@ -41,7 +39,7 @@ export function createDashboardSidebar({ connection, workspace, busy, nativeComp
   const boardBtn = h('button.btn.dash-hire.dash-hire-board', { type: 'button', 'data-tel': 'whiteboard.pane', title: 'Open the floor’s Whiteboard in a pane', onclick: () => openBoardPane() }, icon('board', 14), h('span', {}, 'Board'));
   const workerList = h('nav.dash-workers', { 'aria-label': 'Workers' });
   const missionList = h('nav.dash-mission', { 'aria-label': 'Mission Control', hidden: true });
-  const missionRoster = createMissionRoster(missionList, { open: (id) => openHere(id, true), split: (id) => openBesideHere(id), member: (m) => openAcross(m.id, m.floor), settings: showOrchestratorSettings, call });
+  const missionRoster = createMissionRoster(missionList, { open: (id) => openHere(id, true), split: (id) => openBesideHere(id), member: (m) => openAcross(m.id, m.floor), settings: showOrchestratorSettings });
   const workerMenu = createWorkerMenu({
     state(id) {
       const worker = workspace.workerOf(id);
@@ -161,7 +159,6 @@ export function createDashboardSidebar({ connection, workspace, busy, nativeComp
       here: (id) => store.workers.get(id),
       shortcut: '⌘ O',
       owner: abilities.owner,
-      calling: calling(),
     });
   }
   function sideKeys(e: KeyboardEvent) {
